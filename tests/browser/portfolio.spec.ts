@@ -1,6 +1,34 @@
 import { expect, test } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { createServer } from 'node:net';
+import { once } from 'node:events';
 import type { ChatTurn, FarmEvent } from '../../frontend/src/api';
+
+let server: ChildProcess | undefined;
+let base: string;
+
+test.beforeAll(async () => {
+  const listener = createServer().listen(0, '127.0.0.1');
+  await once(listener, 'listening');
+  const address = listener.address();
+  if (typeof address !== 'object' || !address) throw new Error('Could not allocate the portfolio browser port.');
+  await new Promise<void>((resolve) => listener.close(() => resolve()));
+  base = `http://127.0.0.1:${address.port}`;
+  server = spawn('uv', ['run', '--locked', 'python', '-m', 'tests.serve_browser'], {
+    stdio: 'inherit',
+    env: { ...process.env, SOLAR_E2E_PORT: String(address.port), SOLAR_LIVE_VISION: '0' },
+  });
+  await expect.poll(async () => (await fetch(`${base}/api/bootstrap`).catch(() => undefined))?.status,
+    { timeout: 15_000 }).toBe(200);
+});
+
+test.afterAll(async () => {
+  if (server?.exitCode !== null) return;
+  const exited = once(server, 'exit');
+  server.kill('SIGTERM');
+  await exited;
+});
 
 test('publishes a bounded, attributed farm report from the operations pane', async ({ page }) => {
   const live = process.env.SOLAR_LIVE_OPERATIONS === '1';
@@ -18,12 +46,12 @@ test('publishes a bounded, attributed farm report from the operations pane', asy
       }
     };
   });
-  await page.goto('/');
+  await page.goto(base);
   const group = page.getByRole('region', { name: 'Solar Operations' });
   await group.getByRole('button', { name: 'Generate farm report' }).click();
   const article = group.getByRole('article').filter({ hasText: 'Prepare the simulated farm report.' });
   const saved = async () => {
-    const response = await page.request.get('/api/conversations/solar-operations/messages');
+    const response = await page.request.get(`${base}/api/conversations/solar-operations/messages`);
     return ((await response.json()).turns as ChatTurn[]).find((turn) => turn.request.text === 'Prepare the simulated farm report.');
   };
   await expect.poll(async () => {
@@ -38,10 +66,10 @@ test('publishes a bounded, attributed farm report from the operations pane', asy
   await expect(article.getByText('Farm Manager', { exact: true })).toBeVisible();
   await expect(group.getByText('On-demand farm report')).toBeVisible();
   await expect(group.getByText('USD 0 simulated field charges')).toBeVisible();
-  const portfolio = await (await page.request.get('/api/portfolio')).json();
+  const portfolio = await (await page.request.get(`${base}/api/portfolio`)).json();
   const report = portfolio.reports[0];
   expect(report).toMatchObject({ charged_work_usd: 0, unresolved_count: 0, audience: 'workspace' });
-  expect((await (await page.request.get('/api/cases')).json()).cases).toEqual([]);
+  expect((await (await page.request.get(`${base}/api/cases`)).json()).cases).toEqual([]);
   if (live) {
     const directory = process.env.SOLAR_PORTFOLIO_EVIDENCE_DIR ?? '.scratch/sol27';
     await mkdir(directory, { recursive: true });
