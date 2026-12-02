@@ -14,9 +14,9 @@ def seed_demo(db: sqlite3.Connection) -> None:
         ("bob", WORKSPACE_ID, "Engineer Bob", "engineer"),
     ])
     db.executemany("INSERT INTO agent_roles VALUES (?, ?)", [
-        ("farm-manager", "Farm Manager"),
-        ("platform-engineer", "Platform Engineer"),
-        ("field-ops-manager", "Field Ops Manager"),
+        ("farm_manager", "Farm Manager"),
+        ("platform_engineer", "Platform Engineer"),
+        ("field_ops_manager", "Field Ops Manager"),
     ])
     db.executemany("INSERT INTO demo_grants VALUES (?, ?, 'farm-inspection', ?)", [
         (WORKSPACE_ID, "operator", "farm-topology"),

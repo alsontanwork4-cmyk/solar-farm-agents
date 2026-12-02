@@ -1,3 +1,6 @@
+import sqlite3
+from contextlib import closing
+
 from fastapi.testclient import TestClient
 
 from backend.api import create_app
@@ -66,7 +69,9 @@ def test_demo_personas_restrict_sources_and_keep_module_evidence_at_observed_sco
             "task_id": "farm-inspection", "source_ids": ["farm-topology", "synthetic-telemetry"],
         }
         assert demo["execution"] == "inactive"
-        assert len(demo["roles"]) == 3
+        assert [role["id"] for role in demo["roles"]] == [
+            "farm_manager", "platform_engineer", "field_ops_manager",
+        ]
 
         response = client.get("/api/farm/snapshot", params={
             "asset_id": "B02-I03-M04-S01-P01", "demo_persona_id": "bob", "role": "operator",
@@ -106,5 +111,30 @@ def test_demo_personas_restrict_sources_and_keep_module_evidence_at_observed_sco
         assert channels["wind"]["value"] is None
         assert channels["wind"]["quality"] == "missing"
 
-        assert client.get("/api/bootstrap", params={"demo_persona_id": "farm-manager"}).status_code == 403
+        assert client.get("/api/bootstrap", params={"demo_persona_id": "farm_manager"}).status_code == 403
         assert client.get("/api/farm/snapshot", params={"demo_persona_id": "unknown"}).status_code == 403
+
+
+def test_bootstrap_upgrades_pre_fix_agent_ids_in_an_existing_workspace(tmp_path):
+    path = tmp_path / "farm.sqlite3"
+    snapshot_url = "/api/farm/snapshot?asset_id=B02-I03-M04-S01-P01"
+    with TestClient(create_app(path)) as client:
+        expected = client.get("/api/bootstrap").json()
+        existing_snapshot = client.get(snapshot_url).json()
+
+    # Recreate the role rows written by SOL-01 before the ID contract fix.
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE agent_roles SET id = replace(id, '_', '-')")
+        db.execute("UPDATE agent_roles SET label = 'Demo Platform Engineer' WHERE id = 'platform-engineer'")
+
+    expected["roles"] = [
+        {"id": "farm_manager", "label": "Farm Manager"},
+        {"id": "platform_engineer", "label": "Demo Platform Engineer"},
+        {"id": "field_ops_manager", "label": "Field Ops Manager"},
+    ]
+    for _ in range(2):
+        with TestClient(create_app(path)) as client:
+            bootstrap = client.get("/api/bootstrap")
+            assert bootstrap.status_code == 200
+            assert bootstrap.json() == expected
+            assert client.get(snapshot_url).json() == existing_snapshot

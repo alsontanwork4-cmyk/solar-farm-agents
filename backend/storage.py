@@ -115,6 +115,13 @@ def initialize(path: Path) -> None:
                 seed_observations(db)
                 db.execute("INSERT INTO farm_state VALUES (?, 1)", (WORKSPACE_ID,))
                 seed_events(db)
+            else:
+                # Repair the three IDs written by the original SOL-01 demo seed.
+                db.executemany("UPDATE agent_roles SET id = ? WHERE id = ?", [
+                    ("farm_manager", "farm-manager"),
+                    ("platform_engineer", "platform-engineer"),
+                    ("field_ops_manager", "field-ops-manager"),
+                ])
 
 
 def seed_events(db: sqlite3.Connection) -> None:

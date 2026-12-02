@@ -27,3 +27,10 @@ Acceptance evidence and decisions
 - Final feedback passed `npm ci`, `uv lock --check`, `npm run test` (3 HTTP/SSE plus 2 Chromium), `npm run typecheck`, `npm run build` and `git diff --check`. Default SQLite startup seeded the workspace and replayed both committed events.
 - Changed the FastAPI contracts, services and store under `backend/`, the generated API and React inspector under `frontend/`, integration tests under `tests/`, locked npm/uv setup, README, and this progress entry. Moved the local mirror to `issues/done/01-farm-inspector.md`.
 - This slice uses fixed sample data and persisted seed activity. Case detection, resource scheduling, time-varying simulation, live agent execution, account authentication and 3D are outside SOL-01. The coordinator owns integration and GitHub closure.
+
+2026-12-02 — SOL-01 review correction for architecture C.1
+- Fresh bootstrap red: `uv run --locked pytest -q tests/test_farm.py -k demo_personas` failed because the three role IDs had hyphens. Updating the seed to `farm_manager`, `platform_engineer` and `field_ops_manager` made the test pass.
+- Existing workspace red: `uv run --locked pytest -q tests/test_farm.py -k upgrades_pre_fix` failed because bootstrap still returned the legacy IDs after restart. Startup now updates only those three legacy keys in the SQLite transaction. The public bootstrap regression passes across two restarts and preserves the stored role label, workspace revision, event cursor and module snapshot.
+- A read-only backup of the existing local demo database also returned the canonical IDs through bootstrap after upgrade, with revision 1 and event cursor 2.
+- Green: `uv run --locked pytest -q tests/test_farm.py` passed 3 tests. `npm run test` passed 4 HTTP/SSE and 2 Chromium tests. `npm run typecheck`, `npm run build` and `git diff --check` passed.
+- The separate commit `fix: align SOL-01 agent IDs with architecture` changes `backend/seed.py`, `backend/storage.py`, `tests/test_farm.py` and this progress entry. The coordinator owns integration and GitHub closure.
