@@ -6,6 +6,7 @@ import { RecoveryVerification, type RecoveryView } from './RecoveryVerification'
 import { loadRecording, recordedArtifactUrl } from './api';
 import type { CaseTask, FarmEvent, RecordedRun } from './api';
 import { eventLabels } from './useWorkspaceEvents';
+import { WeatherDropEvidence } from './WeatherEvidence';
 
 const noop = () => undefined;
 const roles: Record<string, string> = {
@@ -74,6 +75,7 @@ export function RecordedPlayback({ id, persona }: { id: string; persona: string 
     recordedWallTime(task.last_outcome.recorded_at) <= wall
   ));
   const visibleCaseEvents = scopedEvents(events, detail);
+  const weather = detail.category === 'weather';
   const allCaseEvents = scopedEvents(record.events, detail);
   const jobs = record.ledger.work.jobs.flatMap((job) => {
     if (final || jobChanged(visibleCaseEvents, job.id, job.status)) return [job];
@@ -123,7 +125,11 @@ export function RecordedPlayback({ id, persona }: { id: string; persona: string 
         returned_to_service_at: returned ? service.returned_to_service_at : undefined,
       } : undefined,
       expires_at: activeWindow ? item.expires_at : undefined, window_start: activeWindow ? item.window_start : undefined,
-      pre_effect: returned ? item.pre_effect : undefined, post_evidence: [],
+      pre_effect: returned ? item.pre_effect : undefined,
+      post_evidence: weather && activeWindow ? (item.verdict?.window.post_evidence ?? item.post_evidence ?? []).filter(({ sample }) =>
+        visibleCaseEvents.some((recorded) => recorded.kind === 'case.verification_evidence' &&
+          'recovery_contract_id' in recorded.payload && recorded.payload.recovery_contract_id === contract.id &&
+          Date.parse(recorded.farm_time) === Date.parse(sample.farm_time))) : [],
     }];
   });
   const decisions = (detail.decisions ?? []).filter((decision) => final || events.some(({ payload }) =>
@@ -177,6 +183,9 @@ export function RecordedPlayback({ id, persona }: { id: string; persona: string 
           <div><h3>{detail.title}</h3><p>{detail.asset_path.join(' › ')} · {detail.asset_id}</p></div>
         </div>
         <p className="case-rule-note"><code>{detail.id}</code> · Replay <code>{detail.run_id}</code> v{detail.replay_version}</p>
+        {weather && <WeatherDropEvidence tasks={tasks} requests={detail.evidence.filter((item) => final ||
+          visibleCaseEvents.some((recorded) => ['case.opened', 'case.evidence_added'].includes(recorded.kind) &&
+            Date.parse(recorded.farm_time) >= Date.parse(item.farm_time)))} />}
         <RecoveryVerification records={recovery} caseAsset={detail.asset_id} />
         {!!decisions.length && <ManagerDecisions detail={{ ...detail, decisions, tasks, manager_available: false }}
           persona={persona} refresh={noop} />}

@@ -77,9 +77,11 @@ def evidence_window(db, case_id, take=12) -> list[CaseEvidence]:
 
 
 def choose_playbook(case, evidence):
+    if case.category == "weather":
+        return "weather"
     if any(item.rule in ("alarm", "unexpected_zero") for item in evidence):
         return "inverter"
-    if case.category in ("weather", "reference"):
+    if case.category == "reference":
         return "weather"
     if case.category in ("telemetry", "meter"):
         return "coverage"

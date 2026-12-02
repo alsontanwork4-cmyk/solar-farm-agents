@@ -1,7 +1,7 @@
 import sqlite3
 from datetime import UTC, datetime
 
-from .case_contracts import CaseEvidence, CaseSummary, WeatherEpisode, WeatherInvestigation
+from .case_contracts import CaseEvidence, CaseSummary, OperatorInvestigationRequest, WeatherEpisode, WeatherInvestigation
 from .case_store import case_summary, record_candidate
 from .contracts import Persona
 from .detector import Candidate, DetectorMemory
@@ -50,10 +50,10 @@ def weather_episodes(db: sqlite3.Connection, workspace_id: str, run_id: str) -> 
     return [WeatherEpisode.model_validate_json(row["record"]) for row in rows]
 
 
-def record_weather_case(db, clock, episode, evidence, farm_time, wall_time, *, actor="detector", cause=None):
+def record_weather_case(db, clock, episode, evidence, farm_time, wall_time, *, actor="detector", cause=None, request=None):
     case = record_candidate(
         db, clock, Candidate(FARM_ID, "weather", evidence, weather_episode_id=episode.id),
-        farm_time, wall_time, actor_id=actor, causation_id=cause,
+        farm_time, wall_time, actor_id=actor, causation_id=cause, operator_request=request,
     )
     episode.case_id = case.id
     return case
@@ -98,6 +98,8 @@ def request_investigation(
     case = record_weather_case(
         db, clock, episode, [*episode.evidence, request_evidence], clock.farm_time, datetime.now(UTC),
         actor=actor.id, cause=f"{clock.run_id}:{actor.id}:{request.command_id}",
+        request=OperatorInvestigationRequest(message_id=request_evidence.id, actor_id=actor.id, asset_id=FARM_ID,
+                                             question="Investigate this production drop", truncated=False),
     )
     save_episode(db, episode)
     if memory.weather and memory.weather.episode.id == episode.id:

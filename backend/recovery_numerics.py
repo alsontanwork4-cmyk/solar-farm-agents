@@ -25,6 +25,8 @@ class SupportedCheck:
 
 
 def required_checks(draft):
+    if draft.weather_scope:
+        return ("independent_reference", "no_observed_scoped_fault", "follow_up", "affected_block_consistency")
     return tuple(dict.fromkeys((*draft.required_checks, *CONSISTENCY_CHECKS.get(draft.measurement, ()))))
 
 

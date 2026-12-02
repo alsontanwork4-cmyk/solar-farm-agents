@@ -326,6 +326,15 @@ def claim(db, clock, limits):
         )) if hold.released_at is None],
         "prior_decision": prior_decision,
     }
+    if case.category == "weather":
+        from .weather_replay import CRITERIA
+
+        facts["weather_follow_up"] = {
+            "required_minutes": CRITERIA.post_samples, "expires_in_farm_minutes": CRITERIA.expiry_minutes,
+            "instruction": "Choose wait to start bounded observation of this drop. After interpretation use close only "
+                           "for a consistent weather verdict in its observed footprint. Otherwise request evidence or "
+                           "record a wait for operator review. Weather-driven output carries no recovery claim.",
+        }
     if source and source.last_outcome:
         facts["source_outcome"] = source.last_outcome.model_dump(mode="json")
     recent_synthesis = db.execute("""
@@ -355,6 +364,9 @@ def claim(db, clock, limits):
             "verdict": verification.verdict.window.status, "footprint": verification.contract.draft.asset_id,
             "evidence_ids": verification.interpretation.evidence_ids,
         }
+        if verification.contract.draft.weather_scope:
+            facts["verification"]["affected_blocks"] = verification.contract.draft.weather_scope
+            facts["verification"]["limitations"] = verification.verdict.window.limitations
         if pre_effect := pre_effect_context(verification):
             facts["verification"]["pre_effect"] = pre_effect
         ids.extend([verification.verdict.id, *verification.interpretation.evidence_ids])
@@ -644,6 +656,17 @@ def commit(db, clock, case, task, result, policy, limits):
         due = None
         trigger_kind = "closed"
     _complete(db, clock, case, task, "validated", "Farm Manager's scoped decision was committed.")
+    if case.category == "weather" and choice.kind in ("wait", "request_evidence"):
+        from .weather_replay import start_follow_up
+
+        weather_window = start_follow_up(db, clock, case) if choice.kind == "wait" and not failed_source else None
+        if weather_window:
+            due = weather_window.expires_at
+            trigger_kind = "verification_result"
+            case = case_summary(db.execute("SELECT * FROM operational_cases WHERE id = ?", (case.id,)).fetchone())
+        else:
+            due = None
+            trigger_kind = "operator_review"
     if choice.kind in ("inspection", "restoration"):
         remaining = balances(db, WORKSPACE_ID, case.budget_id, limits, datetime.now(UTC))
         if min(remaining[key] for key in ("case_starts_remaining", "case_requests_remaining", "case_tools_remaining")) < 3:
@@ -668,7 +691,7 @@ def commit(db, clock, case, task, result, policy, limits):
 
         learn_closed_case(db, WORKSPACE_ID, case, closure, decision)
     cancel_reconsiderations(db, clock, case, "Replaced by the latest decision.")
-    if due and case.stage != "triage":
+    if due and case.stage != "triage" and (case.category != "weather" or trigger_kind != "verification_result"):
         enqueue(db, clock, case, "reconsideration", decision.id,
                 "Reconsider the economic decision using committed evidence and current resource availability.",
                 parent=task.id, due=due)

@@ -56,6 +56,9 @@ def checkpoint_for(record, case_asset):
         "expires_at": record.expires_at.isoformat(), "calculation": window.calculation.model_dump(mode="json"),
         "limitations": window.limitations, "allowed_evidence_ids": evidence_ids,
         "allowed_finding": expected, "allowed_next_tests": tests,
+        **({"affected_blocks": contract.draft.weather_scope,
+            "observation_boundary": "Scoped normalized AC and installed observations. No maintenance or module-level claim."}
+           if contract.draft.weather_scope else {}),
         **({"pre_effect": pre_effect} if pre_effect else {}),
     }
 

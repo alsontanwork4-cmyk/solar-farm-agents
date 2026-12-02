@@ -192,6 +192,13 @@ def validate_episode_windows(clock, case, draft, onset):
 
 
 def register(db, clock, case, draft, criteria, *, registration_task_id=None):
+    if draft.weather_scope:
+        from .weather_replay import CALIBRATION, CRITERIA
+
+        episode = weather_episode(db, case)
+        if (registration_task_id or draft.calibration != CALIBRATION or criteria != CRITERIA
+                or not episode or draft.weather_scope != tuple(episode.affected_blocks)):
+            raise RecoveryConflict("The replay freezes its own weather scope and follow-up criteria.")
     if case.stage in ("awaiting_work", "work_in_progress", "resolved", "closed_unresolved"):
         raise RecoveryConflict("Register the contract before restorative work on an open case.")
     versions = records(db, case.id)
@@ -466,14 +473,15 @@ def related_weather_faults(db, clock, case, record):
         return ()
     episode_end = min(episode.ended_at or clock.farm_time, clock.farm_time)
     window_end = min(record.expires_at, clock.farm_time)
+    frozen_scope = record.contract.draft.weather_scope
     nearby = db.execute("""
         SELECT c.id, e.record FROM operational_cases c
         JOIN case_evidence e ON e.case_id = c.id
         JOIN replay_ticks t ON t.run_id = c.run_id AND t.tick = e.tick
-        WHERE c.workspace_id = ? AND c.run_id = ? AND c.category = 'equipment' AND c.stage <> 'resolved'
+        WHERE c.workspace_id = ? AND c.run_id = ? AND c.category = 'equipment' AND (? OR c.stage <> 'resolved')
             AND e.rule IN ('loss', 'unexpected_zero', 'alarm') AND e.tick BETWEEN ? AND ?
         ORDER BY e.tick, c.id, e.asset_id
-    """, (WORKSPACE_ID, case.run_id, episode.onset_tick, clock.tick))
+    """, (WORKSPACE_ID, case.run_id, bool(frozen_scope), episode.onset_tick, clock.tick))
     related = set()
     for row in nearby:
         evidence = read_model(CaseEvidence, row["record"])
@@ -482,11 +490,27 @@ def related_weather_faults(db, clock, case, record):
         observed_at = clock.farm_time - timedelta(minutes=clock.tick - evidence.tick)
         in_episode = episode.started_at <= observed_at <= episode_end
         in_window = record.window_start <= observed_at <= window_end
-        if evidence.farm_time == observed_at and (in_episode or in_window) and any(
-            in_scope(db, block, evidence.asset_id) for block in episode.affected_blocks
+        if evidence.farm_time == observed_at and (frozen_scope or in_episode or in_window) and any(
+            in_scope(db, block, evidence.asset_id) for block in (frozen_scope or episode.affected_blocks)
         ):
             related.add((row["id"], evidence.asset_id))
     return tuple(sorted(related))
+
+
+def weather_onset_limits(db, case, record):
+    scope = record.contract.draft.weather_scope
+    if not scope:
+        return ()
+    from .replay import site_for_replay
+    from .replay_measurements import replay_model
+    from .weather_replay import drop_support
+
+    episode = weather_episode(db, case)
+    if episode is None or tuple(episode.affected_blocks) != scope:
+        return ("The current weather episode no longer matches the frozen affected scope.",)
+    supported = set(drop_support(db, replay_model(db, site_for_replay(db)), case, episode, scope))
+    missing = set(scope) - supported
+    return (f"The original drop lacks independently corroborated normalized output on {', '.join(sorted(missing))}.",) if missing else ()
 
 
 def resolved_window_evidence(db, clock, case, record, post):
@@ -530,10 +554,12 @@ def evaluate(db, clock, case, record, *, expires=False, evidence_changed=False, 
     post = samples_for_window(db, contract.id)
     related = related_weather_faults(db, clock, case, record)
     qualified, checks = resolved_window_evidence(db, clock, case, record, post)
+    native_contradiction = any(row.sample.weather and row.sample.weather.contradictions for row in qualified)
+    onset = weather_onset_limits(db, case, record) if checks or expires or scenario_ended else ()
     window = assess_qualified_window(
         contract, record.window_start, qualified, checks,
         serviced_asset=record.service.asset_id if record.service else None, expired=expires,
-        case_contradiction=bool(related) or (
+        case_contradiction=bool(related or onset or native_contradiction) or (
             contract.draft.measurement == "weather_consistency" and has_counterevidence(db, case.id)
         ),
     )
@@ -542,6 +568,8 @@ def evaluate(db, clock, case, record, *, expires=False, evidence_changed=False, 
             f"Unresolved equipment evidence at {asset} (case {id}) overlaps the weather episode or verification window."
             for id, asset in related
         ))})
+    if onset:
+        window = window.model_copy(update={"limitations": (*window.limitations, *onset)})
     if not window.ready and not expires and not scenario_ended:
         if evidence_changed:
             db.execute("UPDATE recovery_windows SET post_evidence = ? WHERE contract_id = ?", (
@@ -693,6 +721,8 @@ def closure_gate(db, clock, decision):
         reasons.append("The case has an active closure hold.")
     if related_weather_faults(db, clock, case, record):
         reasons.append("Unresolved related equipment evidence contradicts weather closure.")
+    if contract.draft.weather_scope:
+        reasons.extend(weather_onset_limits(db, case, record))
     evidence_cutoff = None if contract.draft.measurement == "weather_consistency" else max(
         (row.sample.farm_time for row in verdict.window.post_evidence if row.pi is not None), default=verdict.verified_at,
     )
@@ -708,9 +738,11 @@ def closure_gate(db, clock, decision):
             reasons.append("Previously credited cleaning samples fail the committed irradiance-source check.")
     if contract.draft.measurement == "weather_consistency" and verdict.window.status == "consistent":
         saved_post = tuple(row.sample for row in verdict.window.post_evidence if row.pi is not None)
-        qualified, _ = resolved_window_evidence(db, clock, case, record, saved_post)
+        qualified, current_checks = resolved_window_evidence(db, clock, case, record, saved_post)
         if sum(row.pi is not None for row in qualified) < contract.criteria.post_samples:
             reasons.append("The weather verdict needs a full window of verified replay observations.")
+        if contract.draft.weather_scope and tuple(item.receipt for item in current_checks) != verdict.window.checks:
+            reasons.append("The current observations no longer reproduce the weather checks.")
     if has_counterevidence(db, case.id, evidence_cutoff) or any(
         row.source_id in contract.draft.post_source_ids and row.run_id == contract.run_id
         and row.asset_id == contract.draft.asset_id and row.farm_time >= record.window_start

@@ -45,7 +45,7 @@ from .recovery_contracts import RecoveryCriteria
 from .recovery_service import RecoveryService
 from .replay import Replay
 from .replay_contracts import ReplayMode
-from .replay_fixture import ReplayFixture, inverter_trip_demo, soiling_demo, string_fault_demo
+from .replay_fixture import ReplayFixture, inverter_trip_demo, soiling_demo, string_fault_demo, weather_drop_demo
 from .scenarios import scenario_router
 from .seed import FARM_ID, WORKSPACE_ID
 from .solar_mcp import SolarMCP
@@ -69,7 +69,7 @@ def create_app(
         db_path = Path(os.environ.get("SOLAR_DB_PATH", "data/workspaces/solar-demo/farm.sqlite3"))
     if replay_fixture is None:
         preset = {"soiling": soiling_demo, "string-fault": string_fault_demo,
-                  "inverter-trip": inverter_trip_demo}.get(os.environ.get("SOLAR_DEMO_SCENARIO"))
+                  "inverter-trip": inverter_trip_demo, "weather-drop": weather_drop_demo}.get(os.environ.get("SOLAR_DEMO_SCENARIO"))
         if preset:
             replay_fixture = preset()
 

@@ -67,6 +67,7 @@ class RecoveryDraft(FrozenRecord):
     required_checks: tuple[Identifier, ...] = Field(default=(), max_length=12)
     supersedes_id: Identifier | None = None
     service_target: RecoveryServiceTarget | None = Field(default=None, exclude_if=lambda value: value is None)
+    weather_scope: tuple[Identifier, ...] = Field(default=(), max_length=4, exclude_if=lambda value: not value)
 
     @model_validator(mode="after")
     def distinct_windows_and_sources(self):
@@ -77,6 +78,9 @@ class RecoveryDraft(FrozenRecord):
             raise ValueError("Observation windows must be chronological.")
         if not self.expected_effect.strip():
             raise ValueError("Specify the expected effect.")
+        if self.weather_scope and (self.measurement != "weather_consistency" or self.service_target
+                                   or len(set(self.weather_scope)) != len(self.weather_scope)):
+            raise ValueError("Weather scope requires distinct blocks and no service target.")
         if self.reference_kind == "healthy_history" and self.reference_until >= self.baseline_from:
             raise ValueError("The healthy window must precede the faulted baseline window.")
         return self
@@ -120,6 +124,38 @@ class RecoveryIrradianceOrigin(FrozenRecord):
     observed_at_farm: AwareDatetime | None
 
 
+class WeatherBlockPerformance(FrozenRecord):
+    asset_id: Identifier
+    actual_kw: float | None
+    expected_kw: float | None
+    normalized: float | None
+
+
+class WeatherChannelObservation(FrozenRecord):
+    id: Identifier
+    channel: Identifier
+    unit: str
+    value: float | str | None
+    quality: Literal["fixture", "good", "missing", "stale", "not_instrumented"]
+    observed_at_farm: AwareDatetime | None
+    scheduled_at_farm: AwareDatetime
+    arrived_at: AwareDatetime | None
+    source_id: Identifier
+
+
+class WeatherObservation(FrozenRecord):
+    tick: int
+    references: tuple[WeatherChannelObservation, ...]
+    projected_ghi_wm2: float | None
+    controller: WeatherChannelObservation
+    export_limit: WeatherChannelObservation
+    grid_export: WeatherChannelObservation
+    export_quality: Literal["consistent", "incomplete", "discrepant"]
+    blocks: tuple[WeatherBlockPerformance, ...]
+    contradictions: tuple[Identifier, ...]
+    reasons: tuple[Identifier, ...]
+
+
 class RecoveryObservation(FrozenRecord):
     id: Identifier
     source_id: Identifier
@@ -137,6 +173,7 @@ class RecoveryObservation(FrozenRecord):
     correlation_group: Identifier
     clipped: bool
     curtailed: bool
+    weather: WeatherObservation | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class SampleEligibility(FrozenRecord):
