@@ -93,3 +93,38 @@ git diff 3df37e5 --exit-code -- docs/evidence/sol22/cli-proxy.json
 uv lock --check
 git diff --check
 ```
+
+## Single acceptance review fixes
+
+Tested application `e88cca359aebdaa236e8c7dc7453bd8f699fcf63` follows the accepted SOL-12 integration at `00c8b924ed84ab3547ca31ce7a8c5aa0206edb1d`. The dispatch requested GPT-6.2 Sol, high reasoning and fast service. The resumed process exposed no explicit launcher overrides or effective worker tier. The original worker and provider observations are recorded above.
+
+| Finding | Red | Green |
+| --- | --- | --- |
+| Numeric validity | HTTP Test accepted `1e-400 kW`, `5e-324 W` and `0 W` together. The first two were rounded to a false zero. JSON Test accepted unmapped NaN and infinities. | CSV and JSON both validate the original numeric token and the converted value before persistence. Rows 1 and 2 return `unrepresentable_value` and the genuine zero previews correctly. The failed batch cannot commit. Retesting the zero alone commits one row. NaN and either infinity invalidate the whole JSON file, including ignored columns. |
+| Competing Test uploads | An actual streamed 2.5 kW upload paused after the first server receive. A complete 3.0 kW upload staged successfully, then the late upload also returned 200 and replaced it. | The Test route captures the connector revision before consuming the body and rechecks it in the write transaction. The late writer gets `409 stale_configuration`. The 3.0 kW preview, receipt and retrieval time survive and enable successfully. Sequential previews and configuration edits still pass. |
+| Equal-grant replacement | The next live SSE poll was held while a 2.5 kW snapshot was replaced with 9.75 kW under identical grants. HTTP served the new revision but the SSE client saw no access notice. | Current connector configuration and lifecycle revisions, committed ingestion and grant generations contribute to the existing bounded poll comparison. The held poll emits `conversation.scope_changed`. A live browser updates its farm reading to 9.75 kW, and the authorized exact-ID lookup still finds the older 2.5 kW observation. |
+| Cached conversation evidence | Chromium kept the 2.775 kW reply visible while the connector was disabled and transcript GETs were held. | Transcript rows identify source-dependent turns from stored provenance. The client withholds their replies and tool cards on disconnect, invalidation or reconnect until a current-generation response authorizes them. Ordinary chat remains visible. A captured authorized response released after a newer revocation cannot restore the hidden row. Regrant restores the original reply and the existing exact-ID batching remains bounded. |
+
+The affected backend run passed 74 tests and skipped one paid opt-in. Chromium passed 13 with two paid skips. OpenAPI, TypeScript, Vite, lock and diff checks passed. The accepted SOL-12 archives and original SOL-22 live capture remain byte-identical. This pass used controlled transports. The earlier accepted-main sunrise timeout remains documented above.
+
+```sh
+uv run --locked pytest -q tests/test_connectors.py \
+  -k 'underflow or non_json_constants or delayed_streaming or equal_grants' --tb=short
+SOLAR_E2E_PORT=5877 SOLAR_LIVE_VISION=0 SOLAR_LIVE_OPERATIONS=0 npx playwright test \
+  tests/browser/connectors.spec.ts --grep 'withholds cached' --workers=1
+SOLAR_E2E_PORT=5887 SOLAR_LIVE_VISION=0 SOLAR_LIVE_OPERATIONS=0 npx playwright test \
+  tests/browser/connectors.spec.ts --grep 'withholds cached|same grants' --workers=1
+uv run --locked pytest -q tests/test_connectors.py tests/test_events.py tests/test_operations.py \
+  tests/test_persona_dms.py tests/test_portfolio.py tests/test_recorded_runs.py --tb=short
+SOLAR_E2E_PORT=5897 SOLAR_LIVE_VISION=0 SOLAR_LIVE_OPERATIONS=0 SOLAR_LIVE_PLATFORM=0 \
+  SOLAR_LIVE_MANAGER=0 SOLAR_LIVE_SOILING=0 npx playwright test tests/browser/connectors.spec.ts \
+  tests/browser/operations.spec.ts tests/browser/operations-review.spec.ts tests/browser/persona-dms.spec.ts \
+  tests/browser/portfolio.spec.ts tests/browser/recorded.spec.ts --workers=1
+npm run api:generate
+npm run typecheck
+npm run build
+uv lock --check
+git diff --check
+```
+
+SOL-19 can bind its own assignment-scoped receipt at [Operations task creation](../../../backend/operations_tasks.py#L164), use the existing [run-scoped read](../../../backend/connector_reads.py#L141), and reuse the [source dependency record](../../../backend/operations_access.py#L52) and [commit fence](../../../backend/operations_tasks.py#L106). A future child or service receipt needs its own verified identity, role, assignment and audience. This pass implements the connector and conversation boundaries exercised by the review.

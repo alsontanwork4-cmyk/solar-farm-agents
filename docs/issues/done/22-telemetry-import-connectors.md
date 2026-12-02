@@ -4,7 +4,7 @@
 
 **GitHub:** https://github.com/alsontanwork4-cmyk/solar-farm-agents/issues/22
 
-**Status:** verified implementation in the worker checkout
+**Status:** verified implementation and consolidated acceptance fixes in the worker checkout
 
 **Blocking issue numbers:** 18
 
@@ -29,7 +29,7 @@ Use + Add connector to import telemetry/weather snapshots, preview mapping/quali
 
 Import a valid snapshot and malformed units/timestamps/assets; inspect the preview and downstream agent evidence. Revoke a grant during a run and confirm subsequent calls fail without losing historical records.
 
-The HTTP, controlled SDK/MCP/SSE, Chromium and local CLI Proxy checks passed. [Verification evidence](../../evidence/sol22/README.md)
+The HTTP, controlled SDK/MCP/SSE, Chromium and local CLI Proxy checks passed. The consolidated fixes add proofs for numeric underflow, concurrent previews, equal-grant source replacement, and cached evidence revocation. [Verification evidence](../../evidence/sol22/README.md#single-acceptance-review-fixes)
 
 ## Blocked by
 
