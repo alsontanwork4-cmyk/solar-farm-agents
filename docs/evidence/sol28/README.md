@@ -2,6 +2,8 @@
 
 **Issue open.** The integrated app passed the two-client macOS and focused implementation checks. An actual Windows browser still needs to connect to the same backend as a macOS client and confirm shared state. The milestone stays open. [Issue mirror](../../issues/28-v1-acceptance-handoff.md) · [Shared-demo runbook](../../shared-demo.md)
 
+The coordinator has transferred the stopped workspace into the durable main checkout and relaunched the same private URL with the same case and event marker. [Current host and remaining Windows check](durable-host.md)
+
 ## Tested revisions and platform
 
 - Application, frontend build, shared-demo host and the consolidated verification used `f3f6cce20fd924e91c48307b390be0f161ffcac4`, the accepted main with all 27 prerequisites. The browser-only locator correction `49a22e4232f16222b206023c63e3b58ff510e0c6` changes no application or capture bytes. The selected case check and late-service browser check passed with that test revision.

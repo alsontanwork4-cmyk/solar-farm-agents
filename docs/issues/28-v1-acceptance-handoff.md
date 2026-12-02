@@ -18,12 +18,12 @@ Teammates can open the same persistent demo from Windows or macOS and review all
 ## Acceptance criteria
 
 - [ ] Provide a reproducible shared-demo runbook with one continuously running backend/worker, persistent SQLite/artifacts, one frontend origin and server-held credentials. Test both Windows and macOS browser clients against that same state.
-- [ ] Execute one authored seed per core scenario plus held-out soiling/no-fault controls and all H.3 perturbations; use the existing evaluator/recording path and report actual scores, denominators, costs and failures.
-- [ ] Demonstrate actual selected-pixel analysis, direct Platform triage, code-driven maintenance→verification, correlated weather, reference/meter checks, baseline-relative gates and honest no-window outcomes.
-- [ ] Demonstrate group/DM routing and bounded delegation, operator conflicts/Stop, memory profiles, telemetry/media imports and one working custom read-only MCP connection with current grant checks.
-- [ ] Complete the duplicate-action, failed-parent, finite-timeout, shared-budget, paused-restart and reset-isolation proofs; link evidence to each H.4 completion check.
-- [ ] Provide one real soiling recording with visible playback labeling and disabled actions. Confirm recording cannot hide failures or create calls/jobs.
-- [ ] Keep proposed defaults and simulated actions explicit. List unresolved failures and the H.2 deferred scope; do not mark the milestone complete while a required v1 check remains unmet.
+- [x] Execute one authored seed per core scenario plus held-out soiling/no-fault controls and all H.3 perturbations; use the existing evaluator/recording path and report actual scores, denominators, costs and failures.
+- [x] Demonstrate actual selected-pixel analysis, direct Platform triage, code-driven maintenance→verification, correlated weather, reference/meter checks, baseline-relative gates and honest no-window outcomes.
+- [x] Demonstrate group/DM routing and bounded delegation, operator conflicts/Stop, memory profiles, telemetry/media imports and one working custom read-only MCP connection with current grant checks.
+- [x] Complete the duplicate-action, failed-parent, finite-timeout, shared-budget, paused-restart and reset-isolation proofs; link evidence to each H.4 completion check.
+- [x] Provide one real soiling recording with visible playback labeling and disabled actions. Confirm recording cannot hide failures or create calls/jobs.
+- [x] Keep proposed defaults and simulated actions explicit. List unresolved failures and the H.2 deferred scope; do not mark the milestone complete while a required v1 check remains unmet.
 
 ## Verification
 

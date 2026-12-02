@@ -2,6 +2,8 @@
 
 Run one Solar backend on the coordinator’s Mac and give teammates its private-network URL. FastAPI serves the built browser app, API and event stream on that origin. Each browser gets its own event stream. Closing a browser leaves the scheduler running.
 
+The current handed-off instance uses `data/shared-demo-sol28-handoff` in the main checkout at `http://192.168.100.69:8088/`. Use that path in `SOLAR_SHARED_DIR` to retain its case and event marker. The generic preparation example below creates a separate fresh workspace. [Current host receipt](evidence/sol28/durable-host.md)
+
 Operator Alice and Engineer Bob are selectable demo personas. Anyone who can open the URL can select Alice. Alice controls the replay and configures sources. Bob has different demo permissions and views. Use a network restricted to the demo team. Keep the service off public networks and tunnels.
 
 ## Prepare the durable host
