@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-ESTIMATE_VERSION = "export-counterfactual-v1"
+ESTIMATE_VERSION = "export-counterfactual-v2"
 RECONSIDER_MINUTES = 24 * 60
 CLEANING_HOURS = 30 * 24
 SERVICE_HOURS = 90 * 24
@@ -23,6 +23,7 @@ class Hour(NumericalInput):
     inverter_kw: float | None = Field(ge=0)
     export_kw: float | None = Field(ge=0)
     curtailment_kw: float | None = Field(ge=0)
+    target_export_contribution_kw: float | None = Field(default=None, ge=0)
 
 
 class Rain(NumericalInput):
@@ -45,6 +46,7 @@ class Action(NumericalInput):
     benefit_hours: int = Field(ge=0, le=SERVICE_HOURS)
     downtime_hours: float | None = Field(ge=0)
     offline_fraction: float = Field(default=1, ge=0, le=1)
+    offline_inverter: bool = False
     intervention_usd: float | None = Field(ge=0)
     setup_usd: float | None = Field(ge=0)
     travel_usd: float | None = Field(ge=0)
@@ -107,23 +109,32 @@ def _evaluate(profile, action, horizon, price, rain, effect_index, *, rain_index
     offline_end = action.delay_hours + action.downtime_hours
     work_end = action.delay_hours + max(action.work_hours, action.downtime_hours)
     cuts = _timeline(horizon, action, rain)
+    rain_residual = 1.0
+    rainfall = iter(sorted(rain, key=lambda event: event.hour) if action.kind == "cleaning" else ())
+    event = next(rainfall, None)
+    rain_band = 2 - effect_index if rain_index is None else rain_index
     for start, end in zip(cuts, cuts[1:]):
         duration = end - start
         hour = profile[int(start) % len(profile)]
+        while event is not None and event.hour <= start:
+            rain_residual *= 1 - event.cleaning_fraction[rain_band]
+            event = next(rainfall, None)
+        # Each branch starts from the same soil loss. Natural rain improves
+        # the waiting branch too, before either branch crosses an export cap.
         available = hour.available_kw
+        if rain_residual < 1:
+            available += hour.recoverable_kw * (1 - rain_residual)
         base = _export(hour, available)
         if action.delay_hours <= start < offline_end:
-            lost = base - _export(hour, available * (1 - action.offline_fraction))
+            offline = (hour.target_export_contribution_kw if action.offline_inverter
+                       else available * action.offline_fraction)
+            lost = base - _export(hour, max(0, available - offline))
             downtime += lost * duration
             value -= lost * duration * price
         elif work_end <= start < work_end + action.benefit_hours:
             age = (start + end) / 2 - work_end
             remaining = 1 - (1 - action.decay_to) * age / action.benefit_hours
-            if action.kind == "cleaning":
-                for event in rain:
-                    if event.hour <= start:
-                        remaining *= 1 - event.cleaning_fraction[2 - effect_index if rain_index is None else rain_index]
-            kw = hour.recoverable_kw * action.effect[effect_index] * remaining
+            kw = hour.recoverable_kw * action.effect[effect_index] * remaining * rain_residual
             physical += kw * duration
             extra = (_export(hour, available + kw) - base) * duration
             recovered += extra
@@ -151,8 +162,12 @@ def compare(*, profile: list[Hour], actions: list[Action], horizon_hours: int,
         if needs_power and not profile:
             missing.add("qualified_export_profile")
         if needs_power:
-            missing.update(key for hour in profile for key, value in hour.model_dump().items()
-                           if value is None and (key != "recoverable_kw" or action.benefit_hours))
+            required = {"available_kw", "inverter_kw", "export_kw", "curtailment_kw"}
+            if action.benefit_hours or action.kind == "cleaning":
+                required.add("recoverable_kw")
+            if action.offline_inverter:
+                required.add("target_export_contribution_kw")
+            missing.update(key for hour in profile for key in required if getattr(hour, key) is None)
         cost_inputs = ("intervention_usd", "setup_usd", "travel_usd")
         missing.update(key for key in (*cost_inputs, "delay_hours", "downtime_hours") if getattr(action, key) is None)
         if needs_power and price_usd_per_kwh is None:

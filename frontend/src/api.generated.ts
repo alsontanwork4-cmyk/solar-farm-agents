@@ -120,6 +120,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cases/{case_id}/decisions/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resume Decision */
+        post: operations["resume_decision_api_cases__case_id__decisions_resume_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cases/weather/{episode_id}/investigations": {
         parameters: {
             query?: never;
@@ -425,6 +442,11 @@ export interface components {
              * @default 1
              */
             offline_fraction: number;
+            /**
+             * Offline Inverter
+             * @default false
+             */
+            offline_inverter: boolean;
             /** Intervention Usd */
             intervention_usd: number | null;
             /** Setup Usd */
@@ -953,6 +975,13 @@ export interface components {
             inspection_account?: components["schemas"]["InspectionReport"] | null;
             /** Manager Trigger */
             manager_trigger?: ("reconsideration" | "operator_request" | "escalation" | "inspection_synthesis") | null;
+            /** Manager Repeat Assignment Id */
+            manager_repeat_assignment_id?: string | null;
+            /**
+             * Manager Resume Pending
+             * @default false
+             */
+            manager_resume_pending: boolean;
             runtime_observed?: components["schemas"]["PlatformObserved"] | null;
             /**
              * Created At
@@ -964,7 +993,7 @@ export interface components {
         Comparison: {
             /**
              * Version
-             * @default export-counterfactual-v1
+             * @default export-counterfactual-v2
              */
             version: string;
             /** Horizon Hours */
@@ -1016,13 +1045,15 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "reconsideration" | "inspection_result" | "closed";
+            kind: "reconsideration" | "inspection_result" | "operator_review" | "closed";
             /** Due At Farm */
             due_at_farm: string | null;
             /** Cadence Version */
             cadence_version: string;
             /** Reconsider Minutes */
             reconsider_minutes: number;
+            /** Source Task Id */
+            source_task_id?: string | null;
         };
         /** DemoInspectionRequest */
         DemoInspectionRequest: {
@@ -1388,6 +1419,8 @@ export interface components {
             export_kw: number | null;
             /** Curtailment Kw */
             curtailment_kw: number | null;
+            /** Target Export Contribution Kw */
+            target_export_contribution_kw?: number | null;
         };
         /** Hypothesis */
         Hypothesis: {
@@ -1478,6 +1511,7 @@ export interface components {
             evidence_condition?: string | null;
             /** Completion Condition */
             completion_condition?: string | null;
+            repeat_basis?: components["schemas"]["InspectionRepeatBasis"] | null;
         };
         /** InspectionCaseView */
         InspectionCaseView: {
@@ -1649,6 +1683,20 @@ export interface components {
              */
             quality: "usable" | "inconclusive" | "unavailable";
         };
+        /** InspectionRepeatBasis */
+        InspectionRepeatBasis: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "operator_authorization" | "changed_irradiance";
+            /** Prior Assignment Id */
+            prior_assignment_id: string;
+            /** Previous Poa W M2 */
+            previous_poa_w_m2?: number | null;
+            /** Current Poa W M2 */
+            current_poa_w_m2?: number | null;
+        };
         /** InspectionReport */
         InspectionReport: {
             /** Evidence Id */
@@ -1725,6 +1773,8 @@ export interface components {
             replay_version: number;
             /** Case Revision */
             case_revision: number;
+            /** Repeat Assignment Id */
+            repeat_assignment_id?: string | null;
         };
         /** MeterReconciliation */
         MeterReconciliation: {
@@ -2851,7 +2901,7 @@ export interface components {
              */
             recorded_at: string;
             /** Code */
-            code?: ("validated" | "missing_input" | "invalid_output" | "provider_refusal" | "provider_unavailable" | "context_limit" | "output_limit" | "timeout" | "root_limit" | "tool_limit" | "case_limit" | "workspace_limit" | "failure_breaker" | "repeat_limit" | "out_of_scope" | "stopped" | "superseded" | "interrupted" | "provider_error" | "usage_over_reserve") | ("assignment_expired" | "failed_prerequisite" | "resource_busy" | "action_conflict" | "logical_action_conflict" | "case_hold" | "case_closed" | "replay_not_running" | "replay_ending" | "quote_invalid" | "physical_budget" | "invalid_arguments" | "assignment_missing" | "invalid_read" | "read_result_limit" | "transient_read" | "recovery_contract_required" | "restoration_unavailable" | "closure_held") | null;
+            code?: ("validated" | "missing_input" | "invalid_output" | "provider_refusal" | "provider_unavailable" | "context_limit" | "output_limit" | "timeout" | "root_limit" | "tool_limit" | "case_limit" | "workspace_limit" | "failure_breaker" | "repeat_limit" | "out_of_scope" | "stopped" | "superseded" | "interrupted" | "paused" | "provider_error" | "usage_over_reserve") | ("assignment_expired" | "failed_prerequisite" | "resource_busy" | "action_conflict" | "logical_action_conflict" | "case_hold" | "case_closed" | "replay_not_running" | "replay_ending" | "quote_invalid" | "physical_budget" | "invalid_arguments" | "assignment_missing" | "invalid_read" | "read_result_limit" | "transient_read" | "recovery_contract_required" | "restoration_unavailable" | "closure_held" | "assignment_conflict" | "repeat_without_new_basis") | null;
         };
         /** ThermalOperatingPoint */
         ThermalOperatingPoint: {
@@ -3319,6 +3369,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CaseTask"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resume_decision_api_cases__case_id__decisions_resume_post: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InspectionControl"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseTask"] | null;
                 };
             };
             /** @description Forbidden */

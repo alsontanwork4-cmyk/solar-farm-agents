@@ -1,3 +1,4 @@
+import asyncio
 import os
 import json
 from contextlib import asynccontextmanager
@@ -34,7 +35,11 @@ def with_catalog_evaluation(app, path):
     app.router.lifespan_context = lifespan
 
 
+first_manager_held = False
+
+
 async def diagnosis_proxy(request):
+    global first_manager_held
     from tests.test_platform_diagnosis import answer_response, assessment, tool_response
     from tests.test_inspection_jobs import workflow_proxy
 
@@ -42,7 +47,11 @@ async def diagnosis_proxy(request):
     if body["instructions"].startswith("FARM MANAGER DECISION"):
         from tests.test_manager_decisions import decision_reply, field_reply, use_manager
 
-        reply = decision_reply if os.environ.get("SOLAR_MANAGER_FIXTURE") == "wait" else (
+        manager_fixture = os.environ.get("SOLAR_MANAGER_FIXTURE")
+        if manager_fixture == "stop" and not first_manager_held:
+            first_manager_held = True
+            await asyncio.sleep(30)
+        reply = decision_reply if manager_fixture in ("wait", "stop") else (
             lambda body: field_reply(body, "string_current_clamp"))
         return await use_manager(reply)(request)
     if body["instructions"].startswith("INSPECTION "):

@@ -106,10 +106,11 @@ class DecisionEstimate(ManagerRecord):
 
 
 class DecisionTrigger(ManagerRecord):
-    kind: Literal["reconsideration", "inspection_result", "closed"]
+    kind: Literal["reconsideration", "inspection_result", "operator_review", "closed"]
     due_at_farm: datetime | None
     cadence_version: str
     reconsider_minutes: int
+    source_task_id: str | None = None
 
 
 class ManagerDecision(ManagerProposal):
@@ -128,3 +129,4 @@ class ManagerRequest(ManagerRecord):
     run_id: Identifier
     replay_version: Annotated[int, Field(ge=1)]
     case_revision: Annotated[int, Field(ge=1)]
+    repeat_assignment_id: Identifier | None = None

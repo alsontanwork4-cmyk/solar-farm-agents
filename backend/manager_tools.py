@@ -59,7 +59,7 @@ class ManagerTools:
                 case = require_active(db, self.scope)
                 clock = read_clock(db, site_for_replay(db))
                 if name == "get_inspection_catalog":
-                    options, total, calendar = catalog_page(db, clock, case, args.page)
+                    options, total, calendar = catalog_page(db, clock, case, args.page, self.run.repeat_assignment)
                     data = {
                         "page": args.page, "page_size": PAGE_SIZE, "target_option_count": total,
                         "targets": [item.model_dump(mode="json", exclude_none=True) for item in options],
@@ -75,7 +75,7 @@ class ManagerTools:
                     result = self.estimates.get(estimate_id)
                     if result is None:
                         result = estimate(self.path, db, clock, case, estimate_id, args.page, self.policy, self.limits,
-                                          datetime.now(UTC), self.run.evidence_ids)
+                                          datetime.now(UTC), self.run.evidence_ids, self.run.repeat_assignment)
                         self.check_time()
                         self.estimates[estimate_id] = result
                     data = result.model_dump(mode="json", exclude_none=True,

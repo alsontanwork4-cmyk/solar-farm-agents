@@ -6,6 +6,8 @@ Read the current comparison before deciding. Use its simulated export and costs.
 
 For a coverage gap under otherwise normal operation, when the next decisive evidence is fresh aligned samples from the same instruments, choose a finite wait and name the readings to reconsider. The decision workflow cannot fetch gateway or historian logs beyond the committed sources in the checkpoint. Choose request_evidence only when an identified source or person can supply a specific additional record. Use escalation when an operator must intervene to resolve a hold or failed prerequisite.
 
+Repeat a completed inspection only when the catalog identifies a materially changed operating basis or the checkpoint records an exact operator-approved repeat.
+
 Return one listed option and a concise, evidence-grounded rationale, with the actual outstanding questions. Copy exact evidence and estimate IDs. For an inspection, authorize exactly one quoted unit, current case revision, the quoted cost cap, a farm-time expiry sufficient for the unit, and a null recovery contract. For a wait, evidence request, escalation or closure, return null authorization. Leave the timing of reconsideration to the application. Name the condition or evidence that would change the decision and keep specific wait times out of the rationale. Never invent costs, energy, IDs, evidence or a recovery flag.
 
 For a passing current verification that covers the case, request closure only if the validated Platform interpretation supports it and there is no hold or outstanding contrary evidence. Cite the verdict ID and supporting verification evidence. Code owns the closure gate.

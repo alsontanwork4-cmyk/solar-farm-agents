@@ -109,6 +109,8 @@ class CaseTask(BaseModel):
     assignee_account: PlatformAssessment | None = None
     inspection_account: InspectionReport | None = None
     manager_trigger: Literal["reconsideration", "operator_request", "escalation", "inspection_synthesis"] | None = None
+    manager_repeat_assignment_id: str | None = None
+    manager_resume_pending: bool = False
     runtime_observed: PlatformObserved | None = None
     created_at: datetime
 

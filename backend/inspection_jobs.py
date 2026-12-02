@@ -4,7 +4,9 @@ from uuid import uuid4
 from .case_contracts import CaseTask
 from .case_store import case_summary, publish_case_event
 from .inspection_jobs_catalog import CATALOG, options_for
-from .inspection_jobs_contracts import InspectionAssignment, InspectionCaseView, InspectionJob, InspectionOption, ResourceAvailability
+from .inspection_jobs_contracts import (
+    InspectionAssignment, InspectionCaseView, InspectionJob, InspectionOption, InspectionRepeatBasis, ResourceAvailability,
+)
 from .platform_store import read_record
 from .seed import WORKSPACE_ID
 from .solar_day import END_TICK
@@ -24,6 +26,19 @@ CREATE TABLE IF NOT EXISTS inspection_assignments (
     authorized_payload TEXT NOT NULL,
     record TEXT NOT NULL,
     UNIQUE(workspace_id, run_id, command_id)
+);
+CREATE TABLE IF NOT EXISTS inspection_assignment_commands (
+    workspace_id TEXT NOT NULL,
+    run_id TEXT NOT NULL,
+    origin TEXT NOT NULL CHECK(origin IN ('controlled_demo', 'farm_manager')),
+    command_id TEXT NOT NULL,
+    assignment_id TEXT NOT NULL UNIQUE REFERENCES inspection_assignments(id),
+    PRIMARY KEY(workspace_id, run_id, origin, command_id)
+);
+INSERT INTO inspection_assignment_commands
+SELECT a.workspace_id, a.run_id, coalesce(json_extract(a.record, '$.origin'), 'controlled_demo'), a.command_id, a.id
+FROM inspection_assignments a WHERE NOT EXISTS (
+    SELECT 1 FROM inspection_assignment_commands c WHERE c.assignment_id = a.id
 );
 CREATE TABLE IF NOT EXISTS inspection_steps (
     task_id TEXT PRIMARY KEY REFERENCES case_tasks(id),
@@ -114,6 +129,55 @@ def assignment_job(db, assignment_id):
     return read_record(InspectionJob, row) if row else None
 
 
+def inspection_repeat(db, clock, case, action, target_id, authorized_repeat=None):
+    row = db.execute("""
+        SELECT record FROM inspection_jobs WHERE workspace_id = ? AND run_id = ? AND case_id = ?
+          AND json_extract(record, '$.status') = 'completed' AND json_extract(record, '$.target_id') = ?
+          AND json_extract(record, '$.quote.inspection_type') = ? ORDER BY rowid DESC LIMIT 1
+    """, (WORKSPACE_ID, clock.run_id, case.id, target_id, action)).fetchone()
+    if not row:
+        return None, None
+    prior = read_record(InspectionJob, row)
+    if authorized_repeat == prior.assignment_id:
+        return prior, InspectionRepeatBasis(kind='operator_authorization', prior_assignment_id=prior.assignment_id)
+    return prior, changed_inspection_conditions(db, clock, prior)
+
+
+def changed_inspection_conditions(db, clock, job):
+    from .detector import number, usable
+    from .inspection_job_evidence import topology
+    from .platform_reads import inverter_ratings, references
+    from .replay import site_for_replay
+    from .replay_measurements import replay_samples
+    from .seed import WEATHER_ID
+
+    evidence = job.evidence
+    if evidence is None:
+        return None
+    previous = next((item.value for item in evidence.conditions
+                     if item.channel == 'Plane-of-array irradiance' and isinstance(item.value, (int, float))), None)
+    if previous is None:
+        return None
+    sampled = evidence.capture.asset_ids[0] if evidence.capture else job.target_id
+    lineage = {item['id'] for item in topology(db, sampled)}
+    rating = next((item for item in inverter_ratings(db) if item.asset_id in lineage), None)
+    if rating is None:
+        return None
+    site = site_for_replay(db)
+    readings = {item.channel: item for item in replay_samples(db, site, clock, WEATHER_ID)}
+    refs, _ = references(site, clock, readings)
+    reference = refs.for_side(rating.side)
+    current = number(reference) if reference else None
+    if current is None or current < 350 or abs(current - previous) < max(100, previous * .20):
+        return None
+    if job.quote.inspection_type == 'string_current_clamp':
+        status = next(item for item in replay_samples(db, site, clock, rating.asset_id) if item.channel == 'state')
+        if not usable(status) or status.value != 'Operating':
+            return None
+    return InspectionRepeatBasis(kind='changed_irradiance', prior_assignment_id=job.assignment_id,
+                                 previous_poa_w_m2=previous, current_poa_w_m2=current)
+
+
 def get_available(db, clock, resource):
     row = db.execute('''
         SELECT j.record FROM inspection_reservations r JOIN inspection_jobs j ON j.id = r.job_id
@@ -127,19 +191,23 @@ def get_available(db, clock, resource):
 def physical_balances(db, clock, case, *, except_assignment=None):
     total, same_case, incurred = db.execute('''
         WITH costs AS (
-            SELECT case_id, json_extract(record, '$.reserved_usd') + json_extract(record, '$.charged_usd') AS usd,
-                   json_extract(record, '$.charged_usd') AS incurred
-            FROM inspection_jobs WHERE workspace_id = ? AND run_id = ?
+            SELECT j.run_id, json_extract(c.record, '$.budget_id') AS budget_id,
+                   CASE WHEN j.run_id = :run THEN json_extract(j.record, '$.reserved_usd') ELSE 0 END AS reserved,
+                   json_extract(j.record, '$.charged_usd') AS charged
+            FROM inspection_jobs j JOIN operational_cases c ON c.id = j.case_id
+            WHERE j.workspace_id = :workspace AND (j.run_id = :run OR json_extract(c.record, '$.budget_id') = :budget)
             UNION ALL
-            SELECT a.case_id, json_extract(a.record, '$.cost_cap_usd'), 0 FROM inspection_assignments a
+            SELECT a.run_id, json_extract(c.record, '$.budget_id'), json_extract(a.record, '$.cost_cap_usd'), 0
+            FROM inspection_assignments a JOIN operational_cases c ON c.id = a.case_id
             JOIN inspection_steps s ON s.assignment_id = a.id JOIN case_tasks t ON t.id = s.task_id
-            WHERE a.workspace_id = ? AND a.run_id = ? AND a.id IS NOT ?
+            WHERE a.workspace_id = :workspace AND a.run_id = :run AND a.id IS NOT :excluded
               AND json_extract(a.record, '$.origin') = 'farm_manager' AND t.state IN ('ready', 'running')
               AND json_extract(t.record, '$.kind') = 'inspection_order'
               AND NOT EXISTS (SELECT 1 FROM inspection_jobs WHERE assignment_id = a.id)
-        ) SELECT coalesce(sum(usd), 0), coalesce(sum(CASE WHEN case_id = ? THEN usd END), 0),
-                 coalesce(sum(CASE WHEN case_id = ? THEN incurred END), 0) FROM costs
-    ''', (WORKSPACE_ID, clock.run_id, WORKSPACE_ID, clock.run_id, except_assignment, case.id, case.id)).fetchone()
+        ) SELECT coalesce(sum(reserved + charged) FILTER (WHERE run_id = :run), 0),
+                 coalesce(sum(reserved + charged) FILTER (WHERE budget_id = :budget), 0),
+                 coalesce(sum(charged) FILTER (WHERE budget_id = :budget), 0) FROM costs
+    ''', {'workspace': WORKSPACE_ID, 'run': clock.run_id, 'budget': case.budget_id, 'excluded': except_assignment}).fetchone()
     return CASE_PHYSICAL_CAP_USD - same_case, WORKSPACE_PHYSICAL_CAP_USD - total, incurred
 
 
@@ -156,20 +224,27 @@ def project(db, clock, case):
     )
 
 
+def command_assignment(db, clock, case, origin, command_id, payload, actor):
+    prior = db.execute('''
+        SELECT a.case_id, a.authorized_payload, a.record FROM inspection_assignment_commands c
+        JOIN inspection_assignments a ON a.id = c.assignment_id
+        WHERE c.workspace_id = ? AND c.run_id = ? AND c.origin = ? AND c.command_id = ?
+    ''', (WORKSPACE_ID, clock.run_id, origin, command_id)).fetchone()
+    if prior is None:
+        return None
+    assignment = read_record(InspectionAssignment, prior)
+    if prior['case_id'] == case.id and prior['authorized_payload'] == payload and assignment.authorized_by == actor:
+        return assignment
+    raise InspectionRefusal('assignment_conflict', 'This command ID was used for a different assignment.')
+
+
 def create_demo_assignment(db, clock, case_id, actor, request):
     case = load_case(db, clock, case_id)
     if request.run_id != clock.run_id:
         raise InspectionRefusal('stale_replay', 'Refresh the current replay.')
-    prior = db.execute('''
-        SELECT case_id, authorized_payload, record FROM inspection_assignments
-        WHERE workspace_id = ? AND run_id = ? AND command_id = ?
-    ''', (WORKSPACE_ID, clock.run_id, request.command_id)).fetchone()
     payload = request.model_dump_json()
-    if prior:
-        assignment = read_record(InspectionAssignment, prior)
-        if prior['case_id'] == case.id and prior['authorized_payload'] == payload and assignment.authorized_by == actor:
-            return assignment
-        raise InspectionRefusal('assignment_conflict', 'This command ID was used for a different assignment.')
+    if prior := command_assignment(db, clock, case, 'controlled_demo', request.command_id, payload, actor):
+        return prior
     if request.replay_version != clock.version or request.case_revision != case.revision:
         raise InspectionRefusal('stale_revision', 'Refresh the replay and case revision.')
     if clock.state != 'running':
@@ -196,7 +271,12 @@ def create_demo_assignment(db, clock, case_id, actor, request):
 
 def authorize_manager_inspection(db, clock, case, decision_task, option, grant):
     if (decision_task.recipient != 'farm_manager' or decision_task.case_id != case.id
-            or not validated(db, decision_task.id) or grant.case_revision != case.revision):
+            or not validated(db, decision_task.id)):
+        raise InspectionRefusal('superseded', 'The objective needs the current validated Manager decision.')
+    payload = grant.model_dump_json()
+    if prior := command_assignment(db, clock, case, 'farm_manager', decision_task.id, payload, 'farm_manager'):
+        return prior
+    if grant.case_revision != case.revision:
         raise InspectionRefusal('superseded', 'The objective needs the current validated Manager decision.')
     if clock.state != 'running':
         raise InspectionRefusal('replay_not_running', 'The replay must be running to authorize field work.')
@@ -207,6 +287,11 @@ def authorize_manager_inspection(db, clock, case, decision_task, option, grant):
     quote = CATALOG[option.action]
     if grant.quantity != 1 or quote.version != grant.quote_version or quote.cost_usd != grant.cost_cap_usd:
         raise InspectionRefusal('quote_invalid', 'The objective must match the exact catalog unit and price.')
+    previous, repeat_basis = inspection_repeat(db, clock, case, option.action, grant.target_id,
+                                              decision_task.manager_repeat_assignment_id)
+    if previous and not repeat_basis:
+        raise InspectionRefusal('repeat_without_new_basis',
+                                'Repeating this completed inspection requires changed operating evidence or explicit operator authorization.')
     if min(physical_balances(db, clock, case)[:2]) < quote.cost_usd:
         raise InspectionRefusal('physical_budget', 'The simulated physical allowance would be exceeded.')
     if get_available(db, clock, quote.resource).scheduled_job_id:
@@ -236,13 +321,18 @@ def authorize_manager_inspection(db, clock, case, decision_task, option, grant):
         objective=f'Submit one {quote.label.lower()} for {grant.target_id}.',
         evidence_condition=option.evidence_condition,
         completion_condition='Commit the scoped evidence, validate Field Ops interpretation, and hand it to Platform.',
+        repeat_basis=repeat_basis,
     )
-    return persist_assignment(db, clock, case, decision_task.id, grant.model_dump_json(), assignment, decision_task.id)
+    return persist_assignment(db, clock, case, decision_task.id, payload, assignment, decision_task.id)
 
 
 def persist_assignment(db, clock, case, command_id, payload, assignment, predecessor):
+    # The legacy row's unique key is now generated internally. User and
+    # Manager command IDs live only in their trusted origin namespaces.
     db.execute('INSERT INTO inspection_assignments VALUES (?, ?, ?, ?, ?, ?, ?)',
-               (assignment.id, WORKSPACE_ID, clock.run_id, case.id, command_id, payload, assignment.model_dump_json()))
+               (assignment.id, WORKSPACE_ID, clock.run_id, case.id, assignment.id, payload, assignment.model_dump_json()))
+    db.execute('INSERT INTO inspection_assignment_commands VALUES (?, ?, ?, ?, ?)',
+               (WORKSPACE_ID, clock.run_id, assignment.origin, command_id, assignment.id))
     now = datetime.now(UTC)
     parent = predecessor
     for kind, recipient, state, brief in (

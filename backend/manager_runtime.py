@@ -53,7 +53,7 @@ class ManagerRuntime(PlatformRuntime):
         self.replay.case_transaction(recover)
 
     def new_trace(self, run):
-        return ManagerTrace(self.path, run, self.limits)
+        return ManagerTrace(self.path, run, run.limits)
 
     def claim_ready(self):
         with connect(self.path) as db:
@@ -61,7 +61,9 @@ class ManagerRuntime(PlatformRuntime):
                 SELECT 1 FROM case_tasks t JOIN operational_cases c ON c.id = t.case_id
                 JOIN replay_clock r USING (workspace_id, run_id)
                 WHERE t.state = 'ready' AND (t.kind = 'decision' OR t.kind GLOB 'decision:*')
-                    AND r.state IN ('running', 'finished') LIMIT 1
+                    AND r.state IN ('running', 'finished')
+                    AND NOT EXISTS (SELECT 1 FROM case_holds h WHERE h.id = c.id || ':manager-stop'
+                                    AND json_extract(h.record, '$.released_at') IS NULL) LIMIT 1
             """).fetchone()
         return self.replay.case_transaction(lambda db, clock: claim(db, clock, self.limits)) if ready else None
 
@@ -102,7 +104,7 @@ class ManagerRuntime(PlatformRuntime):
             self.settle(run, trace, code, detail, result)
 
     async def run_agent(self, run, trace):
-        limits = self.limits
+        limits = run.limits
         tools = ManagerTools(self.path, run, limits, self.policy, trace.check_time)
         async with httpx.AsyncClient(
             transport=self.transport, timeout=limits.inactivity_seconds, trust_env=False,

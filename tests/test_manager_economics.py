@@ -59,6 +59,21 @@ def test_work_duration_and_different_benefit_horizons_share_the_same_axis():
     assert result.incurred_usd == 12
 
 
+def test_rain_can_saturate_both_export_paths_without_creating_incremental_energy():
+    hour = Hour(available_kw=8, recoverable_kw=4, inverter_kw=20, export_kw=10, curtailment_kw=10)
+    inputs = dict(kind="cleaning", benefit_hours=4, downtime_hours=0, intervention_usd=2, setup_usd=0, travel_usd=0)
+    result = compare(
+        profile=[hour], actions=[Action(id="immediate", **inputs), Action(id="delayed", work_hours=2, **inputs)],
+        horizon_hours=4, price_usd_per_kwh=1, incurred_usd=0,
+        rain=(Rain(hour=1, cleaning_fraction=(0.25, 0.5, 0.75)),),
+    )
+    _, immediate, delayed = result.options
+    assert (immediate.recoverable_export_kwh, immediate.net_usd, immediate.break_even_hour) == (2, 0, 1)
+    assert immediate.net_range_usd == immediate.rain_sensitivity_usd == (0, 3)
+    assert (delayed.recoverable_export_kwh, delayed.net_usd, delayed.break_even_hour) == (0, -2, None)
+    assert delayed.net_range_usd == delayed.rain_sensitivity_usd == (-2, 0)
+
+
 def test_missing_source_is_explicit_while_known_quote_remains_visible():
     result = compare(
         profile=[Hour(available_kw=8, recoverable_kw=None, inverter_kw=10, export_kw=None, curtailment_kw=10)],

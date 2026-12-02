@@ -3,20 +3,21 @@
 from math import ceil, pi, sin
 from statistics import median
 
-from .detector import number
-from .detector_quality import COLLECTION_RATIO, STATION_LOAD_KW
-from .inspection_jobs import get_available, physical_balances
+from .detector import number, usable
+from .detector_quality import COLLECTION_RATIO, STATION_LOAD_KW, reconcile_meter_vs_inverters
+from .inspection_jobs import get_available, inspection_repeat, physical_balances
 from .inspection_jobs_catalog import CATALOG, options_for
 from .manager_contracts import DecisionEstimate, PlanningOption
 from .manager_economics import (
     Action, CLEANING_HOURS, EFFECT_SENSITIVITY, EXPORT_VALUE_USD, Hour, Rain, SERVICE_HOURS, compare,
 )
 from .platform_ledger import balances, observed
-from .platform_reads import by_asset, inverter_ratings
+from .platform_reads import by_asset, inverter_ratings, references
 from .platform_store import evidence_window
 from .recovery_store import has_hold, records
+from .replay import site_for_replay
 from .replay_history import read_history
-from .seed import CONTROLLER_ID, METER_ID, WORKSPACE_ID
+from .seed import CONTROLLER_ID, METER_ID, WEATHER_ID, WORKSPACE_ID
 from .solar_day import END_TICK, SUNRISE, SUNSET
 
 PAGE_SIZE = 5
@@ -38,7 +39,7 @@ SERVICE_BENEFITS = {
 }
 
 
-def catalog_page(db, clock, case, page):
+def catalog_page(db, clock, case, page, authorized_repeat=None):
     calendar = {resource: get_available(db, clock, resource) for resource in ("crew", "drone")}
     remaining_case, remaining_workspace, _ = physical_balances(db, clock, case)
     scope = sorted(options_for(db, case), key=lambda pair: (pair[1] != case.asset_id, pair[1], pair[0]))
@@ -57,6 +58,10 @@ def catalog_page(db, clock, case, page):
             reason = "Insufficient simulated physical allowance."
         elif calendar[quote.resource].scheduled_job_id:
             reason = "The resource has a pending job."
+        else:
+            prior, basis = inspection_repeat(db, clock, case, action, target, authorized_repeat)
+            if prior and not basis:
+                reason = "Repeating the completed inspection requires changed conditions or explicit operator authorization."
         items.append(PlanningOption(
             id=f"{action}:{target}", label=quote.label, kind="inspection", target_id=target, action=action,
             quote_version=quote.version, quote_usd=quote.cost_usd, duration_minutes=quote.farm_minutes,
@@ -106,15 +111,70 @@ def scope_inverters(db, asset_id, fleet):
     return [rating for rating in fleet if rating.asset_id in ids or asset_id == rating.block_id]
 
 
+def anchor_is_reconciled(frame, values, fleet):
+    controller = values[CONTROLLER_ID]
+    state = controller["state"]
+    inverters = [values[rating.asset_id]["ac_power"] for rating in fleet]
+    return (
+        usable(state) and state.value == "Normal"
+        and all(usable(values[rating.asset_id]["state"])
+                and values[rating.asset_id]["state"].value in ("Operating", "Tripped", "Standby") for rating in fleet)
+        and reconcile_meter_vs_inverters(frame.tick, values[METER_ID]["grid_export"], inverters,
+                                         controller["export_limit"]).state == "consistent"
+    )
+
+
+def comparable_curtailment_start(db, previous, current, before, after, fleet):
+    if not anchor_is_reconciled(previous, before, fleet):
+        return False
+    delivered = [after[rating.asset_id]["ac_power"] for rating in fleet]
+    limit = after[CONTROLLER_ID]["export_limit"]
+    if reconcile_meter_vs_inverters(current.tick, after[METER_ID]["grid_export"], delivered, limit).state != "consistent":
+        return False
+    site = site_for_replay(db)
+    left, _ = references(site, previous, before[WEATHER_ID])
+    right, _ = references(site, current, after[WEATHER_ID])
+    for side in {rating.side for rating in fleet}:
+        a, b = left.for_side(side), right.for_side(side)
+        poa_a, poa_b = number(a) if a else None, number(b) if b else None
+        if poa_a is None or poa_b is None or min(poa_a, poa_b) < 300 or abs(poa_a - poa_b) > 0.05 * poa_a:
+            return False
+    prior_kw = [number(before[rating.asset_id]["ac_power"]) for rating in fleet]
+    current_kw = [number(row) for row in delivered]
+    if min(sum(prior_kw), sum(current_kw)) <= 0:
+        return False
+    # Delivered AC only checks that relative contributions have not changed
+    # materially at the transition. Absolute power comes from the normal minute.
+    dispatch = sum(current_kw) / sum(prior_kw)
+    return all(abs(b - a * dispatch) <= max(1, 0.05 * a * dispatch)
+               for a, b in zip(prior_kw, current_kw, strict=True))
+
+
 def power_profile(path, db, clock, case, inspections, fleet):
-    loss, anchor_tick, loss_id, basis = qualified_loss(db, case, clock.tick)
     scoped = scope_inverters(db, case.asset_id, fleet)
     isolation_ids = {item.target_id for item in inspections if CATALOG[item.action].isolation}
-    ids = [METER_ID, CONTROLLER_ID, *(rating.asset_id for rating in fleet), *sorted(isolation_ids)]
-    frame, = read_history(path, "run", ids, clock.run_id, anchor_tick, anchor_tick, 1).frames
-    values = by_asset(frame)
+    ids = [METER_ID, CONTROLLER_ID, WEATHER_ID, *(rating.asset_id for rating in fleet), *sorted(isolation_ids)]
+    frames = read_history(path, "run", ids, clock.run_id, None, clock.tick, 2).frames
+    current = frame = frames[-1]
+    latest = values = by_asset(current)
+    state = latest[CONTROLLER_ID]["state"]
+    reference = ()
+    if usable(state) and state.value == "Curtailing":
+        if len(frames) == 2:
+            previous = frames[0]
+            before = by_asset(previous)
+            if (qualified_loss(db, case, previous.tick)[2]
+                    and comparable_curtailment_start(db, previous, current, before, latest, fleet)):
+                frame, values = previous, before
+                reference = ("Pre-curtailment baseline uses the immediately preceding reconciled normal minute "
+                             "with comparable trusted irradiance and stable relative inverter contributions.",)
+        if frame is current:
+            return [], {}, None, ("Delivered AC at the curtailed minute cannot establish pre-curtailment power.",), (
+                "pre_curtailment_baseline",
+            )
+    loss, anchor_tick, loss_id, basis = qualified_loss(db, case, frame.tick)
     ac = {rating.asset_id: number(values[rating.asset_id]["ac_power"]) for rating in fleet}
-    limit = number(values[CONTROLLER_ID]["export_limit"])
+    limit = number(latest[CONTROLLER_ID]["export_limit"])
     metered = number(values[METER_ID]["grid_export"])
     target_ac = [ac[rating.asset_id] for rating in scoped]
     nominal = clock.tick % END_TICK
@@ -126,11 +186,12 @@ def power_profile(path, db, clock, case, inspections, fleet):
         ("target_inverter_ac", not target_ac or None in target_ac),
         ("metered_export_kw", metered is None),
         ("controller_export_limit_kw", limit is None),
+        ("reconciled_unconstrained_ac", not anchor_is_reconciled(frame, values, fleet)),
     ) if unavailable]
     if missing:
         return [], {}, loss_id, ("Aligned export boundary or target AC readings unavailable.",), tuple(missing)
     target = sum(target_ac)
-    others = sum(ac.values()) - target
+    scope_ids = {rating.asset_id for rating in scoped}
     rating_kw = sum(rating.ac_kw for rating in scoped)
     dc_factor = 0.9 if basis == "DC" else 1.0
     # The monitoring boundary is trusted. The repeat daylight shape and DC
@@ -138,12 +199,15 @@ def power_profile(path, db, clock, case, inspections, fleet):
     profile = []
     for hour in range(24):
         scale = daylight((nominal + 60 * hour + 30) % END_TICK) / strength
-        other_export = min(others * scale, sum(ac_rating.ac_kw for ac_rating in fleet) - rating_kw)
-        available = max(0, (other_export + target * scale) * COLLECTION_RATIO - STATION_LOAD_KW)
+        other_export = sum(min(ac[rating.asset_id] * scale, rating.ac_kw)
+                           for rating in fleet if rating.asset_id not in scope_ids)
+        target_export = sum(min(ac[rating.asset_id] * scale, rating.ac_kw) for rating in scoped)
+        available = max(0, (other_export + target_export) * COLLECTION_RATIO - STATION_LOAD_KW)
         inverter_limit = max(0, (other_export + rating_kw) * COLLECTION_RATIO - STATION_LOAD_KW)
         profile.append(Hour(
             available_kw=available, recoverable_kw=None if loss is None else loss * dc_factor * scale * COLLECTION_RATIO,
             inverter_kw=inverter_limit, export_kw=limit, curtailment_kw=limit,
+            target_export_contribution_kw=target_export * COLLECTION_RATIO if len(scoped) == 1 else None,
         ))
     total_ac = sum(ac.values())
     fractions = {case.asset_id: target / total_ac if total_ac else 0}
@@ -153,6 +217,7 @@ def power_profile(path, db, clock, case, inspections, fleet):
         if kw is not None and total_ac:
             fractions[asset_id] = min(1, kw * 0.9 / total_ac)
     assumptions = (
+        *reference,
         f"Anchor {frame.farm_time.isoformat()}: metered {metered:.2f} kW, controller cap {limit:.2f} kW, "
         f"target inverter boundary {target:.2f}/{rating_kw:.2f} kW.",
         f"Qualified {basis or 'missing'} loss anchor: {loss if loss is not None else 'unknown'} kW. "
@@ -161,8 +226,8 @@ def power_profile(path, db, clock, case, inspections, fleet):
     return profile, fractions, loss_id, assumptions, ()
 
 
-def estimate(path, db, clock, case, estimate_id, page, policy, limits, now, contextual_ids):
-    inspections, _, calendar = catalog_page(db, clock, case, page)
+def estimate(path, db, clock, case, estimate_id, page, policy, limits, now, contextual_ids, authorized_repeat=None):
+    inspections, _, calendar = catalog_page(db, clock, case, page, authorized_repeat)
     fleet = inverter_ratings(db)
     profile, fractions, loss_id, assumptions, missing_boundary = power_profile(path, db, clock, case, inspections, fleet)
     physical_case, physical_workspace, incurred = physical_balances(db, clock, case)
@@ -223,6 +288,7 @@ def estimate(path, db, clock, case, estimate_id, page, policy, limits, now, cont
                 work_hours=duration / 60,
                 downtime_hours=duration / 60 if lifetime and not cleaning else 0,
                 offline_fraction=fractions.get(target, 0), intervention_usd=quote,
+                offline_inverter=kind == "inverter" and not cleaning,
                 setup_usd=0, travel_usd=0, decay_to=decay,
                 effect=(0, *EFFECT_SENSITIVITY[1:]),
                 missing_inputs=(

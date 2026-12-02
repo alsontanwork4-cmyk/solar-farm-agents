@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { requestManagerDecision } from './api';
+import { requestManagerDecision, resumeManagerDecision } from './api';
 import type { CaseDetail, ManagerDecision, ReplayClock } from './api';
 
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
@@ -22,6 +22,8 @@ function DecisionCard({ decision }: { decision: ManagerDecision }) {
         {trigger.kind === 'inspection_result' && 'Review material inspection findings or a blocked job. '}
         Reconsider after {hours >= 1 ? `${number.format(hours)} farm hours` : `${trigger.reconsider_minutes} farm minutes`} · {farmStamp(trigger.due_at_farm)}
       </p>}
+      {trigger.kind === 'operator_review' && <p>Waiting for an operator review of the failed prerequisite.
+        {trigger.source_task_id && <> <a href={`#${trigger.source_task_id}`}>View prerequisite</a></>}</p>}
       {!!decision.unresolved_questions.length && <ul>{decision.unresolved_questions.map((item) => <li key={item}>{item}</li>)}</ul>}
       <p>Simulated USD · {usd.format(estimate.comparison.incurred_usd)} already incurred</p>
       <details className="case-hypothesis">
@@ -77,20 +79,26 @@ export function ManagerDecisions({ detail, persona, clock, refresh }: {
   const commandId = useRef<string | undefined>(undefined);
   const records = [...(detail.decisions ?? [])].reverse();
   const latest = records[0];
-  const mayRequest = detail.manager_available && persona === 'alice' &&
+  const managerStopped = detail.holds?.some((hold) => hold.id.endsWith(':manager-stop') && !hold.released_at);
+  const mayResume = managerStopped && detail.manager_available && persona === 'alice' && clock?.run_id === detail.run_id;
+  const mayRequest = !managerStopped && detail.manager_available && persona === 'alice' &&
     clock?.run_id === detail.run_id && (clock.state === 'running' || clock.state === 'finished') &&
     !['resolved', 'closed_unresolved', 'triage'].includes(detail.stage) &&
-    detail.tasks.some((task) => task.kind === 'diagnostic' && task.last_outcome?.status === 'validated_success') &&
+    (latest?.next_trigger.kind === 'operator_review' ||
+      detail.tasks.some((task) => task.kind === 'diagnostic' && task.last_outcome?.status === 'validated_success')) &&
     !detail.tasks.some((task) => task.kind === 'decision' && ['ready', 'running'].includes(task.state));
 
-  async function request() {
+  async function request(resume = false) {
     if (!clock) return;
     setRequesting(true);
     setError(undefined);
-    commandId.current ??= crypto.randomUUID();
     try {
-      await requestManagerDecision(persona, detail, clock, commandId.current);
-      commandId.current = undefined;
+      if (resume) await resumeManagerDecision(persona, detail, clock);
+      else {
+        commandId.current ??= crypto.randomUUID();
+        await requestManagerDecision(persona, detail, clock, commandId.current);
+        commandId.current = undefined;
+      }
       refresh();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'The decision request failed.');
@@ -106,6 +114,9 @@ export function ManagerDecisions({ detail, persona, clock, refresh }: {
     </details>}
     {mayRequest && <button className="case-command" type="button" disabled={requesting} onClick={() => void request()}>
       {requesting ? 'Requesting…' : 'Request Manager decision'}
+    </button>}
+    {mayResume && <button className="case-command" type="button" disabled={requesting} onClick={() => void request(true)}>
+      {requesting ? 'Resuming…' : 'Resume Manager decision'}
     </button>}
     {error && <p role="alert" className="case-problem">{error}</p>}
   </>;

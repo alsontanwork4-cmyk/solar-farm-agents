@@ -99,7 +99,7 @@ function TaskActivity({ task, persona, refresh }: { task: CaseTask; persona: str
   const diagnostic = task.kind === 'diagnostic';
   const interpretation = task.kind === 'recovery_interpretation';
   const platform = diagnostic || interpretation;
-  const manager = task.kind === 'decision' && persona === 'alice';
+  const manager = task.kind === 'decision';
   const hasActiveRun = (platform || manager) && task.state === 'running';
   const taskLabel = diagnostic ? 'Diagnostic assessment' : interpretation ? 'Recovery interpretation'
     : task.kind === 'verification_wait' ? 'Verification window' : 'Case decision';

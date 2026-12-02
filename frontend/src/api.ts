@@ -203,6 +203,14 @@ export async function stopManagerDecision(persona: string, task: CaseTask) {
   if (!data) throw new Error(typeof error?.detail === 'string' ? error.detail : 'Could not stop the Manager decision.');
 }
 
+export async function resumeManagerDecision(persona: string, detail: CaseDetail, replay: ReplayClock) {
+  const { response, error } = await api.POST('/api/cases/{case_id}/decisions/resume', {
+    params: { path: { case_id: detail.id }, query: { demo_persona_id: persona } },
+    body: { run_id: replay.run_id, replay_version: replay.version },
+  });
+  if (!response.ok) throw new Error(typeof error?.detail === 'string' ? error.detail : 'Could not resume the Manager decision.');
+}
+
 export async function requestManagerDecision(persona: string, detail: CaseDetail, replay: ReplayClock, commandId: string) {
   const { data, error } = await api.POST('/api/cases/{case_id}/decisions', {
     params: { path: { case_id: detail.id }, query: { demo_persona_id: persona } },
