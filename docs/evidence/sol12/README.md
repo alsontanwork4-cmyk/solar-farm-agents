@@ -118,3 +118,28 @@ uv run --locked pytest -q \
 ```
 
 Eight Chromium checks passed. The paid Operations opt-in was skipped. The checks include current source authorization on already loaded conversation evidence, reconnect, the SOL-11 clock hold and the whole controlled soiling recovery loop. TypeScript, generated OpenAPI, Vite build, lockfile and clean diff checks passed.
+
+## Accepted SOL-18 integration
+
+The combined source `7fdfebd8a6fa01d2ea6353a5dcd3f58e0b4869cb` merges accepted main `3d537821339686cf6d791d472b11356255f6a6d1`, including SOL-27. Operations retains its epoch checks, private DM audience and evidence grants, fact dependencies, terminal-event reconciliation and stale assignment fences. Entering a recording closes the live EventSource immediately, hides Operations threads and stops live queries. Returning to live reconnects from the existing event cursor and reloads the authorized thread. The persona and replay epoch still bound live views. [SOL-18 acceptance evidence](../sol18/README.md#consolidated-fixes-after-the-single-acceptance-review)
+
+The combined browser check opened Alice's private evidence, entered recorded playback, and verified the DM and note body were absent. Returning to live resumed from a nonzero cursor and left the note closed until Alice explicitly reopened it. The subsequent switch to Bob closed Alice's stream before Bob's snapshot request and removed the note, draft and private turn. The initial-page race, active source revocation and the event-925 playback regression also passed. Chromium passed nine controlled checks and skipped the two paid opt-ins.
+
+```sh
+SOLAR_E2E_PORT=7580 SOLAR_LIVE_VISION=0 SOLAR_LIVE_PLATFORM=0 SOLAR_LIVE_MANAGER=0 \
+  SOLAR_LIVE_SOILING=0 SOLAR_LIVE_OPERATIONS=0 npx playwright test tests/browser/recorded.spec.ts \
+  tests/browser/persona-dms.spec.ts tests/browser/operations.spec.ts \
+  tests/browser/operations-review.spec.ts tests/browser/portfolio.spec.ts --workers=1
+uv run --locked pytest -q tests/test_recorded_runs.py tests/test_soiling_evaluation.py \
+  tests/test_persona_dms.py tests/test_operations.py tests/test_events.py tests/test_portfolio.py \
+  tests/test_soiling_controls.py --tb=short
+npm run api:generate
+npm run typecheck
+npm run build
+uv lock --check
+uv run --locked python -m evaluation.sol12.scoring
+git diff --exit-code -- docs/evidence/sol12/scores.v1.json
+git diff --check
+```
+
+All 81 affected backend tests passed in 62.53 seconds. The pinned MCP transport emitted its existing deprecation warning. Generated OpenAPI, TypeScript, Vite build, lockfile and diff checks passed. The offline score rebuild remained byte-identical. The original held-out survey failure and CLI Proxy timeout stay attached to their captured revisions. No paid execution ran during this integration. The worker session confirms GPT-6.2 Sol with high reasoning and fast configured. Effective tier and provider billing remain unavailable.
