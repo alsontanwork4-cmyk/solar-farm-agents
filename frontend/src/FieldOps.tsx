@@ -1,59 +1,84 @@
 import { Camera, Play, Square } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { frameUrl, loadFieldOps, startFieldOps, stopFieldOps } from './api';
-import type { FarmEvent, FieldOpsRun, Fixture } from './api';
+import type { Asset, FarmEvent, Fixture, InspectionRun, ReplayClock } from './api';
 import { assetHref } from './FarmMap';
+import { InspectionEvidence } from './InspectionEvidence';
+import { InspectionReport } from './InspectionReport';
 
-const statusLabels: Record<FieldOpsRun['status'], string> = {
-  running: 'Inspecting', stopping: 'Stopping', completed: 'Completed', failed: 'Failed', stopped: 'Stopped', timed_out: 'Timed out',
-};
-
-function newestRun(local: FieldOpsRun | undefined, streamed: FieldOpsRun | undefined) {
+function newestRun(local: InspectionRun | undefined, streamed: InspectionRun | undefined) {
   if (!local || !streamed) return local ?? streamed;
   if (local.id === streamed.id) return streamed.revision >= local.revision ? streamed : local;
   return Date.parse(streamed.started_at) >= Date.parse(local.started_at) ? streamed : local;
 }
-
-export function FieldOps({ persona, events }: { persona: string; events: FarmEvent[] }) {
+export function FieldOps({ persona, events, showFixture, clock, asset, reconnects }: {
+  persona: string;
+  events: FarmEvent[];
+  showFixture: boolean;
+  clock: ReplayClock | undefined;
+  asset: Asset;
+  reconnects: number;
+}) {
   const [fixtures, setFixtures] = useState<Fixture[]>([]);
   const [selection, setSelection] = useState<Fixture['id']>();
-  const [localRun, setLocalRun] = useState<FieldOpsRun>();
+  const [localRun, setLocalRun] = useState<InspectionRun>();
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string>();
-  const lastPayload = events.filter((event) => event.kind === 'field_ops.run').at(-1)?.payload;
-  const run = newestRun(localRun, lastPayload && 'trace_id' in lastPayload ? lastPayload : undefined);
+  const [error, setError] = useState<{ context: InspectionRun['context'] | 'load'; message: string }>();
+  const reports = new Map<string, InspectionRun>();
+  const observed = events.flatMap(({ payload }) => 'trace_id' in payload ? [payload] : []);
+  let run: InspectionRun | undefined;
+  for (const item of localRun ? [...observed, localRun] : observed) {
+    if (item.context === 'simulation_capture' && (
+      item.simulation_run_id !== clock?.run_id || item.context_epoch !== clock.context_epoch
+    )) continue;
+    const evidenceId = item.context === 'simulation_capture' ? item.capture_id : item.fixture_id;
+    reports.set(evidenceId, newestRun(reports.get(evidenceId), item)!);
+    run = newestRun(run, item);
+  }
   const active = run?.status === 'running' || run?.status === 'stopping';
-  const fixture = fixtures.find(({ id }) => id === (active ? run.fixture_id : selection ?? run?.fixture_id)) ?? fixtures[0];
-  const visibleRun = run?.fixture_id === fixture?.id ? run : undefined;
+  const lastFixture = run?.context === 'standalone_fixture' ? run : undefined;
+  const fixture = fixtures.find(({ id }) => id === (active && lastFixture ? lastFixture.fixture_id : selection ?? lastFixture?.fixture_id)) ?? fixtures[0];
+  const visibleRun = fixture ? reports.get(fixture.id) : undefined;
+  const fixtureActive = active && run?.context === 'standalone_fixture';
 
   useEffect(() => {
     const controller = new AbortController();
-    loadFieldOps(persona, controller.signal).then(({ fixtures: catalog, latest }) => {
+    loadFieldOps(persona, controller.signal, showFixture).then(({ fixtures: catalog, latest }) => {
       if (controller.signal.aborted) return;
       setFixtures(catalog);
       setLocalRun((current) => newestRun(current, latest));
     }).catch((problem: Error) => {
-      if (!controller.signal.aborted) setError(problem.message);
+      if (!controller.signal.aborted) setError({ context: 'load', message: problem.message });
     });
     return () => controller.abort();
-  }, [persona]);
+  }, [persona, showFixture, reconnects]);
 
-  async function issueCommand() {
-    if (!fixture) return;
+  async function issueCommand(selection: { fixture_id: Fixture['id'] } | { capture_id: string }) {
+    if (pending) return;
     setPending(true);
     setError(undefined);
     try {
-      const updated = active ? await stopFieldOps(persona, run.id) : await startFieldOps(persona, fixture.id);
+      const updated = active && run ? await stopFieldOps(persona, run.id) : await startFieldOps(persona, selection);
       setLocalRun(updated);
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : 'The Field Ops command failed.');
+      setError({
+        context: 'capture_id' in selection ? 'simulation_capture' : 'standalone_fixture',
+        message: problem instanceof Error ? problem.message : 'The Field Ops command failed.',
+      });
     } finally {
       setPending(false);
     }
   }
 
-  return (
-    <section className="card field-ops" id="field-ops" aria-labelledby="field-ops-title">
+  return (<>
+    {clock && <InspectionEvidence
+      key={`${clock.run_id}:${clock.context_epoch}`}
+      persona={persona} clock={clock} asset={asset} reconnects={reconnects}
+      reports={reports} running={active && run?.context === 'simulation_capture' ? run : undefined}
+      runDisabled={pending || fixtureActive} runError={error?.context !== 'standalone_fixture' ? error?.message : undefined}
+      onRun={(capture_id) => issueCommand({ capture_id })}
+    />}
+    {showFixture && <section className="card field-ops" id="field-ops" aria-labelledby="field-ops-title">
       <div className="section-top">
         <div className="section-title"><Camera size={18} /><h2 id="field-ops-title">Field Ops inspection</h2></div>
         <span className="quiet-label">Standalone fixture proof · Read only</span>
@@ -61,17 +86,18 @@ export function FieldOps({ persona, events }: { persona: string; events: FarmEve
       <div className="field-ops-body">
         <div className="field-ops-controls">
           <label><span>Inspection fixture</span>
-            <select value={fixture?.id ?? ''} disabled={!fixture || active || pending}
+            <select value={fixture?.id ?? ''} disabled={!fixture || fixtureActive || pending}
               onChange={(e) => setSelection(fixtures.find(({ id }) => id === e.target.value)?.id)}>
               {fixtures.map(({ id }) => <option key={id}>{id}</option>)}
             </select>
           </label>
-          <button type="button" className="field-ops-command" data-active={active} onClick={issueCommand}
-            disabled={!fixture || pending || run?.status === 'stopping'}>
-            {active ? <Square size={14} /> : <Play size={14} />} {active ? 'Stop' : 'Run inspection'}
+          <button type="button" className="field-ops-command" data-active={fixtureActive}
+            onClick={() => fixture && issueCommand({ fixture_id: fixture.id })}
+            disabled={!fixture || pending || (active && !fixtureActive) || run?.status === 'stopping'}>
+            {fixtureActive ? <Square size={14} /> : <Play size={14} />} {fixtureActive ? 'Stop' : 'Run inspection'}
           </button>
         </div>
-        {error && <p role="alert" className="field-ops-problem">{error}</p>}
+        {error && error.context !== 'simulation_capture' && <p role="alert" className="field-ops-problem">{error.message}</p>}
         <div className="field-ops-grid">
           <div className="field-ops-evidence">
             {fixture && (
@@ -90,33 +116,9 @@ export function FieldOps({ persona, events }: { persona: string; events: FarmEve
               </>
             )}
           </div>
-          <article className="field-ops-observation" aria-label="Field Ops observation">
-            <header>
-              <h3>Field Ops Manager</h3>
-              {visibleRun && <span data-state={visibleRun.status} role="status">{statusLabels[visibleRun.status]}</span>}
-            </header>
-            {visibleRun?.observation && <p className="field-ops-text">{visibleRun.observation}</p>}
-            {visibleRun?.problem && <p className="field-ops-problem" role="alert">{visibleRun.problem}</p>}
-            {visibleRun && <Trace run={visibleRun} />}
-          </article>
+          <InspectionReport run={visibleRun} />
         </div>
       </div>
-    </section>
-  );
-}
-
-function Trace({ run }: { run: FieldOpsRun }) {
-  const { usage } = run;
-  return (
-    <details className="field-ops-trace">
-      <summary>Run evidence and usage</summary>
-      <dl>
-        <div><dt>Trace</dt><dd><code>{run.trace_id}</code></dd></div>
-        <div><dt>Run</dt><dd><code>{run.id}</code></dd></div>
-        <div><dt>Frames</dt><dd><code>{run.evidence_ids.join(' · ')}</code></dd></div>
-        {run.tool_call_id && <div><dt>Solar MCP call</dt><dd><code>{run.tool_call_id}</code></dd></div>}
-        <div><dt>Model usage</dt><dd>{usage.requests} {usage.requests === 1 ? 'request' : 'requests'} · {usage.total_tokens.toLocaleString()} tokens{usage.complete ? '' : ' reported so far'}</dd></div>
-      </dl>
-    </details>
-  );
+    </section>}
+  </>);
 }

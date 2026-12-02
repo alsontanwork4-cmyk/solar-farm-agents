@@ -13,8 +13,7 @@ from agents import OpenAIResponsesModel
 from dotenv import dotenv_values
 
 from .field_ops_contracts import ImageReceipt, ModelRequestReceipt
-from .field_ops_media import Fixture, frame_bytes
-from .solar_mcp import FRAME_TOOL
+from .solar_mcp import FRAME_TOOL, FrameSelection
 
 MODEL = "gpt-6.2-sol"
 EFFORT = "high"
@@ -55,16 +54,18 @@ class ProxySettings:
 class ModelTrace:
     """Verify the serialized request at the HTTP boundary without storing raw model traffic."""
 
-    def __init__(self, fixture: Fixture, task_id: str, changed):
-        self.fixture = fixture
+    def __init__(self, selection: FrameSelection, task_id: str, changed, ensure_current):
+        self.metadata = selection.metadata
         self.task_id = task_id
         self.changed = changed
         self.requests: list[ModelRequestReceipt] = []
         self.failure: str | None = None
-        self.expected = [image_receipt(frame.id, frame.media_type, frame_bytes(frame)) for frame in fixture.frames]
+        self.expected = [image_receipt(frame.id, frame.media_type, frame.data) for frame in selection.frames]
+        self.ensure_current = ensure_current
 
     async def outgoing(self, request: httpx.Request):
         try:
+            self.ensure_current()
             self.record_request(json.loads(request.content))
         except (VisionFailure, ValueError, KeyError, TypeError) as exc:
             self.failure = str(exc) if isinstance(exc, VisionFailure) else "Could not validate the selected image input."
@@ -87,7 +88,8 @@ class ModelTrace:
                 if call is None:
                     raise VisionFailure("Frame output has no matching Solar MCP tool call.")
                 output = item["output"]
-                if not isinstance(output, list) or len(output) != 3 or output[0].get("type") != "input_text":
+                if (not isinstance(output, list) or len(output) != 1 + len(self.expected)
+                        or output[0].get("type") != "input_text"):
                     raise VisionFailure("Missing selected images from Solar MCP.")
                 metadata_text = output[0]["text"]
                 self.validate_metadata(metadata_text)
@@ -109,9 +111,8 @@ class ModelTrace:
 
     def validate_metadata(self, text: str):
         meta = json.loads(text)
-        expected = self.fixture.model_dump(mode="json", exclude={"id"})
-        if (meta.pop("task_id", None) != self.task_id or meta.pop("fixture_id", None) != self.fixture.id
-                or not meta.pop("retrieved_at", None) or meta != expected):
+        if (meta.pop("task_id", None) != self.task_id
+                or not meta.pop("retrieved_at", None) or meta != self.metadata):
             raise VisionFailure("Solar MCP frame metadata did not match the authorized selection.")
 
     def validate_images(self, blocks: list[dict]) -> list[ImageReceipt]:

@@ -4,6 +4,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from .field_ops_media import FixtureID
+from .inspection_contracts import CaptureID
 
 RunStatus = Literal["running", "stopping", "completed", "failed", "stopped", "timed_out"]
 
@@ -11,6 +12,11 @@ RunStatus = Literal["running", "stopping", "completed", "failed", "stopped", "ti
 class StartFieldOpsRun(BaseModel):
     model_config = ConfigDict(extra="forbid")
     fixture_id: FixtureID
+
+
+class StartCaptureFieldOpsRun(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    capture_id: CaptureID
 
 
 class ImageReceipt(BaseModel):
@@ -52,13 +58,11 @@ class FieldOpsUsage(BaseModel):
     billed_cost_usd: float | None = None
 
 
-class FieldOpsRun(BaseModel):
+class FieldOpsReport(BaseModel):
     model_config = ConfigDict(json_schema_serialization_defaults_required=True)
     id: str
     trace_id: str
     agent_id: Literal["field_ops_manager"] = "field_ops_manager"
-    context: Literal["standalone_fixture"] = "standalone_fixture"
-    fixture_id: FixtureID
     evidence_ids: list[str]
     revision: int = 1
     status: RunStatus = "running"
@@ -70,3 +74,19 @@ class FieldOpsRun(BaseModel):
     tool_call_id: str | None = None
     requests: list[ModelRequestReceipt] = Field(default_factory=list)
     usage: FieldOpsUsage = Field(default_factory=FieldOpsUsage)
+
+
+class FieldOpsRun(FieldOpsReport):
+    context: Literal["standalone_fixture"] = "standalone_fixture"
+    fixture_id: FixtureID
+
+
+class CaptureFieldOpsRun(FieldOpsReport):
+    context: Literal["simulation_capture"] = "simulation_capture"
+    capture_id: CaptureID
+    simulation_run_id: str
+    context_epoch: int
+    captured_at_farm: datetime
+
+
+InspectionRun = FieldOpsRun | CaptureFieldOpsRun

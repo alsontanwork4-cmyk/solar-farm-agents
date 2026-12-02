@@ -268,6 +268,27 @@ h4 { color: var(--ink); font-size: 14px; }
 .field-ops-trace dl { margin-top: 4px; }
 .field-ops-trace dl > div { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; padding: 4px 0; }
 .field-ops-trace dd { text-align: right; }
+.field-ops-trace code { overflow-wrap: anywhere; }
+.capture-controls, .capture-browse { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-size: 13px; }
+.capture-link { background: none; border: 0; padding: 0; color: #4e58a7; text-decoration: underline; cursor: pointer; }
+.capture-browse { margin-bottom: 14px; }
+.capture-browse label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.capture-browse select { min-width: 0; max-width: min(100%, 370px); }
+.capture-browse .capture-regions { margin-left: auto; }
+.capture-workspace { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(236px, 1fr); gap: 16px; }
+.capture-frames a { position: relative; }
+.capture-frames img { aspect-ratio: auto; }
+.capture-region { position: absolute; pointer-events: none; border: 2px solid white; border-radius: 2px; }
+.capture-region[data-tone="reference"] { border-color: #5eead4; }
+.capture-region[data-tone="radiometry"] { border-color: #facc15; }
+.capture-annotations { display: grid; align-content: start; gap: 10px; }
+.capture-conditions dl { margin: 8px 0 0; font-size: 12px; }
+.capture-conditions dl > div { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 3px 0; }
+.capture-conditions dt { color: #59595b; }
+.capture-conditions dd { text-align: right; overflow-wrap: anywhere; }
+.capture-conditions h4 { margin-top: 11px; font-size: 13px; }
+.capture-conditions ul { margin: 8px 0 0; padding-left: 17px; color: #59595b; font-size: 12px; line-height: 1.45; }
+.capture-empty { color: #59595b; font-size: 13px; }
 
 @media (max-width: 1080px) {
   .app-shell { grid-template-columns: 180px minmax(0, 1fr); }
@@ -294,6 +315,10 @@ h4 { color: var(--ink); font-size: 14px; }
   .farm-summary > div:nth-child(3n) { border-right: 0; }
   .inspector-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .field-ops-grid { grid-template-columns: minmax(0, 1fr); }
+  .capture-workspace { grid-template-columns: minmax(0, 1fr); }
+  .capture-browse label:first-child { display: grid; width: 100%; }
+  .capture-browse select { width: 100%; }
+  .capture-browse .capture-regions { margin-left: 0; }
   .field-ops-body { padding-inline: 12px; }
   .map-canvas { min-height: 225px; margin-inline: 8px; }
   .section-top, .detail-body { padding-inline: 12px; }

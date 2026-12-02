@@ -20,6 +20,8 @@ from .events import event_cursor, replay_events
 from .farm import read_snapshot
 from .field_ops_api import field_ops_router, initialize_field_ops_access
 from .field_ops_runtime import FieldOpsRuntime
+from .inspection_api import initialize_inspection_access, inspection_router
+from .inspection_capture import InspectionCaptureService
 from .replay import Replay
 from .replay_fixture import ReplayFixture
 from .scenarios import scenario_router
@@ -37,13 +39,16 @@ def create_app(
         db_path = Path(os.environ.get("SOLAR_DB_PATH", "data/workspaces/solar-demo/farm.sqlite3"))
 
     replay = Replay(db_path, monotonic, replay_fixture)
-    solar_mcp = SolarMCP()
+    captures = InspectionCaptureService(db_path)
+    solar_mcp = SolarMCP(captures)
     field_ops = FieldOpsRuntime(db_path, solar_mcp, vision_transport)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         await run_in_threadpool(initialize, db_path)
         await run_in_threadpool(initialize_field_ops_access, db_path)
+        await run_in_threadpool(initialize_inspection_access, db_path)
+        await run_in_threadpool(captures.initialize)
         await run_in_threadpool(replay.recover)
         async with solar_mcp.lifespan():
             field_ops.initialize(WORKSPACE_ID)
@@ -65,7 +70,7 @@ def create_app(
             raise HTTPException(403, "Unknown demo persona")
         return scope
 
-    app.include_router(scenario_router(replay, inspection_scope))
+    app.include_router(scenario_router(replay, inspection_scope, field_ops.cancel_stale_capture))
     app.include_router(case_router(db_path, inspection_scope))
 
     @app.get("/api/bootstrap", responses={403: {"model": ApiError}})
@@ -117,6 +122,7 @@ def create_app(
             await sleep(0.5)
 
     app.include_router(field_ops_router(inspection_scope, field_ops))
+    app.include_router(inspection_router(inspection_scope, captures))
 
     frontend = Path(__file__).resolve().parents[1] / "frontend" / "dist"
     if (frontend / "index.html").is_file():

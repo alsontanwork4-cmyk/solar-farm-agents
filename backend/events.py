@@ -7,6 +7,15 @@ from .demo import FarmReadScope
 from .storage import connect
 
 
+CURRENT_CAPTURE_EVENT = """
+    (farm_events.source_id <> 'inspection-media' OR EXISTS (
+        SELECT 1 FROM replay_clock AS clock WHERE clock.workspace_id = farm_events.workspace_id
+            AND clock.run_id = json_extract(farm_events.payload, '$.simulation_run_id')
+            AND clock.context_epoch = json_extract(farm_events.payload, '$.context_epoch')
+    ))
+"""
+
+
 def event_rows(db: sqlite3.Connection, scope: FarmReadScope, after: int, newest_first: bool):
     if not scope.source_ids:
         return []
@@ -16,7 +25,7 @@ def event_rows(db: sqlite3.Connection, scope: FarmReadScope, after: int, newest_
     return db.execute(f"""
         SELECT * FROM farm_events
         WHERE workspace_id = ? AND id > ? AND audience IN ('workspace', ?)
-            AND source_id IN ({placeholders})
+            AND source_id IN ({placeholders}) AND {CURRENT_CAPTURE_EVENT}
             AND (
                 kind NOT IN ('case.opened', 'case.evidence_added') OR (
                     ? AND json_extract(payload, '$.run_id') = (

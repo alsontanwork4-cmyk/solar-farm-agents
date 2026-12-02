@@ -48,8 +48,8 @@ export function CaseTimeline({ events, revision, detail, hasCases, runId, error 
                     </time>
                   </>) : (<>
                     <div>
-                      <span>{eventLabels[event.kind]}</span>
-                      <small> · {event.payload.fixture_id} · {event.payload.status.replace('_', ' ')}</small>
+                      <span>{event.payload.context === 'simulation_capture' ? 'Field Ops capture inspection' : eventLabels[event.kind]}</span>
+                      <small> · {event.payload.context === 'simulation_capture' ? event.payload.capture_id.slice(-8) : event.payload.fixture_id} · {event.payload.status.replace('_', ' ')}</small>
                     </div>
                     <time dateTime={event.wall_time} title="Wall time">{new Date(event.wall_time).toLocaleTimeString()}</time>
                   </>)}

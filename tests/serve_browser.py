@@ -1,4 +1,5 @@
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -6,6 +7,30 @@ import uvicorn
 
 from backend.api import create_app
 from backend.replay_fixture import CloudWindow, InverterWindow, ReplayFixture
+
+
+def with_catalog_evaluation(app, path):
+    from backend.inspection_capture import PhysicalFootprint, record_footprint
+    from backend.replay import read_clock, site_for_replay
+    from backend.storage import connect
+
+    original = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(instance):
+        async with original(instance):
+            with connect(path) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                clock = read_clock(db, site_for_replay(db))
+                for asset, physical in (
+                    ("B02-I03-M04-S01", PhysicalFootprint(cell_excess_c=19.25, affected_module_id="B02-I03-M04-S01-P07")),
+                    ("B02-I03-M05-S01", PhysicalFootprint(reflected_fraction=0.51)),
+                ):
+                    record_footprint(db, clock.run_id, clock.context_epoch, asset, physical)
+            yield
+
+    app.router.lifespan_context = lifespan
+
 
 if __name__ == "__main__":
     with TemporaryDirectory() as directory:
@@ -23,5 +48,8 @@ if __name__ == "__main__":
                 inverter_windows=(InverterWindow(asset_id="B02-I03", start_tick=512, end_tick=543, output_fraction=0.65),),
                 cloud_windows=(CloudWindow(start_tick=516, end_tick=542, poa_fraction=0.67),),
             )
-        app = create_app(Path(directory) / "farm.sqlite3", vision_transport=transport, replay_fixture=fixture)
+        path = Path(directory) / "farm.sqlite3"
+        app = create_app(path, vision_transport=transport, replay_fixture=fixture)
+        if os.environ.get("SOLAR_CATALOG_BROWSER_FIXTURE") == "1":
+            with_catalog_evaluation(app, path)
         uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("SOLAR_E2E_PORT", "5187")), log_level="warning", timeout_graceful_shutdown=1)
