@@ -210,14 +210,16 @@ def test_streamed_runner_sends_the_displayed_pixels_and_persists_receipts(tmp_pa
         assert client.post("/api/field-ops/runs", json={"fixture_id": "F-017", "agent_id": "farm_manager"}).status_code == 422
 
     with serve(create_app(path)) as port:
-        events = replay(port, last_id=2)
-        assert events and all(event["kind"] == "field_ops.run" and event["audience"] == "operator" for event in events)
+        stream = replay(port, last_id=2)
+        events = [event for event in stream if event['kind'] == 'field_ops.run']
+        assert events and all(event['audience'] == 'operator' for event in events)
         assert [event["entity_revision"] for event in events] == list(range(1, len(events) + 1))
         assert any(event["payload"]["observation"] == "The RGB frame " for event in events[:-1])
         assert events[-1]["payload"]["trace_id"] == run["trace_id"]
         assert events[-1]["payload"]["evidence_ids"] == ["F-017-RGB", "F-017-IR"]
         assert events[-1]["payload"]["status"] == "completed"
-        assert replay(port, "bob", last_id=1) == []
+        assert replay(port, 'bob', last_id=1) == [stream[-1]]
+        assert stream[-1]['payload']['replay']['restart_pending'] is True
 
 
 class HoldAfterDelta(httpx.AsyncByteStream):
@@ -338,9 +340,10 @@ def test_replay_reset_preserves_standalone_fixture_state_and_both_event_streams(
         replay_activity = [event for event in events if event["kind"] != "field_ops.run"]
         fixture_activity = [event for event in events if event["kind"] == "field_ops.run"]
         assert [event["kind"] for event in replay_activity] == [
-            "scenario.state_changed", "farm.observed", "scenario.state_changed",
+            "scenario.state_changed", "farm.observed", "scenario.state_changed", "scenario.state_changed",
         ]
-        assert [event["entity_id"] for event in replay_activity] == [ready["run_id"], ready["run_id"], reset["run_id"]]
+        assert [event['entity_id'] for event in replay_activity] == [ready['run_id']] * 2 + [reset['run_id']] * 2
+        assert replay_activity[-1]['payload']['replay']['restart_pending'] is True
         assert all(event["entity_id"] == stopped["id"] for event in fixture_activity)
         assert all(event["source_id"] == "field-ops-fixtures" and event["audience"] == "operator" for event in fixture_activity)
         assert all(event["payload"]["context"] == "standalone_fixture" and "replay" not in event["payload"] for event in fixture_activity)

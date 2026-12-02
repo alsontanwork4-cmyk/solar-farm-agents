@@ -39,6 +39,7 @@ type Props = {
   reconnects: number;
   scopeChanges: number;
   connected: boolean;
+  epochConfirmed: boolean;
   selectedCase?: CaseSummary;
   assetId: string;
   canStartCase: boolean;
@@ -60,7 +61,7 @@ type ToolActivity = NonNullable<ChatTurn['runtime_observed']>['tools'][number];
 
 export function SolarOperations({
   group, persona, epoch, farmTime, factRevision, caseProgressRevision, roles, subscribeConversation, reconnects,
-  scopeChanges, connected, selectedCase, assetId, canStartCase, operator, openCase, portfolio,
+  scopeChanges, connected, epochConfirmed, selectedCase, assetId, canStartCase, operator, openCase, portfolio,
 }: Props) {
   const [turns, setTurns] = useState<CachedTurn[]>([]);
   const loadedTurns = useRef(new Map<string, CachedTurn>());
@@ -68,8 +69,8 @@ export function SolarOperations({
   const loadedIds = useRef(new Set<string>());
   const generation = scopeChanges + reconnects;
   const accessGeneration = useRef(generation);
-  const visibleTurns = useMemo(() => turns.filter((turn) =>
-    !turn.source_dependent || (connected && turn.verifiedAt === generation)), [turns, connected, generation]);
+  const visibleTurns = useMemo(() => connected && !epochConfirmed ? [] : turns.filter((turn) =>
+    !turn.source_dependent || (connected && turn.verifiedAt === generation)), [turns, connected, epochConfirmed, generation]);
   const [before, setBefore] = useState<string | null>();
   const [reload, setReload] = useState(0);
   const [loaded, setLoaded] = useState(false);
@@ -100,7 +101,8 @@ export function SolarOperations({
   const labels = Object.fromEntries([...(roles ?? []), ...group.members].map(({ id, label }) => [id, label]));
   const isDM = group.audience !== 'workspace';
   const today = farmTime.slice(0, 10);
-  const currentFact = sharedFacts.find((fact) => fact.valid_from.slice(0, 10) === today);
+  const currentFact = !connected || epochConfirmed
+    ? sharedFacts.find((fact) => fact.valid_from.slice(0, 10) === today) : undefined;
 
   const merge = useCallback((items: ChatTurn[], reconciledIds: string[] = [], verifiedAt?: number) => {
     const byId = loadedTurns.current;

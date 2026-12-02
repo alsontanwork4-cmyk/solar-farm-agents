@@ -520,6 +520,10 @@ def task_record(db, id):
 def evaluate(db, clock, case, record, *, expires=False, evidence_changed=False, scenario_ended=False):
     if record.state != "waiting":
         return
+    if record.service and db.execute('''SELECT 1 FROM inspection_jobs WHERE id = ?
+                                       AND json_extract(record, '$.recovery_problem') IS NOT NULL''',
+                                    (record.service.id,)).fetchone():
+        return
     contract = record.contract
     if record.pre_effect is None:
         from .cleaning_replay import legacy_pre_effect

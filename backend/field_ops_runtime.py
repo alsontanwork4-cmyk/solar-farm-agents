@@ -71,7 +71,8 @@ class FieldOpsRuntime:
         self.proxy = ProxySettings.load()
         previous = self.latest(workspace_id)
         if previous and previous.status in ACTIVE:
-            self.finish(workspace_id, previous, "stopped", "The server restarted before the run finished.")
+            status = 'blocked' if isinstance(previous, CaptureFieldOpsRun) and previous.status == 'running' else 'stopped'
+            self.finish(workspace_id, previous, status, 'The server restarted before the run finished.')
 
     def latest(
         self, workspace_id: str, run_id: str | None = None, *, include_catalog: bool = True, include_fixture: bool = True,
@@ -172,8 +173,13 @@ class FieldOpsRuntime:
                 FROM farm_state WHERE workspace_id = ?
                     AND (? IS NULL OR EXISTS (SELECT 1 FROM replay_clock
                          WHERE workspace_id = farm_state.workspace_id AND run_id = ? AND context_epoch = ?))
+                    AND (? OR EXISTS (SELECT 1 FROM farm_events prior WHERE prior.id = (
+                        SELECT max(id) FROM farm_events WHERE workspace_id = farm_state.workspace_id
+                        AND kind = 'field_ops.run' AND entity_id = ?
+                    ) AND prior.entity_revision = ? AND json_extract(prior.payload, '$.status') IN ('running', 'stopping')))
             """, (workspace_id, source, run.id, run.revision, farm_time,
-                  datetime.now(UTC).isoformat(), run.model_dump_json(), workspace_id, simulation_id, simulation_id, epoch))
+                  datetime.now(UTC).isoformat(), run.model_dump_json(), workspace_id, simulation_id, simulation_id, epoch,
+                  initial, run.id, run.revision - 1))
             if initial and not inserted.rowcount:
                 raise CaptureMissing("Inspection capture not found in the current simulation.")
 
@@ -213,7 +219,11 @@ class FieldOpsRuntime:
                     db.execute("BEGIN IMMEDIATE")
                     if isinstance(run, CaptureFieldOpsRun) and not db.execute("""
                         SELECT 1 FROM replay_clock WHERE workspace_id = ? AND run_id = ? AND context_epoch = ?
-                    """, (scope.workspace_id, run.simulation_run_id, run.context_epoch)).fetchone():
+                        AND EXISTS (SELECT 1 FROM farm_events prior WHERE prior.id = (
+                            SELECT max(id) FROM farm_events WHERE workspace_id = replay_clock.workspace_id
+                            AND kind = 'field_ops.run' AND entity_id = ?
+                        ) AND prior.entity_revision = ? AND json_extract(prior.payload, '$.status') = 'running')
+                    """, (scope.workspace_id, run.simulation_run_id, run.context_epoch, run.id, run.revision)).fetchone():
                         raise VisionFailure("The simulation changed during the inspection.")
                     reserve_workspace(db, scope.workspace_id, run.id, number, self.limits, estimate, datetime.now(UTC))
             except DiagnosisHalt as exc:

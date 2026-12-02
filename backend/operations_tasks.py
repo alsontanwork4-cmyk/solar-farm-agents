@@ -173,7 +173,7 @@ def claim(db, clock, limits):
     now = datetime.now(UTC)
     budget_id = task.id
     try:
-        limits, resuming = remaining_attempt_limits(db, task, limits, now)
+        limits, resuming = remaining_attempt_limits(db, task, limits, now, tree_tools=True)
         if receipt.case_id:
             case = db.execute("""
                 SELECT json_extract(record, '$.budget_id') AS budget_id FROM operational_cases
@@ -279,9 +279,10 @@ def finish(db, clock, row, code, detail, *, text=None, actor=None):
         return task
     current = row["run_id"] == clock.run_id and row["context_epoch"] == clock.context_epoch
     state = {"validated": "done", "stopped": "cancelled", "superseded": "cancelled"}.get(code, "blocked")
-    for child in active_peers(db, task.id):
+    for child in active_peers(db, task.id, include_interrupted=code == 'superseded'):
         child_code = code if code in ("stopped", "superseded", "paused", "timeout") else "interrupted"
-        updated, tools = finish_peer(db, child, child_code, "The original conversation ended.")
+        updated, tools = finish_peer(db, child, child_code, 'The original conversation ended.',
+                                     cancel_interrupted=code == 'superseded')
         if current and updated:
             publish(db, clock, row["id"], child.recipient_id, consultation=updated, tools=tools)
     task = update_task(db, task, state=state, code=code, detail=detail, stopped_by=actor)

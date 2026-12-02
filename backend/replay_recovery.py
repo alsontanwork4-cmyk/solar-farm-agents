@@ -10,6 +10,8 @@ RESTART_DETAIL = 'Backend restarted during this step. Review retained work and c
 
 
 def interrupt(db, clock):
+    db.execute("""UPDATE platform_roots SET controls = json_set(controls, '$.restart_interrupted', 1)
+                  WHERE workspace_id = ? AND outcome IS NULL""", (WORKSPACE_ID,))
     platform_store.recover_interrupted(db, clock)
     manager_store.recover(db, clock)
     inspection_workflow.recover_interrupted(db, clock)

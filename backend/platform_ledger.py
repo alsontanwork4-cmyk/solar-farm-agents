@@ -110,7 +110,7 @@ def check_case_breach(db, workspace_id, budget_id):
         raise DiagnosisHalt("usage_over_reserve", "Case AI spending is blocked after a provider usage breach.")
 
 
-def remaining_attempt_limits(db, task, limits, now):
+def remaining_attempt_limits(db, task, limits, now, *, tree_tools=False):
     original = db.execute("SELECT controls FROM platform_roots WHERE task_id = ? ORDER BY rowid LIMIT 1",
                           (task.id,)).fetchone()
     if not original:
@@ -134,7 +134,7 @@ def remaining_attempt_limits(db, task, limits, now):
         raise DiagnosisHalt("root_limit", "The original task request, tool or reasoning-time allowance is exhausted.")
     # Chat's gateway counts the full original tree, including interrupted
     # attempts and children. Other gateways count the current attempt only.
-    if getattr(task, 'purpose', None) is not None:
+    if tree_tools:
         tools = min(limits.root_tools, budget['root_tool_limit'])
     return replace(limits, root_turns=turns, root_tools=tools, root_seconds=seconds), True
 
@@ -188,6 +188,7 @@ def check_start(db, workspace_id, budget_id, remaining, limits, now, *, resuming
             FROM platform_roots r
             LEFT JOIN case_tasks t ON t.id = r.task_id AND r.playbook = 'inspection_order'
             WHERE r.workspace_id = ? AND r.budget_id = ? AND r.playbook <> 'peer_consultation'
+              AND NOT (r.outcome IS 'interrupted' AND json_extract(r.controls, '$.restart_interrupted') IS 1)
               AND (r.playbook <> 'inspection_order'
                    OR (t.state IN ('done', 'blocked') AND r.rowid = (
                        SELECT max(prior.rowid) FROM platform_roots prior WHERE prior.task_id = r.task_id
@@ -196,9 +197,9 @@ def check_start(db, workspace_id, budget_id, remaining, limits, now, *, resuming
         SELECT outcome FROM steps WHERE outcome IN (
             'validated', 'missing_input', 'invalid_output', 'provider_refusal', 'provider_unavailable',
             'context_limit', 'output_limit', 'timeout', 'root_limit', 'tool_limit', 'repeat_limit',
-            'out_of_scope', 'provider_error'
+            'out_of_scope', 'interrupted', 'provider_error'
         ) OR (playbook IN ('manager_decision', 'inspection_order', 'inspection_interpretation', 'inspection_synthesis')
-              AND outcome NOT IN ('validated', 'stopped', 'superseded', 'paused', 'interrupted'))
+              AND outcome NOT IN ('validated', 'stopped', 'superseded', 'paused'))
         ORDER BY replace(rtrim(occurred_at, 'Z'), '+00:00', '') DESC, sequence DESC LIMIT ?
     """, (workspace_id, budget_id, limits.consecutive_failures)).fetchall()
     if len(outcomes) == limits.consecutive_failures and all(row[0] != "validated" for row in outcomes):

@@ -157,7 +157,8 @@ def complete_restoration(db, site, clock, captures, job, case, arrived_at):
 
 def consume_terminal(db, clock, case, job, event_id):
     """Record the event once in the same transaction as dependent readiness."""
-    if not db.execute('INSERT OR IGNORE INTO inspection_terminal_consumptions VALUES (?, ?, ?, ?)',
+    if not db.execute('''INSERT INTO inspection_terminal_consumptions VALUES (?, ?, ?, ?)
+                        ON CONFLICT(workspace_id, run_id, job_id) DO NOTHING''',
                       (WORKSPACE_ID, clock.run_id, job.id, event_id)).rowcount:
         return
     order = step(db, job.assignment_id, 'inspection_order')
@@ -228,7 +229,8 @@ def cancel_scheduled_work(db, clock, case, job, error, arrived_at):
     task_outcome(db, order, 'blocked', error.code, reason)
     block_dependents(db, job.assignment_id, 'inspection_order', reason)
     case = escalate_manager_case(db, clock, case, order, job.assignment_id, reason)
-    publish_inspection(db, clock, case, job.assignment_id, 'cancelled', job_id=job.id, at=arrived_at)
+    event = publish_inspection(db, clock, case, job.assignment_id, 'cancelled', job_id=job.id, at=arrived_at)
+    consume_terminal(db, clock, case, job, event)
 
 
 def discard_replay_reservations(db, clock):
@@ -258,17 +260,21 @@ def stop_assignment(db, clock, case, assignment, actor):
     for row in active_assignments:
         assignment_id = row['assignment_id']
         job = assignment_job(db, assignment_id)
+        cancelled_job = None
         if job and job.status == 'scheduled':
-            update_job(db, job.model_copy(update={'status': 'cancelled', 'reserved_usd': 0,
-                                                 'problem': 'Stopped before attendance.'}))
-            release(db, job)
+            cancelled_job = job.model_copy(update={'status': 'cancelled', 'reserved_usd': 0,
+                                                   'problem': 'Stopped before attendance.'})
+            update_job(db, cancelled_job)
+            release(db, cancelled_job)
         if job is None or job.status == 'scheduled':
             case = advance_manager_case(db, case, assignment_id, 'awaiting_work', 'investigating')
         for kind in WORK_KINDS:
             task = step(db, assignment_id, kind)
             if task and (task.state in ('ready', 'running', 'waiting') or task.inspection_resume_pending):
                 task_outcome(db, task, 'cancelled', 'stopped', 'Inspection workflow stopped by operator or engineer.')
-        publish_inspection(db, clock, case, assignment_id, 'stopped', job_id=job.id if job else None)
+        event = publish_inspection(db, clock, case, assignment_id, 'stopped', job_id=job.id if job else None)
+        if cancelled_job:
+            consume_terminal(db, clock, case, cancelled_job, event)
     hold = CaseHold(id=f'{case.id}:inspection-stop', reason='Inspection workflow stopped by user.', actor_id=actor,
                     causation_id=assignment.id, applied_at=clock.farm_time,
                     clearing_condition='An operator must explicitly resume case work.', stop_generation=uuid4().hex)

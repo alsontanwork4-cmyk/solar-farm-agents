@@ -11,6 +11,7 @@ import httpx
 import pytest
 
 from tests.test_inspection_jobs import demo_request, eventually
+from tests.test_inspection_catalog import capture, image_url
 from tests.test_events import replay
 from tests.test_operations import send as send_chat, settled as settled_chat, transcript
 from tests.test_platform_diagnosis import settled
@@ -92,6 +93,79 @@ def test_process_restart_blocks_held_model_until_explicit_resume(tmp_path):
         assert clock(client)['tick'] == 514
         control(tmp_path, 'clock', 10_001)
         wait_for_tick(client, 515)
+
+
+@pytest.mark.parametrize(('limits', 'offset', 'code'), [
+    ({'root_turns': 1}, 0, 'root_limit'),
+    ({}, 600, 'timeout'),
+])
+def test_explicit_resume_cannot_renew_original_step_allowance(tmp_path, limits, offset, code):
+    control(tmp_path, 'clock', 0)
+    control(tmp_path, 'wall-offset', 0)
+    control(tmp_path, 'limits', json.dumps(limits))
+    control(tmp_path, 'hold', '')
+    with backend(tmp_path) as (client, _):
+        assert command(client, 'start', clock(client)).status_code == 200
+        control(tmp_path, 'clock', 4)
+        eventually(lambda: requests(tmp_path), bool)
+        case, = client.get('/api/cases').json()['cases']
+        case_url = f'/api/cases/{case["id"]}'
+        original = client.get(case_url).json()['tasks'][0]
+    control(tmp_path, 'wall-offset', offset)
+    (tmp_path / 'hold').unlink()
+    with backend(tmp_path) as (client, _):
+        assert command(client, 'resume', clock(client)).status_code == 200
+        blocked = eventually(lambda: client.get(case_url).json()['tasks'][0],
+                             lambda task: task['last_outcome'] and task['last_outcome']['code'] == code)
+        assert blocked['state'] == 'blocked' and blocked['deadline'] == original['deadline']
+        assert len(requests(tmp_path)) == 1
+
+
+def test_interrupted_chat_uses_new_execution_id_within_original_budget(tmp_path):
+    control(tmp_path, 'clock', 0)
+    control(tmp_path, 'hold', 'chat')
+    control(tmp_path, 'limits', json.dumps({'root_turns': 2}))
+    with backend(tmp_path) as (client, _):
+        receipt = send_chat(client, 'same-turn', 'An unrelated conversation.').json()
+        eventually(lambda: requests(tmp_path), bool)
+        prior = transcript(client)[0]
+        assert prior['reply'] is None
+    (tmp_path / 'hold').unlink()
+    with backend(tmp_path) as (client, _):
+        blocked = settled_chat(client, receipt['task_id'])
+        assert (blocked['task']['state'], blocked['task']['code']) == ('blocked', 'interrupted')
+        assert not clock(client).get('conversation_inference_held')
+        assert len(requests(tmp_path)) == 1
+        resumed = command(client, 'resume', clock(client)).json()
+        assert (resumed['state'], resumed['tick']) == ('ready', 510)
+        result = eventually(lambda: transcript(client)[0], lambda turn: turn['task']['state'] == 'done')
+        assert result['task']['deadline'] == prior['task']['deadline']
+        assert result['runtime_observed']['unconfirmed_microusd'] == prior['runtime_observed']['unconfirmed_microusd']
+        assert len(result['runtime_observed']['requests']) == 2
+        assert result['reply']['text'] == 'The unrelated conversation is visible.'
+
+
+def test_catalog_model_restart_exposes_blocked_run_and_frozen_capture(tmp_path):
+    control(tmp_path, 'clock', 0)
+    control(tmp_path, 'hold', '')
+    with backend(tmp_path) as (client, _):
+        result = capture(client, clock(client))
+        assert result.status_code == 201, result.text
+        entry = result.json()
+        url = image_url(entry, 'rgb_wide')
+        pixels = client.get(url).content
+        run = client.post('/api/field-ops/runs', json={'capture_id': entry['capture_id']})
+        assert run.status_code == 202, run.text
+        eventually(lambda: requests(tmp_path), bool)
+    (tmp_path / 'hold').unlink()
+    with backend(tmp_path) as (client, _):
+        recovered = client.get('/api/field-ops/runs/latest').json()
+        assert recovered['id'] == run.json()['id'] and recovered['status'] == 'blocked'
+        assert client.get(url).content == pixels
+        assert len(requests(tmp_path)) == 1
+        assert command(client, 'reset', clock(client)).json()['state'] == 'ready'
+        assert client.get('/api/field-ops/runs/latest').json() is None
+        assert client.get(url).status_code == 404
 
 
 def recovery_attempts(task, original):
@@ -209,6 +283,68 @@ def test_conflicting_action_payloads_and_missing_reservation_remain_visible_afte
         assert view['holds'][0]['released_at'] is None
         assert client.get(base).json()['incurred_case_usd'] == 0
         assert len(requests(tmp_path)) == 7
+
+
+def test_resume_reads_unconsumed_legacy_terminal_event_once(tmp_path):
+    control(tmp_path, 'clock', 0)
+    control(tmp_path, 'crash', 'after-consumption')
+    with backend(tmp_path) as (client, _):
+        case, base, assignment = book_clamp(client, tmp_path)
+        job, = eventually(lambda: client.get(base).json()['jobs'], bool)
+        eventually(lambda: clock(client), lambda item: not item.get('diagnostic_hold_task_id'))
+        control(tmp_path, 'clock', 34)
+        wait_for_tick(client, 544)
+        control(tmp_path, 'clock', 35)
+        eventually(lambda: (tmp_path / 'checkpoint').exists(), bool)
+    (tmp_path / 'crash').unlink()
+    # A legacy database retains the terminal job and event without a consumption receipt.
+    # Model the unconsumed predecessor without changing the job, charge or event.
+    with sqlite3.connect(tmp_path / 'farm.sqlite3') as db:
+        db.execute('DELETE FROM inspection_terminal_consumptions WHERE job_id = ?', (job['id'],))
+        db.executemany('''UPDATE case_tasks SET state = 'waiting',
+            record = json_set(record, '$.state', 'waiting', '$.last_outcome', NULL) WHERE id = ?
+        ''', [(f"{assignment['id']}:{kind}",) for kind in ('inspection_order', 'inspection_interpretation')])
+    with backend(tmp_path) as (client, _):
+        recovered = clock(client)
+        assert (recovered['state'], recovered['tick']) == ('paused', 545)
+        case_url = f'/api/cases/{case["id"]}'
+        before = client.get(case_url).json()['tasks']
+        assert next(t for t in before if t['kind'] == 'inspection_interpretation')['state'] == 'waiting'
+        count = len(requests(tmp_path))
+        assert command(client, 'resume', recovered).status_code == 200
+        assert command(client, 'resume', recovered).status_code == 409
+        eventually(lambda: client.get(case_url).json()['tasks'][-1]['state'], lambda state: state == 'done')
+        assert len(requests(tmp_path)) == count + 4
+        assert client.get(base).json()['incurred_case_usd'] == 80
+
+
+def test_replay_resume_keeps_stop_while_attended_job_finishes_without_a_model_wake(tmp_path):
+    control(tmp_path, 'clock', 0)
+    with backend(tmp_path) as (client, _):
+        case, base, assignment = book_clamp(client, tmp_path)
+        eventually(lambda: client.get(base).json()['jobs'], bool)
+        eventually(lambda: clock(client), lambda item: not item.get('diagnostic_hold_task_id'))
+        control(tmp_path, 'clock', 5)
+        wait_for_tick(client, 515)
+    with backend(tmp_path) as (client, _):
+        recovered = clock(client)
+        assert recovered['state'] == 'paused'
+        stopped = client.post(f'{base}/{assignment["id"]}/stop', params={'demo_persona_id': 'bob'}, json={
+            'run_id': recovered['run_id'], 'replay_version': recovered['version'],
+        })
+        assert stopped.status_code == 204, stopped.text
+        case_url = f'/api/cases/{case["id"]}'
+        hold, = client.get(case_url).json()['holds']
+        assert hold['actor_id'] == 'bob' and hold['released_at'] is None
+        count = len(requests(tmp_path))
+        assert command(client, 'resume', recovered).status_code == 200
+        control(tmp_path, 'clock', 35)
+        wait_for_tick(client, 545)
+        detail = client.get(case_url).json()
+        assert detail['holds'] == [hold]
+        assert next(task for task in detail['tasks'] if task['kind'] == 'inspection_interpretation')['state'] == 'cancelled'
+        assert client.get(base).json()['incurred_case_usd'] == 80
+        assert len(requests(tmp_path)) == count
 
 
 def test_reset_during_held_child_and_pending_job_rejects_delayed_old_response(tmp_path):
@@ -344,3 +480,38 @@ def test_process_termination_couples_cleaning_effect_charge_and_verification_wak
             detail = client.get(case_url).json()
             assert [task['state'] for task in detail['tasks'] if task['kind'] == 'verification_wait'] == ['blocked']
             assert detail['recovery'][0]['verdict'] is None
+
+
+def test_restart_reads_accepted_inverter_service_and_its_distinct_return_event(tmp_path):
+    control(tmp_path, 'clock', 0)
+    control(tmp_path, 'mode', 'inverter')
+    with backend(tmp_path) as (client, _):
+        assert command(client, 'start', clock(client)).status_code == 200
+        control(tmp_path, 'clock', 2)
+        wait_for_tick(client, 512)
+        case, = client.get('/api/cases').json()['cases']
+        case_url = f'/api/cases/{case["id"]}'
+        jobs_url = case_url + '/inspections'
+        eventually(lambda: client.get(jobs_url).json()['jobs'], bool)
+        eventually(lambda: clock(client), lambda current: not current.get('diagnostic_hold_task_id'))
+        control(tmp_path, 'clock', 23)
+        wait_for_tick(client, 533)
+        _, service = eventually(lambda: client.get(jobs_url).json()['jobs'], lambda jobs: len(jobs) == 2)
+        assert service['quote']['inspection_type'] == 'inverter_cooling_service'
+        eventually(lambda: clock(client), lambda current: not current.get('diagnostic_hold_task_id'))
+        control(tmp_path, 'clock', 114)
+        wait_for_tick(client, 624)
+        action_url = f"{jobs_url}/jobs/by-action/{service['action_id']}"
+        original = client.get(action_url).json()
+        assert original['status'] == 'completed' and original['charged_usd'] == 250
+        assert original['service_comparison'] is None
+
+    with backend(tmp_path) as (client, _):
+        recovered = clock(client)
+        assert (recovered['state'], recovered['tick']) == ('paused', 624)
+        assert client.get(action_url).json() == original
+        assert command(client, 'resume', recovered).status_code == 200
+        assert client.get(jobs_url).json()['incurred_case_usd'] == 310
+        transitions = [event['payload']['inspection_transition'] for event in replay(client.base_url.port)
+                       if event['payload'].get('inspection_job_id') == original['id']]
+        assert transitions == ['scheduled', 'attending', 'completed', 'returned']

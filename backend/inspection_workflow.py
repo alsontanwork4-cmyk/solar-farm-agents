@@ -215,6 +215,8 @@ def resume_paused(db, clock):
         try:
             require_field_work(db, case)
         except InspectionRefusal as exc:
+            if task.state == 'blocked' and exc.code == 'case_hold':
+                continue
             block_step(db, clock, case, task, row['assignment_id'], exc.code, str(exc))
             continue
         save_task(db, task.model_copy(update={'state': 'ready', 'wait_condition': None}))

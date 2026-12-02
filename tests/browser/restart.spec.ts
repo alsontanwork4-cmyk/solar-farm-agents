@@ -64,6 +64,7 @@ test('reconnect after restart shows retained work and requires operator action',
       inspection_type: 'string_current_clamp', target_id: 'B02-I03-M04',
     } });
     expect(assigned.status()).toBe(202);
+    const assignment = await assigned.json();
     await expect.poll(async () => (await (await api.get(`${caseUrl}/inspections`)).json()).jobs.length).toBe(1);
     await expect.poll(async () => (await clock()).diagnostic_hold_task_id).toBeUndefined();
 
@@ -89,6 +90,10 @@ test('reconnect after restart shows retained work and requires operator action',
     const openDm = () => page.getByRole('button', { name: 'Platform Engineer DM', exact: true }).click();
     await openDm();
     const dm = page.getByRole('region', { name: 'Platform Engineer DM', exact: true });
+    await dm.getByRole('textbox', { name: 'Message', exact: true }).fill('An unrelated conversation.');
+    await dm.getByRole('button', { name: 'Send', exact: true }).click();
+    const ordinary = dm.getByText('The unrelated conversation is visible.', { exact: true });
+    await expect(ordinary).toBeVisible();
     await dm.getByRole('textbox', { name: 'Message', exact: true }).fill(`Read the imported training snapshot ${sourceId}.`);
     await dm.getByRole('button', { name: 'Send', exact: true }).click();
     const reply = dm.getByText(/Grid snapshot evidence measured 2.775 kW/);
@@ -121,15 +126,26 @@ test('reconnect after restart shows retained work and requires operator action',
     await expect(eventConnection).toHaveText('Connected');
     await expect(state).toHaveText('Paused');
     await expect(page.getByText(/String-current clamp · scheduled/i)).toBeVisible();
+    await openDm();
+    await expect(ordinary).toBeVisible();
+    const paused = await clock();
+    const stopped = await api.post(`${caseUrl}/inspections/${assignment.id}/stop?demo_persona_id=bob`, { data: {
+      run_id: paused.run_id, replay_version: paused.version,
+    } });
+    expect(stopped.status()).toBe(204);
+    await expect(page.getByText('Hold · Inspection workflow stopped by user.')).toBeVisible();
+    await expect(page.getByText(/String-current clamp · cancelled/i)).toBeVisible();
     await page.getByRole('button', { name: 'Resume', exact: true }).click();
     await expect(state).toHaveText('Running');
     expect((await clock()).tick).toBe(514);
+    expect((await (await api.get(caseUrl)).json()).holds[0].released_at).toBeNull();
     await page.getByRole('button', { name: 'Reset', exact: true }).click();
     await expect(state).toHaveText('Ready');
     await expect(page.getByText('A new replay is ready. Select Start to begin.')).toBeVisible();
     await expect(page.getByText(/String-current clamp · scheduled/i)).toHaveCount(0);
     await openDm();
     await expect(reply).toHaveCount(0);
+    await expect(ordinary).toHaveCount(0);
     expect((await api.get(caseUrl)).status()).toBe(404);
     expect(await clock()).toMatchObject({ state: 'ready', tick: 510, context_epoch: now.context_epoch + 1 });
   } catch (error) {

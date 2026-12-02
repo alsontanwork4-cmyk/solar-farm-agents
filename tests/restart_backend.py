@@ -15,9 +15,10 @@ import uvicorn
 from backend.api import create_app
 from backend import operations_tasks, platform_ledger, platform_store
 from backend.platform_config import PlatformLimits
-from backend.replay_fixture import soiling_demo
+from backend.replay_fixture import inverter_trip_demo, soiling_demo
 from tests.serve_browser import operations_proxy
-from tests.test_inspection_jobs import function_output, intent, workflow_proxy
+from tests.test_inspection_jobs import intent, workflow_proxy
+from tests.test_inverter_scenario import controlled_policy
 from tests.test_operations import answer
 from tests.test_platform_diagnosis import FIXTURE, answer_response, tool_response
 from tests.test_soiling_loop import soiling_proxy
@@ -79,7 +80,11 @@ def serve(directory, port):
     os.environ['OPENAI_BASE_URL'] = 'http://127.0.0.1:1/v1'
     install_crash_boundary(directory)
     mode = configured(directory, 'mode', '')
-    soiling = soiling_proxy([], verdict=None) if mode == 'soiling' else None
+    provider, fixture = {
+        'soiling': (lambda: soiling_proxy([], verdict=None), lambda: soiling_demo(power_noise=0)),
+        'inverter': (controlled_policy, lambda: inverter_trip_demo(power_noise=0)),
+    }.get(mode, (lambda: workflow_proxy, lambda: FIXTURE))
+    respond = provider()
 
     class TestDateTime(datetime):
         @classmethod
@@ -126,14 +131,13 @@ def serve(directory, port):
                 changes = ({}, {}, {'target_id': 'B02-I03-M03'}, {'action_id': 'another-id'})[count]
                 return tool_response(count + 1, 'request_inspection', json.dumps(intent(body, **changes)))
             return answer_response(5, {'job_id': json.loads(previous[0])['data']['job_id']})
-        return await (soiling(request) if soiling else workflow_proxy(request))
+        return await respond(request)
 
     transport = httpx.MockTransport(responses)
     limits = PlatformLimits(**json.loads(configured(directory, 'limits', '{}')))
-    fixture = soiling_demo(power_noise=0) if soiling else FIXTURE
-    app = create_app(directory / 'farm.sqlite3', monotonic=wall_seconds, replay_fixture=fixture,
+    app = create_app(directory / 'farm.sqlite3', monotonic=wall_seconds, replay_fixture=fixture(),
                      replay_mode='interactive', platform_transport=transport, platform_limits=limits,
-                     manager_enabled=soiling is not None, operations_transport=transport, vision_transport=transport)
+                     manager_enabled=mode in ('soiling', 'inverter'), operations_transport=transport, vision_transport=transport)
     uvicorn.run(app, host='127.0.0.1', port=port, log_level='warning')
 
 

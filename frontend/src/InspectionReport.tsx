@@ -1,7 +1,7 @@
 import type { InspectionRun } from './api';
 
 const statusLabels: Record<InspectionRun['status'], string> = {
-  running: 'Inspecting', stopping: 'Stopping', completed: 'Completed', failed: 'Failed', stopped: 'Stopped', timed_out: 'Timed out',
+  running: 'Inspecting', stopping: 'Stopping', completed: 'Completed', failed: 'Failed', blocked: 'Blocked', stopped: 'Stopped', timed_out: 'Timed out',
 };
 
 export function InspectionReport({ run }: { run: InspectionRun | undefined }) {

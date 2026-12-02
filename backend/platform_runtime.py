@@ -24,7 +24,7 @@ from .platform_contracts import PlatformAssessment
 from .platform_ledger import begin_tool, update_tool
 from .platform_model import OPTIONAL_PREFIX, TIMEOUT_DETAIL, PlatformResponses, PlatformTrace
 from .platform_reads import PlatformFarmReads, playbook_text
-from .platform_store import claim, finish, recover_interrupted, require_active, stop
+from .platform_store import claim, finish, require_active, stop
 from .recovery_contracts import RecoveryInterpretation
 from .recovery_interpretation import validate_interpretation
 from .recovery_platform import RECOVERY_OPERATIONS, REGISTER_RECOVERY
@@ -276,9 +276,6 @@ class PlatformRuntime:
         self.active = None
         self.assignment = None
         self.trace = None
-
-    def recover(self):
-        self.replay.case_transaction(recover_interrupted)
 
     async def run(self):
         try:

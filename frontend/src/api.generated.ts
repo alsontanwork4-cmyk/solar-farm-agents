@@ -971,7 +971,7 @@ export interface components {
              * @default running
              * @enum {string}
              */
-            status: "running" | "stopping" | "completed" | "failed" | "stopped" | "timed_out";
+            status: "running" | "stopping" | "completed" | "failed" | "blocked" | "stopped" | "timed_out";
             /**
              * Started At
              * Format: date-time
@@ -2004,7 +2004,7 @@ export interface components {
              * @default running
              * @enum {string}
              */
-            status: "running" | "stopping" | "completed" | "failed" | "stopped" | "timed_out";
+            status: "running" | "stopping" | "completed" | "failed" | "blocked" | "stopped" | "timed_out";
             /**
              * Started At
              * Format: date-time

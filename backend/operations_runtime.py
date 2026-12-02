@@ -13,7 +13,7 @@ from .connector_reads import meter_run_receipts, run_has_snapshots
 from .operations_access import record_sources
 from .operations_context import inputs
 from .operations_store import publish
-from .operations_tasks import MAX_EXECUTING_LEAVES, ROLES, SELECT_TURN, claim, finish, recover, require_active, write_reply
+from .operations_tasks import MAX_EXECUTING_LEAVES, ROLES, SELECT_TURN, claim, finish, require_active, write_reply
 from .operations_tools import ChatReads
 from .portfolio_scope import SHARED_SOURCES
 from .portfolio_store import task_record as portfolio_task_record
@@ -107,9 +107,6 @@ class OperationsRuntime(PlatformRuntime):
         for run, _, job in self.running.values():
             if not job.done() and not job.cancelling() and not self.is_active(run):
                 job.cancel()
-
-    def recover(self):
-        self.replay.case_transaction(recover)
 
     def new_trace(self, run, *, limits=None):
         return ChatTrace(self.path, run, limits or run.limits or self.limits)

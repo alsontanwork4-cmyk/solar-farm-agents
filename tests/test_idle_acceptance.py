@@ -143,8 +143,11 @@ def test_scenario_end_settles_late_return_once_with_original_deadline(tmp_path):
 
     restarted = create_app(db, monotonic=wall, platform_enabled=False)
     with serve(restarted) as port, httpx.Client(base_url=f'http://127.0.0.1:{port}') as client:
-        assert clock(client) == finished
+        paused = clock(client)
+        assert paused == {**finished, 'state': 'paused', 'restart_pending': True, 'version': finished['version'] + 1}
         assert client.get(path).json()['recovery'] == [record]
+        resumed = command(client, 'resume', paused).json()
+        assert resumed == {**finished, 'version': finished['version'] + 2}
         events = [event for event in replay(port) if event['kind'].startswith('case.verification_window_')]
         event, = events
         assert event['kind'] == 'case.verification_window_scenario_ended'

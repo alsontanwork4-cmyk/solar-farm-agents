@@ -56,11 +56,13 @@ function Workspace({ persona, asset, caseId, changePersona }: {
   const [bootstrap, setBootstrap] = useState<Bootstrap>();
   const [snapshot, setSnapshot] = useState<FarmSnapshot>();
   const [snapshotScope, setSnapshotScope] = useState<string>();
+  const [snapshotConnection, setSnapshotConnection] = useState(-1);
   const [confirmedClock, setConfirmedClock] = useState<ReplayClock>();
   const [bootstrapScope, setBootstrapScope] = useState(-1);
   const [bootstrapError, setBootstrapError] = useState<string>();
   const [snapshotError, setSnapshotError] = useState<string>();
   const [caseQueue, setCaseQueue] = useState<CaseQueueData>();
+  const [queueScope, setQueueScope] = useState(-1);
   const [caseError, setCaseError] = useState<string>();
   const [caseDetail, setCaseDetail] = useState<CaseDetail>();
   const [caseScope, setCaseScope] = useState(-1);
@@ -81,6 +83,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
   const replay = [snapshot?.replay, latestReplay, confirmedClock].reduce<ReplayClock | undefined>((current, candidate) =>
     candidate && (!current || candidate.version > current.version) ? candidate : current, undefined);
   const runId = replay?.run_id;
+  const epochConfirmed = snapshotConnection === reconnects && snapshot?.replay?.run_id === runId;
   const importScope = `${asset ?? ''}:${runId ?? ''}:${accessGeneration}:${request}`;
 
   useEffect(() => {
@@ -127,13 +130,14 @@ function Workspace({ persona, asset, caseId, changePersona }: {
         if (!controller.signal.aborted) {
           setSnapshot(data);
           setSnapshotScope(importScope);
+          setSnapshotConnection(reconnects);
         }
       })
       .catch((error: Error) => { if (!controller.signal.aborted) setSnapshotError(error.message); });
     return () => controller.abort();
-  }, [persona, asset, importScope, revision, recording]);
+  }, [persona, asset, importScope, revision, reconnects, recording]);
 
-  const queue = caseQueue?.run_id === runId ? caseQueue : undefined;
+  const queue = queueScope === accessGeneration && caseQueue?.run_id === runId ? caseQueue : undefined;
   const selectedCase = queue?.cases.find((item) => item.id === caseId);
   const selectedRevision = selectedCase?.revision;
   const caseActivity = stream.events.reduce((last, { id, kind, payload }) =>
@@ -170,6 +174,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
     loadCaseQueue(persona, controller.signal).then((data) => {
       if (controller.signal.aborted) return;
       setCaseQueue(data);
+      setQueueScope(accessGeneration);
       setCaseError(undefined);
     }).catch((reason: Error) => {
       if (!controller.signal.aborted) setCaseError(reason.message);
@@ -316,6 +321,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
                   <div key={item.id} hidden={item.id !== activeThread}>
                     <SolarOperations key={replay.context_epoch} group={item} persona={persona} epoch={replay.context_epoch}
                       roles={bootstrap?.roles} scopeChanges={scopeChanges} connected={connected}
+                      epochConfirmed={epochConfirmed}
                       portfolio={item.id === group.id ? <Portfolio key={persona} {...portfolio} mode="group"
                         persona={persona} clock={replay} connected={connected} /> : undefined}
                       farmTime={replay.farm_time} factRevision={stream.factRevision} caseProgressRevision={stream.caseProgressRevision}

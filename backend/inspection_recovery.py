@@ -4,7 +4,7 @@ from datetime import timedelta
 
 from pydantic import ValidationError
 
-from .case_contracts import CaseHold
+from .case_contracts import CaseHold, CaseTask
 from .inspection_job_lifecycle import (
     block_dependents, consume_terminal, step, task_outcome, update_job,
 )
@@ -12,6 +12,7 @@ from .inspection_jobs import load_case, publish_inspection
 from .inspection_jobs_catalog import INVERTER_UNITS, REPAIR_UNITS
 from .inspection_jobs_contracts import InspectionAssignment, InspectionJob, InspectionOrder
 from .platform_store import read_record, save_task
+from .recovery_contracts import RecoveryServiceReceipt
 from .seed import WORKSPACE_ID
 
 
@@ -53,6 +54,11 @@ def validate_commit(db, clock, row, job, order):
         UNION ALL SELECT run_id, effective_tick, 'electrical' FROM electrical_repair_effects WHERE job_id = ?
     ''', (job.id, job.id)).fetchall()
     service = db.execute('SELECT * FROM recovery_windows WHERE service_id = ?', (job.id,)).fetchone()
+    isolation = db.execute('SELECT * FROM inspection_isolation WHERE job_id = ?', (job.id,)).fetchone()
+    if (bool(isolation) != (job.quote.isolation and job.attended_at_farm is not None)
+            or isolation is not None and (isolation['run_id'], isolation['starts_tick'], isolation['due_tick'])
+            != (clock.run_id, row['starts_tick'], row['due_tick'])):
+        raise ValueError('The job and its committed isolation interval disagree.')
     if job.status in PENDING:
         if (reservation is None or tuple(reservation) != (WORKSPACE_ID, clock.run_id, job.quote.resource, job.id)
                 or job.reserved_usd != job.quote.cost_usd or job.charged_usd or job.evidence is not None
@@ -66,9 +72,10 @@ def validate_commit(db, clock, row, job, order):
     if reservation or job.reserved_usd:
         raise ValueError('A terminal job still has a resource or cost reservation.')
     if job.status == 'cancelled':
-        if effects or service or job.charged_usd:
+        if effects or service or job.charged_usd or order.state not in ('blocked', 'cancelled'):
             raise ValueError('The cancellation disagrees with the retained effect or charge.')
-        return None
+        transition = 'stopped' if job.problem == 'Stopped before attendance.' else 'cancelled'
+        return terminal_event(db, clock, job, order, transition)
     if (job.charged_usd != job.quote.cost_usd or not job.evidence or not job.completed_at_farm or not job.attended_at_farm
             or job.attended_at_farm != job.starts_at_farm
             or (job.completed_at_farm != job.due_at_farm) or row['due_tick'] > clock.tick
@@ -93,20 +100,31 @@ def validate_commit(db, clock, row, job, order):
                 or not service or service['contract_id'] != job.recovery_contract_id
                 or job.returned_at_farm != job.completed_at_farm):
             raise ValueError('The restorative job is missing its exact local effect or verification receipt.')
+        returned = RecoveryServiceReceipt.model_validate_json(service['service'])
+        if (returned.id, returned.asset_id, returned.attended_at, returned.work_completed_at, returned.returned_to_service_at) != (
+                job.id, job.target_id, job.attended_at_farm, job.completed_at_farm, job.returned_at_farm):
+            raise ValueError('The local effect and verification receipt disagree.')
     elif effects or service:
         raise ValueError('A diagnostic job has an unexpected restorative effect.')
 
-    transition = 'returned' if electrical else job.status
+    return terminal_event(db, clock, job, order, 'returned' if electrical else job.status)
+
+
+def terminal_event(db, clock, job, order, transition):
+    completed_at = job.completed_at_farm.isoformat() if job.completed_at_farm else None
     events = db.execute('''SELECT id FROM farm_events WHERE workspace_id = ? AND kind = 'case.inspection_changed'
         AND entity_id = ? AND json_extract(payload, '$.run_id') = ?
         AND json_extract(payload, '$.inspection_assignment_id') = ?
         AND json_extract(payload, '$.inspection_job_id') = ? AND json_extract(payload, '$.inspection_transition') = ?
-        AND farm_time = ? LIMIT 2
+        AND (? IS NULL OR farm_time = ?) LIMIT 2
     ''', (WORKSPACE_ID, job.case_id, clock.run_id, job.assignment_id, job.id, transition,
-          job.completed_at_farm.isoformat())).fetchall()
-    consumed = db.execute('SELECT * FROM inspection_terminal_consumptions WHERE job_id = ?', (job.id,)).fetchone()
-    if len(events) != 1 or (consumed and tuple(consumed) != (WORKSPACE_ID, clock.run_id, job.id, events[0]['id'])):
+          completed_at, completed_at)).fetchall()
+    if len(events) != 1:
         raise ValueError('The terminal event or its consumption could not be established.')
+    consumed = db.execute('SELECT * FROM inspection_terminal_consumptions WHERE job_id = ? OR event_id = ?',
+                          (job.id, events[0]['id'])).fetchall()
+    if consumed and [tuple(item) for item in consumed] != [(WORKSPACE_ID, clock.run_id, job.id, events[0]['id'])]:
+        raise ValueError('The terminal event was consumed under a different action.')
     if consumed and order.state in ('waiting', 'ready', 'running'):
         raise ValueError('The terminal event is already consumed but its dependent transition is missing.')
     if order.state == 'done' and (job.status != 'completed' or not order.last_outcome
@@ -121,10 +139,7 @@ def quarantine(db, clock, case, job, order, detail):
     if job.recovery_problem:
         return
     update_job(db, job.model_copy(update={'recovery_problem': detail}))
-    hold = CaseHold(id=f'{case.id}:unresolved-job:{job.id}', reason=detail, actor_id='runtime',
-                    causation_id=job.id, applied_at=clock.farm_time,
-                    clearing_condition='Review the retained action and records before authorizing more work.')
-    db.execute('INSERT OR IGNORE INTO case_holds VALUES (?, ?, ?)', (hold.id, case.id, hold.model_dump_json()))
+    hold_unresolved_action(db, clock, case, job.id, detail)
     if order and order.state in ('running', 'ready', 'waiting', 'blocked') and (
         order.state != 'blocked' or order.inspection_resume_pending
     ):
@@ -138,6 +153,13 @@ def quarantine(db, clock, case, job, order, detail):
             if task and task.state in ('ready', 'waiting', 'blocked'):
                 task_outcome(db, task, 'blocked', 'unresolved_job', detail)
     publish_inspection(db, clock, case, job.assignment_id, 'reasoning', job_id=job.id)
+
+
+def hold_unresolved_action(db, clock, case, action, detail):
+    hold = CaseHold(id=f'{case.id}:unresolved-job:{action}', reason=detail, actor_id='runtime',
+                    causation_id=action, applied_at=clock.farm_time,
+                    clearing_condition='Review the retained action and records before authorizing more work.')
+    db.execute('INSERT OR IGNORE INTO case_holds VALUES (?, ?, ?)', (hold.id, case.id, hold.model_dump_json()))
 
 
 def review_jobs(db, clock, *, resume=False):
@@ -177,10 +199,10 @@ def review_jobs(db, clock, *, resume=False):
           AND json_extract(t.record, '$.inspection_resume_pending') IS NOT 1
           AND NOT EXISTS (SELECT 1 FROM inspection_jobs j WHERE j.assignment_id = s.assignment_id)
     ''', (WORKSPACE_ID, clock.run_id)).fetchall():
-        from .case_contracts import CaseTask
-
         order = read_record(CaseTask, row)
+        case = load_case(db, clock, order.case_id)
         detail = 'Unresolved local action. The waiting inspection order has no retained job record.'
+        hold_unresolved_action(db, clock, case, row['assignment_id'], detail)
         task_outcome(db, order, 'blocked', 'unresolved_job', detail)
         block_dependents(db, row['assignment_id'], order.kind, detail)
-        publish_inspection(db, clock, load_case(db, clock, order.case_id), row['assignment_id'], 'reasoning')
+        publish_inspection(db, clock, case, row['assignment_id'], 'reasoning')

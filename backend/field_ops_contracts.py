@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .field_ops_media import FixtureID
 from .inspection_contracts import CaptureID
 
-RunStatus = Literal["running", "stopping", "completed", "failed", "stopped", "timed_out"]
+RunStatus = Literal["running", "stopping", "completed", "failed", "blocked", "stopped", "timed_out"]
 
 
 class StartFieldOpsRun(BaseModel):
