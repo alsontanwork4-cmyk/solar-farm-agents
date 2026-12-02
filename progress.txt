@@ -473,3 +473,40 @@ The detector records `proposed-demo-d3-v2` and `bounded-nameplate-v2`. Capped AC
 - The public process red returned a cancelled diagnostic and then exposed a stale runtime ready predicate. Recovery now pauses at the committed farm tick, releases stale inference barriers, retains blocked steps with their original deadlines and counters, and uses explicit Resume to consume committed terminal events. Reset creates a new run and context epoch. The local simulated work ledger couples quote, reservation, result, charge, effect and dependent event in SQLite. Unresolved records keep an active hold and conservative accounting.
 - The disposable backend proof sends SIGKILL on both sides of booking, terminal consumption and cleaning commits. It observes the saved farm tick, frozen capture bytes, exact retained action result, one effect/charge/wake and no unsolicited model calls. Controlled Responses exercise the actual SDK and Solar MCP paths, including conflicting duplicates, old child responses, same-day unknown reservation and explicit UTC rollover. Chromium verifies reconnect, Alice/Bob scope, source revocation, retained jobs/results/holds and the Reset-ready state. No new paid calls.
 - Combined runtime and final test assertions are at `0f4be5a6bde07db62d071f8f3fabe08f813959c1`. The final backend gate passed 49 checks and six focused compatibility regressions passed. Chromium passed 26 distinct controlled checks across clean runs and skipped four paid opt-ins. The final-revision restart browser rerun, OpenAPI, TypeScript, Vite, lock, diff and protected-byte checks passed. Moved only SOL-25 to done locally. The coordinator owns main integration and GitHub closure. [Acceptance evidence, commands and limitations](docs/evidence/sol25/README.md)
+
+2026-12-02 — SOL-20 consolidated fixes after its single acceptance review
+
+- The held-root regressions returned stale chat text and a cancelled Platform diagnostic, and an obsolete child continuation reached the root. The committed decision now fences linked roots and descendants. The bounded Platform continuation reads the new assignment with its original task, deadline and cumulative usage.
+- The Pause red left an inspection outside shared Stop suspension. Both Resume orderings now book the authorized clamp once. The separate committed-result red returned `case_hold` during read-only interpretation. After removing the duplicate field gate, the interpretation completed within the original allowance and a fresh order still returned 409 while Alice's wait applied.
+- The non-inverter Reset red had no holds or requests. The non-inverter and inverter greens keep the exact pending request, both attributed directions, the originating DM privacy and the original budget. The conflict choice and case Resume stay independent. An AI ceiling increase from 1 to 2 microUSD formerly released an unfunded hold. The green preserves the concrete reservation threshold and original receipts and releases only the funded hold.
+- Bob's sole proposal interrupted a valid clamp order. The green records the proposal without applying a new assignment and books the valid order once. Two identities still see one pending conflict. The Manager correction red left USD 1,000 reserved for scheduled cleaning. With accepted SOL-25, invalidated scheduled work releases its slot without attendance or charge. Already-attending work settles its physical effect and charge once. Valid booked work retains its repeated-failure exception.
+- Tested application and final test source `df23ca2c723087356377769279ff51a9535cf97b` preserve accepted SOL-25 and the user's lint workflow from `d4c9a63c4e9c39bbdb1d78b9947143074609a838`. The initial combined steering retry passed 21 and the selected compatibility gate passed 45. The final affected backend run passed 30 and the one field-gate assertion passed on the scoped test-ID retry. Chromium passed four controlled checks with two opt-in skips, followed by three checks on the final application. OpenAPI, TypeScript, Vite, locks, lint and diff checks passed. Earlier receipts and protected files stayed byte-identical.
+- GPT-6.2 Sol, high and fast were requested. Orca reported GPT-6.2 Sol. Applied effort and effective tier were unavailable. The new proof used controlled Responses, actual SDK and MCP, HTTP, SSE and Chromium, with zero paid calls. Restored only SOL-20 to done locally. The coordinator owns integration and GitHub closure. [Acceptance results, exact commands and limits](docs/evidence/sol20/README.md#consolidated-fixes-from-the-single-acceptance-review)
+
+```sh
+uv run --locked pytest -q tests/test_case_steering.py -k inherited_stop --tb=short
+uv run --locked pytest -q tests/test_case_steering.py -k 'crew_correction_fences or inherited_stop' --tb=short
+uv run --locked pytest -q tests/test_case_steering.py -k 'after_conflicting or paused_or_proposed or ai_cap_must' --tb=short
+uv run --locked pytest -q tests/test_case_steering.py -k 'after_conflicting or paused_or_proposed' --tb=short
+uv run --locked pytest -q tests/test_case_steering.py -k 'ai_cap_must or stop_and_resolution' --tb=short
+uv run --locked pytest -q tests/test_case_steering.py --tb=short
+uv run --locked pytest -q tests/test_restart_recovery.py tests/test_inspection_review.py \
+  tests/test_soiling_controls.py tests/test_persona_dms.py tests/test_peer_consultation.py \
+  tests/test_custom_mcp_review.py tests/test_platform_review.py \
+  -k 'restart_recovery or soiling_controls or pending_order_is_neutral or two_failed_jobs or failed_inspection_steps_share or corrected_manager_objective or typed_crew_report or dm_stop or private_case_artifact or pending_reference or leaf_capacity or shared_tool_budget or operations_keeps_diagnostic_episode_budget or same_tick_crew_correction or revocation_cancels_first or late_terminal or reservation_refuses or repeated_resets or failure_breaker_survives' --tb=short
+uv run --locked pytest -q tests/test_case_steering.py tests/test_restart_recovery.py \
+  tests/test_inspection_review.py tests/test_soiling_controls.py \
+  -k 'case_steering or inspection_steps_share or pending_order_is_neutral or two_failed_jobs or replay_resume_keeps_stop or unconsumed_legacy_terminal or retains_original_task or resumes_original_task or interrupted_chat_uses_new_execution' --tb=short
+uv run --locked pytest -q tests/test_case_steering.py::test_paused_result_can_be_interpreted_while_new_field_work_is_held --tb=short
+SOLAR_TEST_INVERTER=1 SOLAR_E2E_PORT=9210 SOLAR_LIVE_OPERATIONS=0 SOLAR_LIVE_VISION=0 \
+  SOLAR_LIVE_PLATFORM=0 SOLAR_LIVE_MANAGER=0 SOLAR_LIVE_SOILING=0 npx playwright test \
+  tests/browser/{case-steering,restart,inverter-stop,peer-consultation}.spec.ts \
+  --workers=1 --output=.scratch/sol20/review-browser
+SOLAR_TEST_INVERTER=1 SOLAR_E2E_PORT=9210 SOLAR_LIVE_OPERATIONS=0 SOLAR_LIVE_VISION=0 \
+  SOLAR_LIVE_PLATFORM=0 SOLAR_LIVE_MANAGER=0 SOLAR_LIVE_SOILING=0 npx playwright test \
+  tests/browser/{case-steering,restart,inverter-stop}.spec.ts \
+  --workers=1 --output=.scratch/sol20/review-field-browser
+npm ci && npm run api:generate && npm run typecheck && npm run build && uv lock --check
+npm run lint
+git diff --check d4c9a63
+```
