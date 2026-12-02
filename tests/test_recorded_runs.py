@@ -4,6 +4,7 @@ from hashlib import sha256
 from pathlib import Path
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 from backend.api import create_app
@@ -114,3 +115,43 @@ def test_corrupt_recording_fails_before_starting_a_stream(tmp_path, monkeypatch)
         response = client.get(f"/api/recorded-runs/{ID}/events")
         assert response.status_code == 503
         assert response.json() == {"detail": "Recording artifact failed its integrity check."}
+
+
+@pytest.mark.parametrize("kind", ["events", "case_ledger", "topology", "sdk_spans", "capture_metadata", "public_history"])
+@pytest.mark.parametrize("broken", [b'{"private-marker":', b"[{}]"], ids=["malformed-json", "wrong-shape"])
+def test_hash_matching_but_invalid_archive_returns_only_typed_503(tmp_path, monkeypatch, kind, broken):
+    evidence = tmp_path / "evidence"
+    evidence.mkdir()
+    index = json.loads(recorded_runs.INDEX.read_bytes())
+    run_id = "sol12-live-diagnosis" if kind in ("sdk_spans", "capture_metadata") else ID
+    run = next(row for row in index["runs"] if row["id"] == run_id)
+    index["runs"] = [run]
+    topology = {"kind": "topology", "path": index["topology_path"], "sha256": index["topology_sha256"]}
+    for ref in [topology, *run["artifacts"]]:
+        source = recorded_runs.EVIDENCE / ref["path"]
+        data = source.read_bytes()
+        if ref["kind"] == kind:
+            data = gzip.compress(broken) if source.suffix == ".gz" else broken
+            ref["sha256"] = sha256(data).hexdigest()
+        ref["path"] = source.name
+        (evidence / source.name).write_bytes(data)
+    index.update(topology_path=topology["path"], topology_sha256=topology["sha256"])
+    inventory = evidence / "index.json"
+    inventory.write_text(json.dumps(index))
+    monkeypatch.setattr(recorded_runs, "EVIDENCE", evidence)
+    monkeypatch.setattr(recorded_runs, "INDEX", inventory)
+    prefix = f"/api/recorded-runs/{run_id}"
+    paths = []
+    if kind != "topology":
+        artifact = next(row for row in run["artifacts"] if row["kind"] == kind)
+        paths.append(f"{prefix}/artifacts/{artifact['id']}")
+    if kind in ("events", "case_ledger", "topology"):
+        paths.append(prefix)
+    if kind == "events":
+        paths.insert(0, f"{prefix}/events")
+    with TestClient(create_app(tmp_path / "solar.sqlite3"), raise_server_exceptions=False) as client:
+        for path in paths:
+            response = client.get(path)
+            assert response.status_code == 503, path
+            assert response.headers["content-type"] == "application/json"
+            assert response.json() == {"detail": "Recording artifact is unavailable."}

@@ -12,6 +12,16 @@ const roles: Record<string, string> = {
   farm_manager: 'Farm Manager', platform_engineer: 'Platform Engineer', field_ops_manager: 'Field Ops Manager',
 };
 
+export function recordingLabel(title: string) {
+  return title.split(' · ', 1)[0];
+}
+
+function recordedWallTime(timestamp: string) {
+  // Date.parse alone drops the microseconds used by the archived ledger.
+  const fractional = timestamp.match(/\.(\d+)/)?.[1]?.slice(3) ?? '';
+  return Date.parse(timestamp) + Number(`0.${fractional}`);
+}
+
 export function RecordedPlayback({ id, persona }: { id: string; persona: string }) {
   const [record, setRecord] = useState<RecordedRun>();
   const [error, setError] = useState<string>();
@@ -48,22 +58,53 @@ export function RecordedPlayback({ id, persona }: { id: string; persona: string 
   const event = events.at(-1);
   const snapshot = record.map.find((map) => map.asset.id === asset) ?? record.map[0];
   const final = position === last;
-  const wall = Math.max(...events.map(({ wall_time }) => Date.parse(wall_time)));
-  const beforeCursor = (timestamp: string | null | undefined) => !!timestamp && Date.parse(timestamp) <= wall;
-  const tasks = detail.tasks.filter((task) => final || beforeCursor(task.last_outcome?.recorded_at));
+  const wall = Math.max(...events.map(({ wall_time }) => recordedWallTime(wall_time)));
+  const tasks = detail.tasks.filter((task) => final || (
+    ['done', 'blocked', 'cancelled'].includes(task.state) && task.last_outcome &&
+    recordedWallTime(task.last_outcome.recorded_at) <= wall
+  ));
   const jobs = record.ledger.work.jobs.filter((job) => final || events.some(({ payload }) =>
     'inspection_job_id' in payload && payload.inspection_job_id === job.id &&
-    ['completed', 'failed', 'cancelled'].includes(payload.inspection_transition ?? ''),
+    ['completed', 'failed', 'cancelled'].includes(job.status) && payload.inspection_transition === job.status,
   ));
-  const recovery = (detail.recovery ?? []).filter((item) => final ||
-    events.some(({ payload }) => 'recovery_verdict_id' in payload && payload.recovery_verdict_id === item.verdict?.id));
+  const captures = new Map(jobs.map((job) => {
+    const capture = job.evidence?.capture;
+    const available = capture && (final || events.some(({ farm_time, payload }) =>
+      'inspection_job_id' in payload && payload.inspection_job_id === job.id &&
+      payload.inspection_transition === 'completed' && Date.parse(capture.captured_at_farm) <= Date.parse(farm_time),
+    ));
+    return [job.id, available ? capture : undefined];
+  }));
+  const visibleImages = new Set(Array.from(captures.values(), (capture) => capture?.views.rgb_wide));
+  const artifacts = record.artifacts.filter((artifact) => final ||
+    (artifact.kind === 'image' && visibleImages.has(artifact.id)));
+  const recovery = (detail.recovery ?? []).flatMap((item) => {
+    if (final) return [item];
+    const { contract, verdict, interpretation } = item;
+    if (!verdict || !events.some(({ payload }) =>
+      'recovery_verdict_id' in payload && payload.recovery_verdict_id === verdict.id)) return [];
+    const wait = tasks.find((task) => task.kind === 'verification_wait' && task.causation_id === contract.id);
+    const interpreted = wait && interpretation?.verdict_id === verdict.id && tasks.some((task) =>
+      task.kind === 'recovery_interpretation' && task.parent_id === wait.id &&
+      task.last_outcome?.status === 'validated_success',
+    );
+    const started = events.some(({ kind, payload }) => kind === 'case.verification_started' &&
+      'recovery_contract_id' in payload && payload.recovery_contract_id === contract.id);
+    return [{
+      ...item, state: verdict.trigger, interpretation: interpreted ? interpretation : undefined,
+      service: jobs.some((job) => job.status === 'completed' && job.id === item.service?.id) ? item.service : undefined,
+      expires_at: started ? item.expires_at : undefined,
+      pre_effect: item.pre_effect?.id === verdict.pre_effect_id ? item.pre_effect : undefined,
+    }];
+  });
   const decisions = (detail.decisions ?? []).filter((decision) => final || events.some(({ payload }) =>
     'manager_decision_id' in payload && payload.manager_decision_id === decision.id,
   ));
 
   return <>
     <section className="card recorded-controls" aria-label="Playback controls">
-      <div className="section-top"><h2>{record.title}</h2><span className="case-stage">{record.outcome}</span></div>
+      <div className="section-top"><h2>{final ? record.title : recordingLabel(record.title)}</h2>
+        {final && <span className="case-stage">{record.outcome}</span>}</div>
       <p>CLI Proxy · {record.source_revision ? <code>{record.source_revision}</code> : 'Source revision unavailable'}</p>
       <div className="recorded-scrubber">
         <button type="button" disabled={last === 0} onClick={() => {
@@ -90,7 +131,7 @@ export function RecordedPlayback({ id, persona }: { id: string; persona: string 
         <dl className="recorded-provenance">
           {Object.entries(record.source_versions).map(([name, version]) =>
             <div key={name}><dt>{name}</dt><dd><code>{version}</code></dd></div>)}
-          {record.artifacts.map((artifact) => <div key={artifact.id}><dt>
+          {artifacts.map((artifact) => <div key={artifact.id}><dt>
             <a href={recordedArtifactUrl(persona, id, artifact.id)} target="_blank" rel="noreferrer">
               {artifact.kind === 'sdk_spans' ? 'Sanitized SDK trace' : artifact.provenance}
             </a>
@@ -111,8 +152,8 @@ export function RecordedPlayback({ id, persona }: { id: string; persona: string 
         {!!decisions.length && <ManagerDecisions detail={{ ...detail, decisions, tasks, manager_available: false }}
           persona={persona} refresh={noop} />}
         {jobs.map((job) => {
-          const capture = job.evidence?.capture;
-          const frame = capture && record.artifacts.find((item) => item.kind === 'image' && item.id === capture.views.rgb_wide);
+          const capture = captures.get(job.id);
+          const frame = capture && artifacts.find((item) => item.kind === 'image' && item.id === capture.views.rgb_wide);
           const image = frame ? recordedArtifactUrl(persona, id, frame.id) : undefined;
           return <article className="inspection-job" key={job.id}>
             <header><strong>{job.quote.label} · {job.target_id}</strong><span>{job.status}</span></header>

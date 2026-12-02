@@ -6,7 +6,7 @@ import { CaseTimeline } from './CaseTimeline';
 import { FarmMap, assetHref } from './FarmMap';
 import { FieldOps } from './FieldOps';
 import { ReplayPanel } from './ReplayPanel';
-import { RecordedPlayback } from './RecordedPlayback';
+import { RecordedPlayback, recordingLabel } from './RecordedPlayback';
 import { SolarOperations } from './SolarOperations';
 import { loadBootstrap, loadCase, loadCaseQueue, loadRecordings, loadSnapshot } from './api';
 import type { Bootstrap, CaseDetail, CaseQueueData, FarmSnapshot, RecordingSummary } from './api';
@@ -192,7 +192,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
                 <option value="">Live workspace</option>
                 {recording && !recordings.some((item) => item.id === recording) &&
                   <option value={recording}>Selected recording</option>}
-                {recordings.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+                {recordings.map((item) => <option key={item.id} value={item.id}>{recordingLabel(item.title)}</option>)}
               </select>
             </label>}
             {bootstrap && (

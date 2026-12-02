@@ -29,13 +29,36 @@ test('recorded selection, scrub, failures and reconnect leave live execution unt
   await expect(page.getByRole('button', { name: /^(Start|Resume|Reset|Authorize|Send)\b/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Recorded actions unavailable' })).toBeDisabled();
   const cursor = page.getByLabel('Recorded event position');
+  const controls = page.getByRole('region', { name: 'Playback controls' });
   await expect(cursor).toHaveValue('0');
   await expect(page.getByRole('img', { name: /Sampled RGB/ })).toHaveCount(0);
+  await controls.getByText('Sources and capture limits').click();
+  await expect.soft(controls.getByText('Resolved', { exact: true })).toHaveCount(0);
+  await expect.soft(controls.getByRole('link')).toHaveCount(0);
   await cursor.focus();
   await cursor.press('End');
   const settled = page.getByLabel('Recorded position');
+  await cursor.press('ArrowLeft');
+  await expect(settled).toContainText('Event 925');
+  const verification = page.getByRole('region', { name: 'Recovery verification' });
+  await expect(verification).toContainText('Recovered');
+  await expect.soft(verification.getByText('Platform interpretation', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('article', { name: 'Platform Engineer recorded task' })
+    .filter({ hasText: 'recovery interpretation' })).toHaveCount(0);
+  await expect.soft(controls.getByText('Resolved', { exact: true })).toHaveCount(0);
+  await expect.soft(controls.getByRole('link', { name: /trace\.json|sse-events|pre-effect-public-history/ })).toHaveCount(0);
+  await expect(page.getByRole('img', { name: /Sampled RGB/ })).toHaveCount(2);
+  await cursor.press('ArrowLeft');
+  await cursor.press('ArrowLeft');
+  await expect(settled).toContainText('Event 676');
+  await expect(page.getByRole('img', { name: /Sampled RGB/ })).toHaveCount(1);
+  await expect.soft(controls.getByRole('link', { name: /img_42384d0b0b734d44a805b07ebf808aab/ })).toHaveCount(0);
+  await cursor.press('End');
   await expect(settled).toContainText('2026-12-02T16:38:00+08:00');
-  await expect(page.getByRole('region', { name: 'Recovery verification' })).toContainText('Recovered');
+  await expect(verification).toContainText('Recovered');
+  await expect(verification.getByText('Platform interpretation', { exact: true })).toBeVisible();
+  await expect(controls.getByText('Resolved', { exact: true })).toBeVisible();
+  await expect(controls.getByRole('link', { name: /trace\.json/ })).toBeVisible();
   await expect(page.getByRole('img', { name: /Sampled RGB/ }).first()).toBeVisible();
   await expect.poll(() => page.getByRole('img', { name: /Sampled RGB/ }).first().evaluate(
     (image: HTMLImageElement) => image.complete && image.naturalWidth > 0,
@@ -53,8 +76,10 @@ test('recorded selection, scrub, failures and reconnect leave live execution unt
   await expect(cursor).not.toHaveValue('0');
   await page.getByRole('button', { name: 'Pause playback' }).click();
   await picker.selectOption('sol10-attempt-1');
-  await expect(page.getByText('Closure refused', { exact: true })).toBeVisible();
-  await page.getByLabel('Recorded event position').press('End');
+  await expect(controls.getByRole('heading', { name: /attempt 1/i })).toBeVisible();
+  await expect(controls.getByText('Closure refused', { exact: true })).toHaveCount(0);
+  await cursor.press('End');
+  await expect(controls.getByText('Closure refused', { exact: true })).toBeVisible();
   await expect(page.getByText('A Manager closure decision must cite the current validated interpretation and verdict.',
     { exact: true })).toBeVisible();
   const partial = page.getByText('Partial or unvalidated model output', { exact: true }).first();

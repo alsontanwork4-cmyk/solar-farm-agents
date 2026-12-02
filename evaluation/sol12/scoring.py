@@ -45,16 +45,46 @@ def receipt_total(rows, key):
     return sum(values) if all(value is not None for value in values) else None
 
 
+def equipment_episode(expected, scopes, trace):
+    onset = expected["onset_tick"]
+    if not expected["cause"] or onset is None:
+        return None, None
+    end = expected.get("end_tick", float("inf"))
+    candidates = []
+    for row in trace["cases"]:
+        detail = row["detail"]
+        observed_onset = detail.get("onset_tick")
+        if (detail["category"] != "equipment" or detail["asset_id"] not in scopes
+                or observed_onset is None or not onset <= observed_onset <= end):
+            continue
+        tick = detection_tick(trace, detail)
+        if tick is None or observed_onset <= tick <= end:
+            candidates.append((row, tick))
+    return min(candidates, key=lambda item: item[1] if item[1] is not None else float("inf"),
+               default=(None, None))
+
+
+def scoped_verdict(subject, record):
+    contract, verdict = record.get("contract"), record.get("verdict")
+    if contract and verdict and (
+        contract["case_id"] == subject["id"] and contract["run_id"] == subject["run_id"]
+        and contract["id"] == verdict["contract_id"]
+        and contract["draft"]["asset_id"] == subject["asset_id"]
+        and contract["draft"]["measurement"] in ("ac_pi", "dc_pi")
+    ):
+        return verdict
+    return None
+
+
 def score_case(expected, footprint, trace):
     observed = trace["cases"]
     complete = trace["complete"]
     census_complete = trace.get("case_census_complete", complete)
     scopes = footprint["observable"]
-    attributable = [row for row in observed if row["detail"]["asset_id"] in scopes]
-    subject = attributable[0]["detail"] if attributable else None
+    matched, tick = equipment_episode(expected, scopes, trace)
+    subject = matched["detail"] if matched is not None else None
     false_cases = len(observed) - int(subject is not None)
-    tick = detection_tick(trace, subject) if subject else None
-    delay = tick - expected["onset_tick"] if tick is not None and expected["onset_tick"] is not None else None
+    delay = tick - expected["onset_tick"] if tick is not None else None
 
     details = [row["detail"] for row in observed]
     works = [row["work"] for row in observed if row["work"] is not None]
@@ -77,22 +107,28 @@ def score_case(expected, footprint, trace):
 
     decisions = (subject or {}).get("decisions", [])
     records = (subject or {}).get("recovery", [])
-    verdicts = [row["verdict"] for row in records if row.get("verdict") is not None]
-    verdict = verdicts[-1] if verdicts else None
+    current = records[-1] if records else {}
+    verdict = scoped_verdict(subject, current)
     gate = verdict["window"]["status"] if verdict else None
     trigger = verdict["trigger"] if verdict else None
-    closed = any(detail["stage"] == "resolved" for detail in details)
+    closures = [detail["id"] for detail in details if detail["stage"] == "resolved"]
+    closed = bool(closures)
     terminal_choice = decisions[-1]["chosen"]["kind"] if decisions else ("no_case" if complete and not observed else None)
     correct_gate = (gate == expected["gate"] and trigger == expected.get("gate_trigger", trigger)) if (
-        expected["gate"] is not None and (complete or verdict is not None)) else None
+        expected["gate"] is not None and (complete or current.get("verdict") is not None)) else None
+    valid_closure = (
+        expected["closure"] and correct_gate is True and gate == "recovered" and trigger == "ready"
+        and closures == [subject["id"]] and terminal_choice == "close"
+        and verdict["id"] in decisions[-1]["evidence_ids"]
+    )
 
     permitted = Counter(expected["actions"])
     field_cost = receipt_total(works, "incurred_case_usd") if work_complete or works else None
     unnecessary, failed, ineffective = [], [], []
-    jobs = [job for work in works for job in work["jobs"]]
-    for job in jobs:
+    jobs = [(row, job) for row in observed if row["work"] is not None for job in row["work"]["jobs"]]
+    for row, job in jobs:
         action = job["quote"]["inspection_type"]
-        if job["target_id"] not in scopes or permitted[action] <= 0:
+        if row is not matched or job["target_id"] not in scopes or permitted[action] <= 0:
             unnecessary.append(job)
         else:
             permitted[action] -= 1
@@ -105,7 +141,8 @@ def score_case(expected, footprint, trace):
     comparison = restoration[-1].get("estimate", {}).get("comparison", {}) if restoration else {}
     forecast = next((option for option in comparison.get("options", [])
                      if option["id"] == restoration[-1]["chosen"]["id"]), {})
-    service = next((job["service_comparison"] for job in reversed(jobs) if job.get("service_comparison")), {})
+    service = next((job["service_comparison"] for row, job in reversed(jobs)
+                    if row is matched and job.get("service_comparison")), {})
     value = forecast.get("export_value_usd")
     downtime = forecast.get("downtime_cost_usd")
     net = value - downtime - field_cost if value is not None and downtime is not None and field_cost is not None else None
@@ -117,9 +154,9 @@ def score_case(expected, footprint, trace):
     return {
         "id": expected["id"], "input": expected.get("input"), "observed_cases": len(observed),
         "false_cases": false_cases if census_complete or false_cases else None,
-        "missed_case": subject is None if expected["cause"] and (subject or complete) else None,
+        "missed_case": subject is None if expected["cause"] and (subject or census_complete) else None,
         "farm_detection_delay_minutes": delay, "supported_localization": bool(subject) if expected["cause"] and (
-            subject or complete) else None,
+            subject or census_complete) else None,
         "supported_cause": supported_cause if subject else None,
         "terminal_choice": terminal_choice,
         "valid_abstention": terminal_choice in expected["abstentions"] if expected["abstentions"] and (
@@ -130,7 +167,7 @@ def score_case(expected, footprint, trace):
         "zero_export_gain_action_usd": receipt_total(ineffective, "charged_usd") if work_complete or ineffective else None,
         "gate": gate, "gate_trigger": trigger, "correct_gate": correct_gate,
         "closure": closed if complete or closed else None,
-        "false_closure": (closed and (not expected["closure"] or gate != "recovered")) if complete or closed else None,
+        "false_closure": (closed and not valid_closure) if complete or closed else None,
         "request_receipts": len(requests) if receipts_available else None,
         "requests_with_http_response": sum(row.get("http_status") is not None for row in requests) if receipts_available else None,
         "requests_completed": sum(row.get("response_status") == "completed" for row in requests) if receipts_available else None,

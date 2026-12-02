@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 
@@ -15,7 +16,8 @@ def test_score_uses_public_commit_times_scope_and_independent_costs():
     result = score_case(expectation, {"observable": ["B02"]}, {
         "cases": [{
             "detail": {
-                "id": "case-original", "asset_id": "B02", "category": "production", "stage": "resolved",
+                "id": "case-original", "run_id": "run", "asset_id": "B02", "category": "equipment",
+                "onset_tick": 512, "stage": "resolved",
                 "hypotheses": [{"asset_id": "B02-I01-M04-S01", "cause": "Soiling", "evidence_for": ["sample"]}],
                 "evidence": [{"id": "sample"}],
                 "decisions": [{"chosen": {"id": "B02:clean", "kind": "restoration"}, "estimate": {"comparison": {
@@ -27,7 +29,12 @@ def test_score_uses_public_commit_times_scope_and_independent_costs():
                     "requests": [{"usage": {"total_tokens": 150}}, {"usage": None}], "tools": [{"status": "failed"}],
                     "accounted_microusd": 173, "unconfirmed_microusd": 130,
                 }}],
-                "recovery": [{"verdict": {"trigger": "ready", "window": {"status": "not_recovered"}}}],
+                "recovery": [{
+                    "contract": {"id": "contract", "case_id": "case-original", "run_id": "run",
+                                 "draft": {"asset_id": "B02", "measurement": "ac_pi"}},
+                    "verdict": {"id": "verdict", "contract_id": "contract", "trigger": "ready",
+                                "window": {"status": "not_recovered"}},
+                }],
             },
             "work": {"incurred_case_usd": 200, "jobs": [
                 {"target_id": "B02", "quote": {"inspection_type": "cleaning_block"}, "charged_usd": 120},
@@ -79,6 +86,63 @@ def test_archived_case_is_not_a_farm_wide_case_census():
     assert row["request_receipts"] == 22
     assert row["requests_with_usage"] == 22
     assert row["forecast_net_after_incurred_usd"] == 5110.399022573437
+    assert row["correct_gate"] is True
+    assert row["false_closure"] is False
+
+
+@pytest.mark.parametrize(("category", "asset", "onset", "commit"), [
+    ("reference", "B02", 512, 517),
+    ("equipment", "B02-I01", 512, 517),
+    ("equipment", "B02", 507, 517),
+    ("equipment", "B02", 1101, 1103),
+])
+def test_score_does_not_match_unrelated_equipment_episode(category, asset, onset, commit):
+    from evaluation.sol12.scoring import read_expectations, score_case
+
+    expected, footprints, _ = read_expectations()
+    expectation = expected[0]
+    detail = {"id": "unrelated", "category": category, "asset_id": asset, "onset_tick": onset,
+              "stage": "triage", "evidence": []}
+    trace = {
+        "complete": True, "cases": [{"detail": detail, "work": None}],
+        "events": [{"kind": "case.opened", "payload": {"case_id": detail["id"], "causation_id": f"run:minute:{commit}"}}],
+    }
+    result = score_case(expectation, footprints[expectation["footprint"]], trace)
+    assert result["false_cases"] == 1
+    assert result["missed_case"] is True
+    assert result["supported_localization"] is False
+    assert result["farm_detection_delay_minutes"] is None
+    excerpt = score_case(expectation, footprints[expectation["footprint"]], {**trace, "case_census_complete": False})
+    assert excerpt["missed_case"] is None
+    assert excerpt["supported_localization"] is None
+
+
+@pytest.mark.parametrize("mismatch", ["narrower-footprint", "reference-gate", "different-contract", "different-citation"])
+def test_score_closure_requires_full_footprint_and_cites_its_verdict(mismatch):
+    from evaluation.sol12.scoring import archived_trace, read_expectations, score_case
+
+    expected, footprints, _ = read_expectations()
+    run = json.loads(Path("docs/evidence/sol12/recordings.v1.json").read_bytes())["runs"][0]
+    trace = archived_trace(run)
+    detail = trace["cases"][0]["detail"]
+    record, = detail["recovery"]
+    if mismatch == "narrower-footprint":
+        record["contract"]["draft"]["asset_id"] = "B02-I01"
+    elif mismatch == "reference-gate":
+        record["contract"]["draft"]["measurement"] = "reference_consistency"
+    elif mismatch == "different-contract":
+        record["verdict"]["contract_id"] = "another-contract"
+    else:
+        detail["decisions"][-1]["evidence_ids"] = ["another-verdict", "another-calculation"]
+    result = score_case(expected[0], footprints[expected[0]["footprint"]], trace)
+    assert result["closure"] is True
+    assert result["false_closure"] is True
+    if mismatch != "different-citation":
+        assert result["gate"] is None
+        assert result["correct_gate"] is False
+    else:
+        assert result["gate"] == "recovered"
+        assert result["correct_gate"] is True
 
 
 def test_evaluation_truth_is_outside_sdk_prompt_and_solar_mcp_scope(tmp_path, monkeypatch):

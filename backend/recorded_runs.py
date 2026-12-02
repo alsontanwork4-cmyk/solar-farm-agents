@@ -1,18 +1,20 @@
 import gzip
 import json
+import zlib
 from collections.abc import Callable
 from hashlib import sha256
+from math import isfinite
 from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import JSONResponse, Response
 from fastapi.sse import EventSourceResponse, ServerSentEvent
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 from starlette.datastructures import Headers, QueryParams
 
 from .case_contracts import CaseDetail
-from .contracts import FarmEvent, FarmSnapshot
+from .contracts import ApiError, FarmEvent, FarmSnapshot
 from .demo import FarmReadScope
 from .inspection_jobs_contracts import InspectionCaseView, InspectionOption
 from .seed import WORKSPACE_ID
@@ -76,6 +78,37 @@ class RecordingIndex(BaseModel):
     runs: list[StoredRecording]
 
 
+class PublicHistory(BaseModel):
+    run_id: str
+    pre_effect_id: str
+    frames: list[dict]
+
+
+class SdkSpans(BaseModel):
+    sdk: Literal["openai-agents"]
+    traces: dict[str, dict]
+    spans: dict[str, dict]
+
+
+class CaptureMetadata(BaseModel):
+    source_revision: str
+    outcome: str
+    clock: str
+    clock_start_tick: int
+    clock_last_observed_tick: int
+    wait_wall_seconds: float
+
+
+TOPOLOGY = TypeAdapter(Annotated[list[FarmSnapshot], Field(min_length=1)])
+JSON_ARTIFACTS = {
+    "case_ledger": TypeAdapter(RecordedLedger),
+    "events": TypeAdapter(list[FarmEvent]),
+    "public_history": TypeAdapter(PublicHistory),
+    "sdk_spans": TypeAdapter(SdkSpans),
+    "capture_metadata": TypeAdapter(CaptureMetadata),
+}
+
+
 class ReadOnlyRecordedContext:
     def __init__(self, app):
         self.app = app
@@ -105,11 +138,26 @@ def artifact_bytes(path: str, digest: str) -> bytes:
     return data
 
 
+def finite_number(number: str) -> float:
+    value = float(number)
+    if not isfinite(value):
+        raise ValueError("Non-finite archive number.")
+    return value
+
+
+def archive_json(data: bytes, schema: TypeAdapter, *, compressed: bool = False):
+    try:
+        raw = gzip.decompress(data) if compressed else data
+        schema.validate_json(raw, strict=True)
+        # Check the wire format without filling defaults or changing timestamps.
+        return json.loads(raw, parse_float=finite_number, parse_constant=finite_number)
+    except (ValueError, OSError, EOFError, zlib.error):
+        raise HTTPException(503, "Recording artifact is unavailable.") from None
+
+
 def read_artifact(artifact: StoredArtifact):
-    data = artifact_bytes(artifact.path, artifact.sha256)
-    if artifact.path.endswith(".gz"):
-        data = gzip.decompress(data)
-    return json.loads(data)
+    return archive_json(artifact_bytes(artifact.path, artifact.sha256), JSON_ARTIFACTS[artifact.kind],
+                        compressed=artifact.path.endswith(".gz"))
 
 
 def read_events(run: StoredRecording):
@@ -118,7 +166,8 @@ def read_events(run: StoredRecording):
 
 
 def recording_router(inspection_scope: Callable[..., FarmReadScope]) -> APIRouter:
-    router = APIRouter(prefix="/api/recorded-runs")
+    router = APIRouter(prefix="/api/recorded-runs",
+                       responses={503: {"model": ApiError, "description": "Recording archive unavailable"}})
 
     def recording_scope(scope: Annotated[FarmReadScope, Depends(inspection_scope)]) -> FarmReadScope:
         # Each archived ledger includes inspection and resource receipts.
@@ -154,15 +203,17 @@ def recording_router(inspection_scope: Callable[..., FarmReadScope]) -> APIRoute
         run: Annotated[StoredRecording, Depends(resolve_recording)],
         index: Annotated[RecordingIndex, Depends(recording_index)],
     ):
-        trace, = (row for row in run.artifacts if row.kind == "case_ledger")
+        traces = [row for row in run.artifacts if row.kind == "case_ledger"]
+        if len(traces) != 1:
+            raise HTTPException(503, "Recording artifact is unavailable.")
         # Return the stored wire data. Defaults and timestamp normalization from
         # today's live contracts would change observations in older recordings.
         return JSONResponse({
             **run.model_dump(exclude={"artifacts"}),
             "manifest_version": index.manifest_version,
             "artifacts": [row.model_dump(exclude={"path"}) for row in run.artifacts],
-            "map": json.loads(artifact_bytes(index.topology_path, index.topology_sha256)),
-            "ledger": read_artifact(trace),
+            "map": archive_json(artifact_bytes(index.topology_path, index.topology_sha256), TOPOLOGY),
+            "ledger": read_artifact(traces[0]),
             "events": read_events(run),
         }, headers={"Cache-Control": "no-cache"})
 
@@ -190,7 +241,10 @@ def recording_router(inspection_scope: Callable[..., FarmReadScope]) -> APIRoute
                 media_type = {
                     ".gz": "application/gzip", ".json": "application/json", ".jpg": "image/jpeg",
                 }.get(Path(artifact.path).suffix, "application/octet-stream")
-                return Response(artifact_bytes(artifact.path, artifact.sha256), media_type=media_type,
+                data = artifact_bytes(artifact.path, artifact.sha256)
+                if artifact.kind in JSON_ARTIFACTS:
+                    archive_json(data, JSON_ARTIFACTS[artifact.kind], compressed=artifact.path.endswith(".gz"))
+                return Response(data, media_type=media_type,
                                 headers={"ETag": f'"{artifact.sha256}"', "Cache-Control": "private, no-cache"})
         raise HTTPException(404, "Recorded artifact not found.")
 
