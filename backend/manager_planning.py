@@ -1,14 +1,16 @@
 """Build planning inputs from case evidence and committed public farm observations."""
 
+from datetime import timedelta
+from math import isclose
 from statistics import median
 
 from .detector import number, usable
 from .detector_quality import COLLECTION_RATIO, STATION_LOAD_KW, reconcile_meter_vs_inverters
 from .inspection_jobs import (
-    MAX_RESOURCE_RESERVATIONS, InspectionRefusal, cleaning_contract, get_available, inspection_repeat,
+    MAX_RESOURCE_RESERVATIONS, InspectionRefusal, restoration_contract, get_available, inspection_repeat,
     next_start_tick, physical_balances, replay_physical_cap, reservations,
 )
-from .inspection_jobs_catalog import CATALOG, CLEANING_UNITS, options_for
+from .inspection_jobs_catalog import CATALOG, CLEANING_UNITS, ELECTRICAL_UNITS, RESTORATION_UNITS, options_for
 from .manager_contracts import INSPECTION_AUTHORIZATION_MINUTES, RESTORATION_AUTHORIZATION_MINUTES
 from .manager_contracts import DecisionEstimate, PlanningOption
 from .manager_economics import (
@@ -22,15 +24,13 @@ from .replay import site_for_replay
 from .replay_history import read_history
 from .replay_physics import daylight
 from .seed import CONTROLLER_ID, METER_ID, WEATHER_ID, WORKSPACE_ID
-from .solar_day import END_TICK
+from .solar_day import END_TICK, solar_date
 
 PAGE_SIZE = 5
 # Architecture D.1. These quotes carry no dispatch capability.
 SERVICE_QUOTES = {
     **{action: (target, CATALOG[action].farm_minutes, CATALOG[action].cost_usd)
-       for action, target in CLEANING_UNITS.items()},
-    "connector_repair": ("string", 60, 180),
-    "module_replace": ("module", 90, 280),
+       for action, target in RESTORATION_UNITS.items()},
     "inverter_reset": ("inverter", 15, 50),
     "inverter_cooling_service": ("inverter", 90, 250),
     "inverter_component_repair": ("inverter", 180, 900),
@@ -48,7 +48,10 @@ def catalog_page(db, clock, case, page, authorized_repeat=None):
     delays = {resource: next_start_tick(db, clock, resource) - clock.tick for resource in calendar}
     full = {resource for resource in calendar if len(reservations(db, clock, resource)) >= MAX_RESOURCE_RESERVATIONS}
     remaining_case, remaining_workspace, _ = physical_balances(db, clock, case)
-    scope = sorted(options_for(db, case), key=lambda pair: (pair[1] != case.asset_id, pair[1], pair[0]))
+    is_input = db.execute("SELECT kind FROM assets WHERE id = ?", (case.asset_id,)).fetchone()[0] == "mppt"
+    scope = sorted(options_for(db, case), key=lambda pair: (
+        pair[1] != case.asset_id, is_input and not pair[1].startswith(case.asset_id + "-"), pair[1], pair[0],
+    ))
     field_work_held = has_hold(db, case.id, "field_work")
     offset = page * PAGE_SIZE
     items = []
@@ -84,7 +87,8 @@ def qualified_loss(db, case, tick):
     # observation when Platform only had peer/DC evidence. Never search other cases.
     if case.category != "equipment":
         return None, tick, None, None
-    runtime = observed(db, f"{case.id}:diagnostic")
+    kind = db.execute("SELECT kind FROM assets WHERE id = ?", (case.asset_id,)).fetchone()[0]
+    runtime = observed(db, f"{case.id}:diagnostic") if kind != "mppt" else None
     for receipt in reversed(runtime.tools if runtime else ()):
         if receipt.status != "ok" or receipt.operation != "estimate_expected_output":
             continue
@@ -104,7 +108,7 @@ def qualified_loss(db, case, tick):
     if not eligible:
         return None, tick, None, None
     item = eligible[0]
-    dc = any(link.sample_id.endswith(":dc_power") for link in item.samples)
+    dc = any(link.sample_id.endswith((":dc_power", ":mppt_current")) for link in item.samples)
     deficit = item.metrics["expected_kw"] - item.metrics["measured_kw"]
     return max(0, deficit), item.tick, item.id, "DC" if dc else "AC"
 
@@ -162,8 +166,11 @@ def comparable_curtailment_start(db, previous, current, before, after, fleet):
 
 def power_profile(path, db, clock, case, inspections, fleet):
     scoped = scope_inverters(db, case.asset_id, fleet)
+    is_input = db.execute("SELECT kind FROM assets WHERE id = ?", (case.asset_id,)).fetchone()[0] == "mppt"
     isolation_ids = {item.target_id for item in inspections if CATALOG[item.action].isolation}
     ids = [METER_ID, CONTROLLER_ID, WEATHER_ID, *(rating.asset_id for rating in fleet), *sorted(isolation_ids)]
+    if is_input:
+        ids.append(case.asset_id)
     frames = read_history(path, "run", ids, clock.run_id, None, clock.tick, 2).frames
     current = frame = frames[-1]
     latest = values = by_asset(current)
@@ -219,6 +226,13 @@ def power_profile(path, db, clock, case, inspections, fleet):
         ))
     total_ac = sum(ac.values())
     fractions = {case.asset_id: target / total_ac if total_ac else 0}
+    if is_input:
+        input_readings = values[case.asset_id]
+        voltage, current = (number(input_readings[channel]) for channel in ("mppt_voltage", "mppt_current"))
+        if voltage is not None and current is not None and total_ac:
+            fractions[case.asset_id] = voltage * current / 1000 * 0.9 / total_ac
+        else:
+            fractions.pop(case.asset_id, None)
     for asset_id in isolation_ids:
         channel = values.get(asset_id, {}).get("dc_power")
         kw = number(channel) if channel else None
@@ -232,6 +246,60 @@ def power_profile(path, db, clock, case, inspections, fleet):
         "Projected incremental DC gain uses a simulated 0.90 DC-to-AC factor.",
     )
     return profile, fractions, loss_id, frame.tick, assumptions, ()
+
+
+def measured_branch_share(path, db, clock, case, target, anchor_tick, fleet):
+    """Qualify the latest paired clamp against public aggregate readings."""
+    from .replay_measurements import mppt_strings
+    from .string_fault_replay import circuit_for, electrical_findings
+
+    clamp = next((job for job, report in electrical_findings(db, case)
+                  if job.quote.inspection_type == "string_current_clamp" and job.target_id == case.asset_id), None)
+    if not clamp or clamp.evidence.quality != "usable":
+        return None
+    circuit = circuit_for(db, target)
+    readings = clamp.evidence.readings
+    branches = {asset_id for asset_id, _ in mppt_strings(db, case.asset_id)}
+    if (len(readings) != 2 or {reading.asset_id for reading in readings} != branches or circuit not in branches
+            or any(reading.quality != "usable" or reading.channel != "Clamped string current" or reading.unit != "A"
+                   or not isinstance(reading.value, (int, float)) or reading.value < 0 for reading in readings)):
+        return None
+
+    duration = (clock.farm_time - clamp.evidence.captured_at_farm) / timedelta(minutes=1)
+    if duration < 0 or not duration.is_integer():
+        return None
+    clamp_tick = clock.tick - int(duration)
+    if not clamp_tick <= anchor_tick or solar_date(clamp_tick) != solar_date(anchor_tick):
+        return None
+    inverter, = scope_inverters(db, case.asset_id, fleet)
+    assets = [case.asset_id, inverter.asset_id, WEATHER_ID, CONTROLLER_ID]
+    site = site_for_replay(db)
+    aligned = []
+    for tick in (clamp_tick, anchor_tick):
+        frames = read_history(path, "run", assets, clock.run_id, tick, tick, 1).frames
+        if not frames:
+            return None
+        frame, = frames
+        values = by_asset(frame)
+        state = values[inverter.asset_id]["state"]
+        mode = values[CONTROLLER_ID]["state"]
+        if not usable(state) or state.value != "Operating" or not usable(mode) or mode.value != "Normal":
+            return None
+        refs, _ = references(site, frame, values[WEATHER_ID])
+        poa = refs.for_side(inverter.side)
+        current, voltage = (number(values[case.asset_id][key]) for key in ("mppt_current", "mppt_voltage"))
+        dc = number(values[inverter.asset_id]["dc_power"])
+        irr = number(poa) if poa else None
+        if None in (current, voltage, dc, irr) or dc <= 0 or current <= 0 or irr < 350:
+            return None
+        aligned.append((current, voltage, irr, current * voltage / dc))
+    sample, anchor = aligned
+    total = sum(reading.value for reading in readings)
+    if (total <= 0 or not isclose(total, sample[0], rel_tol=.05, abs_tol=.2)
+            or not isclose(sample[1], anchor[1], rel_tol=.05)
+            or abs(sample[2] - anchor[2]) > 150 or not isclose(sample[3], anchor[3], rel_tol=.10)):
+        return None
+    return next(reading.value for reading in readings if reading.asset_id == circuit) / total
 
 
 def cleaning_profile(db, clock, contract, profile, anchor_tick):
@@ -315,7 +383,13 @@ def estimate(path, db, clock, case, estimate_id, page, policy, limits, now, cont
     contract_target = contract.draft.asset_id if contract else None
     contract_kind = db.execute("SELECT kind FROM assets WHERE id = ?", (contract_target,)).fetchone()[0] if contract else None
     for action, (unit, duration, quote) in SERVICE_QUOTES.items():
-        if action in CLEANING_UNITS and contract_kind == unit:
+        electrical = action in ELECTRICAL_UNITS
+        repair = contract.draft.service_target if contract else None
+        if electrical:
+            if not repair or repair.action != action:
+                continue
+            target = repair.target_id
+        elif action in CLEANING_UNITS and contract_kind == unit:
             target = contract_target
         elif unit == kind:
             target = case.asset_id
@@ -326,12 +400,18 @@ def estimate(path, db, clock, case, estimate_id, page, policy, limits, now, cont
         cleaning = action in CLEANING_UNITS
         validated_contract = None
         contract_problem = None
-        if cleaning and contract_target == target:
+        if electrical or cleaning and contract_target == target:
             try:
-                validated_contract = cleaning_contract(db, clock, case, contract.id, target)
+                validated_contract = restoration_contract(db, clock, case, contract.id, target, action)
             except InspectionRefusal as error:
                 contract_problem = str(error)
-        scoped_profile = cleaning_profile(db, clock, validated_contract, profile, anchor_tick) if validated_contract else []
+        scoped_profile = (
+            profile if electrical else cleaning_profile(db, clock, validated_contract, profile, anchor_tick)
+        ) if validated_contract else []
+        share = measured_branch_share(path, db, clock, case, target, anchor_tick, fleet) if (
+            electrical and validated_contract and anchor_tick is not None and case.asset_id in fractions
+        ) else None
+        offline = (fractions[case.asset_id] * share if share is not None else 0) if electrical else fractions.get(target, 0)
         lifetime, decay = (CLEANING_HOURS, 0) if cleaning else SERVICE_BENEFITS.get(action, (SERVICE_HOURS, 0.75))
         for postponed in (False, True):
             wait = 24 * 60 if postponed else 0
@@ -347,7 +427,7 @@ def estimate(path, db, clock, case, estimate_id, page, policy, limits, now, cont
                     reason = "The shared crew queue is full."
                 elif quote > min(physical_case, physical_workspace):
                     reason = "Insufficient original simulated physical allowance."
-                elif not scoped_profile:
+                elif not scoped_profile and cleaning:
                     reason = "The committed export and footprint evidence cannot support a cleaning estimate."
             item = PlanningOption(
                 id=f"{action}:{target}{':delay24h' if postponed else ''}",
@@ -356,6 +436,8 @@ def estimate(path, db, clock, case, estimate_id, page, policy, limits, now, cont
                 quote_version=1, quote_usd=quote, duration_minutes=duration, resource_delay_minutes=max(delay, wait),
                 benefit_hours=lifetime, implemented=executable, unavailable_reason=reason,
                 recovery_contract_id=contract.id if executable else None,
+                evidence_condition=("Isolation loss is unavailable without a comparable paired clamp reading."
+                                    if electrical and share is None else None),
             )
             options.append(item)
             if validated_contract:
@@ -365,16 +447,19 @@ def estimate(path, db, clock, case, estimate_id, page, policy, limits, now, cont
                 delay_hours=item.resource_delay_minutes / 60, benefit_hours=lifetime,
                 work_hours=duration / 60,
                 downtime_hours=duration / 60 if lifetime and not cleaning else 0,
-                offline_fraction=fractions.get(target, 0), intervention_usd=quote,
+                offline_fraction=offline, intervention_usd=quote,
                 offline_inverter=kind == "inverter" and not cleaning,
                 setup_usd=0, travel_usd=0, decay_to=decay,
                 effect=(0, *EFFECT_SENSITIVITY[1:]),
                 missing_inputs=(
-                    *missing_boundary,
-                    *(("qualified_loss_for_exact_target",) if target != case.asset_id else ()),
-                    *(("qualified_loss_at_committed_tick",) if loss_id is None else ()),
-                    *(("inverter_level_loss_allocation",) if kind == "block" else ()),
-                ) if lifetime and not validated_contract else (),
+                    *(("target_isolation_power_kw",) if electrical and share is None else ()),
+                    *((
+                        *missing_boundary,
+                        *(("qualified_loss_for_exact_target",) if target != case.asset_id else ()),
+                        *(("qualified_loss_at_committed_tick",) if loss_id is None else ()),
+                        *(("inverter_level_loss_allocation",) if kind == "block" else ()),
+                    ) if lifetime and (not validated_contract or (electrical and not scoped_profile)) else ()),
+                ),
             ))
     comparison = compare(profile=profile, actions=actions, horizon_hours=SERVICE_HOURS,
                          price_usd_per_kwh=EXPORT_VALUE_USD, incurred_usd=incurred, rain=rain, action_profiles=action_profiles)

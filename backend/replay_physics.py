@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 from hashlib import blake2b
-from math import cos, exp, log, pi, radians, sin, sqrt
+from math import cos, exp, log, pi, prod, radians, sin, sqrt
 from threading import Lock
 
 from .contracts import Site
@@ -42,6 +42,13 @@ class CleaningEffect:
     asset_id: str
     tick: int
     fraction: float
+
+
+@dataclass(frozen=True)
+class RepairEffect:
+    action: str
+    target_id: str
+    tick: int
 
 
 @dataclass(frozen=True)
@@ -111,7 +118,7 @@ class HealthyReplay:
         self, site: Site, inverters: tuple[Inverter, ...], fixture: ReplayFixture,
         start_tick: int = START_TICK, midnight: datetime = SOLAR_MIDNIGHT,
         *, changed_strings: tuple[StringInput, ...] = (), isolations: tuple[tuple[str, int, int], ...] = (),
-        cleaning: tuple[CleaningEffect, ...] = (),
+        cleaning: tuple[CleaningEffect, ...] = (), repairs: tuple[RepairEffect, ...] = (),
     ):
         self.site = site
         self.inverters = inverters
@@ -123,6 +130,7 @@ class HealthyReplay:
         for window in fixture.string_windows:
             self.string_windows.setdefault(window.asset_id, []).append(window)
         self.isolations = isolations
+        self.repairs = repairs
         self.cleaning: dict[str, list[CleaningEffect]] = {}
         for effect in cleaning:
             self.cleaning.setdefault(effect.asset_id, []).append(effect)
@@ -190,7 +198,28 @@ class HealthyReplay:
         for effect in self.cleaning.get(asset_id, ()):
             if effect.tick <= tick and self.string_window(effect.tick, asset_id) == window:
                 transmission += max(0, 0.995 - transmission) * effect.fraction
+        if window and window.defects:
+            health *= prod(defect.current_fraction for defect in self.active_defects(tick, asset_id))
         return transmission, health, insulation
+
+    def active_defects(self, tick, circuit):
+        window = self.string_window(tick, circuit)
+        if not window:
+            return ()
+        actions = {"connector": "connector_repair", "module": "module_replace"}
+        return tuple(defect for defect in window.defects if not any(
+            effect.action == actions[defect.kind] and effect.target_id == defect.target_id
+            and window.start_tick <= effect.tick <= tick for effect in self.repairs
+        ))
+
+    def collar_gap(self, tick, circuit):
+        return max((item.collar_gap_mm for item in self.active_defects(tick, circuit)
+                    if item.kind == "connector" and item.target_id == circuit), default=0.0)
+
+    def module_current_fraction(self, tick, circuit, module):
+        return prod((item.module_test_fraction if item.module_test_fraction is not None else item.current_fraction)
+                    for item in self.active_defects(tick, circuit)
+                    if item.kind == "module" and item.target_id == module)
 
     def string_operating_point(self, tick, inverter_id, strings):
         minute = self.minute(tick)

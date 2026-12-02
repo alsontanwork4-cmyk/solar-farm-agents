@@ -41,6 +41,8 @@ For a shared demo, run the build and server on one machine with persistent stora
 
 ## Development and verification
 
+For the authored string-fault demo, launch the API against a fresh database with `SOLAR_DEMO_SCENARIO=string-fault` and `SOLAR_PLATFORM_CASE_STARTS=22`. The latter sets the original agent-start allowance before the case opens, leaving room for multiple scoped tests and repair verification. The field budget remains USD 800 for the case and USD 2,400 for the replay. The replay opens at the affected MPPT and shows authorized string tests and any repair in the case timeline.
+
 For frontend development, run the API on port 8000 and `npm run dev` in a second terminal. Vite proxies `/api` from [the dev server](http://localhost:5173). Set `SOLAR_API_TARGET` in the Vite process environment if the API runs on another local address.
 
 ```sh

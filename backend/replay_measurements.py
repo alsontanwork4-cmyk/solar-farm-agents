@@ -8,7 +8,7 @@ from .contracts import Observation, Site
 from .observations import TELEMETRY_SOURCE
 from .replay_contracts import ReplayClock
 from .replay_fixture import IrradianceReference, ReplayFixture
-from .replay_physics import CleaningEffect, HealthyReplay, Inverter, StringInput
+from .replay_physics import CleaningEffect, HealthyReplay, Inverter, RepairEffect, StringInput
 from .seed import CONTROLLER_ID, FARM_ID, METER_ID, WEATHER_ID, WORKSPACE_ID
 from .solar_day import CALIBRATION_MIDNIGHT, SUNRISE, SUNSET, civil_time
 
@@ -25,9 +25,9 @@ CALIBRATION_ID = "healthy-calibration-2026-12-01"
 
 
 @lru_cache(maxsize=8)
-def _model(site_json: str, inverters: tuple[Inverter, ...], fixture, changed, isolations, cleaning) -> HealthyReplay:
+def _model(site_json: str, inverters: tuple[Inverter, ...], fixture, changed, isolations, cleaning, repairs) -> HealthyReplay:
     return HealthyReplay(Site.model_validate_json(site_json), inverters, fixture, changed_strings=changed,
-                         isolations=isolations, cleaning=cleaning)
+                         isolations=isolations, cleaning=cleaning, repairs=repairs)
 
 
 @lru_cache(maxsize=8)
@@ -72,6 +72,11 @@ def replay_model(db: sqlite3.Connection, site: Site, *, without_cleaning_job=Non
         ) SELECT id, effective_tick, fraction FROM footprint WHERE kind = 'string'
         ORDER BY effective_tick, job_id, id
     """, (without_cleaning_job,)))
+    repairs = tuple(RepairEffect(*row) for row in db.execute("""
+        SELECT json_extract(j.record, '$.quote.inspection_type'), json_extract(j.record, '$.target_id'), e.effective_tick
+        FROM electrical_repair_effects e JOIN inspection_jobs j ON j.id = e.job_id
+        JOIN replay_clock c ON c.run_id = e.run_id ORDER BY e.effective_tick, j.id
+    """))
     names = sorted({window.asset_id for window in fixture.string_windows} | {item[0] for item in isolations}
                    | {effect.asset_id for effect in cleaning})
     changed = tuple(StringInput(**dict(row)) for row in db.execute("""
@@ -79,7 +84,7 @@ def replay_model(db: sqlite3.Connection, site: Site, *, without_cleaning_job=Non
         FROM assets s JOIN assets m ON m.id = s.parent_id
         WHERE s.kind = 'string' AND s.id IN (SELECT value FROM json_each(?)) ORDER BY s.id
     """, (json.dumps(names),))) if names else ()
-    return _model(site.model_dump_json(), inverters, fixture, changed, isolations, cleaning)
+    return _model(site.model_dump_json(), inverters, fixture, changed, isolations, cleaning, repairs)
 
 
 def mppt_strings(db, mppt_id):
@@ -221,8 +226,11 @@ class MinuteSamples:
             volts, amps = self.model.mppt_readings(
                 self.tick, asset_id, mppt["parent_id"], mppt_strings(self.db, asset_id),
             )
-            return [
-                sample("mppt_voltage", "Input voltage", "V", volts),
-                sample("mppt_current", "Input current", "A", amps),
-            ]
+            return self.mppt_observations(asset_id, volts, amps)
         return []
+
+    def mppt_observations(self, asset_id, volts, amps):
+        return [
+            self._observation(asset_id, "mppt_voltage", "Input voltage", "V", volts),
+            self._observation(asset_id, "mppt_current", "Input current", "A", amps),
+        ]

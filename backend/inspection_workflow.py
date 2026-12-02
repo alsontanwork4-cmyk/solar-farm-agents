@@ -272,9 +272,14 @@ def settle(db, clock, run, trace, code, detail, report):
                 'current_difference', 'reference_difference', 'surface_deposit_like',
                 'surface_shadow_like', 'surface_damage_like', 'thermal_pattern', 'thermal_readings',
             }
-            if (case.stage == 'decision_ready' and report.disposition == 'scoped_observation'
-                    and load_assignment(db, scope.assignment_id).origin == 'farm_manager'
-                    and any(claim.kind in material for claim in report.claims or ())):
+            focal_input = db.execute("SELECT kind FROM assets WHERE id = ?", (case.asset_id,)).fetchone()[0] == 'mppt'
+            if focal_input:
+                material.update(('connector_seating', 'module_test_readings', 'iv_readings', 'insulation_readings'))
+            affects_decision = (focal_input and report.disposition == 'inconclusive') or (
+                report.disposition == 'scoped_observation' and any(claim.kind in material for claim in report.claims)
+            )
+            if (case.stage == 'decision_ready' and affects_decision
+                    and load_assignment(db, scope.assignment_id).origin == 'farm_manager'):
                 from .manager_store import enqueue
                 enqueue(db, clock, case, 'inspection_synthesis', report.evidence_id,
                         'Platform validated specific new field evidence that can change the next decision.', parent=task.id)

@@ -83,7 +83,7 @@ def choose_playbook(case, evidence):
         return "weather"
     if case.category in ("telemetry", "meter"):
         return "coverage"
-    if any(item.rule == "loss" and any(link.sample_id.endswith(":dc_power") for link in item.samples)
+    if any(item.rule == "loss" and any(link.sample_id.endswith((":dc_power", ":mppt_current")) for link in item.samples)
            for item in evidence):
         return "string-mppt"
     return "soiling"

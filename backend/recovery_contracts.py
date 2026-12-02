@@ -39,6 +39,12 @@ class RecoveryCriteria(FrozenRecord):
         return self
 
 
+class RecoveryServiceTarget(FrozenRecord):
+    action: Literal["connector_repair", "module_replace"]
+    target_id: Identifier
+    evidence_ids: tuple[Identifier, ...] = Field(min_length=1, max_length=4)
+
+
 class RecoveryDraft(FrozenRecord):
     asset_id: Identifier
     measurement: Measure
@@ -58,6 +64,7 @@ class RecoveryDraft(FrozenRecord):
     max_poa_difference: float = Field(default=150, ge=0, le=2000)
     required_checks: tuple[Identifier, ...] = Field(default=(), max_length=12)
     supersedes_id: Identifier | None = None
+    service_target: RecoveryServiceTarget | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def distinct_windows_and_sources(self):

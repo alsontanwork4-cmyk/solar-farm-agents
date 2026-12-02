@@ -3,10 +3,10 @@
 from datetime import UTC, datetime, timedelta
 
 from .inspection_jobs import (
-    calendar_revision, change_calendar, cleaning_contract, load_assignment, load_case,
+    calendar_revision, change_calendar, restoration_contract, load_assignment, load_case,
     next_start_tick, publish_inspection, require_field_work, reservations,
 )
-from .inspection_jobs_catalog import CLEANING_UNITS
+from .inspection_jobs_catalog import RESTORATION_UNITS
 from .inspection_jobs_contracts import InspectionJob
 from .manager_contracts import ManagerDecision
 from .manager_economics import Action, OptionEstimate, SERVICE_HOURS, compare
@@ -65,7 +65,7 @@ def job_economics(clock, job, starts_at, basis):
     if basis:
         return delayed_option(*basis, starts_at)
     quote = job.quote
-    if quote.inspection_type in CLEANING_UNITS:
+    if quote.inspection_type in RESTORATION_UNITS:
         return OptionEstimate(id=f"{quote.inspection_type}:{job.target_id}", future_cost_usd=quote.cost_usd,
                               missing_fields=("originating_authorization_estimate",))
     action = Action(
@@ -94,7 +94,7 @@ def validate_slot(db, clock, job, end_at, end_tick):
     if end_tick > END_TICK:
         raise ChatError(409, f"The proposed completion of {job.id} falls outside the replay.")
     if job.recovery_contract_id:
-        contract = cleaning_contract(db, clock, case, job.recovery_contract_id, job.target_id)
+        contract = restoration_contract(db, clock, case, job.recovery_contract_id, job.target_id, job.quote.inspection_type)
         if (contract.id != assignment.recovery_contract_id
                 or contract.version != job.recovery_contract_version
                 or contract.version != assignment.recovery_contract_version):
