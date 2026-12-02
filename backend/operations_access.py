@@ -84,6 +84,12 @@ def origin_caller_sql(turn):
     )"""
 
 
+def conversation_humans(db, workspace, conversation):
+    return {row[0] for row in db.execute("""
+        SELECT member_id FROM conversation_members WHERE workspace_id = ? AND conversation_id = ? AND kind = 'human'
+    """, (workspace, conversation))}
+
+
 def permitted_sources_sql(message, workspace, conversation):
     # A borrowed peer result keeps the originating audience and author's
     # authority, including when it is referenced through another exchange.

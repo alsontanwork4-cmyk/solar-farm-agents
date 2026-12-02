@@ -9,6 +9,7 @@ from .connector_contracts import AssetID, READ_METER, ConnectorFailure, Connecto
 SERVER_NAME = "solar-demo-meter"
 SERVER_VERSION = "1.0.0"
 DEMO_ASSET = "GRID-01"
+READ_CUSTOM = "get_custom_meter_reading"
 MCPID = Annotated[str, StringConstraints(pattern=r"^mcp-[a-f0-9]{32}$")]
 
 

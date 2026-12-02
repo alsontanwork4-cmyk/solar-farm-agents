@@ -12,6 +12,7 @@ import httpx
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.exceptions import McpError
+from mcp.types import Tool
 
 from .connector_contracts import ConnectorError
 from .custom_mcp_contracts import (
@@ -23,6 +24,7 @@ MAX_RESPONSE = 64 * 1024
 MAX_REQUESTS = 6  # Initialize, notification, optional GET, discovery, read, optional DELETE.
 MAX_TOOLS = 16
 TOOL_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
+WIRE_TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:[Zz]|[+-][0-9]{2}:[0-9]{2})")
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 
 ISSUES = {
@@ -96,7 +98,13 @@ class MeterTransport(httpx.AsyncHTTPTransport):
         self.problem = self.problem or code
         raise httpx.TransportError(ISSUES[code])
 
+    def require_healthy(self):
+        if self.problem:
+            raise failure(self.problem)
+
     async def handle_async_request(self, request):
+        if self.problem:
+            self.reject(self.problem)
         self.requests += 1
         if self.requests > MAX_REQUESTS:
             self.reject("source_limit")
@@ -122,16 +130,33 @@ class MeterTransport(httpx.AsyncHTTPTransport):
         return response
 
 
+def reviewed_meter(tool: Tool):
+    annotations = tool.annotations
+    if annotations and (annotations.readOnlyHint is False or annotations.destructiveHint is True):
+        return False
+    return (tool.name == READ_METER and tool.inputSchema == MeterArguments.model_json_schema()
+            and tool.outputSchema == MeterReading.model_json_schema())
+
+
 def discovery(tools, secret):
     if tools.nextCursor is not None or len(tools.tools) > MAX_TOOLS:
         raise failure("source_limit")
     items = [item for item in tools.tools if TOOL_NAME.fullmatch(item.name) and (not secret or secret not in item.name)]
     if len({item.name for item in items}) != len(items):
         raise failure("source_protocol")
-    return [MCPCapability(name=item.name, reviewed=(
-        item.name == READ_METER and item.inputSchema == MeterArguments.model_json_schema()
-        and item.outputSchema == MeterReading.model_json_schema()
-    )) for item in items]
+    return [MCPCapability(name=item.name, reviewed=reviewed_meter(item)) for item in items]
+
+
+def validate_wire_reading(result, secret):
+    if result.isError or result.structuredContent is None:
+        raise failure("source_protocol")
+    measured_at = result.structuredContent.get("measured_at")
+    if not isinstance(measured_at, str) or not WIRE_TIMESTAMP.fullmatch(measured_at):
+        raise failure("source_protocol")
+    reading = MeterReading.model_validate(result.structuredContent)
+    if secret and secret in reading.model_dump_json():
+        raise failure("source_protocol")
+    return reading
 
 
 async def read_meter(config, secret, *, seconds=EXCHANGE_SECONDS):
@@ -153,6 +178,7 @@ async def read_meter(config, secret, *, seconds=EXCHANGE_SECONDS):
 
     try:
         async with asyncio.timeout(seconds):
+            reading = None
             async with httpx.AsyncClient(transport=transport, headers=headers, timeout=seconds, trust_env=False) as http:
                 async with streamable_http_client(config.endpoint, http_client=http) as (reader, writer, _):
                     async with ClientSession(reader, writer, read_timeout_seconds=timedelta(seconds=seconds),
@@ -161,19 +187,20 @@ async def read_meter(config, secret, *, seconds=EXCHANGE_SECONDS):
                         if (hello.serverInfo.name, hello.serverInfo.version) != (SERVER_NAME, SERVER_VERSION):
                             raise failure("source_protocol")
                         capabilities = discovery(await session.list_tools(), secret)
-                        if not any(item.reviewed for item in capabilities):
-                            return hello.protocolVersion, capabilities, None
-                        result = await session.call_tool(READ_METER, {"asset_id": DEMO_ASSET})
-                        if result.isError or result.structuredContent is None:
-                            raise failure("source_protocol")
-                        reading = MeterReading.model_validate(result.structuredContent)
-                        if secret and secret in reading.model_dump_json():
-                            raise failure("source_protocol")
-                        return hello.protocolVersion, capabilities, reading
+                        transport.require_healthy()
+                        if any(item.reviewed for item in capabilities):
+                            result = await session.call_tool(READ_METER, {"asset_id": DEMO_ASSET})
+                            reading = validate_wire_reading(result, secret)
+            # The native client may handle optional GET or DELETE failures
+            # itself. Its cleanup is still part of this bounded exchange.
+            transport.require_healthy()
+            return hello.protocolVersion, capabilities, reading
     except TimeoutError:
         raise failure(transport.problem or "source_timeout") from None
     except McpError as exc:
         raise failure(transport.problem or ("source_timeout" if exc.error.code == 408 else "source_protocol")) from None
+    except ConnectorError:
+        raise
     except Exception:
         raise failure(transport.problem or "source_protocol") from None
     finally:

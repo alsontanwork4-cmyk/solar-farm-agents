@@ -8,23 +8,16 @@ from uuid import uuid4
 from .connector_contracts import ConnectorError, MCPConfig
 from .connector_reads import receipt_is_current
 from .connector_store import source_row
-from .custom_mcp_contracts import MCPEvidence
+from .custom_mcp_contracts import READ_CUSTOM, MCPEvidence
 from .custom_mcp_protocol import failure, read_meter
 from .custom_mcp_store import load_secret, save_runtime_issue, source_details
-from .operations_access import permitted_sources_sql, record_sources
+from .operations_access import conversation_humans, origin_caller_sql, record_sources
 from .operations_tasks import require_active
 from .platform_config import DiagnosisHalt
 from .storage import connect
 
-READ_CUSTOM = "get_custom_meter_reading"
 READ_PINNED_CUSTOM = "get_custom_meter_evidence"
 EVIDENCE_PREFIX = "mcp-reading-"
-
-
-def has_grant(db, root_id, role):
-    return db.execute("""
-        SELECT 1 FROM snapshot_run_receipts WHERE root_id = ? AND role = ? AND source_id GLOB 'mcp-*' LIMIT 1
-    """, (root_id, role)).fetchone() is not None
 
 
 def require_receipt(db, workspace, root_id, role, asset, source):
@@ -45,12 +38,13 @@ def require_receipt(db, workspace, root_id, role, asset, source):
 
 def scoped_receipt(db, scope, asset, source):
     receipt = require_receipt(db, scope.workspace_id, scope.root_id, scope.agent_id, asset, source)
-    audience = {row[0] for row in db.execute("""
-        SELECT member_id FROM conversation_members WHERE workspace_id = ? AND conversation_id = ? AND kind = 'human'
-    """, (scope.workspace_id, scope.conversation_id))}
-    if audience != set(json.loads(receipt["authorities"])):
+    if not audience_matches(db, scope.workspace_id, scope.conversation_id, receipt):
         raise DiagnosisHalt("source_revoked", "The conversation audience changed after the meter grant was pinned.")
     return receipt
+
+
+def audience_matches(db, workspace, conversation, receipt):
+    return conversation_humans(db, workspace, conversation) == json.loads(receipt["authorities"]).keys()
 
 
 async def retrieve(path, scope, args, check_time):
@@ -121,17 +115,25 @@ def commit_evidence(db, scope, data):
 
 
 def exact(db, workspace, persona, evidence_id, *, conversation=None):
-    return db.execute("""
-        SELECT e.source_key, e.message_id, e.record
+    # This artifact depends on the grant that produced the observation. The
+    # conversation separately checks dependencies from subsequent consultation.
+    row = db.execute("""
+        SELECT receipt.*, e.message_id, e.record, origin.conversation_id
         FROM custom_mcp_evidence e JOIN conversation_turns origin ON origin.id = e.message_id
+        JOIN snapshot_run_receipts receipt ON receipt.root_id = origin.task_id
+          AND receipt.source_key = e.source_key AND receipt.role = origin.recipient_id
         JOIN replay_clock clock ON clock.workspace_id = origin.workspace_id
           AND clock.run_id = origin.run_id AND clock.context_epoch = origin.context_epoch
         JOIN conversation_members member ON member.workspace_id = origin.workspace_id
           AND member.conversation_id = origin.conversation_id AND member.kind = 'human'
         WHERE e.id = ? AND origin.workspace_id = ? AND member.member_id = ?
           AND (? IS NULL OR origin.conversation_id = ?) AND
-    """ + permitted_sources_sql("origin.id", "origin.workspace_id", "origin.conversation_id"),
+    """ + origin_caller_sql("origin"),
         (evidence_id, workspace, persona, conversation, conversation)).fetchone()
+    if (row and audience_matches(db, workspace, row["conversation_id"], row)
+            and receipt_is_current(db, workspace, row)):
+        return row
+    return None
 
 
 def consultation_evidence(db, scope, recipient, evidence_id):
