@@ -12,33 +12,42 @@ class IrradianceReference(BaseModel):
     noise: float = Field(default=0.02, ge=0)
 
 
-class WeatherGap(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    channel: WeatherChannel
-    start_tick: int = Field(ge=0)
-    end_tick: int = Field(le=1441)
-    quality: Literal["missing", "stale"]
-
-    @model_validator(mode="after")
-    def check_interval(self):
-        if self.start_tick >= self.end_tick:
-            raise ValueError("The gap must cover at least one minute")
-        return self
-
-
-class ExportWindow(BaseModel):
+class MinuteWindow(BaseModel):
     model_config = ConfigDict(frozen=True, allow_inf_nan=False)
 
     start_tick: int = Field(ge=0)
     end_tick: int = Field(le=1441)
-    limit_kw: float = Field(ge=0)
 
     @model_validator(mode="after")
     def check_interval(self):
         if self.start_tick >= self.end_tick:
-            raise ValueError("The limit must cover at least one minute")
+            raise ValueError("The window must cover at least one minute")
         return self
+
+
+class WeatherGap(MinuteWindow):
+    channel: WeatherChannel
+    quality: Literal["missing", "stale"]
+
+
+class ExportWindow(MinuteWindow):
+    limit_kw: float = Field(ge=0)
+
+
+class CloudWindow(MinuteWindow):
+    poa_fraction: float = Field(ge=0, le=1)
+
+
+class InverterWindow(MinuteWindow):
+    asset_id: str
+    output_fraction: float = Field(default=1, ge=0, le=1)
+    tripped: bool = False
+
+
+class InverterGap(MinuteWindow):
+    asset_id: str
+    channel: Literal["ac_power"]
+    quality: Literal["missing", "stale"]
 
 
 class ReplayFixture(BaseModel):
@@ -46,6 +55,9 @@ class ReplayFixture(BaseModel):
 
     model_config = ConfigDict(frozen=True, allow_inf_nan=False)
 
+    cloud_windows: tuple[CloudWindow, ...] = ()
+    inverter_gaps: tuple[InverterGap, ...] = ()
+    inverter_windows: tuple[InverterWindow, ...] = ()
     seed: int = 30417
     clouds: bool = True
     transmission: float = Field(default=0.995, ge=0, le=1)

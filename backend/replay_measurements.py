@@ -101,9 +101,7 @@ class MinuteSamples:
             interval_start_farm=interval_start, scheduled_at_farm=self.farm_time,
         )
 
-    def _weather_sample(self, channel, label, unit) -> Observation:
-        gaps = [gap for gap in self.model.fixture.weather_gaps if gap.channel == channel]
-
+    def _sample_with_gaps(self, asset_id, channel, label, unit, read_value, gaps) -> Observation:
         def gap_at(tick):
             return next((gap for gap in gaps if gap.start_tick <= tick < gap.end_tick), None)
 
@@ -118,8 +116,15 @@ class MinuteSamples:
                 if origin < self.model.start_tick:
                     origin = None
         quality = "missing" if origin is None else "stale" if gap else "good"
-        value = self._weather_readings(origin)[channel] if origin is not None else None
-        return self._observation(WEATHER_ID, channel, label, unit, value, quality=quality, origin=origin)
+        value = read_value(origin) if origin is not None else None
+        return self._observation(asset_id, channel, label, unit, value, quality=quality, origin=origin)
+
+    def _inverter_ac(self, asset_id: str) -> Observation:
+        return self._sample_with_gaps(
+            asset_id, "ac_power", "Delivered AC power", "kW",
+            lambda origin: self.model.minute(origin).inverters[asset_id].ac_kw,
+            [gap for gap in self.model.fixture.inverter_gaps if gap.asset_id == asset_id],
+        )
 
     def read(self, asset_id: str) -> list[Observation]:
         minute = self.minute
@@ -133,7 +138,13 @@ class MinuteSamples:
             return samples
 
         if asset_id == WEATHER_ID:
-            return [self._weather_sample(*channel) for channel in WEATHER_CHANNELS]
+            return [
+                self._sample_with_gaps(
+                    asset_id, channel, label, unit, lambda origin: self._weather_readings(origin)[channel],
+                    [gap for gap in self.model.fixture.weather_gaps if gap.channel == channel],
+                )
+                for channel, label, unit in WEATHER_CHANNELS
+            ]
         if asset_id == METER_ID:
             return with_interval([
                 sample("grid_export", "Metered export", "kW", minute.grid_kw),
@@ -149,19 +160,21 @@ class MinuteSamples:
         if inverter is not None:
             return with_interval([
                 sample("dc_power", "Delivered DC power", "kW", inverter.dc_kw),
-                sample("ac_power", "Delivered AC power", "kW", inverter.ac_kw),
+                self._inverter_ac(asset_id),
                 sample("energy", "Inverter energy since start", "kWh", inverter.energy_kwh),
                 sample("temperature", "Inverter temperature", "°C", inverter.temperature_c),
                 sample("state", "Operating state", "state", inverter.state),
-                sample("alarm", "Active alarm", "state", "None reported"),
+                sample("alarm", "Active alarm", "state", "Trip" if inverter.state == "Tripped" else "None reported"),
             ], "Inverter interval energy", inverter.interval_kwh)
 
-        inverters = [
-            minute.inverters[i.asset_id] for i in self.model.inverters
-            if asset_id in (i.block_id, FARM_ID)
-        ]
-        if inverters:
-            return [sample("inverter_ac_total", "Inverter AC total", "kW", sum(i.ac_kw for i in inverters))]
+        inverter_ids = [i.asset_id for i in self.model.inverters if asset_id in (i.block_id, FARM_ID)]
+        if inverter_ids:
+            covered = all(self._inverter_ac(id).quality == "good" for id in inverter_ids)
+            total = sum(minute.inverters[id].ac_kw for id in inverter_ids) if covered else None
+            return [self._observation(
+                asset_id, "inverter_ac_total", "Inverter AC total", "kW", total,
+                quality="good" if covered else "missing",
+            )]
 
         mppt = self.db.execute("""
             SELECT input.parent_id, input.dc_kw / inverter.dc_kw AS share

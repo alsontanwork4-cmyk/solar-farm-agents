@@ -91,12 +91,19 @@ class Bootstrap(BaseModel):
 class EventPayload(BaseModel):
     farm_id: str
     replay: ReplayClock | None = None
+    run_id: str | None = None
+    case_id: str | None = None
+    causation_id: str | None = None
+    asset_id: str | None = None
 
 
 class FarmEvent(BaseModel):
     id: int
     workspace_id: str
-    kind: Literal["farm.seeded", "resources.seeded", "scenario.state_changed", "farm.observed", "field_ops.run"]
+    kind: Literal[
+        "farm.seeded", "resources.seeded", "scenario.state_changed", "farm.observed",
+        "field_ops.run", "case.opened", "case.evidence_added",
+    ]
     audience: Literal["workspace", "operator"]
     source_id: SourceID
     entity_id: str

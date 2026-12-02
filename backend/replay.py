@@ -10,6 +10,7 @@ from uuid import uuid4
 from fastapi.concurrency import run_in_threadpool
 
 from .contracts import EventPayload, Site
+from .detection_replay import detect_minutes
 from .replay_contracts import ReplayAction, ReplayClock, ReplayCommand
 from .replay_fixture import ReplayFixture
 from .replay_measurements import calibration_model, replay_model
@@ -70,7 +71,11 @@ class Replay:
                     model.minute(START_TICK)
                     self._record_ticks(db, run_id, range(START_TICK, START_TICK + 1), now)
                 else:
-                    model.minute(current.tick)
+                    detection_exists = db.execute(
+                        "SELECT 1 FROM detector_memory WHERE run_id = ?", (current.run_id,),
+                    ).fetchone() is not None
+                    if current.state != "ready" and not detection_exists:
+                        detect_minutes(db, model, current, range(START_TICK, current.tick + 1), now)
                     if current.state == "running":
                         db.execute(
                             "UPDATE replay_clock SET state = 'paused', version = version + 1 WHERE workspace_id = ?",
@@ -112,6 +117,8 @@ class Replay:
 
                 updated = read_clock(db, site)
                 self._publish(db, updated, "scenario.state_changed", now)
+                if action == "start":
+                    detect_minutes(db, replay_model(db, site), updated, range(START_TICK, START_TICK + 1), now)
             self._next_tick_at = self.wall_clock() + WALL_SECONDS_PER_TICK if updated.state == "running" else None
             return updated
 
@@ -140,8 +147,10 @@ class Replay:
 
     def _commit_minutes(self, db, site, current, end_tick, arrived_at) -> ReplayClock:
         # Clock drivers share this sequential transaction boundary for farm minutes.
-        replay_model(db, site).minute(end_tick)
-        self._record_ticks(db, current.run_id, range(current.tick + 1, end_tick + 1), arrived_at)
+        model = replay_model(db, site)
+        ticks = range(current.tick + 1, end_tick + 1)
+        self._record_ticks(db, current.run_id, ticks, arrived_at)
+        detect_minutes(db, model, current, ticks, arrived_at)
         finished = end_tick == END_TICK
         db.execute("""
             UPDATE replay_clock SET tick = ?, state = ?, version = version + ? WHERE workspace_id = ?
