@@ -80,7 +80,11 @@ class ManagerTools:
                         self.estimates[estimate_id] = result
                     data = result.model_dump(mode="json", exclude_none=True,
                                              exclude={"repeating_profile": True, "action_inputs": True,
-                                                      "modeled_rain": True, "forecast": {"rain"}})
+                                                      "modeled_rain": True, "forecast": {"rain"}, "assumptions": True})
+                    data["model_basis"] = (
+                        "Illustrative simulated shortfall, caps and costs on a repeating hourly export profile. "
+                        "Conditions beyond published forecast validity are extrapolated."
+                    )
                     if result.forecast:
                         data["forecast"]["rain_event_count"] = len(result.forecast.rain)
                     for item in data["options"]:
@@ -88,13 +92,18 @@ class ManagerTools:
                             item.pop("unavailable_reason", None)
                     # Keep only the option/projected decision values in the
                     # prompt. The complete frozen estimate is persisted.
+                    missing = {name for option in result.comparison.options for name in option.missing_fields}
+                    if missing:
+                        data["comparison"]["missing_fields_across_incomplete_options"] = sorted(missing)
                     data["comparison"]["options"] = [
-                        {key: round(value, 3) if isinstance(value, float) else
-                         [round(item, 3) for item in value] if key == "net_range_usd" else value
-                         for key, value in option.items()
-                         if key in ("id", "future_cost_usd", "net_usd", "net_range_usd",
-                                    "recoverable_export_kwh", "missing_fields", "break_even_hour") and value != []}
-                        for option in data["comparison"]["options"]
+                        {
+                            **{key: round(value, 3) if isinstance(value, float) else value
+                               for key, value in option.items()
+                               if key in ("id", "future_cost_usd", "net_usd", "recoverable_export_kwh", "break_even_hour")},
+                            **({"net_range_usd": [round(bound, 3) for bound in option["net_range_usd"]]}
+                               if "net_range_usd" in option else {}),
+                            **({"incomplete": True} if option.get("missing_fields") else {}),
+                        } for option in data["comparison"]["options"]
                     ]
             return tool_result(status="ok", data=data)
         except ValidationError:

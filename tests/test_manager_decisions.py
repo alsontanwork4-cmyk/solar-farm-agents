@@ -70,6 +70,10 @@ def test_platform_then_manager_records_a_finite_wait_without_idle_inference(tmp_
         assert {tool["name"] for tool in body["tools"]} == {"compare_action_options", "get_inspection_catalog"}
         if not any(item.get("type") == "function_call_output" for item in body["input"]):
             return tool_response(3, "compare_action_options")
+        options = result_from(body)["data"]["options"]
+        ground = next(item for item in options if item["id"] == "ground_visual:B02-I03")
+        assert "mapped sample" in ground["evidence_condition"]
+        assert "cooling and connections require separate evidence" in ground["evidence_condition"]
         return answer_response(4, decision_reply(body))
 
     wall = WallClock()

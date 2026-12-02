@@ -234,7 +234,7 @@ def authorize_manager_inspection(db, clock, case, decision_task, option, grant):
         replay_version=clock.version, quote_version=quote.version,
         expires_at_farm=clock.farm_time + timedelta(minutes=grant.expires_in_farm_minutes),
         objective=f'Submit one {quote.label.lower()} for {grant.target_id}.',
-        evidence_condition=quote.observes,
+        evidence_condition=option.evidence_condition,
         completion_condition='Commit the scoped evidence, validate Field Ops interpretation, and hand it to Platform.',
     )
     return persist_assignment(db, clock, case, decision_task.id, grant.model_dump_json(), assignment, decision_task.id)

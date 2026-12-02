@@ -60,7 +60,8 @@ def catalog_page(db, clock, case, page):
         items.append(PlanningOption(
             id=f"{action}:{target}", label=quote.label, kind="inspection", target_id=target, action=action,
             quote_version=quote.version, quote_usd=quote.cost_usd, duration_minutes=quote.farm_minutes,
-            resource_delay_minutes=delay, unavailable_reason=reason, evidence_condition=quote.observes,
+            resource_delay_minutes=delay, unavailable_reason=reason,
+            evidence_condition=f"{quote.observes} {quote.limitations}",
         ))
     return items, len(scope), calendar
 
