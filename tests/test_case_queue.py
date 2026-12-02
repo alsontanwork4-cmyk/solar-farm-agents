@@ -74,18 +74,26 @@ def test_low_biased_poa_opens_a_reference_case_without_a_production_loss(tmp_pat
         assert len(detail["tasks"]) == 1
 
 
-def test_shared_poa_disagreement_cannot_authorize_an_equipment_conclusion(tmp_path):
-    from backend.replay_fixture import InverterWindow, IrradianceReference
+@pytest.mark.parametrize(("bias", "missing_ghi"), [(0.25, False), (-0.25, False), (0, True)])
+def test_uncorroborated_poa_cannot_authorize_an_equipment_conclusion(tmp_path, bias, missing_ghi):
+    from backend.replay_fixture import InverterWindow, IrradianceReference, WeatherGap
 
     fixture = ReplayFixture(
-        clouds=False, weather_gaps=(), poa_east=IrradianceReference(bias=0.25, noise=0),
-        poa_west=IrradianceReference(bias=0.25, noise=0),
+        clouds=False, poa_east=IrradianceReference(bias=bias, noise=0),
+        poa_west=IrradianceReference(bias=bias, noise=0),
+        weather_gaps=(WeatherGap(channel="ghi", start_tick=512, end_tick=525, quality="missing"),) if missing_ghi else (),
         inverter_windows=(InverterWindow(asset_id="B02-I03", start_tick=512, end_tick=525, output_fraction=0.65),),
     )
     wall = WallClock()
     with TestClient(create_app(tmp_path / "farm.sqlite3", monotonic=wall, replay_fixture=fixture)) as client:
         replay_to(client, wall, 520)
-        ref_case, = client.get(QUEUE).json()["cases"]
+        cases = client.get(QUEUE).json()["cases"]
+        if missing_ghi:
+            assert observations(client, "WX-01")["ghi"]["value"] is None
+            assert sorted(case["category"] for case in cases) == ["reference", "telemetry"]
+        else:
+            assert len(cases) == 1
+        ref_case, = [case for case in cases if case["category"] == "reference"]
         assert (ref_case["asset_id"], ref_case["evidence_quality"]) == ("WX-01", "inconclusive")
         detail = client.get(f"{QUEUE}/{ref_case['id']}").json()
         assert all(item["rule"] == "reference_inconclusive" and item["trusted_reference"] is None
@@ -347,3 +355,194 @@ def test_cloud_drop_preserves_a_block_wide_electrical_contradiction(tmp_path):
         detail = client.get(f"{QUEUE}/{case['id']}").json()
         assert len(detail["tasks"]) == 1
         assert all(item["rule"] == "loss" and item["asset_id"] == "B02" for item in detail["evidence"])
+
+
+def test_dc_confirms_curtailed_loss_when_ac_telemetry_is_missing(tmp_path):
+    from backend.replay_fixture import ExportWindow, InverterGap, InverterWindow
+
+    asset = "B02-I01"
+    fixture = ReplayFixture(
+        clouds=False, weather_gaps=(), power_noise=0,
+        export_limits=(ExportWindow(start_tick=510, end_tick=540, limit_kw=2400),),
+        inverter_gaps=(InverterGap(asset_id=asset, channel="ac_power", start_tick=512, end_tick=540, quality="missing"),),
+        inverter_windows=(InverterWindow(asset_id=asset, start_tick=512, end_tick=540, output_fraction=0.65),),
+    )
+    wall = WallClock()
+    with TestClient(create_app(tmp_path / "farm.sqlite3", monotonic=wall, replay_fixture=fixture)) as client:
+        replay_to(client, wall, 513)
+        telemetry, = client.get(QUEUE).json()["cases"]
+        assert (telemetry["category"], telemetry["asset_id"]) == ("telemetry", asset)
+        current = replay_to(client, wall, 514)
+        assert observations(client, "CTRL-01")["state"]["value"] == "Curtailing"
+        assert observations(client, "GRID-01")["grid_export"]["value"] == 2400
+        readings = observations(client, asset)
+        assert readings["ac_power"]["value"] is None
+        assert 51 < readings["dc_power"]["value"] < 53
+        assert 79 < observations(client, "B02-I02")["dc_power"]["value"] < 81
+        queue = client.get(QUEUE).json()
+        assert queue["meter_reconciliation"]["missing_inverter_ids"] == [asset]
+        cases = {case["category"]: case for case in queue["cases"]}
+        assert len(queue["cases"]) == 2 and set(cases) == {"equipment", "telemetry"}
+        assert cases["telemetry"]["id"] == telemetry["id"]
+
+        equipment = cases["equipment"]
+        assert (equipment["asset_id"], equipment["onset_tick"], equipment["milestones"]["detected_at"]) == (
+            asset, 512, current["farm_time"],
+        )
+        evidence = client.get(f"{QUEUE}/{equipment['id']}").json()
+        assert [item["tick"] for item in evidence["evidence"]] == [512, 513, 514]
+        assert all(
+            item["rule"] == "loss"
+            and f"{asset}:dc_power" in {sample["sample_id"] for sample in item["samples"]}
+            and f"{asset}:ac_power" not in {sample["sample_id"] for sample in item["samples"]}
+            for item in evidence["evidence"]
+        )
+        for case in cases.values():
+            task, = client.get(f"{QUEUE}/{case['id']}").json()["tasks"]
+            assert (task["recipient"], task["state"]) == ("platform_engineer", "ready")
+
+
+def test_curtailed_dc_samples_preserve_earlier_eligible_ac_loss(tmp_path):
+    from backend.replay_fixture import ExportWindow, InverterWindow
+
+    asset = "B02-I01"
+    fixture = ReplayFixture(
+        clouds=False, weather_gaps=(), power_noise=0,
+        export_limits=(ExportWindow(start_tick=513, end_tick=518, limit_kw=2400),),
+        inverter_windows=(
+            InverterWindow(asset_id=asset, start_tick=512, end_tick=513, output_fraction=0.65),
+            InverterWindow(asset_id=asset, start_tick=518, end_tick=525, output_fraction=0.65),
+        ),
+    )
+    wall = WallClock()
+    with TestClient(create_app(tmp_path / "farm.sqlite3", monotonic=wall, replay_fixture=fixture)) as client:
+        replay_to(client, wall, 512)
+        assert observations(client, asset)["ac_power"]["value"] < 100
+        assert observations(client, "B02-I02")["ac_power"]["value"] > 130
+        assert client.get(QUEUE).json()["cases"] == []
+
+        replay_to(client, wall, 517)
+        assert observations(client, "CTRL-01")["state"]["value"] == "Curtailing"
+        assert observations(client, asset)["dc_power"]["value"] == observations(client, "B02-I02")["dc_power"]["value"]
+        assert client.get(QUEUE).json()["cases"] == []
+
+        replay_to(client, wall, 518)
+        assert observations(client, "CTRL-01")["state"]["value"] == "Normal"
+        assert client.get(QUEUE).json()["cases"] == []
+        current = replay_to(client, wall, 519)
+        case, = client.get(QUEUE).json()["cases"]
+        assert (case["asset_id"], case["onset_tick"], case["milestones"]["detected_at"]) == (
+            asset, 512, current["farm_time"],
+        )
+        detail = client.get(f"{QUEUE}/{case['id']}").json()
+        assert len(detail["tasks"]) == 1
+        assert [item["tick"] for item in detail["evidence"]] == [512, 518, 519]
+        assert all(
+            item["rule"] == "loss" and f"{asset}:ac_power" in {sample["sample_id"] for sample in item["samples"]}
+            for item in detail["evidence"]
+        )
+
+
+def test_loss_below_a_demonstrated_clipping_ceiling_opens_one_block_case(tmp_path):
+    from backend.replay_fixture import InverterWindow, IrradianceReference
+
+    block = "B02"
+    inverters = [f"{block}-I{index:02}" for index in range(1, 9)]
+    fixture = ReplayFixture(
+        clouds=False, weather_gaps=(), power_noise=0, export_limits=(),
+        poa_east=IrradianceReference(noise=0), poa_west=IrradianceReference(noise=0),
+        inverter_windows=tuple(
+            InverterWindow(asset_id=asset, start_tick=750, end_tick=760, output_fraction=0.80)
+            for asset in inverters
+        ),
+    )
+    wall = WallClock()
+    with TestClient(create_app(tmp_path / "farm.sqlite3", monotonic=wall, replay_fixture=fixture)) as client:
+        replay_to(client, wall, 749)
+        for asset in inverters:
+            before = observations(client, asset)
+            assert before["state"]["value"] == "Clipping"
+            assert before["ac_power"]["value"] == 250
+        assert client.get(QUEUE).json()["cases"] == []
+
+        replay_to(client, wall, 751)
+        assert client.get(QUEUE).json()["cases"] == []
+        current = replay_to(client, wall, 752)
+        assert observations(client, "CTRL-01")["state"]["value"] == "Normal"
+        assert observations(client, "WX-01")["poa_east"]["value"] > 890
+        assert observations(client, "B04-I01")["ac_power"]["value"] == 250
+        for asset in inverters:
+            after = observations(client, asset)
+            assert after["state"]["value"] == "Operating"
+            assert 200 < after["ac_power"]["value"] < 205
+
+        case, = client.get(QUEUE).json()["cases"]
+        assert (case["asset_id"], case["onset_tick"], case["milestones"]["detected_at"]) == (
+            block, 750, current["farm_time"],
+        )
+        detail = client.get(f"{QUEUE}/{case['id']}").json()
+        assert len(detail["tasks"]) == 1
+        assert [item["tick"] for item in detail["evidence"]] == [750, 751, 752]
+        for item in detail["evidence"]:
+            assert item["rule"] == "loss"
+            assert item["metrics"]["expected_kw"] == 2000
+            assert 1600 < item["metrics"]["measured_kw"] < 1640
+            sample_ids = {sample["sample_id"] for sample in item["samples"]}
+            assert {f"{asset}:ac_power" for asset in inverters} <= sample_ids
+            assert "B04-I01:ac_power" in sample_ids
+
+
+def test_same_electrical_fault_is_investigated_with_and_without_a_cloud(tmp_path):
+    from backend.replay_fixture import CloudWindow, InverterWindow, IrradianceReference
+
+    affected = [f"B02-I{index:02}" for index in range(1, 7)]
+    loss = tuple(
+        InverterWindow(asset_id=asset, start_tick=520, end_tick=525, output_fraction=0.82)
+        for asset in affected
+    )
+    cloud = (CloudWindow(start_tick=520, end_tick=540, poa_fraction=0.66),)
+    for label, windows, weather in (("clear", loss, ()), ("cloud-and-loss", loss, cloud), ("cloud-only", (), cloud)):
+        wall = WallClock()
+        fixture = ReplayFixture(
+            clouds=False, weather_gaps=(), power_noise=0, inverter_windows=windows, cloud_windows=weather,
+            poa_east=IrradianceReference(noise=0), poa_west=IrradianceReference(noise=0),
+        )
+        with TestClient(create_app(tmp_path / f"{label}.sqlite3", monotonic=wall, replay_fixture=fixture)) as client:
+            replay_to(client, wall, 521)
+            assert client.get(QUEUE).json()["cases"] == []
+            current = replay_to(client, wall, 522)
+            same_side = observations(client, "B04-I01")["ac_power"]["value"]
+            local_peer = observations(client, "B02-I07")["ac_power"]["value"]
+            assert abs(same_side - local_peer) < 1
+            assert (90 < same_side < 100) if weather else (140 < same_side < 150)
+            ratios = [observations(client, asset)["ac_power"]["value"] / same_side for asset in affected]
+            assert all(0.80 < ratio < 0.84 if windows else ratio == 1 for ratio in ratios)
+            queue = client.get(QUEUE).json()
+            episode_id = None
+            if weather:
+                episode, = queue["weather_episodes"]
+                assert episode["affected_blocks"] == ["B01", "B02", "B03", "B04"]
+                assert episode["case_id"] is None
+                episode_id = episode["id"]
+                if not windows:
+                    assert episode["explanation"] == "consistent"
+            else:
+                assert queue["weather_episodes"] == []
+
+            cases = queue["cases"]
+            assert sorted(case["asset_id"] for case in cases) == (affected if windows else [])
+            assert len({case["id"] for case in cases}) == len(cases)
+            for case in cases:
+                assert case["category"] == "equipment"
+                assert case["weather_episode_id"] == episode_id
+                assert case["onset_tick"] == 520
+                assert case["milestones"]["detected_at"] == current["farm_time"]
+                detail = client.get(f"{QUEUE}/{case['id']}").json()
+                task, = detail["tasks"]
+                assert (task["recipient"], task["state"]) == ("platform_engineer", "ready")
+                assert [item["tick"] for item in detail["evidence"]] == [520, 521, 522]
+                if weather:
+                    assert any(
+                        sample["sample_id"].startswith("B04-") and sample["sample_id"].endswith(":ac_power")
+                        for sample in detail["evidence"][-1]["samples"]
+                    )

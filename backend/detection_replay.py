@@ -3,7 +3,7 @@ from dataclasses import replace
 
 from .case_store import load_memory, record_candidate, save_memory
 from .detector import ElectricalTarget, links, number
-from .detector_equipment import coherent_block_loss, equipment_concerns, localized_against_peers
+from .detector_equipment import coherent_block_loss, equipment_concerns, peer_loss_support
 from .detector_quality import meter_concern, reconcile_meter_vs_inverters, telemetry_gap
 from .detector_references import assess_references
 from .detector_weather import DROP_WINDOW_MINUTES, farm_production, observe_weather
@@ -16,6 +16,7 @@ def detect_minutes(db, model, clock, ticks, wall_time):
     targets = [ElectricalTarget(
         inverter.asset_id, inverter.block_id, inverter.side, inverter.dc_kw, inverter.ac_kw,
     ) for inverter in model.inverters]
+    targets_by_id = {target.asset_id: target for target in targets}
     memory = load_memory(db, clock.run_id)
     archive = calibration_model(model)
     farm_ac_kw = sum(target.ac_kw for target in targets)
@@ -43,8 +44,11 @@ def detect_minutes(db, model, clock, ticks, wall_time):
         candidates.extend(telemetry_gap(memory, tick, sample, meter) for sample in ac_samples)
 
         block_peers = defaultdict(list)
+        side_peers = defaultdict(list)
         for target in targets:
-            block_peers[target.block_id].append((target, readings[target.asset_id]))
+            peer = (target, readings[target.asset_id])
+            block_peers[target.block_id].append(peer)
+            side_peers[target.side].append(peer)
         equipment_by_block = defaultdict(list)
         for target in targets:
             peers = block_peers[target.block_id]
@@ -52,10 +56,11 @@ def detect_minutes(db, model, clock, ticks, wall_time):
             for candidate in equipment_concerns(
                 memory, tick, target, channels, references.for_side(target.side), controller, farm_ac_kw,
                 [(peer, peer_readings["dc_power"]) for peer, peer_readings in peers],
+                side_peers[target.side],
             ):
                 latest = candidate.evidence[-1]
                 channel = "dc_power" if latest.samples[0].sample_id.endswith(":dc_power") else "ac_power"
-                localized = latest.rule == "alarm" or localized_against_peers(target, channels, peers, channel)
+                localized = latest.rule == "alarm" or bool(peer_loss_support(target, channels[channel], peers))
                 equipment_by_block[target.block_id].append((candidate, localized))
 
         alarms = []
@@ -72,10 +77,14 @@ def detect_minutes(db, model, clock, ticks, wall_time):
 
             for candidate, localized in findings:
                 if affected:
+                    latest = candidate.evidence[-1]
                     if not localized:
-                        continue
-                    if candidate.evidence[-1].rule == "alarm" and tick - episode.onset_tick <= DROP_WINDOW_MINUTES:
-                        alarms.append(candidate.evidence[-1])
+                        corroborated = corroborate_weather_loss(candidate, targets_by_id, readings, side_peers)
+                        if corroborated is None:
+                            continue
+                        candidate = corroborated
+                    if latest.rule == "alarm" and tick - episode.onset_tick <= DROP_WINDOW_MINUTES:
+                        alarms.append(latest)
                     candidate = replace(candidate, weather_episode_id=episode.id)
                 candidates.append(candidate)
 
@@ -98,6 +107,26 @@ def detect_minutes(db, model, clock, ticks, wall_time):
                     attach_calibration(db, archive, candidate, weather)
                 record_candidate(db, clock, candidate, samples.farm_time, wall_time)
     save_memory(db, clock.run_id, memory)
+
+
+def corroborate_weather_loss(candidate, targets, readings, side_peers):
+    latest = candidate.evidence[-1]
+    if latest.rule != "loss":
+        return None
+
+    target = targets[candidate.asset_id]
+    # The installed peers outside this block on the same side share its POA reference.
+    # Use them to corroborate a loss even when the affected block's median is depressed.
+    same_side = [(peer, samples) for peer, samples in side_peers[target.side] if peer.block_id != target.block_id]
+    channel = "dc_power" if latest.samples[0].sample_id.endswith(":dc_power") else "ac_power"
+    support = peer_loss_support(target, readings[target.asset_id][channel], same_side)
+    if not support:
+        return None
+    existing = {sample.sample_id for sample in latest.samples}
+    evidence = latest.model_copy(update={
+        "samples": [*latest.samples, *links(*(sample for sample in support if sample.id not in existing))],
+    })
+    return replace(candidate, evidence=[*candidate.evidence[:-1], evidence])
 
 
 def attach_calibration(db, archive, candidate, weather):

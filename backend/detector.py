@@ -7,8 +7,8 @@ from pydantic import BaseModel, Field
 from .case_contracts import CaseCategory, CaseEvidence, DetectionRule, FarmProduction, MeterReconciliation, SampleLink, WeatherProgress
 from .contracts import Observation
 
-RULES_VERSION = "proposed-demo-d3-v1"
-REFERENCE_VERSION = "bounded-nameplate-v1"
+RULES_VERSION = "proposed-demo-d3-v2"
+REFERENCE_VERSION = "bounded-nameplate-v2"
 # Proposed demo rules, independent of the simulator's equipment coefficients.
 MIN_POA = 300
 MIN_CAPACITY_FRACTION = 0.10
@@ -28,9 +28,10 @@ class DetectorMemory(BaseModel):
     windows: dict[str, list[CaseEvidence | None]] = Field(default_factory=dict)
 
     def persistent(
-        self, asset_id: str, rule: DetectionRule, finding: CaseEvidence | None, *, hits: int = LOSS_HITS,
+        self, asset_id: str, rule: DetectionRule, finding: CaseEvidence | None,
+        *, hits: int = LOSS_HITS, boundary: str | None = None,
     ) -> list[CaseEvidence]:
-        key = f"{asset_id}:{rule}"
+        key = f"{asset_id}:{rule}:{boundary}" if boundary else f"{asset_id}:{rule}"
         window = self.windows.setdefault(key, [])
         window.append(finding)
         del window[:-WINDOW_SIZE]
