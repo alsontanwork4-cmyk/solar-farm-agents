@@ -1,18 +1,23 @@
 import { Cable } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { editConnector, loadConnectors, removeConnector, saveConnector, testConnector } from './connectorApi';
-import type { MCPConnector, MCPSetup, SimulatorConnector, SnapshotConfig, SnapshotConnector, SnapshotEdit } from './connectorApi';
+import { editConnector, loadConnectors, removeConnector, saveConnector, setupPreviewUrl, snapshotEvidenceUrl, testConnector, testInspectionMedia } from './connectorApi';
+import type { InspectionImportConfig, InspectionImportConnector, MCPConnector, MCPSetup, SimulatorConnector, SnapshotConfig, SnapshotConnector, SnapshotEdit } from './connectorApi';
 import { CustomMcpCard, CustomMcpForm } from './CustomMcpSetup';
 import { provenanceLabels } from './SnapshotEvidence';
 import { grantSummary, Preview, roles, SnapshotAccess, SnapshotForm } from './SnapshotSetup';
+import { InspectionImportForm, InspectionUpload } from './InspectionImportSetup';
+import { InspectionSnapshot } from './ImportedInspection';
 import './connectors.css';
 
-export function Connectors({ persona, operator, scopeChanges, refreshFarm }: {
-  persona: string; operator: boolean; scopeChanges: number; refreshFarm: () => void;
+type ImportedConnector = SnapshotConnector | InspectionImportConnector;
+
+export function Connectors({ persona, operator, scopeChanges, connected, refreshFarm }: {
+  persona: string; operator: boolean; scopeChanges: number; connected: boolean; refreshFarm: () => void;
 }) {
-  const [items, setItems] = useState<(SimulatorConnector | SnapshotConnector | MCPConnector)[]>();
-  const [adding, setAdding] = useState<'snapshot' | 'mcp'>();
+  const [items, setItems] = useState<(SimulatorConnector | ImportedConnector | MCPConnector)[]>();
+  const [verifiedScope, setVerifiedScope] = useState<number>();
+  const [adding, setAdding] = useState<'snapshot' | 'mcp' | 'inspection_media'>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [loadError, setLoadError] = useState('');
@@ -23,6 +28,7 @@ export function Connectors({ persona, operator, scopeChanges, refreshFarm }: {
     loadConnectors(persona, controller.signal).then((registry) => {
       if (!controller.signal.aborted) {
         setItems(registry);
+        setVerifiedScope(scopeChanges);
         setLoadError('');
       }
     }).catch((reason: Error) => {
@@ -36,7 +42,7 @@ export function Connectors({ persona, operator, scopeChanges, refreshFarm }: {
     refreshFarm();
   }
 
-  async function save(config: SnapshotConfig | MCPSetup) {
+  async function save(config: SnapshotConfig | InspectionImportConfig | MCPSetup) {
     setError(''); setBusy(true);
     try {
       const connector = await saveConnector(persona, config);
@@ -51,7 +57,7 @@ export function Connectors({ persona, operator, scopeChanges, refreshFarm }: {
 
   function cancel() { setAdding(undefined); setError(''); }
 
-  function replace(id: string, next?: SnapshotConnector | MCPConnector) {
+  function replace(id: string, next?: ImportedConnector | MCPConnector) {
     setItems((current) => current?.flatMap((entry) => entry.id === id ? next ? [next] : [] : [entry]));
   }
 
@@ -65,14 +71,17 @@ export function Connectors({ persona, operator, scopeChanges, refreshFarm }: {
       {!items && !loadError && <p role="status">Loading connectors…</p>}
       {adding && <>
         {adding === 'mcp' ? <CustomMcpForm busy={busy} cancel={cancel} chooseSnapshot={() => setAdding('snapshot')} save={save} />
-          : <SnapshotForm busy={busy} cancel={cancel} chooseCustom={() => setAdding('mcp')} save={save} />}
+          : adding === 'inspection_media'
+            ? <InspectionImportForm busy={busy} cancel={cancel} chooseSnapshot={() => setAdding('snapshot')} save={save} />
+            : <SnapshotForm busy={busy} cancel={cancel} chooseCustom={() => setAdding('mcp')}
+                chooseMedia={() => setAdding('inspection_media')} save={save} />}
         {error && <p role="alert">{error}</p>}
       </>}
       {items?.map((item) => item.kind === 'simulator'
         ? <Simulator key={item.id} connector={item} />
         : item.kind === 'mcp'
           ? <CustomMcpCard key={item.id} connector={item} persona={persona} refresh={refresh} replace={(next) => replace(item.id, next)} />
-          : <SnapshotCard key={item.id} connector={item} persona={persona} operator={operator}
+          : <SnapshotCard key={item.id} connector={item} persona={persona} operator={operator} previewCurrent={connected && verifiedScope === scopeChanges}
               refresh={refresh} replace={(next) => replace(item.id, next)} />)}
     </div>
   </section>;
@@ -96,9 +105,9 @@ function Simulator({ connector }: { connector: SimulatorConnector }) {
   </article>;
 }
 
-function SnapshotCard({ connector, persona, operator, refresh, replace }: {
-  connector: SnapshotConnector; persona: string; operator: boolean; refresh: () => void;
-  replace: (next?: SnapshotConnector) => void;
+function SnapshotCard({ connector, persona, operator, previewCurrent, refresh, replace }: {
+  connector: ImportedConnector; persona: string; operator: boolean; previewCurrent: boolean; refresh: () => void;
+  replace: (next?: ImportedConnector) => void;
 }) {
   const [panel, setPanel] = useState<'test' | 'edit' | 'access' | 'remove'>();
   const [busy, setBusy] = useState(false);
@@ -134,27 +143,45 @@ function SnapshotCard({ connector, persona, operator, refresh, replace }: {
 
   function runTest(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const entry = new FormData(event.currentTarget).get('snapshot');
+    const fields = new FormData(event.currentTarget);
+    const entry = fields.get('snapshot');
     void perform(async () => {
+      if (connector.kind === 'inspection_media') {
+        const files = fields.getAll('inspection-media').filter((file): file is File => file instanceof File);
+        const limit = connector.config.format === 'jpeg' ? 512 * 1024 : 6 * 1024 * 1024;
+        if (files.some((file) => !file.size || file.size > limit)) {
+          throw new Error(`Choose non-empty files of at most ${limit / 1024} KiB each.`);
+        }
+        const preview = await testInspectionMedia(persona, connector, files);
+        replace({ ...connector, revision: preview.revision, last_test: preview, health: preview.passed ? 'healthy' : 'failed' });
+        return;
+      }
       const preview = await testConnector(persona, connector, entry instanceof File && entry.size ? entry : undefined);
       replace({ ...connector, revision: preview.revision, last_test: preview, health: preview.passed ? 'healthy' : 'failed' });
     }, false);
   }
 
+  const media = connector.kind === 'inspection_media';
+  const mediaPreview = media && previewCurrent && (!committed || (
+    connector.enabled && connector.resources.includes(connector.config.asset_id)
+    && connector.grants.some((grant) => grant.role === 'field_ops_manager' && grant.identities.some((identity) => identity === persona))
+  ));
   return <article className="connector-card" aria-label={connector.name} data-source-id={connector.id}>
     <div className="connector-head">
       <div><h3>{connector.name}</h3>
-        <p className="muted">{connector.kind === 'weather' ? 'Weather' : 'Telemetry'} snapshot · {provenanceLabels[connector.config.provenance]} · {connector.config.format.toUpperCase()}</p></div>
+        <p className="muted">{media ? `Inspection snapshot · ${connector.config.media_provenance}` :
+          `${connector.kind === 'weather' ? 'Weather' : 'Telemetry'} snapshot · ${provenanceLabels[connector.config.provenance]}`}
+          {' · '}{connector.config.format.toUpperCase()}</p></div>
       <span className="connector-state" data-enabled={connector.enabled}>{connector.enabled ? 'Enabled' : 'Disabled'}</span>
     </div>
     <dl className="connector-meta">
       <div><dt>Configuration</dt><dd>Revision {connector.configuration_revision}</dd></div>
       <div><dt>Health</dt><dd>{health}</dd></div>
-      <div><dt>Capabilities</dt><dd>Read observations</dd></div>
+      <div><dt>Capabilities</dt><dd>{media ? 'Read selected frames' : 'Read observations'}</dd></div>
       <div><dt>Resources</dt><dd>{connector.resources.join(', ') || 'None selected'}</dd></div>
       <div><dt>Agent grants</dt><dd>{connector.grants.map(grantSummary).join(' · ') || 'None selected'}</dd></div>
       <div><dt>Ingestion</dt><dd>{connector.ingestion
-        ? `${connector.ingestion.row_count} committed rows · revision ${connector.ingestion.configuration_revision} · ${connector.ingestion.committed_at}`
+        ? `${connector.ingestion.row_count} committed ${media ? 'frames' : 'rows'} · revision ${connector.ingestion.configuration_revision} · ${connector.ingestion.committed_at}`
         : 'No snapshot committed'}</dd></div>
     </dl>
     {operator && <div className="snapshot-actions">
@@ -166,18 +193,21 @@ function SnapshotCard({ connector, persona, operator, refresh, replace }: {
     </div>}
     {panel === 'test' && <form className="snapshot-form" onSubmit={runTest}>
       <fieldset disabled={busy}>
-        <legend>Test snapshot</legend>
-        {committed ? <p>Check the committed snapshot for this revision. Use Edit to upload a replacement.</p> : <>
+        <legend>{media ? 'Test inspection media' : 'Test snapshot'}</legend>
+        {committed ? <p>Check the committed snapshot for this revision. Use Edit to upload a replacement.</p> : media ? <InspectionUpload connector={connector} /> : <>
           <label>Snapshot file<input type="file" name="snapshot"
             accept={connector.config.format === 'json' ? '.json,application/json' : '.csv,text/csv'} required /></label>
           <p className="muted">UTF-8 · Up to 128 KiB and 500 rows</p>
         </>}
-        <div className="snapshot-actions"><button type="submit" className="primary-action">Test snapshot</button>
+        <div className="snapshot-actions"><button type="submit" className="primary-action">{media ? 'Test media' : 'Test snapshot'}</button>
           <button type="button" onClick={() => show()}>Close test</button></div>
       </fieldset>
     </form>}
-    {panel === 'edit' && <SnapshotForm connector={connector} busy={busy} cancel={() => show()}
-      save={(config, replace_snapshot) => update({ revision: connector.revision, config, replace_snapshot })} />}
+    {panel === 'edit' && (media
+      ? <InspectionImportForm connector={connector} busy={busy} cancel={() => show()}
+          save={(config, replace_snapshot) => update({ revision: connector.revision, config, replace_snapshot })} />
+      : <SnapshotForm connector={connector} busy={busy} cancel={() => show()}
+          save={(config, replace_snapshot) => update({ revision: connector.revision, config, replace_snapshot })} />)}
     {panel === 'access' && <SnapshotAccess key={connector.revision} connector={connector} busy={busy} save={update} cancel={() => show()} />}
     {panel === 'remove' && <div className="snapshot-form">
       <p>Remove {connector.name} and revoke its current grants?</p>
@@ -191,7 +221,12 @@ function SnapshotCard({ connector, persona, operator, refresh, replace }: {
     {error && <p role="alert" className="snapshot-issues">{error}</p>}
     {connector.last_test && <details className="snapshot-preview" open={panel === 'test'}>
       <summary>Last test · {connector.last_test.passed ? 'Passed' : 'Failed'} · {connector.last_test.tested_at}</summary>
-      <Preview preview={connector.last_test} />
+      {media ? <>
+        {connector.last_test.issues.map((issue) => <p key={issue.code} role="alert">{issue.detail}</p>)}
+        {mediaPreview && connector.last_test.capture &&
+          <InspectionSnapshot capture={connector.last_test.capture}
+            frameUrl={(id) => committed ? snapshotEvidenceUrl(persona, id) : setupPreviewUrl(persona, connector, id)} />}
+      </> : <Preview preview={connector.last_test} />}
     </details>}
   </article>;
 }

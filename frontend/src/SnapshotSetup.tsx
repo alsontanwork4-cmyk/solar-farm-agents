@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import type { MCPConnector, SnapshotConfig, SnapshotConnector, SnapshotEdit, SnapshotGrant, SnapshotPreview } from './connectorApi';
+import type { InspectionImportConnector, MCPConnector, SnapshotConfig, SnapshotConnector, SnapshotEdit, SnapshotGrant, SnapshotPreview } from './connectorApi';
 import { formatSnapshotValue, metricLabels, provenanceLabels } from './SnapshotEvidence';
 
 export const roles: Record<SnapshotGrant['role'], string> = {
@@ -31,9 +31,10 @@ function parseAliases(raw: string) {
   return Object.fromEntries(aliases);
 }
 
-export function SnapshotForm({ connector, save, cancel, busy, chooseCustom }: {
+export function SnapshotForm({ connector, save, cancel, busy, chooseCustom, chooseMedia }: {
   connector?: SnapshotConnector; save: (config: SnapshotConfig, replace: boolean) => void; cancel: () => void; busy: boolean;
   chooseCustom?: () => void;
+  chooseMedia?: () => void;
 }) {
   const current = connector?.config ?? initial;
   const [kind, setKind] = useState(current.kind);
@@ -64,10 +65,12 @@ export function SnapshotForm({ connector, save, cancel, busy, chooseCustom }: {
       <div className="snapshot-fields">
         <label>Connector name<input name="name" defaultValue={current.name} maxLength={80} required /></label>
         <label>Connector type<select value={kind} onChange={(event) => {
+          if (event.target.value === 'inspection_media') { chooseMedia?.(); return; }
           if (event.target.value === 'mcp') { chooseCustom?.(); return; }
           const selected = event.target.value as SnapshotConfig['kind'];
           setKind(selected); setMetric(metrics[selected][0]);
         }}><option value="telemetry">Telemetry snapshot</option><option value="weather">Weather snapshot</option>
+          {chooseMedia && <option value="inspection_media">Inspection media</option>}
           {chooseCustom && <option value="mcp">Custom MCP (Streamable HTTP)</option>}</select></label>
         <label>File format<select name="format" defaultValue={current.format}><option value="csv">CSV</option><option value="json">JSON</option></select></label>
         <label>Provenance<select name="provenance" defaultValue={current.provenance}>{Object.entries(provenanceLabels).map(([value, label]) =>
@@ -103,12 +106,13 @@ export function SnapshotForm({ connector, save, cancel, busy, chooseCustom }: {
 }
 
 export function SnapshotAccess({ connector, save, cancel, busy }: {
-  connector: SnapshotConnector | MCPConnector; save: (edit: SnapshotEdit) => void; cancel: () => void; busy: boolean;
+  connector: SnapshotConnector | InspectionImportConnector | MCPConnector; save: (edit: SnapshotEdit) => void; cancel: () => void; busy: boolean;
 }) {
   const [resources, setResources] = useState(connector.resources);
   const [grants, setGrants] = useState(connector.grants);
   const assets = connector.last_test?.passed ? connector.last_test.discovered_assets ?? [] : [];
   const custom = connector.kind === 'mcp';
+  const media = connector.kind === 'inspection_media';
   const [meter, setMeter] = useState(custom && connector.capabilities.includes('read_demo_meter'));
   const ready = assets.length > 0 && resources.length > 0 && grants.length > 0 && (!custom || meter);
 
@@ -134,8 +138,8 @@ export function SnapshotAccess({ connector, save, cancel, busy }: {
           <input type="checkbox" checked={resources.includes(asset)}
             onChange={() => setResources(resources.includes(asset) ? resources.filter((id) => id !== asset) : [...resources, asset])} /> {asset}
         </label>)}</div>
-        <div><h4>Roles and identities</h4>{(Object.keys(roles) as SnapshotGrant['role'][]).flatMap((role) =>
-          (Object.keys(identities) as SnapshotGrant['identities'][number][]).filter((identity) => identity !== 'farm-service').map((identity) =>
+        <div><h4>Roles and identities</h4>{(Object.keys(roles) as SnapshotGrant['role'][]).filter((role) => !media || role === 'field_ops_manager').flatMap((role) =>
+          (Object.keys(identities) as SnapshotGrant['identities'][number][]).filter((identity) => media ? identity === 'alice' : identity !== 'farm-service').map((identity) =>
             <label className="snapshot-check" key={`${role}:${identity}`}>
               <input type="checkbox" checked={!!grants.find((grant) => grant.role === role)?.identities.includes(identity)}
                 onChange={() => toggleRole(role, identity)} /> {roles[role]} · {identities[identity]}

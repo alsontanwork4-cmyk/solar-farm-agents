@@ -69,16 +69,6 @@ class MCPSetup(MCPConfig):
     secret: SecretStr | None = Field(default=None, min_length=1, max_length=512, json_schema_extra={"writeOnly": True})
 
 
-class ConnectorEdit(ConnectorInput):
-    revision: int = Field(ge=1)
-    config: SnapshotConfig | MCPSetup | None = None
-    replace_snapshot: bool = False
-    enabled: bool | None = None
-    resources: list[AssetID] | None = Field(default=None, max_length=MAX_RESOURCES)
-    grants: list[SnapshotGrant] | None = Field(default=None, max_length=3)
-    capabilities: list[Literal[READ_METER]] | None = Field(default=None, max_length=1)
-
-
 class ImportedObservation(BaseModel):
     id: str
     source_id: str

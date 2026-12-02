@@ -318,7 +318,9 @@ class PlatformResponses(OpenAIResponsesModel):
         completed_items = set()
         try:
             trace.check_time()
-            if not trace.tools_available(can_finish=bool(self.gateway.evidence)):
+            if not trace.tools_available(can_finish=bool(self.gateway.evidence)) or (
+                self.gateway.finish_after_evidence and self.gateway.evidence
+            ):
                 # The final turn can still synthesize existing evidence.
                 model_settings = replace(model_settings, tool_choice="none")
             while True:

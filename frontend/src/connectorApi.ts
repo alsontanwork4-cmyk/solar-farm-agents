@@ -7,6 +7,11 @@ export type SimulatorConnector = components['schemas']['SimulatorConnector'];
 export type SnapshotGrant = components['schemas']['SnapshotGrant'];
 export type SnapshotEdit = Omit<components['schemas']['ConnectorEdit'], 'replace_snapshot'> & { replace_snapshot?: boolean };
 export type ImportedObservation = components['schemas']['ImportedObservation'];
+export type InspectionImportConfig = components['schemas']['InspectionImportConfig'];
+export type InspectionImportConnector = components['schemas']['InspectionImportConnector'];
+export type ImportedCapture = components['schemas']['ImportedCapture'];
+export type ImportedFrame = components['schemas']['ImportedFrame'];
+export type ImportedSelection = { snapshot: Omit<ImportedCapture, 'originals' | 'frames'>; frame: ImportedFrame; original: ImportedCapture['originals'][number] };
 export type SnapshotPreview = components['schemas']['SnapshotPreview'];
 export type MCPConnector = components['schemas']['MCPConnector'];
 export type MCPSetup = components['schemas']['MCPSetup'];
@@ -33,7 +38,7 @@ export async function loadConnectors(persona: string, signal: AbortSignal) {
   return data ?? fail(error, 'Could not load connectors.');
 }
 
-export async function saveConnector(persona: string, body: SnapshotConfig | MCPSetup) {
+export async function saveConnector(persona: string, body: SnapshotConfig | InspectionImportConfig | MCPSetup) {
   const { data, error } = await api.POST('/api/connectors', { params: { query: { demo_persona_id: persona } }, body });
   return data ?? fail(error, 'Could not save this connector.');
 }
@@ -52,7 +57,7 @@ export async function testConnector(persona: string, connector: SnapshotConnecto
     headers: { 'Content-Type': 'application/octet-stream' }, body: '',
     bodySerializer: () => file ?? new Blob(),
   });
-  if (data && 'row_count' in data) return data;
+  if (data && 'observations' in data) return data;
   return fail(error, 'Could not test this connector.');
 }
 
@@ -65,7 +70,7 @@ export async function testCustomMcp(persona: string, connector: MCPConnector) {
   return fail(error, 'Could not test this Streamable HTTP connection.');
 }
 
-export async function removeConnector(persona: string, connector: SnapshotConnector | MCPConnector) {
+export async function removeConnector(persona: string, connector: SnapshotConnector | InspectionImportConnector | MCPConnector) {
   const { response, error } = await api.DELETE('/api/connectors/{source_id}', {
     params: { path: { source_id: connector.id }, query: { demo_persona_id: persona, revision: connector.revision } },
   });
@@ -75,4 +80,33 @@ export async function removeConnector(persona: string, connector: SnapshotConnec
 export function snapshotEvidenceUrl(persona: string, id: string) {
   const route = '/api/evidence/{artifact_id}/content' satisfies keyof paths;
   return `${route.replace('{artifact_id}', encodeURIComponent(id))}?${new URLSearchParams({ demo_persona_id: persona })}`;
+}
+
+
+export async function testInspectionMedia(persona: string, connector: InspectionImportConnector, files: File[]) {
+  const fragments = files.flatMap((file) => {
+    const bytes = new ArrayBuffer(4);
+    new DataView(bytes).setUint32(0, file.size);
+    return [bytes, file];
+  });
+  const { data, error } = await api.POST('/api/connectors/{source_id}/test', {
+    params: { path: { source_id: connector.id },
+      query: { demo_persona_id: persona, config_revision: connector.configuration_revision } },
+    headers: { 'Content-Type': 'application/octet-stream' }, body: '',
+    bodySerializer: () => new Blob(fragments),
+  });
+  if (data && 'capture' in data) return data;
+  return fail(error, 'Could not test this inspection upload.');
+}
+
+export async function loadInspectionImports(persona: string, asset_id: string, signal: AbortSignal) {
+  const { data, error } = await api.GET('/api/inspection-media/imports', {
+    params: { query: { demo_persona_id: persona, asset_id } }, signal, cache: 'no-store',
+  });
+  return data ?? fail(error, 'Could not load inspection snapshots.');
+}
+
+export function setupPreviewUrl(persona: string, source: InspectionImportConnector, id: string) {
+  const query = new URLSearchParams({ demo_persona_id: persona, revision: String(source.revision) });
+  return `/api/connectors/${source.id}/preview/${id}?${query}`;
 }

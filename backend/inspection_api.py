@@ -8,6 +8,9 @@ from .contracts import ApiError
 from .demo import INSPECTION_TASK, FarmReadScope
 from .inspection_capture import CaptureContextChanged, CaptureMissing, InspectionCaptureService, MediaUnavailable
 from .inspection_contracts import INSPECTION_SOURCE, CaptureMetadata, CaptureRequest
+from .inspection_import_contracts import ImportedCapture
+from .inspection_import_store import listing
+from .connector_contracts import AssetID
 from .seed import WORKSPACE_ID
 from .storage import connect
 
@@ -43,6 +46,13 @@ def inspection_router(inspection_scope, service: InspectionCaptureService) -> AP
         if not scope.allows(WORKSPACE_ID, INSPECTION_SOURCE):
             raise HTTPException(403, "This persona cannot access inspection captures.")
         return scope
+
+    @router.get("/imports")
+    def imports(asset_id: AssetID, response: Response, scope: Annotated[FarmReadScope, Depends(inspection_scope)]) -> list[ImportedCapture]:
+        response.headers["Cache-Control"] = "no-store"
+        with connect(service.path) as db, db:
+            db.execute("BEGIN")
+            return listing(db, scope, asset_id)
 
     @router.post("/captures", status_code=201, responses={409: {"model": ApiError}})
     def capture(

@@ -599,6 +599,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/connectors/{source_id}/preview/{artifact_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview Media */
+        get: operations["preview_media_api_connectors__source_id__preview__artifact_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/farm/observations": {
         parameters: {
             query?: never;
@@ -752,6 +769,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/inspection-media/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Imports */
+        get: operations["imports_api_inspection_media_imports_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/inspection-media/captures": {
         parameters: {
             query?: never;
@@ -895,6 +929,8 @@ export interface components {
             snapshot_grants: components["schemas"]["ProfileSnapshotGrant"][];
             /** Meter Grants */
             meter_grants: components["schemas"]["ProfileSnapshotGrant"][];
+            /** Inspection Grants */
+            inspection_grants: components["schemas"]["ProfileSnapshotGrant"][];
             /** Tools */
             tools: string[];
             limits: components["schemas"]["ProfileLimits"];
@@ -1806,7 +1842,7 @@ export interface components {
             /** Revision */
             revision: number;
             /** Config */
-            config?: components["schemas"]["SnapshotConfig"] | components["schemas"]["MCPSetup"] | null;
+            config?: components["schemas"]["SnapshotConfig"] | components["schemas"]["InspectionImportConfig"] | components["schemas"]["MCPSetup"] | null;
             /**
              * Replace Snapshot
              * @default false
@@ -2372,6 +2408,25 @@ export interface components {
             /** Target Module Ids */
             target_module_ids: string[];
         };
+        /** FrameMapping */
+        FrameMapping: {
+            /**
+             * View
+             * @enum {string}
+             */
+            view: "rgb_wide" | "rgb_detail" | "ir_wide" | "ir_detail";
+            /** Target Roi */
+            target_roi: [
+                number,
+                number,
+                number,
+                number
+            ];
+            /** Target Module Ids */
+            target_module_ids: string[];
+            /** Offset Ms */
+            offset_ms?: number | null;
+        };
         /** Geometry */
         Geometry: {
             rgb_wide: components["schemas"]["FrameGeometry"];
@@ -2485,6 +2540,117 @@ export interface components {
             sha256: string;
             /** Byte Count */
             byte_count: number;
+        };
+        /** ImportArtifact */
+        ImportArtifact: {
+            /** Id */
+            id: string;
+            /**
+             * Media Type
+             * @enum {string}
+             */
+            media_type: "image/jpeg" | "application/octet-stream";
+            /** Sha256 */
+            sha256: string;
+            /** Byte Count */
+            byte_count: number;
+        };
+        /** ImportedCapture */
+        ImportedCapture: {
+            /** Captured At */
+            captured_at: string | null;
+            /**
+             * Media Provenance
+             * @enum {string}
+             */
+            media_provenance: "generated" | "prerecorded";
+            /**
+             * Radiometry Provenance
+             * @constant
+             */
+            radiometry_provenance: "unavailable";
+            /** T Min C */
+            t_min_c?: number | null;
+            /** T Max C */
+            t_max_c?: number | null;
+            /** T Ref Median C */
+            t_ref_median_c?: number | null;
+            /** Delta T C */
+            delta_t_c?: number | null;
+            /** Emissivity */
+            emissivity?: number | null;
+            /** Poa W M2 */
+            poa_w_m2?: number | null;
+            /** Wind M S */
+            wind_m_s?: number | null;
+            /** Viewing Angle Deg */
+            viewing_angle_deg?: number | null;
+            /** Id */
+            id: string;
+            /** Source Id */
+            source_id: string;
+            /** Configuration Revision */
+            configuration_revision: number;
+            /** Asset Id */
+            asset_id: string;
+            target_footprint: components["schemas"]["FootprintBounds"];
+            /** Reference Asset Id */
+            reference_asset_id?: null;
+            /**
+             * Aligned
+             * @default false
+             * @constant
+             */
+            aligned: false;
+            /**
+             * Source Kind
+             * @default inspection_snapshot
+             * @constant
+             */
+            source_kind: "inspection_snapshot";
+            /**
+             * Metadata Attribution
+             * @default operator_declared
+             * @constant
+             */
+            metadata_attribution: "operator_declared";
+            /**
+             * Tested At
+             * Format: date-time
+             */
+            tested_at: string;
+            /** Video Duration Ms */
+            video_duration_ms?: number | null;
+            /** Originals */
+            originals: components["schemas"]["ImportArtifact"][];
+            /** Frames */
+            frames: components["schemas"]["ImportedFrame"][];
+            /** Quality Caveats */
+            quality_caveats: string[];
+        };
+        /** ImportedFrame */
+        ImportedFrame: {
+            /** Id */
+            id: string;
+            /**
+             * Media Type
+             * @enum {string}
+             */
+            media_type: "image/jpeg" | "application/octet-stream";
+            /** Sha256 */
+            sha256: string;
+            /** Byte Count */
+            byte_count: number;
+            /** Original Id */
+            original_id: string;
+            /**
+             * View
+             * @enum {string}
+             */
+            view: "rgb_wide" | "rgb_detail" | "ir_wide" | "ir_detail";
+            geometry: components["schemas"]["FrameGeometry"];
+            /** Offset Ms */
+            offset_ms: number | null;
         };
         /** ImportedObservation */
         ImportedObservation: {
@@ -2689,6 +2855,110 @@ export interface components {
             comparison_capture_id?: string | null;
             /** Reference Pairs */
             reference_pairs?: components["schemas"]["ReferencePair"][];
+        };
+        /** InspectionImportConfig */
+        InspectionImportConfig: {
+            /** Captured At */
+            captured_at: string | null;
+            /**
+             * Media Provenance
+             * @enum {string}
+             */
+            media_provenance: "generated" | "prerecorded";
+            /**
+             * Radiometry Provenance
+             * @constant
+             */
+            radiometry_provenance: "unavailable";
+            /** T Min C */
+            t_min_c?: number | null;
+            /** T Max C */
+            t_max_c?: number | null;
+            /** T Ref Median C */
+            t_ref_median_c?: number | null;
+            /** Delta T C */
+            delta_t_c?: number | null;
+            /** Emissivity */
+            emissivity?: number | null;
+            /** Poa W M2 */
+            poa_w_m2?: number | null;
+            /** Wind M S */
+            wind_m_s?: number | null;
+            /** Viewing Angle Deg */
+            viewing_angle_deg?: number | null;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "inspection_media";
+            /** Name */
+            name: string;
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "jpeg" | "y4m";
+            /** Asset Id */
+            asset_id: string;
+            /** Frames */
+            frames: components["schemas"]["FrameMapping"][];
+        };
+        /** InspectionImportConnector */
+        InspectionImportConnector: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @default inspection_media
+             * @constant
+             */
+            kind: "inspection_media";
+            /** Revision */
+            revision: number;
+            /** Configuration Revision */
+            configuration_revision: number;
+            config: components["schemas"]["InspectionImportConfig"];
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Health
+             * @enum {string}
+             */
+            health: "untested" | "healthy" | "failed";
+            /**
+             * Capabilities
+             * @default [
+             *       "get_selected_frames"
+             *     ]
+             */
+            capabilities: "get_selected_frames"[];
+            /** Resources */
+            resources: string[];
+            /** Grants */
+            grants: components["schemas"]["SnapshotGrant"][];
+            last_test: components["schemas"]["InspectionImportPreview"] | null;
+            ingestion: components["schemas"]["SnapshotIngestion"] | null;
+        };
+        /** InspectionImportPreview */
+        InspectionImportPreview: {
+            /** Revision */
+            revision: number;
+            /** Configuration Revision */
+            configuration_revision: number;
+            /**
+             * Tested At
+             * Format: date-time
+             */
+            tested_at: string;
+            /** Passed */
+            passed: boolean;
+            /** Issues */
+            issues: components["schemas"]["PreviewIssue"][];
+            /** Discovered Assets */
+            discovered_assets: string[];
+            capture: components["schemas"]["ImportedCapture"] | null;
         };
         /** InspectionJob */
         InspectionJob: {
@@ -3232,6 +3502,8 @@ export interface components {
             steering?: components["schemas"]["SteeringInput"] | null;
             /** Memory Correction */
             memory_correction?: (components["schemas"]["SharedCorrection"] | components["schemas"]["PrivateCorrection"]) | null;
+            /** Inspection Frame Ids */
+            inspection_frame_ids?: string[];
         };
         /** MeterReconciliation */
         MeterReconciliation: {
@@ -7255,6 +7527,8 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ImportedObservation"] | components["schemas"]["MCPEvidence"];
                     "text/plain": string;
+                    "image/jpeg": string;
+                    "application/octet-stream": string;
                 };
             };
             /** @description Forbidden */
@@ -7928,7 +8202,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": (components["schemas"]["SnapshotConnector"] | components["schemas"]["MCPConnector"] | components["schemas"]["SimulatorConnector"])[];
+                    "application/json": (components["schemas"]["SnapshotConnector"] | components["schemas"]["InspectionImportConnector"] | components["schemas"]["MCPConnector"] | components["schemas"]["SimulatorConnector"])[];
                 };
             };
             /** @description Forbidden */
@@ -7942,6 +8216,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Request Timeout */
+            408: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7989,7 +8272,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SnapshotConfig"] | components["schemas"]["MCPSetup"];
+                "application/json": components["schemas"]["SnapshotConfig"] | components["schemas"]["InspectionImportConfig"] | components["schemas"]["MCPSetup"];
             };
         };
         responses: {
@@ -7999,7 +8282,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SnapshotConnector"] | components["schemas"]["MCPConnector"];
+                    "application/json": components["schemas"]["SnapshotConnector"] | components["schemas"]["InspectionImportConnector"] | components["schemas"]["MCPConnector"];
                 };
             };
             /** @description Forbidden */
@@ -8013,6 +8296,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Request Timeout */
+            408: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8088,6 +8380,15 @@ export interface operations {
                     "application/json": components["schemas"]["ConnectorApiError"];
                 };
             };
+            /** @description Request Timeout */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
             /** @description Conflict */
             409: {
                 headers: {
@@ -8140,7 +8441,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SnapshotConnector"] | components["schemas"]["MCPConnector"];
+                    "application/json": components["schemas"]["SnapshotConnector"] | components["schemas"]["InspectionImportConnector"] | components["schemas"]["MCPConnector"];
                 };
             };
             /** @description Forbidden */
@@ -8154,6 +8455,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Request Timeout */
+            408: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8214,7 +8524,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SnapshotPreview"] | components["schemas"]["MCPTest"];
+                    "application/json": components["schemas"]["SnapshotPreview"] | components["schemas"]["InspectionImportPreview"] | components["schemas"]["MCPTest"];
                 };
             };
             /** @description Forbidden */
@@ -8228,6 +8538,95 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Request Timeout */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+        };
+    };
+    preview_media_api_connectors__source_id__preview__artifact_id__get: {
+        parameters: {
+            query: {
+                revision: number;
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                source_id: string;
+                artifact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Request Timeout */
+            408: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8300,6 +8699,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Request Timeout */
+            408: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8683,6 +9091,56 @@ export interface operations {
                 content: {
                     "image/jpeg": string;
                     "image/png": string;
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    imports_api_inspection_media_imports_get: {
+        parameters: {
+            query: {
+                asset_id: string;
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportedCapture"][];
                 };
             };
             /** @description Forbidden */

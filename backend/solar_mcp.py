@@ -19,6 +19,7 @@ from .custom_mcp_reads import READ_CUSTOM
 from .field_ops_media import FIELD_OPS, FIXTURES, FixtureID, MissingFrame, frame_bytes
 from .inspection_capture import CaptureFrame, CaptureMissing, InspectionCaptureService
 from .inspection_contracts import INSPECTION_SOURCE
+from .inspection_import_store import FRAME_TOOL
 from .inspection_job_tools import InspectionTools
 from .manager_tools import ManagerTools
 from .operations_tools import ChatReads
@@ -30,7 +31,6 @@ from .recovery_store import RecoveryConflict
 from .replay import ReplayConflict
 from .seed import WORKSPACE_ID
 
-FRAME_TOOL = "get_selected_frames"
 MCP_TIMEOUT = 10
 
 
@@ -109,6 +109,8 @@ class SolarMCP:
             request = server.request_context.request
             chat = request.scope.get("solar_chat_reads") if isinstance(request, Request) else None
             if isinstance(chat, ChatReads):
+                if name == FRAME_TOOL:
+                    return await to_thread.run_sync(chat.call_frames, arguments, abandon_on_cancel=True)
                 if name == READ_CUSTOM:
                     return await chat.call_mcp(arguments)
                 return await to_thread.run_sync(chat.call, name, arguments, abandon_on_cancel=True)

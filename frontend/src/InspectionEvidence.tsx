@@ -181,7 +181,7 @@ export function InspectionEvidence({
   );
 }
 
-function Region({ box, frame, tone }: {
+export function Region({ box, frame, tone }: {
   box: CaptureMetadata['frame_geometry']['rgb_wide']['target_roi'];
   frame: CaptureMetadata['frame_geometry']['rgb_wide'];
   tone: string;

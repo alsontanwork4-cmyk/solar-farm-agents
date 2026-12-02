@@ -17,6 +17,16 @@ RADIOMETRY_FIELDS = ("t_min_c", "t_max_c", "t_ref_median_c", "delta_t_c", "emiss
                      "radiometry_scope", "radiometry_roi", "radiometry_asset_ids")
 
 
+POAIrradiance = Annotated[float, Field(ge=0, strict=True)]
+WindSpeed = Annotated[float, Field(ge=0, strict=True)]
+ViewingAngle = Annotated[float, Field(ge=0, le=90, strict=True)]
+
+
+def require_null_radiometry(metadata):
+    if any(getattr(metadata, name, None) is not None for name in RADIOMETRY_FIELDS):
+        raise ValueError("Unsupported radiometry fields must be null")
+
+
 class CaptureRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -113,9 +123,9 @@ class CaptureMetadata(BaseModel):
     t_ref_median_c: Temperature | None
     delta_t_c: float | None
     emissivity: Annotated[float, Field(gt=0, le=1)] | None
-    poa_w_m2: Annotated[float, Field(ge=0)] | None
-    wind_m_s: Annotated[float, Field(ge=0)] | None
-    viewing_angle_deg: Annotated[float, Field(ge=0, le=90)] | None
+    poa_w_m2: POAIrradiance | None
+    wind_m_s: WindSpeed | None
+    viewing_angle_deg: ViewingAngle | None
     thermal_operating_point: ThermalOperatingPoint | None = None
     quality: Literal["usable", "inconclusive"]
     quality_caveats: tuple[Identity, ...] = Field(min_length=1, max_length=8)
@@ -145,8 +155,7 @@ class CaptureMetadata(BaseModel):
         if self.radiometry_provenance == "measured" and self.media_provenance == "generated":
             raise ValueError("Generated imagery cannot provide measured temperatures")
         if self.radiometry_provenance == "unavailable":
-            if any(getattr(self, name) is not None for name in RADIOMETRY_FIELDS):
-                raise ValueError("Unsupported radiometry fields must be null")
+            require_null_radiometry(self)
             return self
         if self.views.ir_detail is None or self.quality != "usable" or self.radiometry_scope is None or self.radiometry_roi is None:
             raise ValueError("Radiometry requires a usable mapped IR detail region")

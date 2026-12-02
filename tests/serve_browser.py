@@ -81,6 +81,15 @@ async def operations_proxy(request):
     from tests.test_platform_diagnosis import result_from, tool_response
 
     body = json.loads(request.content)
+    if "Call get_selected_frames once." in body["instructions"]:
+        output = next((item["output"] for item in body["input"] if item.get("type") == "function_call_output"), None)
+        if output is None:
+            return tool_response(1, "get_selected_frames")
+        data = json.loads(output[0]["text"])["data"]
+        assert len(output) == len(data["selection"]) + 1
+        assert all(frame["type"] == "input_image" for frame in output[1:])
+        ids = ", ".join(item["frame"]["id"] for item in data["selection"])
+        return answer(2, f"A visible contrasting band appears in the snapshot ({ids}). Colorized IR has no numeric temperature.")
     if "Read-only specialist consultation." in body["instructions"]:
         if not any(item.get("type") == "function_call_output" for item in body["input"]):
             return tool_response(2, "get_farm_context")
