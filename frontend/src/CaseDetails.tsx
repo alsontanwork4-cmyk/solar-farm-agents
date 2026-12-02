@@ -33,6 +33,8 @@ export function CaseDetails({ detail, persona, refresh, clock, canBrowse, inspec
   detail: CaseDetail; persona: string; refresh: () => void; clock?: ReplayClock; canBrowse: boolean; inspectionActivity: number;
 }) {
   const latest = [...detail.evidence].reverse();
+  const managerCanStop = !!detail.manager_available &&
+    !detail.holds?.some((hold) => hold.id.endsWith(':manager-stop') && !hold.released_at);
   return (
     <div className="case-details">
       <div className="case-detail-heading">
@@ -53,7 +55,8 @@ export function CaseDetails({ detail, persona, refresh, clock, canBrowse, inspec
       <RecoveryVerification records={detail.recovery ?? []} caseAsset={detail.asset_id} />
       <ManagerDecisions detail={detail} persona={persona} clock={clock} refresh={refresh} />
       {detail.tasks.filter((task) => !task.kind.startsWith('inspection_'))
-        .map((task) => <TaskActivity task={task} persona={persona} refresh={refresh} key={task.id} />)}
+        .map((task) => <TaskActivity task={task} persona={persona} refresh={refresh} key={task.id}
+          managerCanStop={managerCanStop} />)}
       {detail.holds?.filter((hold) => !hold.released_at).map((hold) => <p key={hold.id} className="case-problem">
         {hold.reason} {hold.clearing_condition}
       </p>)}
@@ -93,14 +96,18 @@ const readLabels: Record<string, string> = {
   get_inspection_catalog: 'Field quotes and resources',
 };
 
-function TaskActivity({ task, persona, refresh }: { task: CaseTask; persona: string; refresh: () => void }) {
+function TaskActivity({ task, persona, refresh, managerCanStop }: {
+  task: CaseTask; persona: string; refresh: () => void; managerCanStop: boolean;
+}) {
   const [stopping, setStopping] = useState(false);
   const [stopError, setStopError] = useState<string>();
   const diagnostic = task.kind === 'diagnostic';
   const interpretation = task.kind === 'recovery_interpretation';
   const platform = diagnostic || interpretation;
   const manager = task.kind === 'decision';
-  const hasActiveRun = (platform || manager) && task.state === 'running';
+  const canStop = (platform && task.state === 'running') ||
+    (manager && managerCanStop && ['ready', 'running', 'waiting'].includes(task.state));
+  const reviewSourceId = task.manager_trigger === 'operator_review' ? task.manager_review_source_id : undefined;
   const taskLabel = diagnostic ? 'Diagnostic assessment' : interpretation ? 'Recovery interpretation'
     : task.kind === 'verification_wait' ? 'Verification window' : 'Case decision';
   const taskName = diagnostic ? 'Platform Engineer diagnosis' : interpretation ? 'Platform Engineer interpretation'
@@ -127,14 +134,20 @@ function TaskActivity({ task, persona, refresh }: { task: CaseTask; persona: str
       <div><strong>{platform ? 'Platform Engineer' : task.kind === 'verification_wait' ? 'Recovery service' : 'Farm Manager'}</strong>
         <span>{taskStates[task.state]} · {taskLabel}</span></div>
       <p>{task.brief}</p>
-      {hasActiveRun && <button className="case-stop" type="button" onClick={() => void stop()} disabled={stopping}>
+      {canStop && <button className="case-stop" type="button" onClick={() => void stop()} disabled={stopping}>
         {stopping ? 'Stopping…' : manager ? 'Stop Manager decision' : diagnostic ? 'Stop Platform diagnosis' : 'Stop Platform interpretation'}
       </button>}
       {stopError && <p role="alert" className="case-problem">{stopError}</p>}
       {task.last_outcome && <p role="status" className={task.last_outcome.status === 'validated_success' ? undefined : 'case-problem'}>
         {task.last_outcome.detail}
       </p>}
-      {task.wait_condition && <p className="case-problem">{task.wait_condition}</p>}
+      {task.wait_condition && <p className="case-problem">{task.wait_condition}
+        {reviewSourceId &&
+          <> <button type="button" className="capture-link"
+            onClick={() => document.getElementById(reviewSourceId)?.scrollIntoView()}>
+            View original failed prerequisite
+          </button></>}
+      </p>}
       {account && <p><strong>{account.disposition === 'inconclusive' ? 'Inconclusive' : 'Assessment'}</strong> · {account.findings}</p>}
       {observed?.partial_output && !account && <details className="case-hypothesis">
         <summary>Partial, unvalidated output</summary><pre className="diagnostic-record">{observed.partial_output}</pre>

@@ -1,5 +1,8 @@
 import asyncio
 import json
+import lzma
+from pathlib import Path
+from shutil import copyfileobj
 from threading import Event
 from time import sleep
 
@@ -63,6 +66,122 @@ def final_manager_request(body):
     return any(item.get("type") == "function_call_output" for item in body["input"])
 
 
+def stop_hold(detail):
+    return next(hold for hold in detail["holds"] if hold["id"].endswith(":manager-stop"))
+
+
+def case_resume_request(client, detail):
+    current = clock(client)
+    request = {"run_id": current["run_id"], "replay_version": current["version"]}
+    if generation := stop_hold(detail).get("stop_generation"):
+        request["stop_generation"] = generation
+    return request
+
+
+def test_replayed_resume_cannot_release_a_new_stop_at_the_same_replay_version(tmp_path, monkeypatch):
+    scope_proxy(monkeypatch)
+    wall = WallClock()
+    with TestClient(manager_app(tmp_path / "stop-generation.sqlite3", wall, use_manager(decision_reply))) as client:
+        replay_to(client, wall, 514)
+        url = case_url(client)
+        detail = lambda: client.get(url).json()
+        first = eventually(detail, lambda case: len(case["decisions"]) == 1)
+        timer = next(item for item in first["tasks"] if item["state"] == "waiting")
+        stop_url, resume_url = url + "/decisions/stop", url + "/decisions/resume"
+        stop = {"run_id": clock(client)["run_id"], "task_id": timer["id"]}
+        assert client.post(stop_url, params={"demo_persona_id": "bob"}, json=stop).status_code == 200
+        resume = case_resume_request(client, detail())
+        assert client.post(resume_url, json=resume).status_code == 200
+        assert client.post(resume_url, json=resume).status_code == 200
+        latest = eventually(detail, lambda case: any(item["state"] == "waiting" for item in case["tasks"]))
+        stop["task_id"] = next(item["id"] for item in latest["tasks"] if item["state"] == "waiting")
+        assert client.post(stop_url, params={"demo_persona_id": "bob"}, json=stop).status_code == 200
+        assert clock(client)["version"] == resume["replay_version"]
+        assert client.post(resume_url, json=resume).status_code == 409
+        assert stop_hold(detail())["released_at"] is None
+
+
+@pytest.mark.parametrize("first", ["scenario", "case"])
+def test_stopping_an_older_timer_preserves_the_paused_decision_and_timer(tmp_path, monkeypatch, first):
+    scope_proxy(monkeypatch)
+    resumed_started, resumed_release = Event(), Event()
+    held, started, release, late = held_manager(
+        decision_reply, lambda body: final_manager_request(body) and "operator_request" in str(body["input"][0]),
+    )
+
+    async def proxy(request):
+        body = json.loads(request.content)
+        if (late.is_set() and body["instructions"].startswith("FARM MANAGER DECISION")
+                and final_manager_request(body) and "operator_request" in str(body["input"][0])):
+            resumed_started.set()
+            while not resumed_release.is_set():
+                await asyncio.sleep(.01)
+        return await held(request)
+
+    wall = WallClock()
+    with TestClient(manager_app(tmp_path / "mixed-stop.sqlite3", wall, proxy,
+                               limits=PlatformLimits(case_starts=3))) as client:
+        replay_to(client, wall, 514)
+        url = case_url(client)
+        detail = lambda: client.get(url).json()
+        old = eventually(detail, lambda case: len(case["decisions"]) == 1)
+        timer = next(task for task in old["tasks"] if task["state"] == "waiting")
+        assert timer["deadline"] == old["decisions"][0]["next_trigger"]["due_at_farm"]
+        response = client.post(url + "/decisions", json=review_request(client, url, "pause-with-older-timer"))
+        assert response.status_code == 202 and started.wait(5)
+        task_id = response.json()["id"]
+        task = lambda snapshot, id: next(item for item in snapshot["tasks"] if item["id"] == id)
+        spend_before = task(detail(), task_id)["runtime_observed"]
+        paused = command(client, "pause", clock(client)).json()
+        release.set()
+        assert late.wait(3)
+        assert task(detail(), task_id)["last_outcome"]["code"] == "paused"
+        stop_url = url + "/decisions/stop"
+        stop_request = {"run_id": paused["run_id"], "task_id": timer["id"]}
+        assert client.post(stop_url, params={"demo_persona_id": "bob"}, json=stop_request).status_code == 200
+
+        if first == "scenario":
+            assert command(client, "resume", paused).status_code == 200
+            assert task(detail(), task_id)["state"] == "waiting"
+        resume = case_resume_request(client, detail())
+        resume_url = url + "/decisions/resume"
+        assert client.post(resume_url, json=resume).status_code == 200
+        if first == "case":
+            assert task(detail(), task_id)["state"] == "waiting"
+            assert command(client, "resume", paused).status_code == 200
+
+        try:
+            assert resumed_started.wait(5), detail()["decisions"]
+            restored = detail()
+            assert len(restored["decisions"]) == 1
+            assert task(restored, timer["id"])["state"] == "waiting"
+            assert task(restored, timer["id"])["deadline"] == timer["deadline"]
+            assert clock(client)["farm_time"] == paused["farm_time"]
+        finally:
+            resumed_release.set()
+        committed = eventually(detail, lambda case: len(case["decisions"]) == 2)
+        latest = committed["decisions"][-1]
+        assert latest["task_id"] == task_id and latest["decided_at_farm"] == paused["farm_time"]
+        assert latest["next_trigger"]["due_at_farm"] == timer["deadline"]
+        assert latest["estimate"]["remaining_ai"]["case_starts_remaining"] == 0
+        spend_after = task(committed, task_id)["runtime_observed"]
+        assert len(spend_after["requests"]) == 4 and len(spend_after["tools"]) == 2
+        assert spend_after["requests"][1]["reserved_microusd"] == spend_before["requests"][1]["reserved_microusd"]
+
+        new_timer = next(item for item in committed["tasks"] if item["state"] == "waiting")
+        second = {**stop_request, "task_id": new_timer["id"]}
+        assert client.post(stop_url, params={"demo_persona_id": "bob"}, json=second).status_code == 200
+        assert client.post(stop_url, params={"demo_persona_id": "bob"}, json=second).status_code == 200
+        generation = stop_hold(detail())["stop_generation"]
+        assert generation != resume["stop_generation"]
+        if first == "scenario":
+            assert client.post(resume_url, json=resume).status_code == 409
+        assert client.post(resume_url, json={**resume, "replay_version": clock(client)["version"]}).status_code == 409
+        assert stop_hold(detail())["stop_generation"] == generation and stop_hold(detail())["released_at"] is None
+        replay_to(client, wall, 524)
+        assert len(detail()["decisions"]) == 2
+
+
 def test_bob_stops_active_step_and_older_wait_stays_held_until_case_resume(tmp_path, monkeypatch):
     scope_proxy(monkeypatch)
     proxy, started, release, late = held_manager(
@@ -93,7 +212,7 @@ def test_bob_stops_active_step_and_older_wait_stays_held_until_case_resume(tmp_p
         replay_to(client, wall, 524)
         assert len(detail()["decisions"]) == 1
         current = clock(client)
-        resume = {"run_id": current["run_id"], "replay_version": current["version"]}
+        resume = case_resume_request(client, detail())
         assert client.post(url + "/decisions/resume", params={"demo_persona_id": "bob"}, json=resume).status_code == 403
         assert client.post(url + "/decisions/resume", json=resume).status_code == 200
         assert client.post(url + "/decisions/resume", json=resume).status_code == 200
@@ -192,6 +311,67 @@ def test_failed_platform_prerequisite_waits_for_operator_event_without_timer_red
         after_review = eventually(detail, lambda case: len(case["decisions"]) == 2)
         assert after_review["decisions"][-1]["next_trigger"]["kind"] == "operator_review"
         assert after_review["holds"] == first["holds"]
+
+
+def test_upgraded_abafe41_waits_only_redispatch_the_valid_ordinary_timer(tmp_path, monkeypatch):
+    scope_proxy(monkeypatch)
+    path = tmp_path / "legacy-waits.sqlite3"
+    archive = Path(__file__).parent / "fixtures" / "sol09_abafe41_waits.sqlite3.xz"
+    with lzma.open(archive) as snapshot, path.open("wb") as destination:
+        copyfileobj(snapshot, destination)
+    manager = use_manager(decision_reply)
+    started = []
+
+    async def proxy(request):
+        body = json.loads(request.content)
+        if body["instructions"].startswith("FARM MANAGER DECISION") and not final_manager_request(body):
+            started.append(json.loads(body["input"][0]["content"]))
+        return await manager(request)
+
+    wall = WallClock()
+    with TestClient(manager_app(path, wall, proxy)) as client:
+        failed_url, ordinary_url = case_url(client), case_url(client, "B04-I01")
+        failed = lambda: client.get(failed_url).json()
+        ordinary = lambda: client.get(ordinary_url).json()
+        original = failed()
+        failed_decision, = original["decisions"]
+        ordinary_decision, = ordinary()["decisions"]
+        assert failed_decision["next_trigger"]["due_at_farm"] == ordinary_decision["next_trigger"]["due_at_farm"]
+        assert failed_decision["next_trigger"]["kind"] == "reconsideration"
+        diagnostic = next(item for item in original["tasks"] if item["kind"] == "diagnostic")
+        assert diagnostic["last_outcome"]["code"] == "out_of_scope"
+        assert original["holds"][0]["released_at"] is None
+        now = clock(client)
+        assert now["state"] == "paused" and now["tick"] == 514
+        assert started == []
+        assert command(client, "resume", now).status_code == 200
+        for tick, deadline_count in ((519, 2), (524, 3)):
+            replay_to(client, wall, tick)
+            valid = eventually(ordinary, lambda case: len(case["decisions"]) == deadline_count)
+            assert valid["decisions"][-1]["decided_at_farm"] == clock(client)["farm_time"]
+            eventually(lambda: clock(client), lambda value: not value.get("diagnostic_hold_task_id"))
+            assert failed()["decisions"] == [failed_decision]
+        assert [entry["asset_id"] for entry in started] == ["B04-I01", "B04-I01"]
+
+        retained = failed()
+        pending, = [item for item in retained["tasks"] if item["state"] == "waiting"]
+        assert pending["manager_trigger"] == "operator_review" and pending["deadline"] is None
+        assert pending["manager_review_source_id"] == diagnostic["id"]
+        assert retained["holds"] == original["holds"]
+        assert next(item for item in retained["tasks"] if item["id"] == failed_decision["task_id"]) \
+            == next(item for item in original["tasks"] if item["id"] == failed_decision["task_id"])
+        request = review_request(client, failed_url, "review-upgraded-prerequisite")
+        assert client.post(failed_url + "/decisions", params={"demo_persona_id": "bob"}, json=request).status_code == 403
+        accepted = client.post(failed_url + "/decisions", json=request)
+        assert accepted.status_code == 202
+        assert client.post(failed_url + "/decisions", json=request).json()["id"] == accepted.json()["id"]
+        reviewed = eventually(failed, lambda case: len(case["decisions"]) == 2)
+        assert reviewed["decisions"][0] == failed_decision
+        trigger = reviewed["decisions"][-1]["next_trigger"]
+        assert trigger["kind"] == "operator_review" and trigger["source_task_id"] == diagnostic["id"]
+        assert trigger["due_at_farm"] is None
+        assert reviewed["holds"] == original["holds"]
+        assert [entry["asset_id"] for entry in started] == ["B04-I01", "B04-I01", "B02-I03"]
 
 
 @pytest.mark.parametrize("basis", ["unchanged", "operator", "irradiance"])
@@ -386,9 +566,7 @@ def test_explicit_manager_resume_preserves_independent_data_hold(tmp_path, monke
             "task_id": task["id"], "run_id": now["run_id"],
         }).status_code == 200
         release.set()
-        assert client.post(url + "/decisions/resume", json={
-            "run_id": now["run_id"], "replay_version": now["version"],
-        }).status_code == 200
+        assert client.post(url + "/decisions/resume", json=case_resume_request(client, detail())).status_code == 200
         resumed = eventually(detail, lambda case: bool(case["decisions"]))
         assert [hold for hold in resumed["holds"] if hold["released_at"] is None] == [data_hold]
         assert client.get(url + "/inspections").json()["assignments"] == []

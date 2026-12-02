@@ -74,6 +74,28 @@ def test_rain_can_saturate_both_export_paths_without_creating_incremental_energy
     assert delayed.net_range_usd == delayed.rain_sensitivity_usd == (-2, 0)
 
 
+@pytest.mark.parametrize(("effect", "rain_upper"), [((1, 1, 1), -1.9), ((0, .1, 1), -2)])
+def test_rain_envelopes_include_interior_downtime_and_crossed_recovery_bands(effect, rain_upper):
+    hour = Hour(available_kw=8, recoverable_kw=4, inverter_kw=20, export_kw=10, curtailment_kw=10)
+    action = Action(id="clean", kind="cleaning", work_hours=1, downtime_hours=1, offline_fraction=.10,
+                    benefit_hours=1, intervention_usd=2, setup_usd=0, travel_usd=0, effect=effect)
+    _, estimate = compare(
+        profile=[hour], actions=[action], horizon_hours=2, price_usd_per_kwh=1, incurred_usd=0,
+        rain=(Rain(hour=0, cleaning_fraction=(.25, .5, 1)),),
+    ).options
+    # At 50% rain, wait exports 10 kW and isolation leaves 9 kW. The cap
+    # eliminates the subsequent gain. At 25%, the high effect gains 1 kWh
+    # after losing 0.9 kWh during isolation. Full rain loses no export.
+    assert estimate.downtime_export_kwh == pytest.approx(1)
+    assert estimate.recoverable_export_kwh == 0
+    assert estimate.net_usd == pytest.approx(-3)
+    assert estimate.break_even_hour is None
+    assert estimate.net_range_usd == pytest.approx((-3, -1.9))
+    assert estimate.rain_sensitivity_usd == pytest.approx((-3, rain_upper))
+    assert all(bounds[0] <= estimate.net_usd <= bounds[1]
+               for bounds in (estimate.net_range_usd, estimate.rain_sensitivity_usd))
+
+
 def test_missing_source_is_explicit_while_known_quote_remains_visible():
     result = compare(
         profile=[Hour(available_kw=8, recoverable_kw=None, inverter_kw=10, export_kw=None, curtailment_kw=10)],

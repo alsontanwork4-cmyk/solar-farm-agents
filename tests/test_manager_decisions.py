@@ -97,7 +97,7 @@ def test_platform_then_manager_records_a_finite_wait_without_idle_inference(tmp_
         assert decision["option_id"] == "wait"
         assert decision["next_trigger"]["due_at_farm"].startswith("2026-12-03T09:47")
         assert decision["estimate"]["id"] == decision["estimate_id"]
-        assert decision["estimate"]["comparison"]["version"] == "export-counterfactual-v2"
+        assert decision["estimate"]["comparison"]["version"] == "export-counterfactual-v3"
         assert detail["tasks"][1]["runtime_observed"]["tools"][0]["operation"] == "compare_action_options"
         replay_to(client, wall, 519)
         assert requests == ["platform", "platform", "manager", "manager"]

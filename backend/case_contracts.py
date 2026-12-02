@@ -77,6 +77,7 @@ class CaseHold(BaseModel):
     causation_id: str
     applied_at: datetime
     released_at: datetime | None = None
+    stop_generation: str | None = None
 
 
 class TaskOutcome(BaseModel):
@@ -108,7 +109,10 @@ class CaseTask(BaseModel):
     last_outcome: TaskOutcome | None = None
     assignee_account: PlatformAssessment | None = None
     inspection_account: InspectionReport | None = None
-    manager_trigger: Literal["reconsideration", "operator_request", "escalation", "inspection_synthesis"] | None = None
+    manager_trigger: Literal[
+        "reconsideration", "operator_request", "operator_review", "escalation", "inspection_synthesis",
+    ] | None = None
+    manager_review_source_id: str | None = None
     manager_repeat_assignment_id: str | None = None
     manager_resume_pending: bool = False
     runtime_observed: PlatformObserved | None = None

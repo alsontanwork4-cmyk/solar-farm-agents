@@ -51,7 +51,7 @@ async def diagnosis_proxy(request):
         if manager_fixture == "stop" and not first_manager_held:
             first_manager_held = True
             await asyncio.sleep(30)
-        reply = decision_reply if manager_fixture in ("wait", "stop") else (
+        reply = decision_reply if manager_fixture in ("wait", "stop", "legacy") else (
             lambda body: field_reply(body, "string_current_clamp"))
         return await use_manager(reply)(request)
     if body["instructions"].startswith("INSPECTION "):
@@ -108,6 +108,14 @@ if __name__ == "__main__":
             fixture = FIXTURE
             wall = WallClock()
         path = Path(directory) / "farm.sqlite3"
+        legacy_manager = manager_enabled and os.environ.get("SOLAR_MANAGER_FIXTURE") == "legacy"
+        if legacy_manager:
+            from lzma import open as open_xz
+            from shutil import copyfileobj
+
+            archive = Path(__file__).parent / "fixtures" / "sol09_abafe41_waits.sqlite3.xz"
+            with open_xz(archive) as snapshot, path.open("wb") as destination:
+                copyfileobj(snapshot, destination)
         app = create_app(
             path, vision_transport=transport, replay_fixture=fixture, platform_enabled=platform_enabled,
             manager_enabled=manager_enabled,

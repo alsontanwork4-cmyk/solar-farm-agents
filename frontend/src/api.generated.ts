@@ -857,6 +857,8 @@ export interface components {
             applied_at: string;
             /** Released At */
             released_at?: string | null;
+            /** Stop Generation */
+            stop_generation?: string | null;
         };
         /** CaseQueue */
         CaseQueue: {
@@ -974,7 +976,9 @@ export interface components {
             assignee_account?: components["schemas"]["PlatformAssessment"] | null;
             inspection_account?: components["schemas"]["InspectionReport"] | null;
             /** Manager Trigger */
-            manager_trigger?: ("reconsideration" | "operator_request" | "escalation" | "inspection_synthesis") | null;
+            manager_trigger?: ("reconsideration" | "operator_request" | "operator_review" | "escalation" | "inspection_synthesis") | null;
+            /** Manager Review Source Id */
+            manager_review_source_id?: string | null;
             /** Manager Repeat Assignment Id */
             manager_repeat_assignment_id?: string | null;
             /**
@@ -993,7 +997,7 @@ export interface components {
         Comparison: {
             /**
              * Version
-             * @default export-counterfactual-v2
+             * @default export-counterfactual-v3
              */
             version: string;
             /** Horizon Hours */
@@ -1775,6 +1779,15 @@ export interface components {
             case_revision: number;
             /** Repeat Assignment Id */
             repeat_assignment_id?: string | null;
+        };
+        /** ManagerResume */
+        ManagerResume: {
+            /** Run Id */
+            run_id: string;
+            /** Replay Version */
+            replay_version: number;
+            /** Stop Generation */
+            stop_generation: string;
         };
         /** MeterReconciliation */
         MeterReconciliation: {
@@ -3422,7 +3435,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["InspectionControl"];
+                "application/json": components["schemas"]["ManagerResume"];
             };
         };
         responses: {

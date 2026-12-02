@@ -146,7 +146,9 @@ def comparable_curtailment_start(db, previous, current, before, after, fleet):
     # Delivered AC only checks that relative contributions have not changed
     # materially at the transition. Absolute power comes from the normal minute.
     dispatch = sum(current_kw) / sum(prior_kw)
-    return all(abs(b - a * dispatch) <= max(1, 0.05 * a * dispatch)
+    # Express the tolerance on the scale of the normal minute. A small grid
+    # cap must not turn a large change in contribution into sub-kW noise.
+    return all(abs(b / dispatch - a) <= max(1, 0.05 * a)
                for a, b in zip(prior_kw, current_kw, strict=True))
 
 

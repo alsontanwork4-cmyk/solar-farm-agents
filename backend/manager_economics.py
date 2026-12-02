@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-ESTIMATE_VERSION = "export-counterfactual-v2"
+ESTIMATE_VERSION = "export-counterfactual-v3"
 RECONSIDER_MINUTES = 24 * 60
 CLEANING_HOURS = 30 * 24
 SERVICE_HOURS = 90 * 24
@@ -102,7 +102,7 @@ def _timeline(horizon, action, rain):
     return sorted(cut for cut in cuts if 0 <= cut <= horizon)
 
 
-def _evaluate(profile, action, horizon, price, rain, effect_index, *, rain_index=None):
+def _evaluate(profile, action, horizon, price, rain, effect_index, *, rain_index):
     cost = action.intervention_usd + action.setup_usd + action.travel_usd if action.delay_hours < horizon else 0
     physical = recovered = downtime = value = 0.0
     break_even = None
@@ -112,12 +112,11 @@ def _evaluate(profile, action, horizon, price, rain, effect_index, *, rain_index
     rain_residual = 1.0
     rainfall = iter(sorted(rain, key=lambda event: event.hour) if action.kind == "cleaning" else ())
     event = next(rainfall, None)
-    rain_band = 2 - effect_index if rain_index is None else rain_index
     for start, end in zip(cuts, cuts[1:]):
         duration = end - start
         hour = profile[int(start) % len(profile)]
         while event is not None and event.hour <= start:
-            rain_residual *= 1 - event.cleaning_fraction[rain_band]
+            rain_residual *= 1 - event.cleaning_fraction[rain_index]
             event = next(rainfall, None)
         # Each branch starts from the same soil loss. Natural rain improves
         # the waiting branch too, before either branch crosses an export cap.
@@ -186,16 +185,23 @@ def compare(*, profile: list[Hour], actions: list[Action], horizon_hours: int,
                 net_range_usd=(-future_cost, -future_cost), break_even_hour=0 if not future_cost else None,
             ))
             continue
-        low, central, high = (
-            _evaluate(profile, action, horizon_hours, price_usd_per_kwh, rain, band) for band in range(3)
-        )
+        rain_bands = range(3) if rain and action.kind == "cleaning" else (1,)
+        scenarios = {
+            (effect_band, rain_band): _evaluate(
+                profile, action, horizon_hours, price_usd_per_kwh, rain, effect_band, rain_index=rain_band,
+            )
+            for effect_band in range(3) for rain_band in rain_bands
+        }
+        central = scenarios[1, 1]
         physical, recovered, downtime, value, cost, net, break_even = central
-        rain_range = tuple(_evaluate(profile, action, horizon_hours, price_usd_per_kwh, rain, 1, rain_index=index)[5]
-                           for index in (2, 0)) if rain and action.kind == "cleaning" else None
+        net_values = [result[5] for result in scenarios.values()]
+        rain_values = [scenarios[1, index][5] for index in rain_bands]
         options.append(OptionEstimate(
             id=action.id, physical_recovery_kwh=physical, recoverable_export_kwh=recovered,
             downtime_export_kwh=downtime, downtime_cost_usd=downtime * price_usd_per_kwh,
             export_value_usd=value, future_cost_usd=cost,
-            net_usd=net, net_range_usd=(low[5], high[5]), rain_sensitivity_usd=rain_range, break_even_hour=break_even,
+            net_usd=net, net_range_usd=(min(net_values), max(net_values)),
+            rain_sensitivity_usd=(min(rain_values), max(rain_values)) if len(rain_bands) > 1 else None,
+            break_even_hour=break_even,
         ))
     return Comparison(horizon_hours=horizon_hours, incurred_usd=incurred_usd, options=tuple(options))

@@ -130,3 +130,9 @@ class ManagerRequest(ManagerRecord):
     replay_version: Annotated[int, Field(ge=1)]
     case_revision: Annotated[int, Field(ge=1)]
     repeat_assignment_id: Identifier | None = None
+
+
+class ManagerResume(ManagerRecord):
+    run_id: Identifier
+    replay_version: Annotated[int, Field(strict=True, ge=1)]
+    stop_generation: Identifier

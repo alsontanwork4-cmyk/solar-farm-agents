@@ -9,8 +9,9 @@ function farmStamp(value: string) {
   return <time dateTime={value}>{value.slice(0, 10)} at {value.slice(11, 16)} farm time</time>;
 }
 
-function DecisionCard({ decision }: { decision: ManagerDecision }) {
+function DecisionCard({ decision, replacedTimer }: { decision: ManagerDecision; replacedTimer?: boolean }) {
   const { estimate, next_trigger: trigger, chosen } = decision;
+  const sourceTaskId = trigger.source_task_id;
   const hours = trigger.reconsider_minutes / 60;
   return (
     <article className="case-task manager-decision" aria-label="Farm Manager decision record" id={decision.id}>
@@ -18,12 +19,14 @@ function DecisionCard({ decision }: { decision: ManagerDecision }) {
       <p>{decision.rationale}</p>
       {decision.assignment_id && <p>Field Ops objective <a href={`#${decision.assignment_id}`}>{decision.assignment_id}</a>
         {' · '}{chosen.duration_minutes} farm minutes · {usd.format(chosen.quote_usd ?? 0)} simulated</p>}
-      {trigger.due_at_farm && <p>
+      {trigger.due_at_farm && (replacedTimer ? <p>Original timer · {farmStamp(trigger.due_at_farm)}</p> : <p>
         {trigger.kind === 'inspection_result' && 'Review material inspection findings or a blocked job. '}
         Reconsider after {hours >= 1 ? `${number.format(hours)} farm hours` : `${trigger.reconsider_minutes} farm minutes`} · {farmStamp(trigger.due_at_farm)}
-      </p>}
+      </p>)}
       {trigger.kind === 'operator_review' && <p>Waiting for an operator review of the failed prerequisite.
-        {trigger.source_task_id && <> <a href={`#${trigger.source_task_id}`}>View prerequisite</a></>}</p>}
+        {sourceTaskId && <> <button type="button" className="capture-link"
+          onClick={() => document.getElementById(sourceTaskId)?.scrollIntoView()}>View prerequisite</button></>}
+      </p>}
       {!!decision.unresolved_questions.length && <ul>{decision.unresolved_questions.map((item) => <li key={item}>{item}</li>)}</ul>}
       <p>Simulated USD · {usd.format(estimate.comparison.incurred_usd)} already incurred</p>
       <details className="case-hypothesis">
@@ -79,12 +82,15 @@ export function ManagerDecisions({ detail, persona, clock, refresh }: {
   const commandId = useRef<string | undefined>(undefined);
   const records = [...(detail.decisions ?? [])].reverse();
   const latest = records[0];
-  const managerStopped = detail.holds?.some((hold) => hold.id.endsWith(':manager-stop') && !hold.released_at);
-  const mayResume = managerStopped && detail.manager_available && persona === 'alice' && clock?.run_id === detail.run_id;
-  const mayRequest = !managerStopped && detail.manager_available && persona === 'alice' &&
+  const pendingReview = detail.tasks.find((task) => task.manager_trigger === 'operator_review' &&
+    task.state === 'waiting' && !task.manager_resume_pending);
+  const managerStop = detail.holds?.find((hold) => hold.id.endsWith(':manager-stop') && !hold.released_at);
+  const mayResume = managerStop?.stop_generation && detail.manager_available && persona === 'alice' &&
+    clock?.run_id === detail.run_id;
+  const mayRequest = !managerStop && detail.manager_available && persona === 'alice' &&
     clock?.run_id === detail.run_id && (clock.state === 'running' || clock.state === 'finished') &&
     !['resolved', 'closed_unresolved', 'triage'].includes(detail.stage) &&
-    (latest?.next_trigger.kind === 'operator_review' ||
+    (pendingReview || latest?.next_trigger.kind === 'operator_review' ||
       detail.tasks.some((task) => task.kind === 'diagnostic' && task.last_outcome?.status === 'validated_success')) &&
     !detail.tasks.some((task) => task.kind === 'decision' && ['ready', 'running'].includes(task.state));
 
@@ -93,8 +99,9 @@ export function ManagerDecisions({ detail, persona, clock, refresh }: {
     setRequesting(true);
     setError(undefined);
     try {
-      if (resume) await resumeManagerDecision(persona, detail, clock);
-      else {
+      if (resume && managerStop?.stop_generation) {
+        await resumeManagerDecision(persona, detail, clock, managerStop.stop_generation);
+      } else if (!resume) {
         commandId.current ??= crypto.randomUUID();
         await requestManagerDecision(persona, detail, clock, commandId.current);
         commandId.current = undefined;
@@ -108,7 +115,7 @@ export function ManagerDecisions({ detail, persona, clock, refresh }: {
   }
 
   return <>
-    {latest && <DecisionCard decision={latest} />}
+    {latest && <DecisionCard decision={latest} replacedTimer={pendingReview?.parent_id === latest.task_id} />}
     {records.length > 1 && <details className="case-hypothesis"><summary>Earlier Manager decisions</summary>
       {records.slice(1).map((decision) => <DecisionCard key={decision.id} decision={decision} />)}
     </details>}

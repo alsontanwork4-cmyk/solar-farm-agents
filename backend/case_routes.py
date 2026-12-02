@@ -8,8 +8,7 @@ from .case_store import case_detail, case_summary, load_memory, save_memory
 from .contracts import ApiError
 from .demo import FarmReadScope
 from .inspection_jobs import WORK_KINDS, InspectionRefusal, load_case
-from .inspection_jobs_contracts import InspectionControl
-from .manager_contracts import ManagerRequest
+from .manager_contracts import ManagerRequest, ManagerResume
 from .manager_store import request_decision, resume_stopped, stop as stop_manager
 from .platform_config import DiagnosisHalt
 from .platform_contracts import DiagnosisStop
@@ -114,7 +113,7 @@ def case_router(replay: Replay, inspection_scope: Callable[..., FarmReadScope], 
         return task
 
     @router.post("/{case_id}/decisions/resume", responses={code: {"model": ApiError} for code in (403, 404, 409)})
-    def resume_decision(case_id: str, request: InspectionControl,
+    def resume_decision(case_id: str, request: ManagerResume,
                         scope: Annotated[FarmReadScope, Depends(case_scope)]) -> CaseTask | None:
         if scope.persona.role != "operator":
             raise HTTPException(403, "Only the demo operator may resume a stopped Manager decision.")
