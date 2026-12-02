@@ -4,7 +4,7 @@
 
 **GitHub:** https://github.com/alsontanwork4-cmyk/solar-farm-agents/issues/24
 
-**Status:** open
+**Status:** verified implementation in the worker checkout
 
 **Blocking issue numbers:** 22
 
@@ -17,16 +17,18 @@ Configure, test and enable an actual compatible Streamable HTTP MCP source, then
 
 ## Acceptance criteria
 
-- [ ] Select a concrete compatible read-only endpoint or separately configured demo source; document its identity and supported schema. A saved URL or catalog card is not integration proof.
-- [ ] Support endpoint/name and supported no-auth or server-held API/header credentials. Keep credentials in backend secret storage with references only in records, write-only setup fields and HTTPS when hosted.
-- [ ] Test protocol handshake/capability discovery and bounded reads before explicit enablement/grants. Reviewed schemas/policies must classify allowed read-only operations; do not trust an arbitrary remote label.
-- [ ] Build role/task tool sets from grants, bind trusted request scope and enforce current authorization at every call. No remote tool receives Solar Simulator mutation authority.
-- [ ] Show health/last test/capabilities/grants, actionable auth/reachability errors and Reconnect where relevant. Revocation cancels outstanding calls where possible and blocks subsequent calls; re-enable does not resume a stopped task.
-- [ ] Verify source metadata/tool descriptions remain data rather than soul instructions; credentials never appear in model context, logs, browser persistence, source URLs or events.
+- [x] Select a concrete compatible read-only endpoint or separately configured demo source; document its identity and supported schema. A saved URL or catalog card is not integration proof.
+- [x] Support endpoint/name and supported no-auth or server-held API/header credentials. Keep credentials in backend secret storage with references only in records, write-only setup fields and HTTPS when hosted.
+- [x] Test protocol handshake/capability discovery and bounded reads before explicit enablement/grants. Reviewed schemas/policies must classify allowed read-only operations; do not trust an arbitrary remote label.
+- [x] Build role/task tool sets from grants, bind trusted request scope and enforce current authorization at every call. No remote tool receives Solar Simulator mutation authority.
+- [x] Show health/last test/capabilities/grants, actionable auth/reachability errors and Reconnect where relevant. Revocation cancels outstanding calls where possible and blocks subsequent calls; re-enable does not resume a stopped task.
+- [x] Verify source metadata/tool descriptions remain data rather than soul instructions; credentials never appear in model context, logs, browser persistence, source URLs or events.
 
 ## Verification
 
 Complete Add → Test → grant → Enable → real bounded agent read against the chosen endpoint. Test credential redaction, revocation during an active run, unavailable source and an unapproved mutation-shaped capability.
+
+The independent `solar-demo-meter` process and the application negotiated MCP `2025-11-25`. A live Platform Engineer DM used the approved custom read and cited the exact 17.25 kW synthetic `GRID-01` observation. The controlled HTTP/SSE/SDK and Chromium checks verified grants, credential repair, cancellation, scope invalidation and recorded playback. [Verification evidence and commands](../../evidence/sol24/README.md)
 
 ## Blocked by
 
