@@ -16,8 +16,17 @@ def reconcile_meter_vs_inverters(
 ) -> MeterReconciliation:
     measured = number(meter)
     aligned = meter.scheduled_at_farm
+    start = meter.interval_start_farm
+    if start is not None and start >= aligned:
+        measured = None
     limit = number(export_limit) if export_limit.scheduled_at_farm == aligned else None
-    missing = sorted(row.asset_id for row in inverters if row.scheduled_at_farm != aligned or number(row) is None)
+    excluded = {}
+    for row in inverters:
+        if number(row) is None:
+            excluded[row.asset_id] = row.quality if row.quality != "good" else "unaligned"
+        elif (row.interval_start_farm, row.scheduled_at_farm) != (start, aligned):
+            excluded[row.asset_id] = "unaligned"
+    missing = sorted(excluded)
     expected = None
     residual = None
     state = "incomplete"
@@ -36,11 +45,13 @@ def reconcile_meter_vs_inverters(
         covered_inverters=len(inverters) - len(missing), total_inverters=len(inverters),
         missing_inverter_ids=missing, measured_export_kw=measured,
         expected_export_kw=expected, residual_fraction=residual,
+        interval_start_farm=start, meter_quality=meter.quality, inverter_exclusions=excluded,
     )
 
 
 def telemetry_gap(
     memory: DetectorMemory, tick: int, sample: Observation, meter: Observation | None = None,
+    report: MeterReconciliation | None = None,
 ) -> Candidate | None:
     if usable(sample):
         memory.gaps.pop(sample.id, None)
@@ -57,11 +68,17 @@ def telemetry_gap(
         return None
 
     evidence = list(gap)
-    if meter is not None:
+    if meter is not None and report is not None:
+        metrics = {"covered_inverters": report.covered_inverters, "total_inverters": report.total_inverters}
+        if report.measured_export_kw is not None:
+            metrics["measured_export_kw"] = report.measured_export_kw
         evidence.append(CaseEvidence(
             rule="meter_coverage", tick=tick, farm_time=sample.scheduled_at_farm, asset_id=sample.asset_id,
-            quality=quality, summary="An inverter reading is unavailable for independent export reconciliation",
-            samples=links(sample, meter),
+            quality=quality, summary=("Independent export is measured, with incomplete inverter coverage. "
+                                     "The coverage gap cannot establish this inverter's output."
+                                     if report.measured_export_kw is not None else
+                                     "Independent export and inverter coverage are incomplete."),
+            samples=links(sample, meter), metrics=metrics,
         ))
     return Candidate(sample.asset_id, "telemetry", evidence)
 

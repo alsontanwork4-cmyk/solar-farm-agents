@@ -31,7 +31,7 @@ def recovery_reports(prior):
         return False, None
     kinds = {claim.kind for claim in prior.claims}
     return ('surface_deposit_like' in kinds,
-            prior if kinds & {'connector_seating', 'module_test_readings', 'inverter_test_readings'} else None)
+            prior if kinds & {'connector_seating', 'module_test_readings', 'inverter_test_readings', 'reference_difference'} else None)
 
 
 def inspection_operations(kind, prepare_cleaning=False, electrical_report=None):
@@ -108,7 +108,11 @@ class InspectionTools:
             from .replay import site_for_replay
 
             site = site_for_replay(db)
-            if self.electrical_report:
+            if job.quote.inspection_type == 'sensor_check':
+                from .sensor_recovery import recovery_drafts
+
+                self.drafts = recovery_drafts(db, clock, case, self.criteria, job, self.electrical_report)
+            elif self.electrical_report:
                 from .inverter_replay import inverter_case, service_drafts
                 from .string_fault_replay import repair_drafts
 
@@ -143,9 +147,18 @@ class InspectionTools:
         if not job or not job.evidence:
             return None
         covered = set(job.evidence.covered_asset_ids)
+        evidence = job.evidence.model_dump(mode='json')
+        if job.evidence.reference_pairs:
+            pairs = job.evidence.reference_pairs
+            evidence['reference_pairs'] = [pair.model_dump(mode='json') for pair in pairs[-len(covered):]]
+            evidence['reference_coverage'] = {
+                target: {'eligible_minutes': sum(pair.qualified for pair in pairs if pair.target_id == target),
+                         'captured_minutes': sum(pair.target_id == target for pair in pairs)}
+                for target in sorted(covered)
+            }
         return {
             'job_id': job.id, 'target_id': job.target_id, 'test_type': job.quote.inspection_type,
-            'evidence': job.evidence.model_dump(mode='json'),
+            'evidence': evidence,
             'images': [{'view': view, 'evidence_id': frame.id, 'sha256': sha256(frame.data).hexdigest(),
                         'byte_count': len(frame.data), 'media_type': frame.media_type} for view, frame in frames],
             'allowed_claim_assets': {kind: None if assets == covered else sorted(assets)

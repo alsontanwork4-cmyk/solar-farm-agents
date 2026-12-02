@@ -53,6 +53,13 @@ class RepairEffect:
 
 
 @dataclass(frozen=True)
+class SensorCalibration:
+    channel: str
+    tick: int
+    corrected: bool
+
+
+@dataclass(frozen=True)
 class ElectricalReading:
     dc_kw: float
     operating_dc_kw: float
@@ -113,6 +120,14 @@ def horizontal_irradiance(site: Site, tick: int, poa: float, midnight: datetime)
     return beam + diffuse
 
 
+def plane_multiplier(site, plane, tick, midnight):
+    """Project nominal plane irradiance to another documented mounting plane."""
+    if plane is None:
+        return 1.0
+    mounted = site.model_copy(update=plane.model_dump())
+    return horizontal_irradiance(site, tick, 1, midnight) / horizontal_irradiance(mounted, tick, 1, midnight)
+
+
 class HealthyReplay:
     """Computes sequential physics privately from immutable fixture inputs."""
 
@@ -121,6 +136,7 @@ class HealthyReplay:
         start_tick: int = START_TICK, midnight: datetime = SOLAR_MIDNIGHT,
         *, changed_strings: tuple[StringInput, ...] = (), isolations: tuple[tuple[str, int, int], ...] = (),
         cleaning: tuple[CleaningEffect, ...] = (), repairs: tuple[RepairEffect, ...] = (),
+        sensor_calibrations: tuple[SensorCalibration, ...] = (),
     ):
         self.site = site
         self.inverters = inverters
@@ -133,6 +149,7 @@ class HealthyReplay:
             self.string_windows.setdefault(window.asset_id, []).append(window)
         self.isolations = isolations
         self.repairs = repairs
+        self.sensor_calibrations = sensor_calibrations
         self.cleaning: dict[str, list[CleaningEffect]] = {}
         for effect in cleaning:
             self.cleaning.setdefault(effect.asset_id, []).append(effect)
@@ -172,15 +189,19 @@ class HealthyReplay:
 
         def reference(poa, sensor, channel):
             draw = normal(self.fixture.seed, tick, channel)
-            return max(0, poa * (1 + sensor.bias + sensor.noise * draw))
+            corrected = any(effect.channel == channel and effect.tick <= tick and effect.corrected
+                            for effect in self.sensor_calibrations)
+            return max(0, poa * (1 + (0 if corrected else sensor.bias) + sensor.noise * draw))
 
         poa_mean = (east.poa + west.poa) / 2
         ghi = horizontal_irradiance(self.site, tick, poa_mean, self.midnight)
         rain = max(0.0, 0.14 * (1 - abs(minute_of_day(tick) - 920) / 16)) if self.fixture.clouds else 0.0
         return {
-            "poa_east": reference(east.poa, self.fixture.poa_east, "poa_east"),
-            "poa_west": reference(west.poa, self.fixture.poa_west, "poa_west"),
-            "ghi": max(0, ghi * (1 + 0.02 * normal(self.fixture.seed, tick, "ghi"))),
+            "poa_east": reference(east.poa * plane_multiplier(self.site, self.fixture.poa_east_plane, tick, self.midnight),
+                                  self.fixture.poa_east, "poa_east"),
+            "poa_west": reference(west.poa * plane_multiplier(self.site, self.fixture.poa_west_plane, tick, self.midnight),
+                                  self.fixture.poa_west, "poa_west"),
+            "ghi": reference(ghi, self.fixture.ghi, "ghi"),
             "ambient_temperature": east.ambient,
             "module_temperature": (east.module + west.module) / 2,
             "wind": (east.wind + west.wind) / 2,

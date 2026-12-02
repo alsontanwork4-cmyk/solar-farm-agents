@@ -10,6 +10,7 @@ from .recovery_store import (
     record_return, recovery_event, register, require_case, source_by_id,
 )
 from .seed import FARM_ID
+from .sensor_observations import SENSOR_MEASUREMENT
 
 
 class RecoveryService:
@@ -70,17 +71,21 @@ def insert_immutable(db, table, owner_column, owner, item, source_id=None):
 
 
 def ingest(db, clock, run_id, *, sources=(), observations=(), checks=(), contract_id=None, rejected_minute=()):
+    from .sensor_recovery import sensor_input
+
     if clock.run_id != run_id:
         raise RecoveryConflict("The recovery input belongs to a different replay.")
     if checks and contract_id is None:
         raise RecoveryConflict("Component checks require a verification contract.")
     committed_return = None
     electrical_window = False
+    record = None
     if contract_id is not None:
         case, record, _ = get_contract(db, clock, run_id, contract_id, include_post=False)
         if record.window_start is None:
             raise RecoveryConflict("Post-service evidence requires an activated observation window.")
-        electrical_window = record.contract.draft.service_target is not None
+        electrical_window = (record.contract.draft.service_target is not None
+                             and record.contract.draft.measurement != SENSOR_MEASUREMENT)
         if electrical_window:
             committed_return = electrical_return_evidence(db, record.contract, record.service)
 
@@ -88,6 +93,8 @@ def ingest(db, clock, run_id, *, sources=(), observations=(), checks=(), contrac
         source = RecoverySource.model_validate(item)
         if source.run_id != run_id or not in_scope(db, FARM_ID, source.asset_id):
             raise RecoveryConflict("Recovery source run or asset is outside this farm context.")
+        if source.measurement == SENSOR_MEASUREMENT and not sensor_input(db, clock, source):
+            raise RecoveryConflict("Sensor source must match its original independent check.")
         insert_immutable(db, "recovery_sources", "run_id", run_id, source)
     linked = False
     for item in observations:
@@ -102,6 +109,10 @@ def ingest(db, clock, run_id, *, sources=(), observations=(), checks=(), contrac
         if electrical_component or is_return_observation_id(sample.id):
             if committed_return is None or sample != committed_return[0]:
                 raise RecoveryConflict("Electrical component evidence must match the committed repair reading.")
+        if source.measurement == SENSOR_MEASUREMENT and not sensor_input(db, clock, source, sample, record):
+            raise RecoveryConflict("Sensor evidence must match the original job and committed readings for its channel and minute.")
+        if record and record.contract.draft.measurement == SENSOR_MEASUREMENT and source not in record.contract.sources:
+            raise RecoveryConflict("The observation source is outside the sensor contract.")
         created = insert_immutable(db, "recovery_samples", "run_id", run_id, sample, source_id=source.id)
         if contract_id is not None and source.kind == "component_test":
             linked = linked or (created and source.id in record.contract.draft.component_source_ids)
@@ -116,6 +127,8 @@ def ingest(db, clock, run_id, *, sources=(), observations=(), checks=(), contrac
             raise RecoveryConflict("Component check scope or timestamp is outside committed recovery inputs.")
         if electrical_window and (committed_return is None or check != committed_return[1]):
             raise RecoveryConflict("Electrical component checks must match the committed repair reading.")
+        if record.contract.draft.measurement == SENSOR_MEASUREMENT:
+            raise RecoveryConflict("Code checks the exact sensor return and independent follow-up observations.")
         inserted = insert_immutable(db, "recovery_checks", "contract_id", contract_id, check)
         linked = linked or inserted
     if contract_id is not None and linked:

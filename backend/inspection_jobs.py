@@ -3,7 +3,7 @@ from uuid import uuid4
 
 from .case_contracts import CaseTask
 from .case_store import case_summary, publish_case_event
-from .inspection_jobs_catalog import CATALOG, INVERTER_UNITS, REPAIR_UNITS, RESTORATION_UNITS, cleaning_options, options_for
+from .inspection_jobs_catalog import CATALOG, INVERTER_UNITS, REPAIR_UNITS, RESTORATION_UNITS, SENSOR_RECALIBRATE, cleaning_options, options_for
 from .inspection_jobs_contracts import (
     InspectionAssignment, InspectionCaseView, InspectionJob, InspectionOption, InspectionOrder, InspectionRepeatBasis, ResourceAvailability,
 )
@@ -74,6 +74,13 @@ CREATE TABLE IF NOT EXISTS electrical_repair_effects (
     job_id TEXT PRIMARY KEY REFERENCES inspection_jobs(id),
     run_id TEXT NOT NULL,
     effective_tick INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sensor_recalibration_effects (
+    job_id TEXT PRIMARY KEY REFERENCES inspection_jobs(id),
+    run_id TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    effective_tick INTEGER NOT NULL,
+    corrected INTEGER NOT NULL CHECK(corrected IN (0, 1))
 );
 CREATE TABLE IF NOT EXISTS cleaning_effects (
     job_id TEXT PRIMARY KEY REFERENCES inspection_jobs(id),
@@ -162,15 +169,16 @@ def load_case(db, clock, case_id):
     return case_summary(row)
 
 
-def require_field_work(db, case):
+def require_field_work(db, case, action=None):
     if case.stage in ('resolved', 'closed_unresolved'):
         raise InspectionRefusal('case_closed', 'The case is closed.')
     hold = db.execute('''
         SELECT json_extract(record, '$.reason') FROM case_holds WHERE case_id = ?
         AND json_extract(record, '$.released_at') IS NULL
         AND EXISTS (SELECT 1 FROM json_each(record, '$.affects') WHERE value = 'field_work')
+        AND id IS NOT ?
         ORDER BY rowid LIMIT 1
-    ''', (case.id,)).fetchone()
+    ''', (case.id, f'{case.id}:trusted-evidence' if action == 'sensor_check' and case.category == 'reference' else None)).fetchone()
     if hold:
         raise InspectionRefusal('case_hold', hold[0])
 
@@ -316,6 +324,8 @@ def replay_physical_cap(db):
 
 
 def project(db, clock, case):
+    from .sensor_recovery import sensor_choices
+
     def records(table, model):
         rows = db.execute(f'SELECT record FROM {table} WHERE case_id = ? AND run_id = ? ORDER BY rowid',
                           (case.id, clock.run_id))
@@ -326,7 +336,8 @@ def project(db, clock, case):
         assignments=records('inspection_assignments', InspectionAssignment), jobs=records('inspection_jobs', InspectionJob),
         calendar=[get_available(db, clock, resource) for resource in ('drone', 'crew')],
         options=[InspectionOption(target_id=target, quote=CATALOG[action])
-                 for action, target in (*options_for(db, case), *cleaning_options(db, case))],
+                 for action, target in dict.fromkeys((*options_for(db, case), *cleaning_options(db, case),
+                                                     *((item.action, item.target_id) for item in sensor_choices(db, case))))],
         case_cap_usd=case.physical_cap_usd, replay_cap_usd=replay_physical_cap(db),
         incurred_case_usd=incurred, reserved_case_usd=case.physical_cap_usd - remaining_case - incurred,
         remaining_case_usd=remaining_case, remaining_replay_usd=remaining_replay,
@@ -358,7 +369,7 @@ def create_demo_assignment(db, clock, case_id, actor, request):
         raise InspectionRefusal('stale_revision', 'Refresh the replay and case revision.')
     if clock.state != 'running':
         raise InspectionRefusal('replay_not_running', 'Run the replay to queue a demo assignment.')
-    require_field_work(db, case)
+    require_field_work(db, case, request.inspection_type)
     if request.inspection_type in RESTORATION_UNITS:
         raise InspectionRefusal('recovery_contract_required', 'Restoration requires a validated Manager objective and recovery contract.')
     predecessor = f'{case.id}:diagnostic'
@@ -391,7 +402,7 @@ def authorize_manager_inspection(db, clock, case, decision_task, option, grant):
         raise InspectionRefusal('superseded', 'The objective needs the current validated Manager decision.')
     if clock.state != 'running':
         raise InspectionRefusal('replay_not_running', 'The replay must be running to authorize field work.')
-    require_field_work(db, case)
+    require_field_work(db, case, option.action)
     restorative = option.action in RESTORATION_UNITS
     allowed = restorative_options(db, case) if restorative else options_for(db, case)
     if (not option.implemented or (option.action, grant.target_id) not in set(allowed)
@@ -449,14 +460,30 @@ def authorize_manager_inspection(db, clock, case, decision_task, option, grant):
 
 def restorative_options(db, case):
     from .inverter_replay import service_choices
+    from .sensor_recovery import sensor_choices
     from .string_fault_replay import repair_choices
 
     yield from ((choice.action, choice.target_id) for choice in service_choices(db, case))
     yield from cleaning_options(db, case)
     yield from ((choice.action, choice.target_id) for choice in repair_choices(db, case))
+    yield from ((choice.action, choice.target_id) for choice in sensor_choices(db, case))
 
 
 def restoration_contract(db, clock, case, contract_id, target, action):
+    if action == SENSOR_RECALIBRATE:
+        from .recovery_store import RecoveryConflict, authorize_restoration
+        from .sensor_recovery import sensor_choices
+
+        try:
+            if not contract_id:
+                raise RecoveryConflict('Recalibration requires a preregistered channel agreement contract.')
+            contract = authorize_restoration(db, clock, clock.run_id, contract_id, target, action=action)
+            if (contract.case_id != case.id or not validated(db, contract.registration_task_id)
+                    or contract.draft.service_target not in sensor_choices(db, case)):
+                raise RecoveryConflict('The authorized channel requires its validated independent field check.')
+            return contract
+        except RecoveryConflict as exc:
+            raise InspectionRefusal('recovery_contract_required', str(exc)) from exc
     if action not in REPAIR_UNITS:
         return cleaning_contract(db, clock, case, contract_id, target)
     from .recovery_store import RecoveryConflict, authorize_restoration
@@ -536,7 +563,7 @@ def reserve_job(db, clock, case, assignment, order):
         raise InspectionRefusal('action_conflict', 'This action ID was used for a different intent.')
     if assignment_job(db, assignment.id):
         raise InspectionRefusal('logical_action_conflict', 'This assignment already ordered its authorized unit.')
-    require_field_work(db, case)
+    require_field_work(db, case, order.inspection_type)
     require_current_objective(db, assignment)
     # The grant records its original control version. The execution fence
     # validates the live control version, and Reset changes the run and epoch.

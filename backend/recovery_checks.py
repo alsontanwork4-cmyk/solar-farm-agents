@@ -94,6 +94,26 @@ def electrical_return_evidence(db, contract, service):
 
 
 def resolve_window_evidence(db, clock, contract, window_start, post, receipts, sample_by_id, *, affected_blocks=(), service=None):
+    from .sensor_observations import SENSOR_MEASUREMENT
+
+    if contract.draft.measurement == SENSOR_MEASUREMENT:
+        from types import SimpleNamespace
+
+        from .sensor_recovery import original_check, returned_sensor_job, sensor_input, verification_checks
+
+        check = original_check(db, contract)
+        returned = returned_sensor_job(db, contract, service)
+        record = SimpleNamespace(contract=contract, service=service, window_start=window_start)
+        sources = {source.id: source for source in contract.sources}
+
+        def reject_sensor(sample):
+            if not check or not returned or not sensor_input(db, clock, sources[sample.source_id], sample, record):
+                return 'sensor_committed_observation_mismatch'
+            return None
+
+        qualified = post_eligibility(contract, window_start, post, observation_rejection=reject_sensor)
+        return qualified, verification_checks(contract, service, qualified) if check and returned else ()
+
     start, deadline = observation_interval(contract, window_start)
 
     @lru_cache(maxsize=None)

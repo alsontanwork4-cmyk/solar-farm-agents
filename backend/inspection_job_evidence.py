@@ -1,11 +1,11 @@
 from .inspection_capture import MediaUnavailable
 from .inspection_contracts import CaptureRequest
 from .inspection_jobs_contracts import InspectionEvidence, InspectionReading, SurveyCapture
-from .replay_measurements import mppt_strings, replay_model, replay_samples
-from .replay_physics import horizontal_irradiance, normal
+from .replay_measurements import mppt_strings, replay_model
+from .replay_physics import normal
 from .seed import WEATHER_ID, WORKSPACE_ID
+from .sensor_observations import CHECK_SAMPLE_MINUTES, TARGETS, reference_pair
 
-MIN_REFERENCE_W_M2 = 100
 MIN_CLAMP_DC_KW = 5
 MIN_CLAMP_INPUT_A = 2
 COLLAR_GAP = 'Connector collar separation'
@@ -79,31 +79,29 @@ def visual_evidence(db, clock, captures, case, job, evidence, *, comparison=None
     return evidence
 
 
-def weather_evidence(db, site, clock, model, job, evidence):
-    channels = ('poa_east', 'poa_west', 'ghi') if job.target_id == WEATHER_ID else (job.target_id.split(':')[1],)
-    measured = {item.channel: item for item in replay_samples(db, site, clock, WEATHER_ID)}
-    weather = model.minute(clock.tick).weather
-    physical = {'poa_east': weather['east'].poa, 'poa_west': weather['west'].poa,
-                'ghi': horizontal_irradiance(site, clock.tick, sum(w.poa for w in weather.values()) / 2, model.midnight)}
-    evidence.covered_asset_ids = [f'{WEATHER_ID}:{channel}' for channel in channels]
-    for channel, asset in zip(channels, evidence.covered_asset_ids, strict=True):
-        station = measured[channel]
-        check = max(0, physical[channel] * (1 + 0.015 * normal(model.fixture.seed, clock.tick, f'{channel}:portable')))
-        comparable = check >= MIN_REFERENCE_W_M2 and station.quality == 'good'
-        reference_quality = 'usable' if comparable else 'inconclusive'
-        station_quality = reference_quality if station.quality == 'good' else 'unavailable'
-        if not comparable:
+def weather_evidence(db, clock, model, job, evidence):
+    from .cleaning_replay import committed_readings
+
+    targets = TARGETS if job.target_id == WEATHER_ID else (job.target_id,)
+    evidence.covered_asset_ids = list(targets)
+    evidence.limitations.append('Synthetic co-located portable instrument. Light, alignment, cleanliness and independent calibration must qualify.')
+    for tick in range(clock.tick - CHECK_SAMPLE_MINUTES + 1, clock.tick + 1):
+        frame = committed_readings(db, model, clock.run_id, tick)
+        evidence.reference_pairs.extend(reference_pair(frame, target, job.id) for target in targets)
+    for pair in evidence.reference_pairs[-len(targets):]:
+        station, reference = pair.installed, pair.reference
+        reference_quality = 'usable' if pair.qualified else 'inconclusive'
+        if not pair.qualified:
             evidence.quality = 'inconclusive'
-            floor = f'Reference comparison needs at least {MIN_REFERENCE_W_M2} W/m² on the portable instrument.'
-            if check < MIN_REFERENCE_W_M2 and floor not in evidence.limitations:
-                evidence.limitations.append(floor)
-            missing = 'An installed reference reading was unavailable at the check minute.'
-            if station.quality != 'good' and missing not in evidence.limitations:
-                evidence.limitations.append(missing)
-        evidence.readings.extend([
-            signal(asset, 'Installed reference', 'W/m²', station.value if station.quality == 'good' else None, station_quality),
-            signal(asset, 'Independent portable reference', 'W/m²', check, reference_quality),
-        ])
+            evidence.limitations.extend(item for item in pair.limitations if item not in evidence.limitations)
+        reading = signal(pair.target_id, 'Installed reference', 'W/m²', station.value,
+                         reference_quality if station.quality == 'good' else 'unavailable')
+        reading.source_quality = station.quality
+        reading.observed_at_farm = station.observed_at_farm
+        evidence.readings.append(reading)
+        reading = signal(pair.target_id, 'Portable reference', 'W/m²', reference.value, reference_quality)
+        reading.observed_at_farm = reference.observed_at_farm
+        evidence.readings.append(reading)
     return evidence
 
 
@@ -131,7 +129,7 @@ def test_evidence(db, site, clock, captures, case, job):
                                             'pixels. A visible gap alone does not establish electrical loss.')
         return evidence
     if action == 'sensor_check':
-        return weather_evidence(db, site, clock, model, job, evidence)
+        return weather_evidence(db, clock, model, job, evidence)
     lineage = topology(db, asset)
     inverter_id = next(row['id'] for row in lineage if row['kind'] == 'inverter')
     inverter = next(item for item in model.inverters if item.asset_id == inverter_id)

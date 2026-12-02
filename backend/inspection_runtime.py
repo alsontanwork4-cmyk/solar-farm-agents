@@ -221,7 +221,14 @@ class InspectionRuntime(PlatformRuntime):
             role_policy = POLICY / scope.agent_id
             instructions = '\n\n'.join((scope.kind.upper().replace('_', ' '), (role_policy / 'soul.md').read_text(),
                                         (role_policy / 'inspection.md').read_text()))
-            if electrical_report:
+            if GET_RECOVERY_INPUTS in tools.operations and run.job and run.job.quote.inspection_type == 'sensor_check':
+                instructions += (
+                    '\nCheck instrument independence, alignment, cleanliness and qualified minutes. '
+                    'Read the exact evidence and get_recovery_inputs. Only a populated draft permits reference '
+                    'agreement verification for the supported channel. Copy one unchanged draft to '
+                    'register_recovery_contract and return the scoped synthesis. The service has no energy benefit.'
+                )
+            elif electrical_report:
                 instructions += (
                     '\nRead the committed inspection evidence, then call get_recovery_inputs. '
                     'Only a populated draft combines supported target evidence and the affected electrical baseline. '

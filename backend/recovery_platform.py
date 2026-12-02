@@ -3,6 +3,7 @@
 from .recovery_contracts import RecoveryDraft, RecoveryObservation, RecoverySource
 from .recovery_store import in_scope, read_model, records, register
 from .replay import read_clock, site_for_replay
+from .sensor_observations import SENSOR_MEASUREMENT
 
 GET_RECOVERY_INPUTS = "get_recovery_inputs"
 REGISTER_RECOVERY = "register_recovery_contract"
@@ -16,7 +17,7 @@ def source_menu(db, scope):
     sources = [read_model(RecoverySource, row["record"]) for row in db.execute(
         "SELECT record FROM recovery_sources WHERE run_id = ? ORDER BY id", (scope.run_id,),
     )]
-    scoped = [source for source in sources if source.kind != "unaffected_peer"
+    scoped = [source for source in sources if source.kind != "unaffected_peer" and source.measurement != SENSOR_MEASUREMENT
               and in_scope(db, scope.asset_id, source.asset_id)]
     measurements = {(source.measurement, source.calibration) for source in scoped}
     peers = [source for source in sources if source.kind == "unaffected_peer"

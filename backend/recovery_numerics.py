@@ -8,9 +8,11 @@ from statistics import fmean, median, stdev
 from .recovery_contracts import (
     RecoveryCalculation, RecoveryCheck, RecoveryContract, RecoveryCriteria, RecoveryPreEffect, RecoveryWindow, SampleEligibility,
 )
+from .sensor_observations import SENSOR_MEASUREMENT
 
 CONSISTENCY_CHECKS = {
     "reference_consistency": ("independent_reference", "data_quality"),
+    SENSOR_MEASUREMENT: ("independent_reference", "data_quality"),
     "weather_consistency": ("independent_reference", "fault_absence", "follow_up"),
 }
 BUILTIN_CHECKS = frozenset(name for checks in CONSISTENCY_CHECKS.values() for name in checks)
@@ -184,6 +186,21 @@ def freeze_contract(
     before = fmean(row.pi for row in pre) if pre_ok else None
     scatter = stdev(row.pi for row in healthy) if ref_ok else None
     n_eff_pre = effective_count(pre, criteria)
+    if draft.measurement == SENSOR_MEASUREMENT:
+        # A unit ratio is same-plane instrument agreement, rather than a
+        # fitted or assumed electrical performance index.
+        confirmed = n_eff_pre >= criteria.pre_samples and before is not None and abs(before - 1) > .10
+        return RecoveryContract(
+            id=f"{case_id}:recovery:{version}", case_id=case_id, run_id=run_id, version=version,
+            registered_at=registered_at, draft=draft, criteria=criteria, registration_task_id=registration_task_id,
+            registered_by="platform_engineer", sources=tuple(by_id[source_id] for source_id in roles),
+            component_checks=required_checks(draft), pre_evidence=baseline, episode_onset_at=episode_onset_at,
+            calculation_version="d4-matched-mean-v2", poa_anchor_wm2=anchor,
+            pi_ref=1.0 if confirmed else None, pi_before=before, deficit=None,
+            deficit_noise=None, healthy_scatter=None, n_eff_ref=n_eff_pre, n_eff_pre=n_eff_pre,
+            limitations=("Baseline is an installed-to-independent portable irradiance ratio. No production quantities are verified.",)
+            if confirmed else ("Insufficient distinct, qualified baseline minutes supporting the channel disagreement.",),
+        )
     deficit = ref - before if ref is not None and before is not None else None
     deficit_noise = (
         criteria.scatter_multiplier * scatter * sqrt(1 / n_eff_pre + 1 / n_eff_ref)
@@ -258,7 +275,10 @@ def post_eligibility(contract, window_start, samples, *, observation_rejection=N
         samples, {s.id: s for s in contract.sources if s.kind == "follow_up"}, contract.run_id,
         draft, criteria, "post", start, deadline, anchor, observation_rejection=observation_rejection,
     )
-    return mark_extras(post, eligible(post)[:criteria.post_samples])
+    candidates = eligible(post)
+    if draft.measurement == SENSOR_MEASUREMENT:
+        candidates = independent_samples(candidates, criteria)
+    return mark_extras(post, candidates[:criteria.post_samples])
 
 
 def assess_window(
@@ -337,7 +357,7 @@ def assess_qualified_window(
             status = performance
             if limitation:
                 limitations.append(limitation)
-    if draft.measurement == "reference_consistency":
+    if draft.measurement in ("reference_consistency", SENSOR_MEASUREMENT):
         limitations.append("Reference and data-quality verification carries no export-energy claim.")
     if draft.measurement == "dc_pi":
         limitations.append("DC verification measures the registered electrical boundary.")

@@ -192,6 +192,9 @@ class MeterReconciliation(BaseModel):
     measured_export_kw: float | None
     expected_export_kw: float | None
     residual_fraction: float | None
+    interval_start_farm: datetime | None = None
+    meter_quality: str | None = None
+    inverter_exclusions: dict[str, str] = Field(default_factory=dict)
 
 
 class CaseQueue(BaseModel):

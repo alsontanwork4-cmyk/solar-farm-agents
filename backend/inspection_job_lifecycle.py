@@ -7,7 +7,7 @@ from .inspection_jobs import (
     WORK_KINDS, InspectionRefusal, assignment_job, change_calendar, physical_balances, restoration_contract,
     load_assignment, load_case, publish_inspection, require_current_objective, require_field_work, validated,
 )
-from .inspection_jobs_catalog import INVERTER_UNITS, REPAIR_UNITS
+from .inspection_jobs_catalog import INVERTER_UNITS, REPAIR_UNITS, SENSOR_RECALIBRATE
 from .inspection_jobs_contracts import InspectionJob
 from .platform_store import read_record, save_task, terminate_root
 from .seed import WORKSPACE_ID
@@ -120,7 +120,14 @@ def complete_restoration(db, site, clock, captures, job, case, arrived_at):
 
     _, record, _ = get_contract(db, clock, clock.run_id, job.recovery_contract_id)
     electrical = job.quote.inspection_type in REPAIR_UNITS
-    if job.quote.inspection_type in INVERTER_UNITS:
+    sensor = job.quote.inspection_type == SENSOR_RECALIBRATE
+    if sensor:
+        from .replay_measurements import replay_model
+        from .sensor_recovery import apply_service
+
+        pre_effect, comparison = None, None
+        evidence = apply_service(db, clock, replay_model(db, site), job, record.contract)
+    elif job.quote.inspection_type in INVERTER_UNITS:
         from . import inverter_replay
 
         pre_effect = inverter_replay.pre_effect_evidence(db, site, clock, record.contract)
@@ -139,7 +146,7 @@ def complete_restoration(db, site, clock, captures, job, case, arrived_at):
     })
     update_job(db, job)
     release(db, job)
-    if electrical:
+    if electrical or sensor:
         publish_inspection(db, clock, case, job.assignment_id, 'completed', job_id=job.id, at=arrived_at)
     returned = record_return(db, clock, clock.run_id, job.recovery_contract_id, RecoveryServiceReceipt(
         id=job.id, asset_id=job.target_id, attended_at=job.attended_at_farm, work_completed_at=clock.farm_time,
@@ -150,7 +157,7 @@ def complete_restoration(db, site, clock, captures, job, case, arrived_at):
 
         record_return_check(db, clock, returned)
     case = require_case(db, clock, clock.run_id, case.id)
-    event = publish_inspection(db, clock, case, job.assignment_id, 'returned' if electrical else 'completed',
+    event = publish_inspection(db, clock, case, job.assignment_id, 'returned' if electrical or sensor else 'completed',
                                job_id=job.id, at=arrived_at)
     consume_terminal(db, clock, case, job, event)
 
@@ -195,8 +202,8 @@ def process_minute(db, site, clock, captures, arrived_at):
         case = load_case(db, clock, job.case_id)
         if job.status == 'scheduled' and row['starts_tick'] == clock.tick:
             try:
-                require_field_work(db, case)
                 assignment = load_assignment(db, job.assignment_id)
+                require_field_work(db, case, job.quote.inspection_type)
                 require_current_objective(db, assignment)
                 if (assignment.run_id != clock.run_id or assignment.context_epoch != clock.context_epoch
                         or assignment.version != job.assignment_version or assignment.case_id != case.id):
