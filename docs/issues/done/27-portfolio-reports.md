@@ -4,7 +4,7 @@
 
 **GitHub:** https://github.com/alsontanwork4-cmyk/solar-farm-agents/issues/27
 
-**Status:** open
+**Status:** verified implementation in the worker checkout
 
 **Blocking issue numbers:** 10, 17
 
@@ -17,12 +17,12 @@ Farm Manager explains which open work matters most, manages scarce crew/drone ti
 
 ## Acceptance criteria
 
-- [ ] Add bounded open-case/history and remaining-resource views, with comparable action-specific economics, uncertainty, incurred costs and operator-set budget limits.
-- [ ] Reconsider decisions every 24 farm hours or after material evidence changes; coalesce duplicate triggers. Rank feasible options by estimated net benefit while retaining physical recovery and measured export as separate facts.
-- [ ] Allow audited reprioritization of unstarted reservations within authority; recalculate affected schedules/economics without double-booking or silently cancelling committed work.
-- [ ] Create daily reports for elapsed simulated farm days and explicit on-demand reports with attributed evidence, unresolved cases, lost/recovered energy estimates, actual work costs and limitations.
-- [ ] Reporting alone cannot authorize unrelated maintenance or new investigations. A due report ends its bounded run and does not keep polling.
-- [ ] Expose priority/next-trigger/resource changes and reports in the farm queue/group with the correct audience and farm-time/wall-time labels.
+- [x] Add bounded open-case/history and remaining-resource views, with comparable action-specific economics, uncertainty, incurred costs and operator-set budget limits.
+- [x] Reconsider decisions every 24 farm hours or after material evidence changes; coalesce duplicate triggers. Rank feasible options by estimated net benefit while retaining physical recovery and measured export as separate facts.
+- [x] Allow audited reprioritization of unstarted reservations within authority; recalculate affected schedules/economics without double-booking or silently cancelling committed work.
+- [x] Create daily reports for elapsed simulated farm days and explicit on-demand reports with attributed evidence, unresolved cases, lost/recovered energy estimates, actual work costs and limitations.
+- [x] Reporting alone cannot authorize unrelated maintenance or new investigations. A due report ends its bounded run and does not keep polling.
+- [x] Expose priority/next-trigger/resource changes and reports in the farm queue/group with the correct audience and farm-time/wall-time labels.
 
 ## Verification
 
@@ -44,3 +44,7 @@ No externally sent emails/messages, real revenue claim or new long-range forecas
 Section H is authoritative for hackathon v1. Numerical values remain proposed demo defaults; acceptance checks are untested until implementation evidence is recorded. Implement this end-to-end slice with its relevant API, UI, persisted state and verification; source-research patterns in section G do not add deferred requirements.
 
 `ready-for-agent` means the specification is ready. Work starts only when every blocker is complete.
+
+## Verification evidence
+
+[Worker acceptance, scoped browser and live CLI Proxy reports](../../evidence/sol27/README.md)
