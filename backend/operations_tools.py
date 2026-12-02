@@ -12,6 +12,7 @@ from .contracts import Persona
 from .farm import read_snapshot
 from .inspection_jobs_catalog import CATALOG
 from .manager_tools import tool_result
+from .operations_access import record_sources, tool_sources
 from .operations_context import search
 from .operations_contracts import Identifier
 from .operations_tasks import require_active
@@ -19,6 +20,7 @@ from .platform_config import DiagnosisHalt
 from .platform_reads import NoArguments
 from .platform_store import compact_evidence, evidence_window
 from .seed import FARM_ID
+from .portfolio_store import task_record as portfolio_task_record
 from .storage import connect
 
 
@@ -32,12 +34,15 @@ class FieldMethod(NoArguments):
 
 
 class ChatReads:
-    def __init__(self, path, scope, check_time):
+    def __init__(self, path, scope, check_time, *, portfolio=False):
         self.path = path
         self.scope = scope
         self.check_time = check_time
         self.operations = {}
         self.schemas = {}
+        if portfolio:
+            self.add("read_portfolio_record", NoArguments, "Read the frozen output, attributed evidence and its limitations.")
+            return
         self.add("search_history", HistoryArguments,
                  "Retrieve up to four complete earlier exchanges for your role, by exact message ID or text.")
         if "synthetic-telemetry" in scope.source_ids:
@@ -65,10 +70,16 @@ class ChatReads:
         try:
             args = self.schemas[name].model_validate(raw)
             self.check_time()
-            with connect(self.path) as db:
-                db.execute("BEGIN")
+            with connect(self.path) as db, db:
+                db.execute("BEGIN IMMEDIATE")
                 turn = require_active(db, self.scope)
-                data = self.read(db, turn, name, args)
+                if name == "search_history":
+                    data, sources = search(db, turn, query=args.query, message_id=args.message_id)
+                else:
+                    data = self.read(db, turn, name, args)
+                    sources = tool_sources(name, data)
+                self.check_time()
+                record_sources(db, turn["id"], sources)
             self.check_time()
             return tool_result(status="ok", data=data)
         except ValidationError:
@@ -82,8 +93,11 @@ class ChatReads:
                                retryable=True)
 
     def read(self, db, turn, name, args):
-        if name == "search_history":
-            return search(db, turn, query=args.query, message_id=args.message_id)
+        if name == "read_portfolio_record":
+            record = portfolio_task_record(db, self.scope)
+            if record is None:
+                raise DiagnosisHalt("out_of_scope", "The portfolio record is outside this task's replay and audience.")
+            return record
         if name == "get_case_evidence":
             return self.case_evidence(db)
         if name == "get_field_method":

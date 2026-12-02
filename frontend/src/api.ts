@@ -305,3 +305,32 @@ export async function investigateProductionDrop(
     : 'Could not confirm the investigation request. Try again to check its status.');
   return data;
 }
+
+export type PortfolioView = components['schemas']['PortfolioView'];
+export type PortfolioCommand = components['schemas']['PortfolioCommand'];
+export type ScheduleCommand = components['schemas']['ScheduleCommand'];
+export type RankedOption = components['schemas']['RankedOption'];
+
+export async function loadPortfolio(persona: string, signal: AbortSignal) {
+  const { data, error } = await api.GET('/api/portfolio', {
+    params: { query: { demo_persona_id: persona } }, signal, cache: 'no-store',
+  });
+  if (!data) throw new Error(typeof error?.detail === 'string' ? error.detail : 'Could not load the portfolio.');
+  return data;
+}
+
+export async function requestPortfolioRecord(persona: string, action: 'reports' | 'priorities', body: PortfolioCommand) {
+  const { data, error } = await api.POST(action === 'reports' ? '/api/portfolio/reports' : '/api/portfolio/priorities', {
+    params: { query: { demo_persona_id: persona } }, body,
+  });
+  if (!data) throw new Error(typeof error?.detail === 'string' ? error.detail : 'Could not confirm the portfolio request.');
+  return data;
+}
+
+export async function reorderPortfolioResource(persona: string, body: ScheduleCommand) {
+  const { data, error } = await api.POST('/api/portfolio/schedule', {
+    params: { query: { demo_persona_id: persona } }, body,
+  });
+  if (!data) throw new Error(typeof error?.detail === 'string' ? error.detail : 'Could not confirm the schedule change.');
+  return data;
+}

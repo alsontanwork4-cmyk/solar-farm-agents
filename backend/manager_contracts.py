@@ -6,6 +6,8 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validato
 from .manager_economics import Action, Comparison, Hour, Rain, RECONSIDER_MINUTES
 
 Identifier = Annotated[str, Field(min_length=1, max_length=180)]
+INSPECTION_AUTHORIZATION_MINUTES = 120
+RESTORATION_AUTHORIZATION_MINUTES = 300
 
 
 class ManagerRecord(BaseModel):
@@ -17,7 +19,7 @@ class ManagerAuthorization(ManagerRecord):
     quantity: Annotated[int, Field(strict=True, ge=1)]
     quote_version: Annotated[int, Field(strict=True, ge=1)]
     cost_cap_usd: Annotated[int, Field(strict=True, ge=0)]
-    expires_in_farm_minutes: Annotated[int, Field(strict=True, ge=1, le=300)]
+    expires_in_farm_minutes: Annotated[int, Field(strict=True, ge=1, le=RESTORATION_AUTHORIZATION_MINUTES)]
     case_revision: Annotated[int, Field(strict=True, ge=1)]
     recovery_contract_id: Identifier | None
 

@@ -4,10 +4,12 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from .demo import INSPECTION_TASK
+from .operations_access import SCHEMA as ACCESS_SCHEMA, permitted_sources_sql
 from .operations_contracts import (
     ChatEvent, ChatMessage, ChatPage, ChatTask, ChatTurn, GroupMember, MessageAccepted, OperationsGroup,
 )
 from .platform_ledger import observed
+from .portfolio_scope import shared_sources_sql
 from .seed import WORKSPACE_ID
 from .storage import connect
 
@@ -67,7 +69,7 @@ class ChatError(Exception):
 
 def initialize(path):
     with connect(path) as db:
-        db.executescript(SCHEMA)
+        db.executescript(SCHEMA + ACCESS_SCHEMA)
         with db:
             db.execute("INSERT OR IGNORE INTO conversations VALUES (?, ?, 'Solar Operations', 'workspace')",
                        (WORKSPACE_ID, GROUP_ID))
@@ -201,6 +203,9 @@ def publish(db, clock, message_id, actor_id, *, message=None, task=None, tools=(
 def page(db, clock, scope, conversation_id, before, limit, message_ids):
     group = require_group(db, scope, conversation_id)
     where = "c.workspace_id = ? AND c.conversation_id = ? AND c.audience = ? AND c.run_id = ? AND c.context_epoch = ?"
+    where += """ AND (NOT EXISTS (SELECT 1 FROM portfolio_records p WHERE p.task_id = c.task_id) OR """
+    where += shared_sources_sql("c.workspace_id", "c.conversation_id") + ") AND "
+    where += permitted_sources_sql("c.id", "c.workspace_id", "c.conversation_id")
     params = (scope.workspace_id, group.id, group.audience, clock.run_id, clock.context_epoch)
     if message_ids is not None:
         where += " AND c.id IN (" + ", ".join("?" for _ in message_ids) + ")"
