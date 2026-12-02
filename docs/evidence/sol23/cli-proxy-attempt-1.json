@@ -1,0 +1,1070 @@
+{
+  "source_sha": "584d1fe86d249573faa023a245434b45240a36ea",
+  "wall_started_at": "2026-12-02T14:28:45.044009+00:00",
+  "wall_elapsed_seconds": 12.828,
+  "configuration": {
+    "version": "platform-limits-v3",
+    "pricing_version": "cli-proxy-conservative-ceiling-v2",
+    "model": "gpt-6.2-sol",
+    "effort": "high",
+    "tier": "fast",
+    "input_usd_per_million": 15,
+    "output_usd_per_million": 90,
+    "input_target": 20000,
+    "context_window": 64000,
+    "response_reserve": 1600,
+    "safety_margin": 2048,
+    "root_turns": 2,
+    "root_tools": 1,
+    "case_starts": 12,
+    "case_turns": 72,
+    "case_tools": 180,
+    "case_microusd": 5000000,
+    "workspace_microusd": 25000000,
+    "consecutive_failures": 2,
+    "inactivity_seconds": 55,
+    "request_seconds": 75,
+    "root_seconds": 150
+  },
+  "config_stamp": "platform-limits-v3:0be84fdf87d3",
+  "pricing_stamp": "cli-proxy-conservative-ceiling-v2:15:90",
+  "farm_start": {
+    "scenario_id": "healthy-day",
+    "run_id": "7b383714e08b4c04a2921a7ce2335007",
+    "context_epoch": 1,
+    "version": 1,
+    "state": "ready",
+    "tick": 510,
+    "farm_time": "2026-12-02T09:43:00+08:00",
+    "solar_time": "08:30",
+    "solar_date": "2026-12-02",
+    "farm_seconds_per_wall_second": 60,
+    "mode": "interactive"
+  },
+  "farm_end": {
+    "scenario_id": "healthy-day",
+    "run_id": "7b383714e08b4c04a2921a7ce2335007",
+    "context_epoch": 1,
+    "version": 1,
+    "state": "ready",
+    "tick": 510,
+    "farm_time": "2026-12-02T09:43:00+08:00",
+    "solar_time": "08:30",
+    "solar_date": "2026-12-02",
+    "farm_seconds_per_wall_second": 60,
+    "mode": "interactive"
+  },
+  "accepted": {
+    "client_message_id": "sol23-vision",
+    "message_id": "msg_44f3dce17c4e4f97a6ef3380d7780013",
+    "task_id": "chat_fc2a365fbbb54406b590f8e55875a585",
+    "recipient_id": "field_ops_manager",
+    "consultation": null,
+    "case_id": null,
+    "case_asset_id": null,
+    "case_task_recipient_id": null,
+    "context_epoch": 1,
+    "shared_fact": null,
+    "steering_instruction_id": null,
+    "memory_correction": null,
+    "memory_clarification": null
+  },
+  "request_count": 2,
+  "source_artifacts": [
+    {
+      "input": "backend/media/inspection_catalog/img_07586dca95151ed8.jpg",
+      "sha256": "ba2718479253443b142ce27f884e748433742ac51a82c4440dd89323ff521a44",
+      "bytes": 55208
+    },
+    {
+      "input": [
+        "backend/media/inspection_catalog/img_609f2c0739f9660e.jpg",
+        "backend/media/inspection_catalog/img_14b88cdeb7b30f4c.jpg"
+      ],
+      "input_sha256": [
+        "dab615db8a070b8ab35fa14aad1af8094b605d51124599e5c9be1724fc5b03d8",
+        "4f54deb7198545044183be78284f7483a08c976ded77bc5580a29d25445d318f"
+      ],
+      "artifact": {
+        "id": "img_740d1e83528e4920981f0dccdf0152f1",
+        "media_type": "application/octet-stream",
+        "sha256": "91450dfa8d909e9cd3bc772af2b418c88d51cce400e11849635b1c95da7b7c72",
+        "byte_count": 921701
+      },
+      "bytes": 921701,
+      "duration_ms": 1000
+    }
+  ],
+  "selection": [
+    {
+      "id": "img_76947a118db5466e9a06cf22e871b02b",
+      "media_type": "image/jpeg",
+      "sha256": "ba2718479253443b142ce27f884e748433742ac51a82c4440dd89323ff521a44",
+      "byte_count": 55208,
+      "original_id": "img_76947a118db5466e9a06cf22e871b02b",
+      "view": "ir_detail",
+      "geometry": {
+        "modality": "IR",
+        "media_type": "image/jpeg",
+        "width_px": 720,
+        "height_px": 480,
+        "target_roi": [
+          61,
+          115,
+          659,
+          365
+        ],
+        "reference_roi": null,
+        "target_module_ids": [
+          "B02-I03-M04-S01-P04",
+          "B02-I03-M04-S01-P05",
+          "B02-I03-M04-S01-P06",
+          "B02-I03-M04-S01-P07",
+          "B02-I03-M04-S01-P08",
+          "B02-I03-M04-S01-P09",
+          "B02-I03-M04-S01-P10"
+        ]
+      },
+      "offset_ms": null,
+      "preview_sha256": "ba2718479253443b142ce27f884e748433742ac51a82c4440dd89323ff521a44",
+      "exact_url": "/api/evidence/img_76947a118db5466e9a06cf22e871b02b/content"
+    },
+    {
+      "id": "img_73460a55d5f14c029942cf4aa5010241",
+      "media_type": "image/jpeg",
+      "sha256": "24ccd7e434c7489235db4dcf0ce53da90b327e51992476f3a922dae7e826c727",
+      "byte_count": 46477,
+      "original_id": "img_740d1e83528e4920981f0dccdf0152f1",
+      "view": "rgb_detail",
+      "geometry": {
+        "modality": "RGB",
+        "media_type": "image/jpeg",
+        "width_px": 480,
+        "height_px": 320,
+        "target_roi": [
+          41,
+          77,
+          439,
+          243
+        ],
+        "reference_roi": null,
+        "target_module_ids": [
+          "B02-I03-M04-S01-P04",
+          "B02-I03-M04-S01-P05",
+          "B02-I03-M04-S01-P06",
+          "B02-I03-M04-S01-P07",
+          "B02-I03-M04-S01-P08",
+          "B02-I03-M04-S01-P09",
+          "B02-I03-M04-S01-P10"
+        ]
+      },
+      "offset_ms": 750,
+      "preview_sha256": "24ccd7e434c7489235db4dcf0ce53da90b327e51992476f3a922dae7e826c727",
+      "exact_url": "/api/evidence/img_73460a55d5f14c029942cf4aa5010241/content"
+    }
+  ],
+  "unselected_video_frame": {
+    "id": "img_eedf2fb27c4d401fb59559ee8f6be0ea",
+    "media_type": "image/jpeg",
+    "sha256": "fd31cc02c28aa4167a83e93bdf508c7d432948d1b0083b8ab2bacbc1f73897d7",
+    "byte_count": 48965,
+    "original_id": "img_740d1e83528e4920981f0dccdf0152f1",
+    "view": "rgb_detail",
+    "geometry": {
+      "modality": "RGB",
+      "media_type": "image/jpeg",
+      "width_px": 480,
+      "height_px": 320,
+      "target_roi": [
+        41,
+        77,
+        439,
+        243
+      ],
+      "reference_roi": null,
+      "target_module_ids": [
+        "B02-I03-M04-S01-P04",
+        "B02-I03-M04-S01-P05",
+        "B02-I03-M04-S01-P06",
+        "B02-I03-M04-S01-P07",
+        "B02-I03-M04-S01-P08",
+        "B02-I03-M04-S01-P09",
+        "B02-I03-M04-S01-P10"
+      ]
+    },
+    "offset_ms": 0,
+    "preview_sha256": "fd31cc02c28aa4167a83e93bdf508c7d432948d1b0083b8ab2bacbc1f73897d7",
+    "exact_url": "/api/evidence/img_eedf2fb27c4d401fb59559ee8f6be0ea/content"
+  },
+  "cost_and_usage": {
+    "reported_tokens": 4222,
+    "configured_debit_microusd": 92430,
+    "unconfirmed_debit_microusd": 0,
+    "provider_invoice": null,
+    "applied_reasoning_effort": null
+  },
+  "turn": {
+    "accepted": {
+      "client_message_id": "sol23-vision",
+      "message_id": "msg_44f3dce17c4e4f97a6ef3380d7780013",
+      "task_id": "chat_fc2a365fbbb54406b590f8e55875a585",
+      "recipient_id": "field_ops_manager",
+      "consultation": null,
+      "case_id": null,
+      "case_asset_id": null,
+      "case_task_recipient_id": null,
+      "context_epoch": 1,
+      "shared_fact": null,
+      "steering_instruction_id": null,
+      "memory_correction": null,
+      "memory_clarification": null
+    },
+    "request": {
+      "id": "msg_44f3dce17c4e4f97a6ef3380d7780013",
+      "actor_id": "alice",
+      "actor_kind": "human",
+      "text": "Look directly at both selected frames. For each ID, describe one distinctive visible pattern and where it is in that image. Keep the findings separate and state the limits of this evidence.",
+      "audience": "alice",
+      "farm_time": "2026-12-02T09:43:00+08:00",
+      "wall_time": "2026-12-02T14:28:45.053156Z",
+      "revision": 1,
+      "client_message_id": "sol23-vision",
+      "mentions": [],
+      "correction": false,
+      "resolves": [],
+      "attachment": null
+    },
+    "task": {
+      "id": "chat_fc2a365fbbb54406b590f8e55875a585",
+      "state": "done",
+      "revision": 3,
+      "caller_id": "alice",
+      "recipient_id": "field_ops_manager",
+      "role_revision": "9e84585be983ec054eb3a0e02206dce533bf8672c99bf418683ee04fb233c48a",
+      "source_ids": [
+        "operations-group",
+        "synthetic-telemetry"
+      ],
+      "purpose": "conversation",
+      "deadline": "2026-12-02T14:31:15.153262Z",
+      "code": "validated",
+      "detail": "The addressed role returned its reply.",
+      "stopped_by": null,
+      "checkpoint_invalidated_by": null
+    },
+    "reply": {
+      "id": "msg_44f3dce17c4e4f97a6ef3380d7780013:reply",
+      "actor_id": "field_ops_manager",
+      "actor_kind": "agent",
+      "text": "Asset B02-I03-M04-S01\n\nIR — img_76947a118db5466e9a06cf22e871b02b: Across the panel row, the colors shift from reddish-purple on the left to brighter orange from the middle toward the right.\n\nRGB — img_73460a55d5f14c029942cf4aa5010241: The fine cell grid is easier to see on the left-hand panels and fades into the darker blue panels on the right.\n\nLimits: These are generated snapshots with no verified capture time, conditions, or physical mapping. The views aren’t aligned, so the patterns can’t be matched panel by panel. There’s no healthy reference or quantitative temperature data. The images don’t establish a fault or its cause, production loss, recent service, or recovery.",
+      "audience": "alice",
+      "farm_time": "2026-12-02T09:43:00+08:00",
+      "wall_time": "2026-12-02T14:28:55.804939Z",
+      "revision": 6,
+      "client_message_id": null,
+      "mentions": [],
+      "correction": false,
+      "resolves": [],
+      "attachment": null
+    },
+    "runtime_observed": {
+      "requests": [
+        {
+          "number": 1,
+          "model_requested": "gpt-6.2-sol",
+          "effort": "high",
+          "service_tier_requested": "fast",
+          "input_token_ceiling": 3644,
+          "input_budget": 20000,
+          "response_token_ceiling": 1600,
+          "image_count": 0,
+          "config_version": "platform-limits-v3:0be84fdf87d3",
+          "pricing_version": "cli-proxy-conservative-ceiling-v2:15:90",
+          "input_ceiling_usd_per_million": 15,
+          "output_ceiling_usd_per_million": 90,
+          "reserved_microusd": 229380,
+          "accounted_microusd": 16365,
+          "http_status": 200,
+          "response_id": "resp_0c77cfca3bc9ef90016b102b1f8d7087d0ac42bbf96f130b84",
+          "response_status": "completed",
+          "model_returned": "gpt-6.2-sol",
+          "service_tier_returned": "default",
+          "usage": {
+            "input_tokens": 1001,
+            "output_tokens": 15,
+            "total_tokens": 1016,
+            "cached_input_tokens": 0,
+            "reasoning_tokens": 0
+          },
+          "usage_over_reserve": false,
+          "inspection_images": null,
+          "inspection_tool_call_id": null
+        },
+        {
+          "number": 2,
+          "model_requested": "gpt-6.2-sol",
+          "effort": "high",
+          "service_tier_requested": "fast",
+          "input_token_ceiling": 11866,
+          "input_budget": 20000,
+          "response_token_ceiling": 1600,
+          "image_count": 2,
+          "config_version": "platform-limits-v3:0be84fdf87d3",
+          "pricing_version": "cli-proxy-conservative-ceiling-v2:15:90",
+          "input_ceiling_usd_per_million": 15,
+          "output_ceiling_usd_per_million": 90,
+          "reserved_microusd": 352710,
+          "accounted_microusd": 76065,
+          "http_status": 200,
+          "response_id": "resp_0c77cfca3bc9ef90016b102b23babc87d08310b6d1fd5379aa",
+          "response_status": "completed",
+          "model_returned": "gpt-6.2-sol",
+          "service_tier_returned": "default",
+          "usage": {
+            "input_tokens": 2833,
+            "output_tokens": 373,
+            "total_tokens": 3206,
+            "cached_input_tokens": 0,
+            "reasoning_tokens": 199
+          },
+          "usage_over_reserve": false,
+          "inspection_images": [
+            {
+              "evidence_id": "img_76947a118db5466e9a06cf22e871b02b",
+              "media_type": "image/jpeg",
+              "sha256": "ba2718479253443b142ce27f884e748433742ac51a82c4440dd89323ff521a44",
+              "byte_count": 55208
+            },
+            {
+              "evidence_id": "img_73460a55d5f14c029942cf4aa5010241",
+              "media_type": "image/jpeg",
+              "sha256": "24ccd7e434c7489235db4dcf0ce53da90b327e51992476f3a922dae7e826c727",
+              "byte_count": 46477
+            }
+          ],
+          "inspection_tool_call_id": "call_sIYmze5KGljsfKxRkwHKtXET"
+        }
+      ],
+      "tools": [
+        {
+          "number": 1,
+          "operation": "get_selected_frames",
+          "status": "ok",
+          "recorded_at": "2026-12-02T14:28:48.830724Z",
+          "evidence_id": "img_76947a118db5466e9a06cf22e871b02b",
+          "code": null,
+          "detail": null,
+          "evidence": {
+            "retrieved_at": "2026-12-02T14:28:48.844537+00:00",
+            "selection": [
+              {
+                "snapshot": {
+                  "captured_at": null,
+                  "media_provenance": "generated",
+                  "radiometry_provenance": "unavailable",
+                  "t_min_c": null,
+                  "t_max_c": null,
+                  "t_ref_median_c": null,
+                  "delta_t_c": null,
+                  "emissivity": null,
+                  "poa_w_m2": null,
+                  "wind_m_s": null,
+                  "viewing_angle_deg": null,
+                  "id": "import_4b25e636758b46638f5f5bc09b79f7f4",
+                  "source_id": "media-24f826403ec0443fb42455e122dbeb98",
+                  "configuration_revision": 1,
+                  "asset_id": "B02-I03-M04-S01",
+                  "target_footprint": {
+                    "x": 208.5,
+                    "y": 19.75,
+                    "width": 5.5,
+                    "height": 5.25
+                  },
+                  "reference_asset_id": null,
+                  "aligned": false,
+                  "source_kind": "inspection_snapshot",
+                  "metadata_attribution": "operator_declared",
+                  "tested_at": "2026-12-02T14:28:44.998140Z",
+                  "video_duration_ms": null,
+                  "quality_caveats": [
+                    "Operator-declared capture time, conditions and footprint. Physical mapping is unverified.",
+                    "Snapshot images have no cross-view alignment, healthy reference or numeric radiometry.",
+                    "Visual observations cannot establish fault cause, recent service or recovery."
+                  ]
+                },
+                "frame": {
+                  "id": "img_76947a118db5466e9a06cf22e871b02b",
+                  "media_type": "image/jpeg",
+                  "sha256": "ba2718479253443b142ce27f884e748433742ac51a82c4440dd89323ff521a44",
+                  "byte_count": 55208,
+                  "original_id": "img_76947a118db5466e9a06cf22e871b02b",
+                  "view": "ir_detail",
+                  "geometry": {
+                    "modality": "IR",
+                    "media_type": "image/jpeg",
+                    "width_px": 720,
+                    "height_px": 480,
+                    "target_roi": [
+                      61,
+                      115,
+                      659,
+                      365
+                    ],
+                    "reference_roi": null,
+                    "target_module_ids": [
+                      "B02-I03-M04-S01-P04",
+                      "B02-I03-M04-S01-P05",
+                      "B02-I03-M04-S01-P06",
+                      "B02-I03-M04-S01-P07",
+                      "B02-I03-M04-S01-P08",
+                      "B02-I03-M04-S01-P09",
+                      "B02-I03-M04-S01-P10"
+                    ]
+                  },
+                  "offset_ms": null
+                },
+                "original": {
+                  "id": "img_76947a118db5466e9a06cf22e871b02b",
+                  "media_type": "image/jpeg",
+                  "sha256": "ba2718479253443b142ce27f884e748433742ac51a82c4440dd89323ff521a44",
+                  "byte_count": 55208
+                }
+              },
+              {
+                "snapshot": {
+                  "captured_at": null,
+                  "media_provenance": "generated",
+                  "radiometry_provenance": "unavailable",
+                  "t_min_c": null,
+                  "t_max_c": null,
+                  "t_ref_median_c": null,
+                  "delta_t_c": null,
+                  "emissivity": null,
+                  "poa_w_m2": null,
+                  "wind_m_s": null,
+                  "viewing_angle_deg": null,
+                  "id": "import_5c521d9d135648328e13118f560b3509",
+                  "source_id": "media-22f32eef74e14d1d9334b6d6b731736d",
+                  "configuration_revision": 1,
+                  "asset_id": "B02-I03-M04-S01",
+                  "target_footprint": {
+                    "x": 208.5,
+                    "y": 19.75,
+                    "width": 5.5,
+                    "height": 5.25
+                  },
+                  "reference_asset_id": null,
+                  "aligned": false,
+                  "source_kind": "inspection_snapshot",
+                  "metadata_attribution": "operator_declared",
+                  "tested_at": "2026-12-02T14:28:45.013654Z",
+                  "video_duration_ms": 1000,
+                  "quality_caveats": [
+                    "Operator-declared capture time, conditions and footprint. Physical mapping is unverified.",
+                    "Snapshot images have no cross-view alignment, healthy reference or numeric radiometry.",
+                    "Visual observations cannot establish fault cause, recent service or recovery."
+                  ]
+                },
+                "frame": {
+                  "id": "img_73460a55d5f14c029942cf4aa5010241",
+                  "media_type": "image/jpeg",
+                  "sha256": "24ccd7e434c7489235db4dcf0ce53da90b327e51992476f3a922dae7e826c727",
+                  "byte_count": 46477,
+                  "original_id": "img_740d1e83528e4920981f0dccdf0152f1",
+                  "view": "rgb_detail",
+                  "geometry": {
+                    "modality": "RGB",
+                    "media_type": "image/jpeg",
+                    "width_px": 480,
+                    "height_px": 320,
+                    "target_roi": [
+                      41,
+                      77,
+                      439,
+                      243
+                    ],
+                    "reference_roi": null,
+                    "target_module_ids": [
+                      "B02-I03-M04-S01-P04",
+                      "B02-I03-M04-S01-P05",
+                      "B02-I03-M04-S01-P06",
+                      "B02-I03-M04-S01-P07",
+                      "B02-I03-M04-S01-P08",
+                      "B02-I03-M04-S01-P09",
+                      "B02-I03-M04-S01-P10"
+                    ]
+                  },
+                  "offset_ms": 750
+                },
+                "original": {
+                  "id": "img_740d1e83528e4920981f0dccdf0152f1",
+                  "media_type": "application/octet-stream",
+                  "sha256": "91450dfa8d909e9cd3bc772af2b418c88d51cce400e11849635b1c95da7b7c72",
+                  "byte_count": 921701
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "playbook": "group_chat",
+      "partial_output": null,
+      "prior_partial_outputs": [],
+      "accounted_microusd": 92430,
+      "unconfirmed_microusd": 0,
+      "root_model_limit": 2,
+      "root_tool_limit": 1,
+      "root_seconds": 150.0,
+      "yield_reason": null
+    },
+    "consultations": [],
+    "case_progress": null,
+    "steering": null,
+    "unresolved_correction": false,
+    "source_dependent": true,
+    "revision": 11
+  },
+  "sse": [
+    {
+      "id": 3,
+      "workspace_id": "solar-demo",
+      "kind": "conversation.activity",
+      "audience": "alice",
+      "source_id": "operations-group",
+      "entity_id": "msg_44f3dce17c4e4f97a6ef3380d7780013",
+      "entity_revision": 1,
+      "workspace_revision": 2,
+      "farm_time": "2026-12-02T09:43:00+08:00",
+      "wall_time": "2026-12-02T14:28:45.053589Z",
+      "payload": {
+        "conversation_id": "dm-alice-field_ops_manager",
+        "context_epoch": 1,
+        "run_id": "7b383714e08b4c04a2921a7ce2335007",
+        "message_id": "msg_44f3dce17c4e4f97a6ef3380d7780013",
+        "task_id": "chat_fc2a365fbbb54406b590f8e55875a585",
+        "actor_id": "alice",
+        "message": {
+          "id": "msg_44f3dce17c4e4f97a6ef3380d7780013",
+          "actor_id": "alice",
+          "actor_kind": "human",
+          "text": "Look directly at both selected frames. For each ID, describe one distinctive visible pattern and where it is in that image. Keep the findings separate and state the limits of this evidence.",
+          "audience": "alice",
+          "farm_time": "2026-12-02T09:43:00+08:00",
+          "wall_time": "2026-12-02T14:28:45.053156Z",
+          "revision": 1,
+          "client_message_id": "sol23-vision",
+          "mentions": [],
+          "correction": false,
+          "resolves": []
+        },
+        "task": {
+          "id": "chat_fc2a365fbbb54406b590f8e55875a585",
+          "state": "ready",
+          "revision": 1,
+          "caller_id": "alice",
+          "recipient_id": "field_ops_manager",
+          "source_ids": [],
+          "purpose": "conversation"
+        },
+        "tools": []
+      }
+    },
+    {
+      "id": 4,
+      "workspace_id": "solar-demo",
+      "kind": "conversation.activity",
+      "audience": "alice",
+      "source_id": "operations-group",
+      "entity_id": "msg_44f3dce17c4e4f97a6ef3380d7780013",
+      "entity_revision": 2,
+      "workspace_revision": 3,
+      "farm_time": "2026-12-02T09:43:00+08:00",
+      "wall_time": "2026-12-02T14:28:45.155110Z",
+      "payload": {
+        "conversation_id": "dm-alice-field_ops_manager",
+        "context_epoch": 1,
+        "run_id": "7b383714e08b4c04a2921a7ce2335007",
+        "message_id": "msg_44f3dce17c4e4f97a6ef3380d7780013",
+        "task_id": "chat_fc2a365fbbb54406b590f8e55875a585",
+        "actor_id": "field_ops_manager",
+        "task": {
+          "id": "chat_fc2a365fbbb54406b590f8e55875a585",
+          "state": "running",
+          "revision": 2,
+          "caller_id": "alice",
+          "recipient_id": "field_ops_manager",
+          "role_revision": "9e84585be983ec054eb3a0e02206dce533bf8672c99bf418683ee04fb233c48a",
+          "source_ids": [
+            "operations-group",
+            "synthetic-telemetry"
+          ],
+          "purpose": "conversation",
+          "deadline": "2026-12-02T14:31:15.153262Z"
+        },
+        "tools": []
+      }
+    },
+    {
+      "id": 5,
+      "workspace_id": "solar-demo",
+      "kind": "conversation.activity",
+      "audience": "alice",
+      "source_id": "operations-group",
+      "entity_id": "msg_44f3dce17c4e4f97a6ef3380d7780013",
+      "entity_revision": 3,
+      "workspace_revision": 4,
+      "farm_time": "2026-12-02T09:43:00+08:00",
+      "wall_time": "2026-12-02T14:28:48.830966Z",
+      "payload": {
+        "conversation_id": "dm-alice-field_ops_manager",
+        "context_epoch": 1,
+        "run_id": "7b383714e08b4c04a2921a7ce2335007",
+        "message_id": "msg_44f3dce17c4e4f97a6ef3380d7780013",
+        "task_id": "chat_fc2a365fbbb54406b590f8e55875a585",
+        "actor_id": "field_ops_manager",
+        "tools": [
+          {
+            "number": 1,
+            "operation": "get_selected_frames",
+            "status": "running",
+            "recorded_at": "2026-12-02T14:28:48.830724Z"
+          }
+        ]
+      }
+    },
+    {
+      "id": 6,
+      "workspace_id": "solar-demo",
+      "kind": "conversation.activity",
+      "audience": "alice",
+      "source_id": "operations-group",
+      "entity_id": "msg_44f3dce17c4e4f97a6ef3380d7780013",
+      "entity_revision": 4,
+      "workspace_revision": 5,
+      "farm_time": "2026-12-02T09:43:00+08:00",
+      "wall_time": "2026-12-02T14:28:48.846885Z",
+      "payload": {
+        "conversation_id": "dm-alice-field_ops_manager",
+        "context_epoch": 1,
+        "run_id": "7b383714e08b4c04a2921a7ce2335007",
+        "message_id": "msg_44f3dce17c4e4f97a6ef3380d7780013",
+        "task_id": "chat_fc2a365fbbb54406b590f8e55875a585",
+        "actor_id": "field_ops_manager",
+        "tools": [
+          {
+            "number": 1,
+            "operation": "get_selected_frames",
+            "status": "ok",
+            "recorded_at": "2026-12-02T14:28:48.830724Z",
+            "evidence_id": "img_76947a118db5466e9a06cf22e871b02b",
+            "evidence": {
+              "retrieved_at": "2026-12-02T14:28:48.844537+00:00",
+              "selection": [
+                {
+                  "snapshot": {
+                    "captured_at": null,
+                    "media_provenance": "generated",
+                    "radiometry_provenance": "unavailable",
+                    "t_min_c": null,
+                    "t_max_c": null,
+                    "t_ref_median_c": null,
+                    "delta_t_c": null,
+                    "emissivity": null,
+                    "poa_w_m2": null,
+                    "wind_m_s": null,
+                    "viewing_angle_deg": null,
+                    "id": "import_4b25e636758b46638f5f5bc09b79f7f4",
+                    "source_id": "media-24f826403ec0443fb42455e122dbeb98",
+                    "configuration_revision": 1,
+                    "asset_id": "B02-I03-M04-S01",
+                    "target_footprint": {
+                      "x": 208.5,
+                      "y": 19.75,
+                      "width": 5.5,
+                      "height": 5.25
+                    },
+                    "reference_asset_id": null,
+                    "aligned": false,
+                    "source_kind": "inspection_snapshot",
+                    "metadata_attribution": "operator_declared",
+                    "tested_at": "2026-12-02T14:28:44.998140Z",
+                    "video_duration_ms": null,
+                    "quality_caveats": [
+                      "Operator-declared capture time, conditions and footprint. Physical mapping is unverified.",
+                      "Snapshot images have no cross-view alignment, healthy reference or numeric radiometry.",
+                      "Visual observations cannot establish fault cause, recent service or recovery."
+                    ]
+                  },
+                  "frame": {
+                    "id": "img_76947a118db5466e9a06cf22e871b02b",
+                    "media_type": "image/jpeg",
+                    "sha256": "ba2718479253443b142ce27f884e748433742ac51a82c4440dd89323ff521a44",
+                    "byte_count": 55208,
+                    "original_id": "img_76947a118db5466e9a06cf22e871b02b",
+                    "view": "ir_detail",
+                    "geometry": {
+                      "modality": "IR",
+                      "media_type": "image/jpeg",
+                      "width_px": 720,
+                      "height_px": 480,
+                      "target_roi": [
+                        61,
+                        115,
+                        659,
+                        365
+                      ],
+                      "reference_roi": null,
+                      "target_module_ids": [
+                        "B02-I03-M04-S01-P04",
+                        "B02-I03-M04-S01-P05",
+                        "B02-I03-M04-S01-P06",
+                        "B02-I03-M04-S01-P07",
+                        "B02-I03-M04-S01-P08",
+                        "B02-I03-M04-S01-P09",
+                        "B02-I03-M04-S01-P10"
+                      ]
+                    },
+                    "offset_ms": null
+                  },
+                  "original": {
+                    "id": "img_76947a118db5466e9a06cf22e871b02b",
+                    "media_type": "image/jpeg",
+                    "sha256": "ba2718479253443b142ce27f884e748433742ac51a82c4440dd89323ff521a44",
+                    "byte_count": 55208
+                  }
+                },
+                {
+                  "snapshot": {
+                    "captured_at": null,
+                    "media_provenance": "generated",
+                    "radiometry_provenance": "unavailable",
+                    "t_min_c": null,
+                    "t_max_c": null,
+                    "t_ref_median_c": null,
+                    "delta_t_c": null,
+                    "emissivity": null,
+                    "poa_w_m2": null,
+                    "wind_m_s": null,
+                    "viewing_angle_deg": null,
+                    "id": "import_5c521d9d135648328e13118f560b3509",
+                    "source_id": "media-22f32eef74e14d1d9334b6d6b731736d",
+                    "configuration_revision": 1,
+                    "asset_id": "B02-I03-M04-S01",
+                    "target_footprint": {
+                      "x": 208.5,
+                      "y": 19.75,
+                      "width": 5.5,
+                      "height": 5.25
+                    },
+                    "reference_asset_id": null,
+                    "aligned": false,
+                    "source_kind": "inspection_snapshot",
+                    "metadata_attribution": "operator_declared",
+                    "tested_at": "2026-12-02T14:28:45.013654Z",
+                    "video_duration_ms": 1000,
+                    "quality_caveats": [
+                      "Operator-declared capture time, conditions and footprint. Physical mapping is unverified.",
+                      "Snapshot images have no cross-view alignment, healthy reference or numeric radiometry.",
+                      "Visual observations cannot establish fault cause, recent service or recovery."
+                    ]
+                  },
+                  "frame": {
+                    "id": "img_73460a55d5f14c029942cf4aa5010241",
+                    "media_type": "image/jpeg",
+                    "sha256": "24ccd7e434c7489235db4dcf0ce53da90b327e51992476f3a922dae7e826c727",
+                    "byte_count": 46477,
+                    "original_id": "img_740d1e83528e4920981f0dccdf0152f1",
+                    "view": "rgb_detail",
+                    "geometry": {
+                      "modality": "RGB",
+                      "media_type": "image/jpeg",
+                      "width_px": 480,
+                      "height_px": 320,
+                      "target_roi": [
+                        41,
+                        77,
+                        439,
+                        243
+                      ],
+                      "reference_roi": null,
+                      "target_module_ids": [
+                        "B02-I03-M04-S01-P04",
+                        "B02-I03-M04-S01-P05",
+                        "B02-I03-M04-S01-P06",
+                        "B02-I03-M04-S01-P07",
+                        "B02-I03-M04-S01-P08",
+                        "B02-I03-M04-S01-P09",
+                        "B02-I03-M04-S01-P10"
+                      ]
+                    },
+                    "offset_ms": 750
+                  },
+                  "original": {
+                    "id": "img_740d1e83528e4920981f0dccdf0152f1",
+                    "media_type": "application/octet-stream",
+                    "sha256": "91450dfa8d909e9cd3bc772af2b418c88d51cce400e11849635b1c95da7b7c72",
+                    "byte_count": 921701
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": 7,
+      "workspace_id": "solar-demo",
+      "kind": "conversation.activity",
+      "audience": "alice",
+      "source_id": "operations-group",
+      "entity_id": "msg_44f3dce17c4e4f97a6ef3380d7780013",
+      "entity_revision": 5,
+      "workspace_revision": 6,
+      "farm_time": "2026-12-02T09:43:00+08:00",
+      "wall_time": "2026-12-02T14:28:55.805112Z",
+      "payload": {
+        "conversation_id": "dm-alice-field_ops_manager",
+        "context_epoch": 1,
+        "run_id": "7b383714e08b4c04a2921a7ce2335007",
+        "message_id": "msg_44f3dce17c4e4f97a6ef3380d7780013",
+        "task_id": "chat_fc2a365fbbb54406b590f8e55875a585",
+        "actor_id": "field_ops_manager",
+        "message": {
+          "id": "msg_44f3dce17c4e4f97a6ef3380d7780013:reply",
+          "actor_id": "field_ops_manager",
+          "actor_kind": "agent",
+          "text": "Asset",
+          "audience": "alice",
+          "farm_time": "2026-12-02T09:43:00+08:00",
+          "wall_time": "2026-12-02T14:28:55.804939Z",
+          "revision": 1,
+          "mentions": [],
+          "correction": false,
+          "resolves": []
+        },
+        "tools": []
+      }
+    },
+    {
+      "id": 8,
+      "workspace_id": "solar-demo",
+      "kind": "conversation.activity",
+      "audience": "alice",
+      "source_id": "operations-group",
+      "entity_id": "msg_44f3dce17c4e4f97a6ef3380d7780013",
+      "entity_revision": 6,
+      "workspace_revision": 7,
+      "farm_time": "2026-12-02T09:43:00+08:00",
+      "wall_time": "2026-12-02T14:28:56.218485Z",
+      "payload": {
+        "conversation_id": "dm-alice-field_ops_manager",
+        "context_epoch": 1,
+        "run_id": "7b383714e08b4c04a2921a7ce2335007",
+        "message_id": "msg_44f3dce17c4e4f97a6ef3380d7780013",
+        "task_id": "chat_fc2a365fbbb54406b590f8e55875a585",
+        "actor_id": "field_ops_manager",
+        "message": {
+          "id": "msg_44f3dce17c4e4f97a6ef3380d7780013:reply",
+          "actor_id": "field_ops_manager",
+          "actor_kind": "agent",
+          "text": "Asset B02-I03-M04-S01\n\nIR — img_76947a118db5466e9a06cf22e871b02b: Across the panel row, the colors shift from reddish-purple on the left",
+          "audience": "alice",
+          "farm_time": "2026-12-02T09:43:00+08:00",
+          "wall_time": "2026-12-02T14:28:55.804939Z",
+          "revision": 2,
+          "mentions": [],
+          "correction": false,
+          "resolves": []
+        },
+        "tools": []
+      }
+    },
+    {
+      "id": 9,
+      "workspace_id": "solar-demo",
+      "kind": "conversation.activity",
+      "audience": "alice",
+      "source_id": "operations-group",
+      "entity_id": "msg_44f3dce17c4e4f97a6ef3380d7780013",
+      "entity_revision": 7,
+      "workspace_revision": 8,
+      "farm_time": "2026-12-02T09:43:00+08:00",
+      "wall_time": "2026-12-02T14:28:56.703437Z",
+      "payload": {
+        "conversation_id": "dm-alice-field_ops_manager",
+        "context_epoch": 1,
+        "run_id": "7b383714e08b4c04a2921a7ce2335007",
+        "message_id": "msg_44f3dce17c4e4f97a6ef3380d7780013",
+        "task_id": "chat_fc2a365fbbb54406b590f8e55875a585",
+        "actor_id": "field_ops_manager",
+        "message": {
+          "id": "msg_44f3dce17c4e4f97a6ef3380d7780013:reply",
+          "actor_id": "field_ops_manager",
+          "actor_kind": "agent",
+          "text": "Asset B02-I03-M04-S01\n\nIR — img_76947a118db5466e9a06cf22e871b02b: Across the panel row, the colors shift from reddish-purple on the left to brighter orange from the middle toward the right.\n\nRGB — img_73460a55d5f14c029942cf4aa5010241: The fine cell grid is easier to see on",
+          "audience": "alice",
+          "farm_time": "2026-12-02T09:43:00+08:00",
+          "wall_time": "2026-12-02T14:28:55.804939Z",
+          "revision": 3,
+          "mentions": [],
+          "correction": false,
+          "resolves": []
+        },
+        "tools": []
+      }
+    },
+    {
+      "id": 10,
+      "workspace_id": "solar-demo",
+      "kind": "conversation.activity",
+      "audience": "alice",
+      "source_id": "operations-group",
+      "entity_id": "msg_44f3dce17c4e4f97a6ef3380d7780013",
+      "entity_revision": 8,
+      "workspace_revision": 9,
+      "farm_time": "2026-12-02T09:43:00+08:00",
+      "wall_time": "2026-12-02T14:28:57.168083Z",
+      "payload": {
+        "conversation_id": "dm-alice-field_ops_manager",
+        "context_epoch": 1,
+        "run_id": "7b383714e08b4c04a2921a7ce2335007",
+        "message_id": "msg_44f3dce17c4e4f97a6ef3380d7780013",
+        "task_id": "chat_fc2a365fbbb54406b590f8e55875a585",
+        "actor_id": "field_ops_manager",
+        "message": {
+          "id": "msg_44f3dce17c4e4f97a6ef3380d7780013:reply",
+          "actor_id": "field_ops_manager",
+          "actor_kind": "agent",
+          "text": "Asset B02-I03-M04-S01\n\nIR — img_76947a118db5466e9a06cf22e871b02b: Across the panel row, the colors shift from reddish-purple on the left to brighter orange from the middle toward the right.\n\nRGB — img_73460a55d5f14c029942cf4aa5010241: The fine cell grid is easier to see on the left-hand panels and fades into the darker blue panels on the right.\n\nLimits: These are generated snapshots with no verified capture time, conditions, or physical mapping. The views aren’t aligned, so the",
+          "audience": "alice",
+          "farm_time": "2026-12-02T09:43:00+08:00",
+          "wall_time": "2026-12-02T14:28:55.804939Z",
+          "revision": 4,
+          "mentions": [],
+          "correction": false,
+          "resolves": []
+        },
+        "tools": []
+      }
+    },
+    {
+      "id": 11,
+      "workspace_id": "solar-demo",
+      "kind": "conversation.activity",
+      "audience": "alice",
+      "source_id": "operations-group",
+      "entity_id": "msg_44f3dce17c4e4f97a6ef3380d7780013",
+      "entity_revision": 9,
+      "workspace_revision": 10,
+      "farm_time": "2026-12-02T09:43:00+08:00",
+      "wall_time": "2026-12-02T14:28:57.658725Z",
+      "payload": {
+        "conversation_id": "dm-alice-field_ops_manager",
+        "context_epoch": 1,
+        "run_id": "7b383714e08b4c04a2921a7ce2335007",
+        "message_id": "msg_44f3dce17c4e4f97a6ef3380d7780013",
+        "task_id": "chat_fc2a365fbbb54406b590f8e55875a585",
+        "actor_id": "field_ops_manager",
+        "message": {
+          "id": "msg_44f3dce17c4e4f97a6ef3380d7780013:reply",
+          "actor_id": "field_ops_manager",
+          "actor_kind": "agent",
+          "text": "Asset B02-I03-M04-S01\n\nIR — img_76947a118db5466e9a06cf22e871b02b: Across the panel row, the colors shift from reddish-purple on the left to brighter orange from the middle toward the right.\n\nRGB — img_73460a55d5f14c029942cf4aa5010241: The fine cell grid is easier to see on the left-hand panels and fades into the darker blue panels on the right.\n\nLimits: These are generated snapshots with no verified capture time, conditions, or physical mapping. The views aren’t aligned, so the patterns can’t be matched panel by panel. There’s no healthy reference or quantitative temperature data. The images don’t establish a fault or its cause, production loss,",
+          "audience": "alice",
+          "farm_time": "2026-12-02T09:43:00+08:00",
+          "wall_time": "2026-12-02T14:28:55.804939Z",
+          "revision": 5,
+          "mentions": [],
+          "correction": false,
+          "resolves": []
+        },
+        "tools": []
+      }
+    },
+    {
+      "id": 12,
+      "workspace_id": "solar-demo",
+      "kind": "conversation.activity",
+      "audience": "alice",
+      "source_id": "operations-group",
+      "entity_id": "msg_44f3dce17c4e4f97a6ef3380d7780013",
+      "entity_revision": 10,
+      "workspace_revision": 11,
+      "farm_time": "2026-12-02T09:43:00+08:00",
+      "wall_time": "2026-12-02T14:28:57.861477Z",
+      "payload": {
+        "conversation_id": "dm-alice-field_ops_manager",
+        "context_epoch": 1,
+        "run_id": "7b383714e08b4c04a2921a7ce2335007",
+        "message_id": "msg_44f3dce17c4e4f97a6ef3380d7780013",
+        "task_id": "chat_fc2a365fbbb54406b590f8e55875a585",
+        "actor_id": "field_ops_manager",
+        "message": {
+          "id": "msg_44f3dce17c4e4f97a6ef3380d7780013:reply",
+          "actor_id": "field_ops_manager",
+          "actor_kind": "agent",
+          "text": "Asset B02-I03-M04-S01\n\nIR — img_76947a118db5466e9a06cf22e871b02b: Across the panel row, the colors shift from reddish-purple on the left to brighter orange from the middle toward the right.\n\nRGB — img_73460a55d5f14c029942cf4aa5010241: The fine cell grid is easier to see on the left-hand panels and fades into the darker blue panels on the right.\n\nLimits: These are generated snapshots with no verified capture time, conditions, or physical mapping. The views aren’t aligned, so the patterns can’t be matched panel by panel. There’s no healthy reference or quantitative temperature data. The images don’t establish a fault or its cause, production loss, recent service, or recovery.",
+          "audience": "alice",
+          "farm_time": "2026-12-02T09:43:00+08:00",
+          "wall_time": "2026-12-02T14:28:55.804939Z",
+          "revision": 6,
+          "mentions": [],
+          "correction": false,
+          "resolves": []
+        },
+        "tools": []
+      }
+    },
+    {
+      "id": 13,
+      "workspace_id": "solar-demo",
+      "kind": "conversation.activity",
+      "audience": "alice",
+      "source_id": "operations-group",
+      "entity_id": "msg_44f3dce17c4e4f97a6ef3380d7780013",
+      "entity_revision": 11,
+      "workspace_revision": 12,
+      "farm_time": "2026-12-02T09:43:00+08:00",
+      "wall_time": "2026-12-02T14:28:57.865237Z",
+      "payload": {
+        "conversation_id": "dm-alice-field_ops_manager",
+        "context_epoch": 1,
+        "run_id": "7b383714e08b4c04a2921a7ce2335007",
+        "message_id": "msg_44f3dce17c4e4f97a6ef3380d7780013",
+        "task_id": "chat_fc2a365fbbb54406b590f8e55875a585",
+        "actor_id": "field_ops_manager",
+        "message": {
+          "id": "msg_44f3dce17c4e4f97a6ef3380d7780013:reply",
+          "actor_id": "field_ops_manager",
+          "actor_kind": "agent",
+          "text": "Asset B02-I03-M04-S01\n\nIR — img_76947a118db5466e9a06cf22e871b02b: Across the panel row, the colors shift from reddish-purple on the left to brighter orange from the middle toward the right.\n\nRGB — img_73460a55d5f14c029942cf4aa5010241: The fine cell grid is easier to see on the left-hand panels and fades into the darker blue panels on the right.\n\nLimits: These are generated snapshots with no verified capture time, conditions, or physical mapping. The views aren’t aligned, so the patterns can’t be matched panel by panel. There’s no healthy reference or quantitative temperature data. The images don’t establish a fault or its cause, production loss, recent service, or recovery.",
+          "audience": "alice",
+          "farm_time": "2026-12-02T09:43:00+08:00",
+          "wall_time": "2026-12-02T14:28:55.804939Z",
+          "revision": 6,
+          "mentions": [],
+          "correction": false,
+          "resolves": []
+        },
+        "task": {
+          "id": "chat_fc2a365fbbb54406b590f8e55875a585",
+          "state": "done",
+          "revision": 3,
+          "caller_id": "alice",
+          "recipient_id": "field_ops_manager",
+          "role_revision": "9e84585be983ec054eb3a0e02206dce533bf8672c99bf418683ee04fb233c48a",
+          "source_ids": [
+            "operations-group",
+            "synthetic-telemetry"
+          ],
+          "purpose": "conversation",
+          "deadline": "2026-12-02T14:31:15.153262Z",
+          "code": "validated",
+          "detail": "The addressed role returned its reply."
+        },
+        "tools": []
+      }
+    }
+  ]
+}
