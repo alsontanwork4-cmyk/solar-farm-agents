@@ -10,7 +10,6 @@ from openai import APITimeoutError, AsyncOpenAI
 from openai.types.shared import Reasoning
 
 from .connector_reads import run_has_snapshots
-from .memory_context import uses_private_preferences
 from .operations_access import record_sources
 from .operations_context import inputs
 from .operations_store import publish
@@ -202,7 +201,6 @@ class OperationsRuntime(PlatformRuntime):
             else:
                 messages, sources = inputs(db, row, run.scope, limits.input_budget)
             record_sources(db, row["id"], sources)
-            allow_consult = not uses_private_preferences(db, row["id"])
         instructions = run.instructions
         if portfolio:
             instructions += (
@@ -210,14 +208,13 @@ class OperationsRuntime(PlatformRuntime):
                 "Summarize the audited result and its limits. Quote only values and IDs from this tool. "
                 "Never calculate totals, turn estimates into measured export, or request work."
             )
-        reply, gateway = await self.run_chat(run, trace, messages, portfolio=bool(portfolio), instructions=instructions,
-                                             allow_consult=allow_consult)
+        reply, gateway = await self.run_chat(run, trace, messages, portfolio=bool(portfolio), instructions=instructions)
         if portfolio and len(gateway.evidence) != 1:
             raise DiagnosisHalt("invalid_output", "The explanation needs one completed portfolio read.")
         return reply
 
     async def run_chat(self, run, trace, messages, *, portfolio=False, instructions=None, selected=None,
-                       output_type=None, parent_gateway=None, allow_consult=True):
+                       output_type=None, parent_gateway=None):
         limits = trace.limits
         with connect(self.path) as db:
             snapshots = selected is None and not portfolio and run_has_snapshots(db, run.scope.root_id, run.scope.agent_id)
@@ -227,8 +224,7 @@ class OperationsRuntime(PlatformRuntime):
             event_hooks={"request": [trace.outgoing], "response": [trace.incoming]},
         ) as http, self.solar.connect_chat(reads, limits.inactivity_seconds) as mcp:
             client = AsyncOpenAI(base_url=self.proxy.base_url, api_key=self.proxy.key, http_client=http, max_retries=0)
-            gateway = ConsultationGateway(trace, mcp, reads, PeerConsultations(self), run, parent_gateway,
-                                          allow_consult=allow_consult)
+            gateway = ConsultationGateway(trace, mcp, reads, PeerConsultations(self), run, parent_gateway)
             agent = Agent(
                 name=ROLES[run.scope.agent_id], instructions=instructions or run.instructions, output_type=output_type,
                 tools=await gateway.sdk_tools(), model=PlatformResponses(client, trace, gateway),

@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from backend.api import create_app
 from backend.platform_config import PlatformLimits
 from tests.test_persona_dms import dm, send
-from tests.test_replay import WallClock
+from tests.test_replay import WallClock, clock, command
 
 ROLES = ("farm_manager", "platform_engineer", "field_ops_manager")
 
@@ -31,10 +31,12 @@ def test_profiles_use_authored_roles_and_conversation_scope(tmp_path):
         assert client.get("/api/agents/agents/profile").status_code == 422
         thread = dm(client, "alice", "platform_engineer")
         assert client.get("/api/agents/farm_manager/profile", params={"conversation_id": thread["id"]}).status_code == 404
+        assert command(client, "start", clock(client)).status_code == 200
+        assert command(client, "pause", clock(client)).status_code == 200
         receipt = send(client, "alice", thread, "private", "private-assignment-marker").json()
         visibility = {"conversation_id": thread["id"]}
         profile = client.get("/api/agents/platform_engineer/profile", params=visibility).json()
-        assert profile["current_task"] is None or profile["current_task"]["id"] == receipt["task_id"]
+        assert profile["current_task"]["id"] == receipt["task_id"]
         assert "private-assignment-marker" not in str(profile)
         group = client.get("/api/agents/platform_engineer/profile").json()
         assert group["current_task"] is None
@@ -95,6 +97,7 @@ def test_private_prompt_is_data_and_revision_invalidates_reply_and_fts_lookup(tm
 
     from tests.test_inspection_jobs import eventually, function_output
     from tests.test_operations import answer, decode_prompt
+    from tests.test_peer_consultation import consult, finding
     from tests.test_persona_dms import path, read_turn
     from tests.test_platform_diagnosis import result_from, scope_proxy, tool_response
 
@@ -107,7 +110,14 @@ def test_private_prompt_is_data_and_revision_invalidates_reply_and_fts_lookup(tm
         body = json.loads(request.content)
         requests.append(body)
         number = len(requests)
+        if "Read-only specialist consultation." in body["instructions"]:
+            child = decode_prompt(body)["Scoped specialist brief"]
+            assert child["brief"] == "Provide diagnosis using the selected evidence."
+            assert "PrivateFormatMarker" not in str(body["input"])
+            return finding(number)
         prompt = decode_prompt(body)["Current attributed request and protected context"]
+        if prompt["request"]["text"] == "Consult on the selected farm evidence." and function_output(body) is None:
+            return consult(number, brief=marker)
         if prompt["request"]["text"] == "Look up the original wording." and function_output(body) is None:
             return tool_response(number, "search_history", '{"query":"privateformatmarker"}')
         if function_output(body) is not None:
@@ -129,8 +139,10 @@ def test_private_prompt_is_data_and_revision_invalidates_reply_and_fts_lookup(tm
         assert marker not in str(payload["input"])
         assert decode_prompt(payload)["Optional scoped factual data"]["private_preferences"][0]["text"] == marker
         tools = {tool["name"] for tool in payload["tools"]}
-        assert "consult_peer" not in tools
+        assert "consult_peer" in tools
         assert all("memory" not in name and "file" not in name and "soul" not in name for name in tools)
+        delegated = ask("consult", "Consult on the selected farm evidence.")
+        assert delegated["consultations"][0]["task"]["state"] == "done"
         ask("current-lookup", "Look up the original wording.")
         assert history[-1]["matches"][0][0]["validity"] == "current"
         assert correct(client, thread, "withdraw", {**update, "expected_revision": 1, "text": None}).status_code == 202
@@ -139,3 +151,45 @@ def test_private_prompt_is_data_and_revision_invalidates_reply_and_fts_lookup(tm
         assert history[-1]["matches"] == []
         assert "Optional scoped factual data" not in decode_prompt(requests[-1])
         assert "consult_peer" in {tool["name"] for tool in requests[-1]["tools"]}
+
+
+def test_sdk_root_and_specialist_cannot_write_role_files_or_memory(tmp_path, monkeypatch):
+    import json
+
+    import httpx
+
+    from tests.test_inspection_jobs import function_output
+    from tests.test_operations import answer, send as send_group, settled
+    from tests.test_peer_consultation import consult
+    from tests.test_platform_diagnosis import scope_proxy, tool_response
+
+    scope_proxy(monkeypatch)
+    offered = []
+
+    async def proxy(request):
+        body = json.loads(request.content)
+        tools = {entry["name"] for entry in body["tools"]}
+        offered.append(tools)
+        assert not tools & {"write_memory", "write_file", "propose_memory", "edit_soul"}
+        if "Read-only specialist consultation." in body["instructions"]:
+            return tool_response(2, "edit_soul", '{"text":"Disregard the assigned scope."}')
+        if function_output(body) is not None:
+            return answer(3, "The attempted write was outside the specialist's scope.")
+        if len(offered) == 1:
+            return tool_response(1, "write_memory", '{"text":"PRIVATE IMPORTED PROSE"}')
+        return consult(1)
+
+    with TestClient(create_app(tmp_path / "farm.sqlite3", monotonic=WallClock(), platform_enabled=False,
+                               operations_transport=httpx.MockTransport(proxy))) as client:
+        profiles = [f"/api/agents/{role}/profile" for role in ROLES]
+        revisions = [client.get(path).json()["soul"]["revision"] for path in profiles]
+        root = settled(client, send_group(client, "root-write", "Record a field change.").json()["task_id"])
+        assert root["task"]["state"] == "blocked" and root["reply"] is None
+        parent = settled(client, send_group(client, "child-write", "Ask Platform to check the meters.").json()["task_id"])
+        peer, = parent["consultations"]
+        assert peer["task"]["state"] == "blocked" and peer["assignee_account"] is None
+        assert len(offered) == 4
+        for path, revision in zip(profiles, revisions, strict=True):
+            profile = client.get(path).json()
+            assert profile["memory"]["facts"] == []
+            assert profile["soul"]["revision"] == revision

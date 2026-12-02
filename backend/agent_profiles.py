@@ -177,7 +177,7 @@ def profile(db, path, clock, caller, role_id, conversation_id, case_id, asset_id
         "SELECT 1 FROM portfolio_records WHERE task_id = ?", (task["id"],),
     ).fetchone()
     chat_tools = [*ChatReads(path, scope, lambda: None, portfolio=bool(portfolio), snapshots=bool(snapshots)).operations,
-                  *([] if preferences or portfolio else ["consult_peer"])]
+                  *([] if portfolio else ["consult_peer"])]
     playbooks = [document(name, playbook_text(name)) for name in PLAYBOOKS]
     if role_id != "farm_manager":
         playbooks.append(document("inspection", (SOULS / role_id / "inspection.md").read_text(encoding="utf-8")))

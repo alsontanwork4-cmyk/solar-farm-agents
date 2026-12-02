@@ -16,7 +16,7 @@ from pydantic import ValidationError
 from .connector_reads import consultation_snapshot, inherited_snapshot_versions, pin_consultation_snapshots
 from .connector_store import ConnectorError
 from .inspection_jobs_catalog import CATALOG
-from .memory_context import FACT_POLICY, bind_dependencies, fact_excerpt, prompt_data, select_facts
+from .memory_context import FACT_POLICY, bind_dependencies, fact_excerpt, prompt_data, select_facts, uses_private_preferences
 from .operations_access import (
     PRIVATE_EVIDENCE_SOURCES, origin_caller_sql, permitted_sources_sql, record_peer_origin, record_sources, tool_sources,
 )
@@ -274,12 +274,19 @@ class PeerConsultations:
         soul = (SOULS / command.recipient_id / "soul.md").read_text()
         task_id = f"peer_{uuid4().hex}"
         child_snapshot_sources = set().union(*(item[3] for item in selected.values() if item[0] == "get_snapshot_evidence"))
+        brief, rework = command.brief, command.rework
+        if uses_private_preferences(db, row["id"]):
+            # The parent has private presentation data. Send the typed
+            # purpose and pinned IDs without forwarding any parent model prose.
+            brief = f"Provide {command.purpose.replace('_', ' ')} using the selected evidence."
+            if rework:
+                rework = rework.model_copy(update={"reason": "Revisit the selected evidence."})
         task = PeerTask(
             id=task_id, parent_task_id=scope.task_id, root_task_id=origin.task_id, requester_id=scope.agent_id,
             recipient_id=command.recipient_id, origin_conversation_id=scope.conversation_id, audience=scope.audience,
             case_id=scope.case_id, evidence_scope=evidence, source_ids=sorted(sources | child_snapshot_sources),
-            role_revision=sha256(soul.encode()).hexdigest(), depth=depth, purpose=command.purpose, brief=command.brief,
-            result_contract=command.result_contract, rework=command.rework, started_at=started,
+            role_revision=sha256(soul.encode()).hexdigest(), depth=depth, purpose=command.purpose, brief=brief,
+            result_contract=command.result_contract, rework=rework, started_at=started,
             original_root_deadline=root.deadline, deadline=deadline,
         )
         insert_peer(db, task, scope.message_id, key, scope.budget_id, limits)
@@ -383,10 +390,10 @@ class PeerConsultations:
 
 
 class ConsultationGateway(ToolGateway):
-    def __init__(self, trace, mcp, reads, service, run, parent=None, *, allow_consult=True):
+    def __init__(self, trace, mcp, reads, service, run, parent=None):
         super().__init__(trace, mcp, reads.operations, allowance=parent.allowance if parent else None)
         self.reads, self.service, self.run = reads, service, run
-        self.consults = allow_consult and not reads.portfolio and (not run.scope.peer or run.scope.peer.depth < MAX_DEPTH)
+        self.consults = not reads.portfolio and (not run.scope.peer or run.scope.peer.depth < MAX_DEPTH)
 
     def allows(self, operation):
         return self.consults if operation == CONSULT else super().allows(operation)

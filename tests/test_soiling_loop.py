@@ -500,3 +500,68 @@ def test_reset_releases_uncompleted_cleaning_reservation_and_retains_survey_char
         replayed_work = client.get(f"/api/cases/{replayed_case['id']}/inspections").json()
         assert replayed_work["incurred_case_usd"] == 80
         assert replayed_work["case_cap_usd"] == 2000
+
+
+def test_full_role_memory_keeps_closed_case_and_complete_unicode_provenance(tmp_path, monkeypatch):
+    scope_proxy(monkeypatch)
+    wall = WallClock()
+    database = tmp_path / "farm.sqlite3"
+    app = create_app(database, monotonic=wall, replay_fixture=soiling_demo(power_noise=0),
+                     platform_transport=httpx.MockTransport(soiling_proxy([])), manager_enabled=True)
+    with TestClient(app) as client:
+        case, path, work = start_soiling(client, wall)
+        # An existing archive is the starting state. Use two distinct limits and
+        # drive the next append through the normal numerical/Manager closure.
+        with connect(database) as db, db:
+            for number in range(40):
+                prior = f"archive-cap-{number}"
+                db.execute("""
+                    INSERT INTO operational_cases
+                    SELECT ?, workspace_id, 'archived-cap-run', 'B04', category, 'resolved', ?, ?, NULL,
+                        json_set(record,'$.id',?,'$.run_id','archived-cap-run','$.asset_id','B04','$.stage','resolved')
+                    FROM operational_cases WHERE id = ?
+                """, (prior, number, number, prior, case["id"]))
+                payload = {
+                    "case_id": prior, "run_id": "archived-cap-run", "asset_id": "B04", "affected_footprint": ["B04"],
+                    "action": "no_repair", "contract_id": f"{prior}:contract", "verdict_id": f"{prior}:verdict",
+                    "result": "consistent", "cause_status": "supported", "verified_at": "2026-01-01T09:00:00Z",
+                    "evidence_ids": [f"{prior}:verdict"], "source_ids": ["synthetic-telemetry"],
+                    "configuration": {"template": "verified-outcome-v1"},
+                    "calculation": {"id": f"{prior}:calculation", "version": "v1", "pi_ref": 1.0,
+                                    "pi_before": None, "pi_after": 1.0, "healthy_scatter": None,
+                                    "n_eff_ref": 15, "n_eff_pre": 0, "n_eff_post": 15},
+                    "limitations": [""], "validity": "historical_outcome",
+                }
+                if number == 0:
+                    base = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+                    remaining = 12_000 - len(base.encode("utf-8"))
+                    unicode_limit = "界" * (remaining // 3) + "x" * (remaining % 3)
+                    payload["limitations"] = [unicode_limit]
+                    full = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+                    assert len(full) < len(full.encode("utf-8")) == 12_000
+                    db.execute("""
+                        INSERT INTO role_memory (workspace_id, role_id, id, case_id, record)
+                        SELECT workspace_id, 'farm_manager', ?, id, ? FROM operational_cases WHERE id = ?
+                    """, (f"{prior}:manager", full, prior))
+                payload["limitations"] = ["Qualified archive."]
+                db.execute("""
+                    INSERT INTO role_memory (workspace_id, role_id, id, case_id, record)
+                    SELECT workspace_id, 'field_ops_manager', ?, id, ? FROM operational_cases WHERE id = ?
+                """, (f"{prior}:field", json.dumps(payload, separators=(",", ":")), prior))
+
+        eventually(work, lambda view: len(view["jobs"]) == 2)
+        eventually(lambda: clock(client), lambda view: not view.get("diagnostic_hold_task_id"))
+        wall.seconds += 1050 - clock(client)["tick"]
+        closed = eventually(lambda: client.get(path).json(), lambda view: view["stage"] == "resolved", seconds=15)
+        assert closed["recovery"][0]["verdict"]["window"]["status"] == "recovered"
+        for role, expected, entries in (("farm_manager", "full", 1), ("platform_engineer", "learned", 1),
+                                        ("field_ops_manager", "full", 40)):
+            view = client.get(f"/api/agents/{role}/profile", params={"case_id": case["id"]}).json()
+            assert view["learning_outcome"] == expected
+            assert view["memory"]["usage"]["entries"] == entries
+            assert view["memory"]["usage"]["max_entries"] == 40
+            assert view["memory"]["usage"]["full_cases"] == int(expected == "full")
+        all_manager = client.get("/api/agents/farm_manager/profile").json()
+        assert all_manager["memory"]["usage"]["bytes"] == 12_000
+        assert all_manager["memory"]["facts"][0]["limitations"] == [unicode_limit]
+        assert "界" in (tmp_path / "agents/farm_manager/memory.md").read_text()
