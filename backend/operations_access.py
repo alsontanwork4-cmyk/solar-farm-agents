@@ -2,6 +2,7 @@
 
 import json
 
+from .memory_context import inherit_dependencies, valid_dependencies_sql
 from .portfolio_scope import SHARED_SOURCES
 from .storage import connect
 
@@ -93,7 +94,9 @@ def conversation_humans(db, workspace, conversation):
 def permitted_sources_sql(message, workspace, conversation):
     # A borrowed peer result keeps the originating audience and author's
     # authority, including when it is referenced through another exchange.
-    return f"""({member_sources_sql(message, workspace, conversation)} AND {current_mcp_sources_sql(message, workspace)} AND NOT EXISTS (
+    return f"""({member_sources_sql(message, workspace, conversation)}
+    AND {current_mcp_sources_sql(message, workspace)}
+    AND {valid_dependencies_sql(message, conversation=True)} AND NOT EXISTS (
         WITH RECURSIVE origins (id) AS (
             SELECT link.origin_message_id FROM conversation_source_origins link WHERE link.message_id = {message}
             UNION
@@ -104,6 +107,7 @@ def permitted_sources_sql(message, workspace, conversation):
            OR (origin.conversation_id <> {conversation} AND origin.audience <> 'workspace')
            OR NOT {origin_caller_sql("origin")}
            OR NOT {member_sources_sql("origin.id", "origin.workspace_id", "origin.conversation_id")}
+           OR NOT {valid_dependencies_sql("origin.id", conversation=True)}
            OR NOT {current_mcp_sources_sql("origin.id", "origin.workspace_id")}
            OR EXISTS (
                 SELECT 1 FROM conversation_members recipient
@@ -121,6 +125,7 @@ def record_peer_origin(db, message_id, origin_message_id):
     if message_id != origin_message_id:
         db.execute("INSERT OR IGNORE INTO conversation_source_origins VALUES (?, ?)", (message_id, origin_message_id))
         record_sources(db, message_id, source_uses(db, origin_message_id))
+        inherit_dependencies(db, message_id, [origin_message_id])
 
 
 def inherit_peer_origins(db, message_id, previous_ids):
@@ -129,6 +134,7 @@ def inherit_peer_origins(db, message_id, previous_ids):
         SELECT ?, source.origin_message_id FROM conversation_source_origins source
         WHERE source.message_id = ? AND source.origin_message_id <> ?
     """, ((message_id, prior, message_id) for prior in previous_ids))
+    inherit_dependencies(db, message_id, previous_ids)
     db.executemany("""
         INSERT OR IGNORE INTO conversation_source_origins
         SELECT ?, prior.message_id FROM conversation_source_uses prior
@@ -227,6 +233,12 @@ def group_access_stamp(db, scope):
         )
         ORDER BY m.conversation_id, m.member_id, g.source_id
     """, (scope.workspace_id, scope.persona.id))))
+    memory = tuple(map(tuple, db.execute("""
+        SELECT role_id, id, revision FROM role_memory WHERE workspace_id = ?
+        UNION ALL
+        SELECT role_id, id, revision FROM private_role_preference WHERE workspace_id = ? AND persona_id = ?
+        ORDER BY role_id, id, revision
+    """, (scope.workspace_id, scope.workspace_id, scope.persona.id))))
     sources = tuple(map(tuple, db.execute("""
         SELECT current.identity, current.source_id, current.asset_id, current.role, current.generation,
             connector.configuration_revision, connector.revision
@@ -242,4 +254,19 @@ def group_access_stamp(db, scope):
             ))
         ORDER BY current.identity, current.source_id, current.asset_id, current.role
     """, (scope.persona.id, scope.workspace_id))))
-    return audience, sources
+    # A read and its revocation can both commit between stream batches. Keep
+    # the connector revision for runs this viewer could already have seen,
+    # even after the current-authority rows disappear.
+    received_sources = tuple(map(tuple, db.execute("""
+        SELECT DISTINCT connector.id, connector.revision FROM snapshot_run_receipts receipt
+        JOIN snapshot_connectors connector ON connector.id = receipt.source_id
+        JOIN conversation_turns origin ON origin.task_id = receipt.root_id AND origin.recipient_id = receipt.role
+        JOIN replay_clock clock ON clock.workspace_id = origin.workspace_id AND clock.run_id = origin.run_id
+            AND clock.context_epoch = origin.context_epoch
+        JOIN conversation_members viewer ON viewer.workspace_id = origin.workspace_id
+            AND viewer.conversation_id = origin.conversation_id AND viewer.kind = 'human'
+        WHERE origin.workspace_id = ? AND viewer.member_id = ?
+          AND EXISTS (SELECT 1 FROM json_each(receipt.authorities) pinned WHERE pinned.key = viewer.member_id)
+        ORDER BY connector.id, connector.revision
+    """, (scope.workspace_id, scope.persona.id))))
+    return audience, sources, memory, received_sources

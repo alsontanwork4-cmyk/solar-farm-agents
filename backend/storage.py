@@ -9,6 +9,7 @@ from .platform_ledger import CLOCK_HOLD_SCHEMA, PLATFORM_SCHEMA
 from .contracts import EventPayload
 from .recovery_store import RECOVERY_SCHEMA
 from .observations import SAMPLE_FARM_TIME, seed_observations
+from .role_memory import SCHEMA as MEMORY_SCHEMA, ensure_projections, flush_projections
 from .seed import FARM_ID, WORKSPACE_ID, seed_demo, seed_farm
 from .weather_store import WEATHER_SCHEMA
 
@@ -145,7 +146,8 @@ def initialize(path: Path) -> None:
         db.execute("PRAGMA journal_mode = WAL")
         from .case_steering import SCHEMA as STEERING_SCHEMA
 
-        db.executescript(SCHEMA + CASE_SCHEMA + WEATHER_SCHEMA + PLATFORM_SCHEMA + AI_SPEND_SCHEMA + RECOVERY_SCHEMA + STEERING_SCHEMA)
+        db.executescript(SCHEMA + CASE_SCHEMA + WEATHER_SCHEMA + PLATFORM_SCHEMA + AI_SPEND_SCHEMA + RECOVERY_SCHEMA
+                         + MEMORY_SCHEMA + STEERING_SCHEMA)
         allow_conversation_tasks(db)
         allow_parallel_conversation_holds(db)
         with db:
@@ -163,6 +165,8 @@ def initialize(path: Path) -> None:
                     ("platform_engineer", "platform-engineer"),
                     ("field_ops_manager", "field-ops-manager"),
                 ])
+            ensure_projections(db)
+        flush_projections(db, path.parent)
 
 
 def allow_parallel_conversation_holds(db: sqlite3.Connection) -> None:

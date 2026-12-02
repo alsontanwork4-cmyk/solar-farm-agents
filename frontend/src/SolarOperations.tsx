@@ -1,6 +1,8 @@
 import { ArrowDown, ArrowUp, MessageSquare, SendHorizontal } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { AgentProfilePanel } from './AgentProfilePanel';
+import type { CorrectionSelection } from './AgentProfilePanel';
 import { caseVersion, loadConversation, loadPrivateEvidence, sendMessage, stopReply } from './api';
 import type { AgentID, CaseSummary, ChatCommand, ChatMessage, ChatTurn, OperationalFact, OperationsGroup, ReplayClock } from './api';
 import { snapshotEvidenceUrl } from './connectorApi';
@@ -41,6 +43,7 @@ type Props = {
   replay: ReplayClock;
   assetId: string;
   canStartCase: boolean;
+  operator: boolean;
   portfolio?: ReactNode;
   openCase: (id: string, assetId: string) => void;
 };
@@ -58,7 +61,7 @@ type ToolActivity = NonNullable<ChatTurn['runtime_observed']>['tools'][number];
 
 export function SolarOperations({
   group, persona, epoch, farmTime, factRevision, caseProgressRevision, roles, subscribeConversation, reconnects,
-  scopeChanges, connected, selectedCase, replay, assetId, canStartCase, openCase, portfolio,
+  scopeChanges, connected, selectedCase, replay, assetId, canStartCase, operator, openCase, portfolio,
 }: Props) {
   const [turns, setTurns] = useState<CachedTurn[]>([]);
   const loadedTurns = useRef(new Map<string, CachedTurn>());
@@ -87,6 +90,10 @@ export function SolarOperations({
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [follow, setFollow] = useState(true);
   const [announcement, setAnnouncement] = useState('');
+  const [profileRole, setProfileRole] = useState<AgentID>();
+  const profileOpener = useRef<HTMLButtonElement | null>(null);
+  const [memoryCorrection, setMemoryCorrection] = useState<CorrectionSelection>();
+  const memoryInput = useRef<HTMLTextAreaElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const olderHeight = useRef<number | undefined>(undefined);
@@ -132,6 +139,18 @@ export function SolarOperations({
     setBefore(undefined);
     setAnnouncement('');
   }, [generation]);
+
+  function closeProfile() {
+    setProfileRole(undefined);
+    requestAnimationFrame(() => profileOpener.current?.focus());
+  }
+
+  function selectMemory(selection: CorrectionSelection) {
+    setProfileRole(undefined);
+    setMemoryCorrection(selection);
+    setFollow(true);
+    requestAnimationFrame(() => memoryInput.current?.focus());
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -277,6 +296,9 @@ export function SolarOperations({
       }
       if (command.crew_report) {
         setReport(undefined);
+      } else if (command.memory_correction) {
+        setMemoryCorrection(undefined);
+        setAnnouncement('Memory correction recorded.');
       } else {
         setText('');
         setAttachment('');
@@ -295,7 +317,8 @@ export function SolarOperations({
       if (command.crew_report) setReload((count) => count + 1);
     } finally {
       setSending(false);
-      composer.current?.focus();
+      if (command.memory_correction && memoryInput.current) memoryInput.current.focus();
+      else composer.current?.focus();
     }
   }
 
@@ -315,10 +338,21 @@ export function SolarOperations({
         <details className="operations-members" open>
           <summary>Members</summary>
           <ul aria-label={`${group.label} members`}>
-            {group.members.map((member) => <li key={member.id}>{member.label}</li>)}
+            {group.members.map((member) => <li key={member.id}>
+              {member.kind === 'agent' ? <button type="button" className="operations-inline"
+                aria-label={`${member.label} profile`} onClick={(event) => {
+                  profileOpener.current = event.currentTarget;
+                  setProfileRole(member.id as AgentID);
+                }}>{member.label}</button> : member.label}
+            </li>)}
           </ul>
         </details>
       </header>
+      {profileRole && <AgentProfilePanel key={`${persona}:${generation}:${connected}:${selectedCase?.id ?? ''}:${assetId}`}
+        role={profileRole} label={labels[profileRole] ?? profileRole} persona={persona} conversationId={group.id}
+        caseId={selectedCase?.id} assetId={assetId} connected={connected} epoch={epoch} operator={operator} close={closeProfile}
+        caseRevision={selectedCase?.revision} caseProgressRevision={caseProgressRevision} subscribeConversation={subscribeConversation}
+        correct={selectMemory} openCase={openCase} />}
       {portfolio}
       <div className="operations-thread" ref={scroll} aria-label="Conversation messages" tabIndex={0}
         onScroll={({ currentTarget: list }) => setFollow(list.scrollHeight - list.clientHeight - list.scrollTop < 24)}>
@@ -357,6 +391,17 @@ export function SolarOperations({
       <span className="operations-sr" role="status">{connected ? announcement : ''}</span>
       <form className="operations-composer" onSubmit={(event) => {
         event.preventDefault();
+        if (memoryCorrection) {
+          if (sending || failed || !memoryCorrection.id || !memoryCorrection.text.trim()) return;
+          const { id, revision, scope, role, text: value } = memoryCorrection;
+          void submit({
+            context_epoch: epoch, client_message_id: clientMessageId(), mentions: isDM ? [] : [role],
+            intent: 'question', correction: false,
+            memory_correction: scope === 'shared' ? { scope, fact_id: id, expected_revision: revision, reason: value }
+              : { scope, fact_id: id, expected_revision: revision, text: value },
+          });
+          return;
+        }
         if (sending || failed || !text.trim()) return;
         if (purpose === 'steer') {
           if (!selectedCase || !direction) return;
@@ -383,7 +428,29 @@ export function SolarOperations({
             setProblem('');
           }}>Edit draft</button>
         </div>}
-        <fieldset disabled={sending || !!failed}>
+        {memoryCorrection ? <fieldset disabled={sending || !!failed} aria-label="Memory correction">
+          <p className="operations-note">{memoryCorrection.scope === 'private' ? 'Private preference' : 'Retract shared fact'}
+            {memoryCorrection.revision > 0 && <> · {memoryCorrection.id} · revision {memoryCorrection.revision}</>}
+          </p>
+          {memoryCorrection.revision === 0 && <label>Preference ID
+            <input aria-label="Preference ID" required pattern={'[a-zA-Z0-9:_\\-]+'} maxLength={128}
+              value={memoryCorrection.id} onChange={(event) =>
+                setMemoryCorrection({ ...memoryCorrection, id: event.target.value })} />
+          </label>}
+          <textarea aria-label={memoryCorrection.scope === 'private' ? 'Preference' : 'Correction reason'}
+            ref={memoryInput} required maxLength={memoryCorrection.scope === 'private' ? 4000 : 800}
+            value={memoryCorrection.text} onChange={(event) =>
+              setMemoryCorrection({ ...memoryCorrection, text: event.target.value })} />
+          <div className="operations-controls">
+            <button type="button" onClick={() => setMemoryCorrection(undefined)}>Cancel correction</button>
+            {memoryCorrection.scope === 'private' && memoryCorrection.revision > 0 && <button type="button" onClick={() =>
+              void submit({ context_epoch: epoch, client_message_id: clientMessageId(), intent: 'question', correction: false,
+                memory_correction: { scope: 'private', fact_id: memoryCorrection.id,
+                  expected_revision: memoryCorrection.revision, text: null } })
+            }>Withdraw preference</button>}
+            <button className="operations-send" type="submit">Record correction</button>
+          </div>
+        </fieldset> : <fieldset disabled={sending || !!failed}>
           {!isDM && <div className="operations-mentions" role="group" aria-label="Mention agents">
             {group.members.filter((member) => member.kind === 'agent').map((member) => {
               const id = member.id as AgentID;
@@ -392,6 +459,10 @@ export function SolarOperations({
               }>@{member.label}</button>;
             })}
           </div>}
+          {isDM && <button className="operations-inline operations-preference" type="button" onClick={() =>
+            selectMemory({ role: group.members.find((member) => member.kind === 'agent')!.id as AgentID,
+              scope: 'private', id: '', revision: 0, text: '' })
+          }>Private preference</button>}
           <textarea ref={composer} aria-label="Message" placeholder={purpose === 'investigate' ? 'What should the case investigate?' : `Message ${group.label}…`}
             value={text} maxLength={16000} rows={3} onChange={(event) => setText(event.target.value)} required />
           {isDM && purpose !== 'steer' && (linkedCase || purpose === 'investigate') && <details className="operations-tools">
@@ -449,7 +520,7 @@ export function SolarOperations({
               context_epoch: epoch, client_message_id: clientMessageId(), intent: 'question', correction: false,
             })}>{report.revision ? 'Share correction' : 'Share report'}</button>
           </div>}
-        </fieldset>
+        </fieldset>}
       </form>
     </section>
   );
@@ -477,6 +548,16 @@ function Turn({ turn, labels, persona, scopeChanges, stop, resolve, openCase }: 
       </p>}
       {request.attachment && <EvidenceNote key={scopeChanges} persona={persona} id={request.attachment.id} />}
       {accepted.shared_fact && <p className="operations-note">Shared with Solar Operations</p>}
+      {accepted.memory_clarification && <p className="operations-note">{accepted.memory_clarification}</p>}
+      {accepted.memory_correction && <details className="operations-tools">
+        <summary>Correction audit</summary>
+        <p>{labels[accepted.memory_correction.actor_id]} · {accepted.memory_correction.scope} · {labels[accepted.memory_correction.role_id]}</p>
+        <dl>
+          <div><dt>Before</dt><dd>{auditValue(accepted.memory_correction.before)}</dd></div>
+          <div><dt>After</dt><dd>{auditValue(accepted.memory_correction.after)}</dd></div>
+        </dl>
+        {accepted.memory_correction.reason && <p>{accepted.memory_correction.reason}</p>}
+      </details>}
       {resolve && <button className="operations-inline" type="button" onClick={resolve}>Resolve correction</button>}
       {caseId && caseAssetId && <p className="operations-note">
         <a href={assetHref(caseAssetId, caseId)} onClick={(event) => {
@@ -502,6 +583,12 @@ function Turn({ turn, labels, persona, scopeChanges, stop, resolve, openCase }: 
       <ToolCalls tools={tools} persona={persona} />
     </article>
   );
+}
+
+function auditValue(value: { revision: number; text?: string | null; status?: string } | null | undefined) {
+  if (!value) return 'No previous revision.';
+  const state = 'text' in value ? value.text ?? 'Withdrawn' : value.status;
+  return <><span>Revision {value.revision}</span><p>{state}</p></>;
 }
 
 

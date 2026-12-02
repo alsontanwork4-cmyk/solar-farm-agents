@@ -1,0 +1,194 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { loadAgentProfile } from './api';
+import type { AgentID, AgentProfile } from './api';
+import { assetHref } from './FarmMap';
+import type { SubscribeConversation } from './useWorkspaceEvents';
+
+export type CorrectionSelection = {
+  role: AgentID;
+  scope: 'private' | 'shared';
+  id: string;
+  revision: number;
+  text: string;
+};
+
+type Props = {
+  role: AgentID;
+  label: string;
+  persona: string;
+  conversationId: string;
+  caseId?: string;
+  assetId: string;
+  connected: boolean;
+  epoch: number;
+  caseProgressRevision: number;
+  caseRevision?: number;
+  subscribeConversation: SubscribeConversation;
+  operator: boolean;
+  close: () => void;
+  correct: (selection: CorrectionSelection) => void;
+  openCase: (caseId: string, assetId: string) => void;
+};
+
+function display(value: string) {
+  return value.replaceAll('_', ' ');
+}
+
+export function AgentProfilePanel({ role, label, persona, conversationId, caseId, assetId, connected, epoch, operator, close, correct,
+  openCase, caseProgressRevision, caseRevision, subscribeConversation }: Props) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [taskRevision, advanceTaskRevision] = useState(0);
+  const requestRevision = `${taskRevision}:${caseProgressRevision}:${caseRevision ?? ''}`;
+  const [result, setResult] = useState<{ revision: string; profile?: AgentProfile; error?: string }>();
+  const current = result?.revision === requestRevision;
+  const profile = result?.profile;
+
+  useLayoutEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+
+  useEffect(() => subscribeConversation((activity) => {
+    if (activity.conversation_id !== conversationId || activity.context_epoch !== epoch) return;
+    if (activity.task?.recipient_id === role || activity.consultation?.recipient_id === role
+      || activity.consultation?.requester_id === role) {
+      advanceTaskRevision((revision) => revision + 1);
+    }
+  }), [conversationId, epoch, role, subscribeConversation]);
+
+  useEffect(() => {
+    if (!connected) return;
+    const controller = new AbortController();
+    loadAgentProfile(persona, role, conversationId, caseId, assetId, controller.signal).then((value) => {
+      if (!controller.signal.aborted && value.context_epoch === epoch) {
+        setResult({ revision: requestRevision, profile: value });
+      }
+    }).catch((error: Error) => {
+      if (!controller.signal.aborted) setResult({ revision: requestRevision, error: error.message });
+    });
+    return () => controller.abort();
+  }, [persona, role, conversationId, caseId, assetId, connected, epoch, requestRevision]);
+
+  return <dialog ref={dialog} className="agent-profile" aria-label={`${label} profile`} onClose={close}>
+    <header>
+      <h2>{label}</h2>
+      <button type="button" onClick={() => dialog.current?.close()}>Close profile</button>
+    </header>
+    {!connected && <p role="status">Reconnecting…</p>}
+    {connected && current && result.error && <p role="alert">{result.error}</p>}
+    {connected && !current && <p role="status">Loading profile…</p>}
+    {connected && profile && <div hidden={!current}>
+      <section>
+        <h3>Current assignment</h3>
+        {profile.current_task ? <p>
+          {display(profile.current_task.kind)} · {profile.current_task.state} · <code>{profile.current_task.id}</code>
+          {profile.current_task.deadline && <> · deadline <time>{new Date(profile.current_task.deadline).toLocaleTimeString()}</time></>}
+        </p> : <p>No active assignment in this view.</p>}
+        {profile.current_task?.tools.length ? <p>Task tools · {profile.current_task.tools.map(display).join(', ')}</p> : null}
+        {profile.current_task?.source_ids.length ? <p>Task sources · {profile.current_task.source_ids.join(', ')}</p> : null}
+        {profile.checkpoint && <details>
+          <summary>Case checkpoint</summary>
+          <p>{profile.checkpoint.asset_id} · {display(profile.checkpoint.stage)} · revision {profile.checkpoint.revision}</p>
+          <p>{profile.checkpoint.recorded_holds} active holds · ${profile.checkpoint.physical_cap_usd} original physical cap</p>
+          <p><code>{profile.checkpoint.budget_id}</code></p>
+          <dl>{Object.entries(profile.checkpoint.remaining).map(([key, value]) =>
+            <div key={key}><dt>{display(key)}</dt><dd>{value.toLocaleString()}</dd></div>)}</dl>
+          <ul>{profile.checkpoint.evidence_ids.map((id) => <li key={id}><code>{id}</code></li>)}</ul>
+        </details>}
+        {!!profile.consultations.length && <details>
+          <summary>Scoped consultations</summary>
+          <ul>{profile.consultations.map((task) => <li key={task.id}>{task.state} · <code>{task.id}</code></li>)}</ul>
+        </details>}
+        <details>
+          <summary>Conversation tools and grants</summary>
+          <p>Sources · {profile.source_ids.join(', ')}</p>
+          <ul>{profile.tools.map((tool) => <li key={tool}>{display(tool)}</li>)}</ul>
+          {[...profile.snapshot_grants, ...profile.meter_grants].map((grant) => <p key={`${grant.source_id}:${grant.asset_id}`}>
+            <code>{grant.source_id}</code> · {grant.asset_id} · configuration {grant.configuration_revision}
+          </p>)}
+        </details>
+        <details>
+          <summary>Stop and limits</summary>
+          <p>{profile.limits.stop_control}</p>
+          <dl>
+            <div><dt>Original root</dt><dd>{profile.limits.root_turns} turns · {profile.limits.root_tools} tools · {profile.limits.root_seconds}s</dd></div>
+            <div><dt>Request / inactivity</dt><dd>{profile.limits.request_seconds}s / {profile.limits.inactivity_seconds}s</dd></div>
+            <div><dt>Input budget</dt><dd>{profile.limits.input_budget.toLocaleString()} tokens</dd></div>
+            <div><dt>Episode allowance</dt><dd>{profile.limits.case_starts} starts · {profile.limits.case_turns} turns · {profile.limits.case_tools} tools</dd></div>
+            <div><dt>Episode / workspace model caps</dt><dd>${profile.limits.case_microusd / 1e6} / ${profile.limits.workspace_microusd / 1e6}</dd></div>
+            <div><dt>Consultations</dt><dd>{profile.limits.consultation_starts} starts · depth {profile.limits.consultation_depth} · {profile.limits.consultation_turns} turns / {profile.limits.consultation_seconds}s per child</dd></div>
+          </dl>
+        </details>
+      </section>
+      <section>
+        <h3>Instructions</h3>
+        <details>
+          <summary>Authored soul</summary>
+          <p>Revision <code>{profile.soul.revision}</code></p>
+          <pre>{profile.soul.text}</pre>
+        </details>
+        <details>
+          <summary>Static playbooks</summary>
+          {profile.playbooks.map((playbook) => <details key={playbook.id}>
+            <summary>{playbook.id}</summary>
+            <p>Revision <code>{playbook.revision}</code></p>
+            <pre>{playbook.text}</pre>
+          </details>)}
+        </details>
+      </section>
+      <section>
+        <h3>Verified outcome memory</h3>
+        <p>{profile.memory.usage.entries} / {profile.memory.usage.max_entries} role entries · {profile.memory.usage.bytes.toLocaleString()} / {profile.memory.usage.max_bytes.toLocaleString()} UTF-8 bytes</p>
+        {profile.memory.usage.full_cases > 0 && <p>Memory full for {profile.memory.usage.full_cases} closed outcomes. The case records are available in history.</p>}
+        {profile.learning_outcome === 'full' && <p>The selected case reached the role’s memory limit. Its evidence remains in the case.</p>}
+        {profile.learning_outcome === 'ineligible' && <p>The selected case has no eligible verified lesson for this role.</p>}
+        {!profile.memory.facts.length && <p>No verified outcomes for this scope.</p>}
+        {profile.memory.facts.map((fact) => <details key={fact.id}>
+          <summary>{fact.asset_id} · {display(fact.action)} · {fact.result} · {fact.status}</summary>
+          <p>Historical outcome · {fact.verified_at} · cause {fact.cause_status} · revision {fact.revision}</p>
+          <p><code>{fact.id}</code></p>
+          <p>Footprint · {fact.affected_footprint.join(', ')}</p>
+          {fact.service_target_id && <p>Service target · {fact.service_target_id}</p>}
+          <p>Comparable post samples · {fact.calculation.n_eff_post}
+            {fact.calculation.pi_after != null && <> · post-service performance index {fact.calculation.pi_after.toFixed(3)}</>}
+          </p>
+          {fact.limitations.map((line) => <p key={line}>{line}</p>)}
+          {fact.run_id === profile.run_id ? <a href={assetHref(fact.asset_id, fact.case_id)} onClick={(event) => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            close();
+            openCase(fact.case_id, fact.asset_id);
+          }}>Source case · {fact.case_id}</a> : <p>Historical source case · <code>{fact.case_id}</code></p>}
+          <details>
+            <summary>Evidence and configuration</summary>
+            <ul>{fact.evidence_ids.map((id) => {
+              const disposition = fact.cause_attributions?.find((item) => item.hypothesis_id === id)?.disposition;
+              return <li key={id}>
+                {id === fact.closure_decision_id && <>Committed closure · </>}
+                {disposition && <>Platform attribution · {disposition} · </>}
+                <code>{id}</code>
+              </li>;
+            })}</ul>
+            {fact.observation_source_ids?.length ? <p>Observation sources · {fact.observation_source_ids.join(', ')}</p> : null}
+            <dl>{Object.entries(fact.configuration).map(([key, value]) =>
+              <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
+          </details>
+          {operator && profile.audience === 'workspace' && fact.status === 'verified' && <button type="button"
+            onClick={() => correct({ role, scope: 'shared', id: fact.id, revision: fact.revision, text: '' })}>
+            Correct this fact in chat
+          </button>}
+        </details>)}
+      </section>
+      {profile.audience !== 'workspace' && <section>
+        <h3>Private preferences</h3>
+        <p>{profile.memory.private_bytes.toLocaleString()} / {profile.memory.private_max_bytes.toLocaleString()} UTF-8 bytes</p>
+        {!profile.memory.private_preferences.length && <p>No private preferences recorded.</p>}
+        {profile.memory.private_preferences.map((preference) => <div className="agent-preference" key={preference.id}>
+          <strong>{preference.id} · revision {preference.revision}</strong>
+          <p>{preference.text}</p>
+          <button type="button" onClick={() => correct({ role, scope: 'private', id: preference.id,
+            revision: preference.revision, text: preference.text ?? '' })}>Correct {preference.id} in chat</button>
+        </div>)}
+      </section>}
+    </div>}
+  </dialog>;
+}

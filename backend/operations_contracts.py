@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, model_validator
 
 from .case_contracts import CaseStage, TaskState
+from .memory_corrections import MemoryAudit, MemoryCorrection
 from .platform_contracts import PlatformObserved, PlatformToolActivity
 from .steering_contracts import HumanInstruction, SteeringInput
 
@@ -68,15 +69,20 @@ class MessageCommand(BaseModel):
     attachment: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=800)] | None = None
     crew_report: CrewReport | None = None
     steering: SteeringInput | None = None
+    memory_correction: MemoryCorrection | None = None
 
     @model_validator(mode="after")
     def validate_command(self):
         if self.steering and (
             not (self.case_id or self.asset_id) or self.intent != "question" or self.mentions
-            or self.correction or self.resolves or self.attachment is not None or self.crew_report
+            or self.correction or self.resolves or self.attachment is not None or self.crew_report or self.memory_correction
         ):
             raise ValueError("Send a standalone steering instruction for an existing case or asset.")
-        if self.crew_report:
+        if self.memory_correction:
+            if (self.text is not None or self.crew_report or self.intent != "question" or self.case_id
+                    or self.asset_id or self.correction or self.resolves or self.attachment is not None):
+                raise ValueError("A memory correction is a separate structured chat command.")
+        elif self.crew_report:
             if (self.text is not None or self.mentions or self.intent != "question" or self.case_id or self.asset_id
                     or self.correction or self.resolves or self.attachment is not None):
                 raise ValueError("A confirmed crew report is a separate structured message.")
@@ -124,6 +130,8 @@ class MessageAccepted(BaseModel):
     context_epoch: int
     shared_fact: OperationalFact | None = None
     steering_instruction_id: str | None = None
+    memory_correction: MemoryAudit | None = None
+    memory_clarification: str | None = None
 
 class ChatTask(BaseModel):
     id: str

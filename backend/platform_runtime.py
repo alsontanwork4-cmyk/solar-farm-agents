@@ -18,6 +18,7 @@ from openai import APITimeoutError, AsyncOpenAI
 from openai.types.shared import Reasoning
 
 from .field_ops_model import ProxySettings
+from .memory_context import FACT_POLICY, operational_prompt
 from .platform_config import DiagnosisHalt, PlatformLimits
 from .platform_contracts import PlatformAssessment
 from .platform_ledger import begin_tool, update_tool
@@ -436,6 +437,11 @@ class PlatformRuntime:
             inputs = [{"role": "user", "content": f"{instruction} this committed case checkpoint.\n{assignment.checkpoint}"}]
             if assignment.optional_evidence:
                 inputs.append({"role": "user", "content": OPTIONAL_PREFIX + assignment.optional_evidence})
+            if not verification and (memory := operational_prompt(
+                self.path, assignment.scope, "platform_engineer", assignment.scope.asset_id,
+            )):
+                agent.instructions += "\n" + FACT_POLICY
+                inputs.append(memory)
             activity = "interpretation" if verification else "assessment"
             for correction in (False, True):
                 trace.check_time()

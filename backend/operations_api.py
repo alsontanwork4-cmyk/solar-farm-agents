@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, PlainTextResponse
 
+from .agent_profiles import AgentProfile, profile
 from .connector_contracts import ImportedObservation
 from .case_steering import SteeringRefusal
 from .connector_reads import exact as exact_snapshot_evidence
@@ -14,7 +15,9 @@ from .demo import FarmReadScope
 from .operations_contracts import ChatPage, ChatTask, Identifier, MessageAccepted, MessageCommand
 from .operations_store import ChatError, accept, page, private_artifact
 from .operations_tasks import stop
+from .peer_contracts import AgentID
 from .replay import read_clock, site_for_replay
+from .seed import FARM_ID
 from .storage import connect
 from .steering_contracts import SteeringError
 
@@ -23,6 +26,20 @@ def operations_router(replay, persona_scope, link_case, runtime):
     router = APIRouter(prefix="/api", responses={
         status: {"model": ApiError} for status in (403, 404, 409)
     })
+
+    @router.get("/agents/{role_id}/profile")
+    def get_profile(role_id: AgentID, response: Response,
+                    scope: Annotated[FarmReadScope, Depends(persona_scope)],
+                    conversation_id: Identifier = "solar-operations", case_id: Identifier | None = None,
+                    asset_id: Identifier = FARM_ID) -> AgentProfile:
+        response.headers["Cache-Control"] = "no-store"
+        try:
+            with connect(replay.path) as db:
+                db.execute("BEGIN")
+                return profile(db, replay.path, read_clock(db, site_for_replay(db)), scope, role_id,
+                               conversation_id, case_id, asset_id, runtime.limits)
+        except ChatError as exc:
+            raise HTTPException(exc.status, str(exc)) from None
 
     @router.get("/conversations/{conversation_id}/messages")
     def get_messages(

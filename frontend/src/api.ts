@@ -23,10 +23,21 @@ export type ChatCommand = components['schemas']['MessageCommand'];
 export type ChatEvent = components['schemas']['ChatEvent'];
 export type OperationalFact = components['schemas']['OperationalFact'];
 export type AgentID = NonNullable<ChatCommand['mentions']>[number];
+export type AgentProfile = components['schemas']['AgentProfile'];
 export type RecordedRun = components['schemas']['RecordedRun'];
 export type RecordingSummary = components['schemas']['RecordingSummary'];
 
 const api = createClient<paths>();
+
+export async function loadAgentProfile(persona: string, role_id: AgentID, conversation_id: string,
+  case_id: string | undefined, asset_id: string, signal: AbortSignal) {
+  const { data, error } = await api.GET('/api/agents/{role_id}/profile', {
+    params: { path: { role_id }, query: { demo_persona_id: persona, conversation_id, case_id, asset_id } },
+    cache: 'no-store', signal,
+  });
+  if (!data) throw new Error(typeof error?.detail === 'string' ? error.detail : 'Could not load the agent profile.');
+  return data;
+}
 
 export async function loadRecordings(persona: string, signal: AbortSignal) {
   const { data } = await api.GET('/api/recorded-runs', {

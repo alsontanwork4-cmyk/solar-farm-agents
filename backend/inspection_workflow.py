@@ -65,9 +65,12 @@ def require_active(db, scope, *, check_steering=True):
           scope.case_revision)).fetchone()
     if row is None:
         raise DiagnosisHalt('superseded', 'The inspection step’s snapshot is no longer active.')
+    from .case_contracts import CaseSummary
+    from .memory_context import require_operational_dependencies
+
+    require_operational_dependencies(db, scope)
     if check_steering:
         require_boundary(db, scope.case_id)
-    from .case_contracts import CaseSummary
     return read_record(CaseSummary, row)
 
 
@@ -96,6 +99,8 @@ def remaining_root_limits(db, assignment_id, limits):
 
 
 def ready_step(db, clock, limits):
+    from .memory_context import reuse_task_memory
+
     if clock.state not in ('running', 'finished') or clock.inference_held:
         return None
     row = db.execute(READY_INSPECTION, (WORKSPACE_ID, clock.run_id)).fetchone()
@@ -139,6 +144,8 @@ def ready_step(db, clock, limits):
     db.execute('INSERT INTO platform_roots VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL)',
                (scope.root_id, task.id, WORKSPACE_ID, case.budget_id, now.isoformat(), task.kind, json.dumps(controls)))
     db.execute('INSERT INTO platform_clock_hold VALUES (?, ?, ?)', (WORKSPACE_ID, clock.run_id, scope.root_id))
+    for prerequisite in task.dependency_ids:
+        reuse_task_memory(db, prerequisite, scope.root_id)
     job = assignment_job(db, assignment.id)
     checkpoint = json.dumps({
         'role': task.recipient, 'step': task.kind, 'assignment': assignment.model_dump(mode='json'),
