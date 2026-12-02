@@ -10,25 +10,45 @@ from agents import Agent, ModelSettings, RunConfig, Runner
 from openai import APITimeoutError, AsyncOpenAI
 from openai.types.responses import ResponseTextDeltaEvent
 from openai.types.shared import Reasoning
+from pydantic import TypeAdapter
 
-from .field_ops_contracts import FieldOpsRun, FieldOpsUsage, RunStatus
+from .events import CURRENT_CAPTURE_EVENT
+from .field_ops_contracts import CaptureFieldOpsRun, FieldOpsRun, FieldOpsUsage, InspectionRun, RunStatus
 from .field_ops_media import FIELD_OPS, FIELD_OPS_SOURCE, FIXTURES, FixtureID, MissingFrame
 from .field_ops_model import (
     EFFORT, INACTIVITY_SECONDS, MAX_OUTPUT_TOKENS, MAX_TURNS, SERVICE_TIER,
     BoundedResponsesModel, ModelTrace, ProxySettings, VisionFailure,
 )
+from .inspection_capture import CaptureMissing
+from .inspection_contracts import INSPECTION_SOURCE
+from .seed import WORKSPACE_ID
 from .solar_mcp import FRAME_TOOL, FieldOpsScope, SolarMCP
 from .storage import connect
 
 ROOT_SECONDS = 300
 MAX_OBSERVATION_CHARS = 2_400
 SOUL = Path(__file__).parent / "agents" / FIELD_OPS / "soul.md"
+FIXTURE_ASSIGNMENT = (
+    "This assignment is a read-only check on two synthetic inspection views of the same asset. "
+    "It grants only one call to `get_selected_frames` for the selection already bound to this task. "
+    "Use both selected images. If either image is unavailable or unreadable, report it and stop. In at most 90 words, "
+    "describe the standout markings and their relative locations in each mode. Use colors and counts when discernible, "
+    "cite the frame IDs, and note the absence of calibrated temperature. Base observations on the pixels."
+)
+CAPTURE_ASSIGNMENT = (
+    "Use the one read-only `get_selected_frames` call for the capture already bound to this simulated inspection. "
+    "The four images follow the order RGB wide, RGB detail, IR wide, IR detail. Use the mapped regions in the metadata "
+    "to compare the target and reference. Cite frame IDs and summarize visible patterns, capture conditions and limits. "
+    "Identify an obscured target as inconclusive. Treat null readings as unavailable. Report simulated radiometry as "
+    "separate model values for the stated IR detail region. Do not infer temperatures from colors."
+)
 ACTIVE = {"running", "stopping"}
+RUN_PAYLOAD = TypeAdapter(InspectionRun)
 
 
 @dataclass
 class Job:
-    run: FieldOpsRun
+    run: InspectionRun
     task: asyncio.Task | None = None
     started: bool = False
 
@@ -47,59 +67,111 @@ class FieldOpsRuntime:
         if previous and previous.status in ACTIVE:
             self.finish(workspace_id, previous, "stopped", "The server restarted before the run finished.")
 
-    def latest(self, workspace_id: str, run_id: str | None = None) -> FieldOpsRun | None:
+    def latest(
+        self, workspace_id: str, run_id: str | None = None, *, include_catalog: bool = True, include_fixture: bool = True,
+    ) -> InspectionRun | None:
         with connect(self.path) as db:
-            row = db.execute("""
+            row = db.execute(f"""
                 SELECT payload FROM farm_events
                 WHERE workspace_id = ? AND kind = 'field_ops.run' AND (? IS NULL OR entity_id = ?)
+                    AND ((? AND source_id = ?) OR (? AND source_id = ?)) AND {CURRENT_CAPTURE_EVENT}
                 ORDER BY id DESC LIMIT 1
-            """, (workspace_id, run_id, run_id)).fetchone()
-        return FieldOpsRun.model_validate_json(row["payload"]) if row else None
+            """, (workspace_id, run_id, run_id, include_fixture, FIELD_OPS_SOURCE, include_catalog, INSPECTION_SOURCE)).fetchone()
+        return RUN_PAYLOAD.validate_json(row["payload"]) if row else None
 
-    def start(self, workspace_id: str, fixture_id: FixtureID) -> FieldOpsRun:
+    def start(
+        self, workspace_id: str, fixture_id: FixtureID | None = None, *, capture_id: str | None = None,
+    ) -> InspectionRun:
         if self.job is not None:
             raise VisionFailure("A Field Ops run is already active.")
-        selected = FIXTURES[fixture_id]
-        run = FieldOpsRun(
-            id=f"field_{uuid4().hex}", trace_id=f"trace_{uuid4().hex}", fixture_id=fixture_id,
-            evidence_ids=[frame.id for frame in selected.frames], started_at=datetime.now(UTC),
-        )
+        task_id = f"field_{uuid4().hex}"
+        scope = FieldOpsScope(workspace_id, FIELD_OPS, task_id, fixture_id, capture_id)
+        if not scope.allows_frames():
+            raise CaptureMissing("Inspection evidence not found in this task.")
+        trace_id = f"trace_{uuid4().hex}"
+        started_at = datetime.now(UTC)
+        if fixture_id is not None:
+            run = FieldOpsRun(
+                id=task_id, trace_id=trace_id, started_at=started_at, fixture_id=fixture_id,
+                evidence_ids=[frame.id for frame in FIXTURES[fixture_id].frames],
+            )
+        elif capture_id is not None and self.solar.captures is not None:
+            capture = self.solar.captures.get_capture(workspace_id, capture_id)
+            run = CaptureFieldOpsRun(
+                id=task_id, trace_id=trace_id, started_at=started_at, capture_id=capture.capture_id,
+                evidence_ids=list(capture.views.model_dump().values()),
+                simulation_run_id=capture.simulation_run_id, context_epoch=capture.context_epoch,
+                captured_at_farm=capture.captured_at_farm,
+            )
+        else:
+            raise CaptureMissing("Inspection capture not found in the current simulation.")
         self.publish(workspace_id, run, initial=True)
         job = self.job = Job(run)
-        job.task = asyncio.create_task(self.execute(FieldOpsScope(workspace_id, FIELD_OPS, run.id, fixture_id), job))
+        job.task = asyncio.create_task(self.execute(scope, job))
         return run.model_copy(deep=True)
 
-    def stop(self, workspace_id: str, run_id: str) -> FieldOpsRun | None:
+    def stop(
+        self, workspace_id: str, run_id: str, *, include_catalog: bool = True, include_fixture: bool = True,
+    ) -> InspectionRun | None:
         job = self.job
         if job and job.run.id == run_id:
+            if isinstance(job.run, CaptureFieldOpsRun) and (not include_catalog or not self.current(workspace_id, job.run)):
+                return None
+            if isinstance(job.run, FieldOpsRun) and not include_fixture:
+                return None
             if job.run.status == "running":
                 job.run.status = "stopping"
                 self.publish(workspace_id, job.run)
                 if job.started and job.task:
                     job.task.cancel()
             return job.run.model_copy(deep=True)
-        return self.latest(workspace_id, run_id)
+        return self.latest(workspace_id, run_id, include_catalog=include_catalog, include_fixture=include_fixture)
+
+    def cancel_stale_capture(self):
+        job = self.job
+        if (job and isinstance(job.run, CaptureFieldOpsRun) and job.run.status == "running"
+                and not self.current(WORKSPACE_ID, job.run)):
+            job.run.status = "stopping"
+            if job.started and job.task:
+                job.task.cancel()
 
     async def close(self, workspace_id: str):
         if self.job and self.job.task:
             task = self.job.task
-            self.stop(workspace_id, self.job.run.id)
+            if self.stop(workspace_id, self.job.run.id) is None:
+                self.cancel_stale_capture()
             await task
 
-    def publish(self, workspace_id: str, run: FieldOpsRun, *, initial: bool = False):
+    def current(self, workspace_id: str, run: InspectionRun) -> bool:
+        return isinstance(run, FieldOpsRun) or (
+            self.solar.captures is not None
+            and self.solar.captures.is_current(workspace_id, run.simulation_run_id, run.context_epoch)
+        )
+
+    def publish(self, workspace_id: str, run: InspectionRun, *, initial: bool = False):
         if not initial:
             run.revision += 1
+        if isinstance(run, CaptureFieldOpsRun):
+            source, farm_time = INSPECTION_SOURCE, run.captured_at_farm.isoformat()
+            simulation_id, epoch = run.simulation_run_id, run.context_epoch
+        else:
+            source, farm_time = FIELD_OPS_SOURCE, FIXTURES[run.fixture_id].captured_at
+            simulation_id, epoch = None, None
         with connect(self.path) as db, db:
-            db.execute("""
+            inserted = db.execute("""
                 INSERT INTO farm_events (
                     workspace_id, kind, audience, source_id, entity_id, entity_revision,
                     workspace_revision, farm_time, wall_time, payload
                 ) SELECT ?, 'field_ops.run', 'operator', ?, ?, ?, revision, ?, ?, ?
                 FROM farm_state WHERE workspace_id = ?
-            """, (workspace_id, FIELD_OPS_SOURCE, run.id, run.revision, FIXTURES[run.fixture_id].captured_at,
-                  datetime.now(UTC).isoformat(), run.model_dump_json(), workspace_id))
+                    AND (? IS NULL OR EXISTS (SELECT 1 FROM replay_clock
+                         WHERE workspace_id = farm_state.workspace_id AND run_id = ? AND context_epoch = ?))
+            """, (workspace_id, source, run.id, run.revision, farm_time,
+                  datetime.now(UTC).isoformat(), run.model_dump_json(), workspace_id, simulation_id, simulation_id, epoch))
+            if initial and not inserted.rowcount:
+                raise CaptureMissing("Inspection capture not found in the current simulation.")
 
-    def finish(self, workspace_id: str, run: FieldOpsRun, status: RunStatus, problem: str | None):
+    def finish(self, workspace_id: str, run: InspectionRun, status: RunStatus, problem: str | None):
         run.status = status
         run.problem = problem
         run.finished_at = datetime.now(UTC)
@@ -109,6 +181,10 @@ class FieldOpsRuntime:
         run = job.run
         job.started = True
         trace: ModelTrace | None = None
+
+        def ensure_current():
+            if not self.current(scope.workspace_id, run):
+                raise VisionFailure("The simulation changed during the inspection.")
 
         def record_trace():
             assert trace is not None
@@ -129,7 +205,7 @@ class FieldOpsRuntime:
         try:
             if run.status == "stopping":
                 raise asyncio.CancelledError()
-            trace = ModelTrace(FIXTURES[scope.fixture_id], scope.task_id, record_trace)
+            trace = ModelTrace(self.solar.read_selection(scope), scope.task_id, record_trace, ensure_current)
             if self.proxy is None:
                 raise VisionFailure("Configure the local CLI Proxy to run Field Ops.")
             async with asyncio.timeout(ROOT_SECONDS):
@@ -141,6 +217,8 @@ class FieldOpsRuntime:
             status, problem = "timed_out", "The Field Ops request or run exceeded its time limit."
         except MissingFrame as exc:
             problem = f"Missing selected image: {exc}"
+        except CaptureMissing as exc:
+            problem = str(exc)
         except VisionFailure as exc:
             problem = str(exc)
         except Exception as exc:
@@ -151,14 +229,15 @@ class FieldOpsRuntime:
             finally:
                 self.job = None
 
-    async def run_streamed(self, scope: FieldOpsScope, run: FieldOpsRun, trace: ModelTrace, proxy: ProxySettings):
+    async def run_streamed(self, scope: FieldOpsScope, run: InspectionRun, trace: ModelTrace, proxy: ProxySettings):
         async with httpx.AsyncClient(
             transport=self.transport, timeout=INACTIVITY_SECONDS, trust_env=False,
             event_hooks={"request": [trace.outgoing], "response": [trace.incoming]},
         ) as http, self.solar.connect(scope) as mcp:
             client = AsyncOpenAI(base_url=proxy.base_url, api_key=proxy.key, http_client=http, max_retries=0)
+            assignment = CAPTURE_ASSIGNMENT if isinstance(run, CaptureFieldOpsRun) else FIXTURE_ASSIGNMENT
             agent = Agent(
-                name="Field Ops Manager", instructions=SOUL.read_text(), mcp_servers=[mcp],
+                name="Field Ops Manager", instructions=f"{SOUL.read_text().rstrip()}\n\n{assignment}\n", mcp_servers=[mcp],
                 model=BoundedResponsesModel(client, trace),
                 model_settings=ModelSettings(
                     tool_choice=FRAME_TOOL, parallel_tool_calls=False, max_tokens=MAX_OUTPUT_TOKENS, store=False,

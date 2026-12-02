@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from .field_ops_contracts import FieldOpsRun
+from .field_ops_contracts import InspectionRun
 from .replay_contracts import ReplayClock
 
 PanelKind = Literal["block", "inverter", "mppt", "string", "module"]
@@ -51,7 +51,7 @@ class Resource(BaseModel):
     label: str
 
 
-SourceID = Literal["farm-topology", "synthetic-telemetry", "field-resources", "field-ops-fixtures"]
+SourceID = Literal["farm-topology", "synthetic-telemetry", "field-resources", "field-ops-fixtures", "inspection-media"]
 
 
 class Workspace(BaseModel):
@@ -104,7 +104,7 @@ class FarmEvent(BaseModel):
     workspace_revision: int
     farm_time: datetime
     wall_time: datetime
-    payload: EventPayload | FieldOpsRun
+    payload: EventPayload | InspectionRun
 
 
 class ApiError(BaseModel):

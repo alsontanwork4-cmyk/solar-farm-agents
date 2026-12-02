@@ -1,4 +1,4 @@
-import { Camera, ClipboardList, Clock3, MapPinned, Radio, SquareStack, Sun } from 'lucide-react';
+import { Aperture, Camera, ClipboardList, Clock3, MapPinned, Radio, SquareStack, Sun } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { AssetDetails } from './AssetDetails';
 import { CaseTimeline } from './CaseTimeline';
@@ -53,6 +53,9 @@ function Workspace({ persona, asset, changePersona }: {
   const stream = useWorkspaceEvents(persona, !!bootstrap);
   const { reconnects, revision } = stream;
   const canInspectFrames = bootstrap?.scope.source_ids.includes('field-ops-fixtures');
+  const canBrowseCatalog = bootstrap?.scope.source_ids.includes('inspection-media');
+  const latestReplay = stream.events.flatMap(({ payload }) => 'farm_id' in payload && payload.replay ? [payload.replay] : []).at(-1);
+  const replay = latestReplay && (!snapshot?.replay || latestReplay.version > snapshot.replay.version) ? latestReplay : snapshot?.replay;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -89,6 +92,9 @@ function Workspace({ persona, asset, changePersona }: {
           ))}
           {canInspectFrames && <button type="button" onClick={() => document.getElementById('field-ops')?.scrollIntoView()}>
             <Camera size={17} /> Field Ops
+          </button>}
+          {canBrowseCatalog && <button type="button" onClick={() => document.getElementById('inspection-media')?.scrollIntoView()}>
+            <Aperture size={17} /> Inspection media
           </button>}
         </nav>
         <div className="sidebar-status">
@@ -139,7 +145,10 @@ function Workspace({ persona, asset, changePersona }: {
               <FarmMap snapshot={snapshot} />
               <AssetDetails snapshot={snapshot} />
             </div>
-            {canInspectFrames && <FieldOps persona={persona} events={stream.events} />}
+            {(canInspectFrames || canBrowseCatalog) && <FieldOps
+              persona={persona} events={stream.events} showFixture={!!canInspectFrames}
+              clock={canBrowseCatalog ? replay ?? undefined : undefined} asset={snapshot.asset} reconnects={reconnects}
+            />}
             <CaseTimeline events={stream.events} revision={snapshot.revision} />
           </>
         )}

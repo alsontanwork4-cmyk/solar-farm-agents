@@ -7,6 +7,9 @@ export type FarmSnapshot = components['schemas']['FarmSnapshot'];
 export type Observation = components['schemas']['Observation'];
 export type FarmEvent = components['schemas']['FarmEvent'];
 export type FieldOpsRun = components['schemas']['FieldOpsRun'];
+export type CaptureFieldOpsRun = components['schemas']['CaptureFieldOpsRun'];
+export type InspectionRun = FieldOpsRun | CaptureFieldOpsRun;
+export type CaptureMetadata = components['schemas']['CaptureMetadata'];
 export type Fixture = components['schemas']['Fixture'];
 export type ReplayClock = components['schemas']['ReplayClock'];
 export type ReplayAction = paths['/api/scenarios/{scenario_id}/{action}']['post']['parameters']['path']['action'];
@@ -37,14 +40,14 @@ export function openEvents(persona: string, after: number) {
   return new EventSource(`${path}?${params}`);
 }
 
-export async function loadFieldOps(persona: string, signal: AbortSignal) {
+export async function loadFieldOps(persona: string, signal: AbortSignal, showFixture: boolean) {
   const options = { params: { query: { demo_persona_id: persona } }, signal, cache: 'no-store' } as const;
   const [fixtures, latest] = await Promise.all([
-    api.GET('/api/field-ops/fixtures', options),
+    showFixture ? api.GET('/api/field-ops/fixtures', options) : undefined,
     api.GET('/api/field-ops/runs/latest', options),
   ]);
-  if (!fixtures.data || !latest.response.ok) throw new Error('Could not load Field Ops.');
-  return { fixtures: fixtures.data, latest: latest.data ?? undefined };
+  if ((showFixture && !fixtures?.data) || !latest.response.ok) throw new Error('Could not load Field Ops.');
+  return { fixtures: fixtures?.data ?? [], latest: latest.data ?? undefined };
 }
 
 export function frameUrl(persona: string, frameId: string) {
@@ -52,12 +55,36 @@ export function frameUrl(persona: string, frameId: string) {
   return `${path.replace('{frame_id}', encodeURIComponent(frameId))}?${new URLSearchParams({ demo_persona_id: persona })}`;
 }
 
-export async function startFieldOps(persona: string, fixtureId: Fixture['id']) {
+export async function startFieldOps(persona: string, selection: { fixture_id: Fixture['id'] } | { capture_id: string }) {
   const { data, error } = await api.POST('/api/field-ops/runs', {
-    params: { query: { demo_persona_id: persona } }, body: { fixture_id: fixtureId },
+    params: { query: { demo_persona_id: persona } }, body: selection,
   });
   if (!data) throw new Error(typeof error?.detail === 'string' ? error.detail : 'Could not start the inspection.');
   return data;
+}
+
+export const capturePageSize = 30;
+
+export async function loadCaptures(persona: string, signal?: AbortSignal, offset = 0) {
+  const { data } = await api.GET('/api/inspection-media/captures', {
+    params: { query: { demo_persona_id: persona, limit: capturePageSize, offset } }, cache: 'no-store', signal,
+  });
+  if (!data) throw new Error('Could not load inspection captures.');
+  return data;
+}
+
+export async function captureString(persona: string, asset: string, clock: ReplayClock) {
+  const { data, error } = await api.POST('/api/inspection-media/captures', {
+    params: { query: { demo_persona_id: persona } },
+    body: { asset_id: asset, simulation_run_id: clock.run_id, context_epoch: clock.context_epoch },
+  });
+  if (!data) throw new Error(typeof error?.detail === 'string' ? error.detail : 'Could not capture inspection media.');
+  return data;
+}
+
+export function captureFrameUrl(persona: string, captureId: string, frameId: string) {
+  const path = '/api/inspection-media/captures/{capture_id}/frames/{frame_id}' satisfies keyof paths;
+  return `${path.replace('{capture_id}', encodeURIComponent(captureId)).replace('{frame_id}', encodeURIComponent(frameId))}?${new URLSearchParams({ demo_persona_id: persona })}`;
 }
 
 export async function stopFieldOps(persona: string, runId: string) {

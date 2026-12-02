@@ -43,7 +43,16 @@ export function useWorkspaceEvents(persona: string, ready: boolean) {
         if (event.id !== id || event.kind !== message.type) return;
         cursor = id;
         setRevision(event.workspace_revision);
-        if (event.kind !== 'farm.observed') setEvents((history) => [...history, event]);
+        if (event.kind !== 'farm.observed') {
+          const clock = 'farm_id' in event.payload ? event.payload.replay : undefined;
+          setEvents((history) => [
+            ...(event.kind === 'scenario.state_changed' && clock?.state === 'ready'
+              ? history.filter(({ payload }) => !('context' in payload && payload.context === 'simulation_capture'
+                && (payload.simulation_run_id !== clock.run_id || payload.context_epoch !== clock.context_epoch)))
+              : history),
+            event,
+          ]);
+        }
       };
       for (const kind of Object.keys(eventLabels)) {
         active.addEventListener(kind, receive);

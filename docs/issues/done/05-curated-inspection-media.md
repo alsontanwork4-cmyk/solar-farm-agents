@@ -4,7 +4,7 @@
 
 **GitHub:** https://github.com/alsontanwork4-cmyk/solar-farm-agents/issues/5
 
-**Status:** open
+**Status:** verified implementation in the worker checkout
 
 **Blocking issue numbers:** 2
 
@@ -17,16 +17,18 @@ Browse matched RGB/IR inspection evidence with truthful provenance and capture m
 
 ## Acceptance criteria
 
-- [ ] Create and review 20 neutral-ID paired capture sets: two scene variants for each of the ten D.1 visual states, with RGB wide/detail and IR wide/detail views, totaling 80 image files.
-- [ ] Provide consistent before/after geometry, healthy neighboring controls, partial cleaning and glare/unusable evidence. Record generated/prerecorded provenance and any asset/license restrictions.
-- [ ] Validate the public capture schema, asset/ROI mapping, run/time IDs, four views, finite/null radiometry, ranges and delta-temperature arithmetic. Non-radiometric color images cannot acquire measured temperatures from AI guesses.
-- [ ] Keep visual-state selection keys and fixture manifests private. Public names/tool outputs must not reveal ground-truth fault labels or expected diagnoses.
-- [ ] Implement capture-time selection/binding from actual simulated physical state and compatible geometry/conditions. Freeze original evidence; a later cleaning changes later captures only. Return unavailable/inconclusive when no compatible media exists.
-- [ ] Show matching pixels, capture conditions, quality caveats and simulated radiometry labels in the evidence viewer and the Field Ops integration from SOL-02.
+- [x] Create and review 20 neutral-ID paired capture sets: two scene variants for each of the ten D.1 visual states, with RGB wide/detail and IR wide/detail views, totaling 80 image files.
+- [x] Provide consistent before/after geometry, healthy neighboring controls, partial cleaning and glare/unusable evidence. Record generated/prerecorded provenance and any asset/license restrictions.
+- [x] Validate the public capture schema, asset/ROI mapping, run/time IDs, four views, finite/null radiometry, ranges and delta-temperature arithmetic. Non-radiometric color images cannot acquire measured temperatures from AI guesses.
+- [x] Keep visual-state selection keys and fixture manifests private. Public names/tool outputs must not reveal ground-truth fault labels or expected diagnoses.
+- [x] Implement capture-time selection/binding from actual simulated physical state and compatible geometry/conditions. Freeze original evidence; a later cleaning changes later captures only. Return unavailable/inconclusive when no compatible media exists.
+- [x] Show matching pixels, capture conditions, quality caveats and simulated radiometry labels in the evidence viewer and the Field Ops integration from SOL-02.
 
 ## Verification
 
 Validate all 20 sets and 80 referenced assets; inspect matched before/after layouts and null-temperature cases. Attempt an incompatible capture and a hidden-label read; both must fail safely.
+
+[Catalog verification and visual evidence](../../evidence/sol05/README.md) covers all 20 server-selected sets, immutable capture bytes and metadata, run/epoch isolation, withheld private inputs, and byte-identical frames at the external Responses boundary. Chromium exercised the viewer, saved captures, Field Ops streaming and Stop, and the reset and persona boundaries.
 
 ## Blocked by
 

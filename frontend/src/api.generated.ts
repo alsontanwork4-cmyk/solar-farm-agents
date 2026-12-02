@@ -171,6 +171,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/inspection-media/captures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Captures */
+        get: operations["list_captures_api_inspection_media_captures_get"];
+        put?: never;
+        /** Capture */
+        post: operations["capture_api_inspection_media_captures_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/inspection-media/captures/{capture_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Capture */
+        get: operations["get_capture_api_inspection_media_captures__capture_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/inspection-media/captures/{capture_id}/frames/{frame_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Frame */
+        get: operations["get_frame_api_inspection_media_captures__capture_id__frames__frame_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -232,6 +284,154 @@ export interface components {
              */
             mount: "fixed_tilt";
         };
+        /** CaptureFieldOpsRun */
+        CaptureFieldOpsRun: {
+            /** Id */
+            id: string;
+            /** Trace Id */
+            trace_id: string;
+            /**
+             * Agent Id
+             * @default field_ops_manager
+             * @constant
+             */
+            agent_id: "field_ops_manager";
+            /** Evidence Ids */
+            evidence_ids: string[];
+            /**
+             * Revision
+             * @default 1
+             */
+            revision: number;
+            /**
+             * Status
+             * @default running
+             * @enum {string}
+             */
+            status: "running" | "stopping" | "completed" | "failed" | "stopped" | "timed_out";
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Observation
+             * @default
+             */
+            observation: string;
+            /**
+             * Delta Count
+             * @default 0
+             */
+            delta_count: number;
+            /** Problem */
+            problem: string | null;
+            /** Tool Call Id */
+            tool_call_id: string | null;
+            /** Requests */
+            requests: components["schemas"]["ModelRequestReceipt"][];
+            usage: components["schemas"]["FieldOpsUsage"];
+            /**
+             * Context
+             * @default simulation_capture
+             * @constant
+             */
+            context: "simulation_capture";
+            /** Capture Id */
+            capture_id: string;
+            /** Simulation Run Id */
+            simulation_run_id: string;
+            /** Context Epoch */
+            context_epoch: number;
+            /**
+             * Captured At Farm
+             * Format: date-time
+             */
+            captured_at_farm: string;
+        };
+        /** CaptureMetadata */
+        CaptureMetadata: {
+            /**
+             * Schema Version
+             * @default 1
+             * @constant
+             */
+            schema_version: 1;
+            /** Capture Id */
+            capture_id: string;
+            /** Simulation Run Id */
+            simulation_run_id: string;
+            /** Context Epoch */
+            context_epoch: number;
+            /** Asset Ids */
+            asset_ids: string[];
+            /** Reference Asset Id */
+            reference_asset_id: string;
+            target_footprint: components["schemas"]["FootprintBounds"];
+            reference_footprint: components["schemas"]["FootprintBounds"];
+            /**
+             * Captured At Farm
+             * Format: date-time
+             */
+            captured_at_farm: string;
+            views: components["schemas"]["Views"];
+            frame_geometry: components["schemas"]["Geometry"];
+            /**
+             * Media Provenance
+             * @enum {string}
+             */
+            media_provenance: "generated" | "prerecorded";
+            /**
+             * Radiometry Provenance
+             * @enum {string}
+             */
+            radiometry_provenance: "simulated" | "measured" | "unavailable";
+            /** Radiometry Scope */
+            radiometry_scope: "ir_detail_roi_1" | null;
+            /** Radiometry Roi */
+            radiometry_roi: [
+                number,
+                number,
+                number,
+                number
+            ] | null;
+            /** Radiometry Asset Ids */
+            radiometry_asset_ids: string[] | null;
+            /** T Min C */
+            t_min_c: number | null;
+            /** T Max C */
+            t_max_c: number | null;
+            /** T Ref Median C */
+            t_ref_median_c: number | null;
+            /** Delta T C */
+            delta_t_c: number | null;
+            /** Emissivity */
+            emissivity: number | null;
+            /** Poa W M2 */
+            poa_w_m2: number | null;
+            /** Wind M S */
+            wind_m_s: number | null;
+            /** Viewing Angle Deg */
+            viewing_angle_deg: number | null;
+            /**
+             * Quality
+             * @enum {string}
+             */
+            quality: "usable" | "inconclusive";
+            /** Quality Caveats */
+            quality_caveats: string[];
+        };
+        /** CaptureRequest */
+        CaptureRequest: {
+            /** Asset Id */
+            asset_id: string;
+            /** Simulation Run Id */
+            simulation_run_id: string;
+            /** Context Epoch */
+            context_epoch: number;
+        };
         /** EventPayload */
         EventPayload: {
             /** Farm Id */
@@ -258,7 +458,7 @@ export interface components {
              * Source Id
              * @enum {string}
              */
-            source_id: "farm-topology" | "synthetic-telemetry" | "field-resources" | "field-ops-fixtures";
+            source_id: "farm-topology" | "synthetic-telemetry" | "field-resources" | "field-ops-fixtures" | "inspection-media";
             /** Entity Id */
             entity_id: string;
             /** Entity Revision */
@@ -276,7 +476,7 @@ export interface components {
              */
             wall_time: string;
             /** Payload */
-            payload: components["schemas"]["EventPayload"] | components["schemas"]["FieldOpsRun"];
+            payload: components["schemas"]["EventPayload"] | components["schemas"]["FieldOpsRun"] | components["schemas"]["CaptureFieldOpsRun"];
         };
         /** FarmSnapshot */
         FarmSnapshot: {
@@ -315,17 +515,6 @@ export interface components {
              * @constant
              */
             agent_id: "field_ops_manager";
-            /**
-             * Context
-             * @default standalone_fixture
-             * @constant
-             */
-            context: "standalone_fixture";
-            /**
-             * Fixture Id
-             * @enum {string}
-             */
-            fixture_id: "F-017" | "F-041";
             /** Evidence Ids */
             evidence_ids: string[];
             /**
@@ -363,6 +552,17 @@ export interface components {
             /** Requests */
             requests: components["schemas"]["ModelRequestReceipt"][];
             usage: components["schemas"]["FieldOpsUsage"];
+            /**
+             * Context
+             * @default standalone_fixture
+             * @constant
+             */
+            context: "standalone_fixture";
+            /**
+             * Fixture Id
+             * @enum {string}
+             */
+            fixture_id: "F-017" | "F-041";
         };
         /** FieldOpsUsage */
         FieldOpsUsage: {
@@ -432,6 +632,17 @@ export interface components {
             /** Frames */
             frames: components["schemas"]["Frame"][];
         };
+        /** FootprintBounds */
+        FootprintBounds: {
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+            /** Width */
+            width: number;
+            /** Height */
+            height: number;
+        };
         /** Frame */
         Frame: {
             /** Id */
@@ -473,6 +684,47 @@ export interface components {
             ];
             /** Radiometry */
             radiometry?: null;
+        };
+        /** FrameGeometry */
+        FrameGeometry: {
+            /**
+             * Modality
+             * @enum {string}
+             */
+            modality: "RGB" | "IR";
+            /**
+             * Media Type
+             * @default image/jpeg
+             * @constant
+             */
+            media_type: "image/jpeg";
+            /** Width Px */
+            width_px: number;
+            /** Height Px */
+            height_px: number;
+            /** Target Roi */
+            target_roi: [
+                number,
+                number,
+                number,
+                number
+            ];
+            /** Reference Roi */
+            reference_roi: [
+                number,
+                number,
+                number,
+                number
+            ] | null;
+            /** Target Module Ids */
+            target_module_ids: string[];
+        };
+        /** Geometry */
+        Geometry: {
+            rgb_wide: components["schemas"]["FrameGeometry"];
+            rgb_detail: components["schemas"]["FrameGeometry"];
+            ir_wide: components["schemas"]["FrameGeometry"];
+            ir_detail: components["schemas"]["FrameGeometry"];
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -693,7 +945,7 @@ export interface components {
             /** Task Id */
             task_id: string;
             /** Source Ids */
-            source_ids: ("farm-topology" | "synthetic-telemetry" | "field-resources" | "field-ops-fixtures")[];
+            source_ids: ("farm-topology" | "synthetic-telemetry" | "field-resources" | "field-ops-fixtures" | "inspection-media")[];
         };
         /** Site */
         Site: {
@@ -707,6 +959,11 @@ export interface components {
             azimuth_deg: number;
             /** Timezone */
             timezone: string;
+        };
+        /** StartCaptureFieldOpsRun */
+        StartCaptureFieldOpsRun: {
+            /** Capture Id */
+            capture_id: string;
         };
         /** StartFieldOpsRun */
         StartFieldOpsRun: {
@@ -728,6 +985,17 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** Views */
+        Views: {
+            /** Rgb Wide */
+            rgb_wide: string;
+            /** Rgb Detail */
+            rgb_detail: string;
+            /** Ir Wide */
+            ir_wide: string;
+            /** Ir Detail */
+            ir_detail: string;
         };
         /** Workspace */
         Workspace: {
@@ -1031,7 +1299,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["FieldOpsRun"] | null;
+                    "application/json": components["schemas"]["FieldOpsRun"] | components["schemas"]["CaptureFieldOpsRun"] | null;
                 };
             };
             /** @description Forbidden */
@@ -1043,13 +1311,13 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unprocessable Entity */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };
@@ -1065,7 +1333,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["StartFieldOpsRun"];
+                "application/json": components["schemas"]["StartFieldOpsRun"] | components["schemas"]["StartCaptureFieldOpsRun"];
             };
         };
         responses: {
@@ -1075,11 +1343,20 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["FieldOpsRun"];
+                    "application/json": components["schemas"]["FieldOpsRun"] | components["schemas"]["CaptureFieldOpsRun"];
                 };
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1096,13 +1373,13 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unprocessable Entity */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };
@@ -1126,7 +1403,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["FieldOpsRun"];
+                    "application/json": components["schemas"]["FieldOpsRun"] | components["schemas"]["CaptureFieldOpsRun"];
                 };
             };
             /** @description Forbidden */
@@ -1147,13 +1424,13 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unprocessable Entity */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };
@@ -1187,13 +1464,13 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unprocessable Entity */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };
@@ -1239,13 +1516,229 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unprocessable Entity */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    list_captures_api_inspection_media_captures_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureMetadata"][];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    capture_api_inspection_media_captures_post: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaptureRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureMetadata"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_capture_api_inspection_media_captures__capture_id__get: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                capture_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureMetadata"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_frame_api_inspection_media_captures__capture_id__frames__frame_id__get: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                capture_id: string;
+                frame_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };

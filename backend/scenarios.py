@@ -2,6 +2,7 @@ from collections.abc import Callable
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi.concurrency import run_in_threadpool
 
 from .contracts import ApiError, ReplayHistory
 from .demo import FarmReadScope
@@ -12,7 +13,9 @@ from .solar_day import END_TICK
 from .seed import WORKSPACE_ID
 
 
-def scenario_router(replay: Replay, inspection_scope: Callable[..., FarmReadScope]) -> APIRouter:
+def scenario_router(
+    replay: Replay, inspection_scope: Callable[..., FarmReadScope], on_reset: Callable[[], None] | None = None,
+) -> APIRouter:
     router = APIRouter(prefix="/api/scenarios")
 
     @router.get("/{scenario_id}/history", responses={status: {"model": ApiError} for status in (403, 404, 409)})
@@ -43,7 +46,7 @@ def scenario_router(replay: Replay, inspection_scope: Callable[..., FarmReadScop
         "/{scenario_id}/{action}",
         responses={status: {"model": ApiError} for status in (403, 404, 409)},
     )
-    def change_state(
+    async def change_state(
         scenario_id: str,
         action: ReplayAction,
         request: ReplayCommand,
@@ -56,8 +59,11 @@ def scenario_router(replay: Replay, inspection_scope: Callable[..., FarmReadScop
             raise HTTPException(403, "Replay controls require the demo operator")
         response.headers["Cache-Control"] = "no-store"
         try:
-            return replay.command(action, request)
+            updated = await run_in_threadpool(replay.command, action, request)
         except ReplayConflict as exc:
             raise HTTPException(409, str(exc)) from exc
+        if action == "reset" and on_reset is not None:
+            on_reset()
+        return updated
 
     return router

@@ -14,6 +14,8 @@ from starlette.requests import Request
 from starlette.routing import Mount
 
 from .field_ops_media import FIELD_OPS, FIXTURES, FixtureID, MissingFrame, frame_bytes
+from .inspection_capture import CaptureFrame, CaptureMissing, InspectionCaptureService
+from .inspection_contracts import INSPECTION_SOURCE
 from .seed import WORKSPACE_ID
 
 FRAME_TOOL = "get_selected_frames"
@@ -30,13 +32,16 @@ class FieldOpsScope:
     workspace_id: str
     agent_id: str
     task_id: str
-    fixture_id: FixtureID
+    fixture_id: FixtureID | None = None
+    capture_id: str | None = None
     _frame_attempt: FrameAttempt = field(default_factory=FrameAttempt, init=False, compare=False, repr=False)
 
     def allows_frames(self) -> bool:
         return (
             self.workspace_id == WORKSPACE_ID and self.agent_id == FIELD_OPS
-            and bool(self.task_id) and self.fixture_id in FIXTURES
+            and bool(self.task_id)
+            and ((self.fixture_id in FIXTURES and self.capture_id is None)
+                 or (self.fixture_id is None and self.capture_id is not None))
         )
 
     def claim_frame_attempt(self) -> bool:
@@ -47,8 +52,15 @@ class FieldOpsScope:
         return True
 
 
+@dataclass(frozen=True)
+class FrameSelection:
+    metadata: dict
+    frames: tuple[CaptureFrame, ...]
+
+
 class SolarMCP:
-    def __init__(self):
+    def __init__(self, captures: InspectionCaptureService | None = None):
+        self.captures = captures
         server = Server("Solar MCP")
         self.session_manager = StreamableHTTPSessionManager(app=server, json_response=True, stateless=True)
         self._internal_app = Starlette(routes=[Mount("/solar-mcp", app=self.session_manager.handle_request)])
@@ -73,19 +85,35 @@ class SolarMCP:
                 return _tool_error("This Field Ops task has used its one frame tool attempt.")
             if arguments:
                 return _tool_error("The frame tool accepts no arguments. The selection is bound to this task.")
-            selected = FIXTURES[scope.fixture_id]
             try:
+                selected = self.read_selection(scope)
                 images = [ImageContent(
-                    type="image", mimeType=frame.media_type, data=base64.b64encode(frame_bytes(frame)).decode("ascii"),
+                    type="image", mimeType=frame.media_type, data=base64.b64encode(frame.data).decode("ascii"),
                 ) for frame in selected.frames]
             except MissingFrame as exc:
                 return _tool_error(f"Missing selected image: {exc}")
+            except CaptureMissing as exc:
+                return _tool_error(str(exc))
             metadata = TextContent(type="text", text=json.dumps({
-                "task_id": scope.task_id, "fixture_id": selected.id,
-                "retrieved_at": datetime.now(UTC).isoformat(),
-                **selected.model_dump(mode="json", exclude={"id"}),
+                **selected.metadata, "task_id": scope.task_id, "retrieved_at": datetime.now(UTC).isoformat(),
             }))
             return CallToolResult(content=[metadata, *images])
+
+    def read_selection(self, scope: FieldOpsScope) -> FrameSelection:
+        if not scope.allows_frames():
+            raise PermissionError("Selected frames are outside this task's scope.")
+        if scope.capture_id is not None and self.captures is not None:
+            capture = self.captures.select(scope.workspace_id, scope.capture_id)
+            return FrameSelection({
+                "source_id": INSPECTION_SOURCE,
+                "capture": capture.metadata.model_dump(mode="json"),
+            }, capture.frames)
+        if scope.fixture_id is None:
+            raise CaptureMissing("Inspection capture service is unavailable.")
+        fixture = FIXTURES[scope.fixture_id]
+        return FrameSelection({
+            "fixture_id": fixture.id, **fixture.model_dump(mode="json", exclude={"id"}),
+        }, tuple(CaptureFrame(frame.id, frame.media_type, frame_bytes(frame)) for frame in fixture.frames))
 
     @asynccontextmanager
     async def lifespan(self):
