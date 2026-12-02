@@ -64,3 +64,32 @@ SOLAR_E2E_PORT=5487 npx playwright test tests/browser/operations.spec.ts --grep 
 SOLAR_E2E_PORT=5587 npx playwright test tests/browser/persona-dms.spec.ts --grep-invert 'CLI Proxy' --workers=1
 SOLAR_E2E_PORT=5687 npx playwright test tests/browser/connectors.spec.ts --workers=1
 ```
+
+## Accepted SOL-12 integration
+
+Combined application `15e58f6fb87688b7d559e6f1630f832f27c319fd` merges accepted main `ae407cc12034b5ce11eb6f6253e8aac9f3c49ff5` into the SOL-22 worker branch.
+
+- The initial merged archive test returned 503 because older topology records omitted the live snapshot field. The live model now defaults that field for validation. The endpoint still returns the original recorded topology, ledger, events and pixels.
+- The Chromium red held the live SSE and snapshot requests on return from playback. It reproduced a stale 9.777 kW value after the source had been disabled while the browser was in playback. The combined application revalidates live imports before rendering the cached asset's snapshot evidence. Connectors and DMs stay hidden during playback, the browser issues no live queries while recorded, and the accepted SOL-12 test still resumes the saved cursor.
+- The recorded-context HTTP test sends create, test, edit and remove requests against live connector routes with a recording marker. All four return 409. The persisted configuration and live evidence remain identical, and the archived response contains no live snapshot.
+- The affected API run passed 80 and skipped one paid opt-in. Its two archive assertions expected the new empty field in the stored wire response. The corrected assertions check the original archived topology and passed with all 17 recorded API cases. Chromium passed 11 cases and skipped two paid opt-ins. Generated OpenAPI, TypeScript, Vite, lock and diff checks passed.
+- Offline SOL-12 scores rebuilt byte-identically. The accepted SOL-12 captures and the original SOL-22 CLI Proxy receipt are unchanged. This merge used controlled transports and offline evidence.
+
+```sh
+uv run --locked pytest -q tests/test_connectors.py tests/test_recorded_runs.py \
+  tests/test_soiling_evaluation.py tests/test_persona_dms.py tests/test_operations.py \
+  tests/test_events.py tests/test_portfolio.py --tb=short
+uv run --locked pytest -q tests/test_recorded_runs.py --tb=short
+SOLAR_E2E_PORT=5797 SOLAR_LIVE_VISION=0 SOLAR_LIVE_OPERATIONS=0 SOLAR_LIVE_PLATFORM=0 \
+  SOLAR_LIVE_MANAGER=0 SOLAR_LIVE_SOILING=0 npx playwright test tests/browser/connectors.spec.ts \
+  tests/browser/operations.spec.ts tests/browser/operations-review.spec.ts tests/browser/persona-dms.spec.ts \
+  tests/browser/portfolio.spec.ts tests/browser/recorded.spec.ts --workers=1
+npm run api:generate
+npm run typecheck
+npm run build
+uv run --locked python -m evaluation.sol12.scoring
+git diff ae407cc --exit-code -- docs/evidence/sol12
+git diff 3df37e5 --exit-code -- docs/evidence/sol22/cli-proxy.json
+uv lock --check
+git diff --check
+```
