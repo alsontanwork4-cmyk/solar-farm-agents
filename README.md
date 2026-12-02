@@ -6,8 +6,8 @@ The intended stack is a React/TypeScript web app and a Python/FastAPI backend us
 
 ## Project documents
 
-- [Project context and solar-farm research](project.md)
-- [Three-agent architecture and hackathon v1 scope](architecture.md)
+- [Project context and solar-farm research](docs/project.md)
+- [Three-agent architecture and hackathon v1 scope](docs/architecture.md)
 - [Implementation order and architecture coverage](docs/implementation-plan.md)
 - [Implementation issues](https://github.com/alsontanwork4-cmyk/solar-farm-agents/issues)
 - [Issue tracker conventions](docs/agents/issue-tracker.md)
