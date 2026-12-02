@@ -208,6 +208,13 @@ def register(db, clock, case, draft, criteria, *, registration_task_id=None):
         raise RecoveryConflict("The visit already started before this proposal.")
     if not in_scope(db, case.asset_id, draft.asset_id):
         raise RecoveryConflict("Verification footprint is outside the affected case.")
+    if draft.service_target:
+        from .string_fault_replay import CALIBRATION, PROTOCOLS
+
+        if (not after_inspection or draft.calibration != CALIBRATION or draft.measurement != "dc_pi"
+                or draft.asset_id != case.asset_id or not in_scope(db, draft.asset_id, draft.service_target.target_id)
+                or draft.required_checks != (PROTOCOLS[draft.service_target.action].check,)):
+            raise RecoveryConflict("Register the exact repair and affected MPPT through a validated inspection.")
     if draft.measurement == "dc_pi" and not draft.required_checks:
         raise RecoveryConflict("Preregister a required electrical component check for a DC contract.")
     onset = observed_episode_start(db, clock, case)
@@ -343,6 +350,16 @@ def record_return(db, clock, run_id, contract_id, service, *, pre_effect=None):
         raise RecoveryConflict("Service must start after registration and return by the committed farm minute.")
     if not in_scope(db, FARM_ID, service.asset_id):
         raise RecoveryConflict("Service receipt footprint is outside the farm.")
+    if registered_target := record.contract.draft.service_target:
+        row = db.execute("SELECT record FROM inspection_jobs WHERE run_id = ? AND case_id = ? AND id = ?",
+                         (run_id, case.id, service.id)).fetchone()
+        from .inspection_jobs_contracts import InspectionJob
+
+        job = read_model(InspectionJob, row["record"]) if row else None
+        if (job is None or job.status != "completed" or job.recovery_contract_id != contract_id
+                or job.quote.inspection_type != registered_target.action
+                or job.target_id != registered_target.target_id or service.asset_id != job.target_id):
+            raise RecoveryConflict("Return must match the exact completed repair and preregistered contract.")
     if db.execute("SELECT 1 FROM recovery_windows WHERE service_id = ?", (service.id,)).fetchone():
         raise RecoveryConflict("This service receipt already belongs to another contract.")
     activated = start_window(db, clock, case, record.contract, service.returned_to_service_at, service,
@@ -355,11 +372,14 @@ def record_return(db, clock, run_id, contract_id, service, *, pre_effect=None):
     return activated
 
 
-def authorize_restoration(db, clock, run_id, contract_id, asset_id):
+def authorize_restoration(db, clock, run_id, contract_id, asset_id, *, action=None):
     case, record, latest = get_contract(db, clock, run_id, contract_id)
     contract = record.contract
+    target = contract.draft.service_target
+    exact_target = ((target.action, target.target_id) == (action, asset_id) if target
+                    else action is None and contract.draft.asset_id == asset_id)
     if (record != latest or record.state != "registered" or case.stage not in ("decision_ready", "awaiting_work")
-            or contract.draft.asset_id != asset_id or contract.draft.measurement == "weather_consistency"):
+            or not exact_target or contract.draft.measurement == "weather_consistency"):
         raise RecoveryConflict("Restoration requires the current unused contract for that exact footprint.")
     if contract.episode_onset_at is None:
         raise RecoveryConflict("Restore under a revised contract with committed episode evidence.")
@@ -516,7 +536,7 @@ def evaluate(db, clock, case, record, *, expires=False, evidence_changed=False, 
     if record.pre_effect and record.pre_effect.material_rebound:
         window = window.model_copy(update={
             "status": "inconclusive" if window.status == "recovered" else window.status,
-            "limitations": (*window.limitations, "Comparable production improved before the cleaning effect. "
+            "limitations": (*window.limitations, "Comparable production improved before the service effect. "
                             "The comparison with the original deficit cannot establish a cleaning response."),
         })
     trigger = "ready"
@@ -625,7 +645,7 @@ def closure_gate(db, clock, decision):
         reasons.append("The recovery or non-fault gate did not pass.")
     pre_effect = record.pre_effect or legacy_pre_effect(db, clock, record)
     if pre_effect and pre_effect.material_rebound:
-        reasons.append("Comparable production improved before the cleaning effect. Investigate the earlier rebound.")
+        reasons.append("Comparable production improved before the service effect. Investigate the earlier rebound.")
     parent = task_record(db, task_id(contract.id, INTERPRETATION))
     manager = task_record(db, task_id(contract.id, "decision"))
     interpretation = record.interpretation

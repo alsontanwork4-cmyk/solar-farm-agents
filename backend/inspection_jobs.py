@@ -3,7 +3,7 @@ from uuid import uuid4
 
 from .case_contracts import CaseTask
 from .case_store import case_summary, publish_case_event
-from .inspection_jobs_catalog import CATALOG, CLEANING_UNITS, cleaning_options, options_for
+from .inspection_jobs_catalog import CATALOG, ELECTRICAL_UNITS, RESTORATION_UNITS, cleaning_options, options_for
 from .inspection_jobs_contracts import (
     InspectionAssignment, InspectionCaseView, InspectionJob, InspectionOption, InspectionRepeatBasis, ResourceAvailability,
 )
@@ -69,6 +69,11 @@ CREATE TABLE IF NOT EXISTS inspection_jobs (
     record TEXT NOT NULL,
     UNIQUE(workspace_id, run_id, action_id),
     UNIQUE(workspace_id, run_id, logical_action)
+);
+CREATE TABLE IF NOT EXISTS electrical_repair_effects (
+    job_id TEXT PRIMARY KEY REFERENCES inspection_jobs(id),
+    run_id TEXT NOT NULL,
+    effective_tick INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS cleaning_effects (
     job_id TEXT PRIMARY KEY REFERENCES inspection_jobs(id),
@@ -327,8 +332,8 @@ def create_demo_assignment(db, clock, case_id, actor, request):
     if clock.state != 'running':
         raise InspectionRefusal('replay_not_running', 'Run the replay to queue a demo assignment.')
     require_field_work(db, case)
-    if request.inspection_type in CLEANING_UNITS:
-        raise InspectionRefusal('recovery_contract_required', 'Cleaning requires a validated Manager objective and recovery contract.')
+    if request.inspection_type in RESTORATION_UNITS:
+        raise InspectionRefusal('recovery_contract_required', 'Restoration requires a validated Manager objective and recovery contract.')
     predecessor = f'{case.id}:diagnostic'
     if not validated(db, predecessor):
         raise InspectionRefusal('prerequisite', 'A validated Platform diagnostic is required for this demo assignment.')
@@ -360,12 +365,12 @@ def authorize_manager_inspection(db, clock, case, decision_task, option, grant):
     if clock.state != 'running':
         raise InspectionRefusal('replay_not_running', 'The replay must be running to authorize field work.')
     require_field_work(db, case)
-    restorative = option.action in CLEANING_UNITS
-    allowed = cleaning_options(db, case) if restorative else options_for(db, case)
+    restorative = option.action in RESTORATION_UNITS
+    allowed = restorative_options(db, case) if restorative else options_for(db, case)
     if (not option.implemented or (option.action, grant.target_id) not in set(allowed)
             or grant.target_id != option.target_id):
         raise InspectionRefusal('out_of_scope', 'The field objective requires an exact catalog unit.')
-    contract = cleaning_contract(db, clock, case, grant.recovery_contract_id, grant.target_id) if restorative else None
+    contract = restoration_contract(db, clock, case, grant.recovery_contract_id, grant.target_id, option.action) if restorative else None
     if not restorative and (grant.recovery_contract_id is not None or grant.expires_in_farm_minutes > INSPECTION_AUTHORIZATION_MINUTES):
         raise InspectionRefusal('out_of_scope', 'The inspection requires an exact catalog evidence objective.')
     quote = CATALOG[option.action]
@@ -413,6 +418,32 @@ def authorize_manager_inspection(db, clock, case, decision_task, option, grant):
         recovery_contract_version=contract.version if contract else None,
     )
     return persist_assignment(db, clock, case, decision_task.id, payload, assignment, decision_task.id)
+
+
+def restorative_options(db, case):
+    from .string_fault_replay import repair_choices
+
+    yield from cleaning_options(db, case)
+    yield from ((choice.action, choice.target_id) for choice in repair_choices(db, case))
+
+
+def restoration_contract(db, clock, case, contract_id, target, action):
+    if action not in ELECTRICAL_UNITS:
+        return cleaning_contract(db, clock, case, contract_id, target)
+    from .recovery_store import RecoveryConflict, authorize_restoration
+    from .string_fault_replay import repair_choices
+
+    try:
+        if not contract_id:
+            raise RecoveryConflict('Electrical work requires an exact preregistered repair target.')
+        contract = authorize_restoration(db, clock, clock.run_id, contract_id, target, action=action)
+        if (contract.case_id != case.id or not contract.registration_task_id
+                or not validated(db, contract.registration_task_id)
+                or contract.draft.service_target not in tuple(repair_choices(db, case))):
+            raise RecoveryConflict('The current scoped field findings do not support that repair.')
+        return contract
+    except RecoveryConflict as exc:
+        raise InspectionRefusal('recovery_contract_required', str(exc)) from exc
 
 
 def cleaning_contract(db, clock, case, contract_id, target):
@@ -483,12 +514,12 @@ def reserve_job(db, clock, case, assignment, order):
         raise InspectionRefusal('replay_not_running', 'The replay must be running to reserve work.')
     if order.inspection_type not in assignment.allowed_types or order.target_id not in assignment.target_ids:
         raise InspectionRefusal('out_of_scope', 'The requested unit is outside this assignment.', status=403)
-    restorative = order.inspection_type in CLEANING_UNITS
-    units = cleaning_options(db, case) if restorative else options_for(db, case)
+    restorative = order.inspection_type in RESTORATION_UNITS
+    units = restorative_options(db, case) if restorative else options_for(db, case)
     if (order.inspection_type, order.target_id) not in set(units):
         raise InspectionRefusal('out_of_scope', 'The requested unit does not match the topology.', status=403)
     if restorative:
-        contract = cleaning_contract(db, clock, case, assignment.recovery_contract_id, order.target_id)
+        contract = restoration_contract(db, clock, case, assignment.recovery_contract_id, order.target_id, order.inspection_type)
         if contract.version != assignment.recovery_contract_version:
             raise InspectionRefusal('recovery_contract_required', 'The granted recovery contract version changed.')
     quote = CATALOG[order.inspection_type]

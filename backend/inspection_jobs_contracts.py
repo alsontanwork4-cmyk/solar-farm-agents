@@ -8,7 +8,7 @@ from .inspection_contracts import Box, CaptureID, FootprintBounds, FrameGeometry
 InspectionType = Literal[
     'drone_rgb', 'drone_thermal', 'ground_visual', 'string_current_clamp',
     'iv_curve_test', 'insulation_test', 'sensor_check',
-    'cleaning_test_section', 'cleaning_block',
+    'cleaning_test_section', 'cleaning_block', 'connector_repair', 'module_replace',
 ]
 InspectionResource = Literal['drone', 'crew']
 SingleUnit = Annotated[int, Field(strict=True, ge=1, le=1)]
@@ -119,6 +119,7 @@ class SurveyViews(BaseModel):
 
 class SurveyCapture(BaseModel):
     capture_id: CaptureID
+    quality: Literal["usable", "inconclusive"] | None = Field(default=None, exclude_if=lambda value: value is None)
     asset_ids: tuple[Identity, ...]
     reference_asset_id: Identity
     captured_at_farm: datetime
@@ -211,7 +212,7 @@ class InspectionCaseView(BaseModel):
 ClaimKind = Literal[
     'surface_deposit_like', 'surface_shadow_like', 'surface_damage_like', 'surface_no_distinct_pattern',
     'thermal_pattern', 'thermal_readings', 'current_readings', 'current_difference',
-    'iv_readings', 'insulation_readings', 'reference_readings', 'reference_difference', 'uncertain',
+    'iv_readings', 'connector_seating', 'module_test_readings', 'insulation_readings', 'reference_readings', 'reference_difference', 'uncertain',
 ]
 ReportDisposition = Literal['scoped_observation', 'inconclusive']
 

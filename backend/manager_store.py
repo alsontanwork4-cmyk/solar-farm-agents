@@ -9,8 +9,8 @@ from uuid import uuid4
 
 from .case_contracts import CaseHold, CaseTask, TaskOutcome
 from .case_store import case_summary, publish_case_event
-from .inspection_jobs import InspectionRefusal, assignment_job, authorize_manager_inspection, validated
-from .inspection_jobs_catalog import CLEANING_UNITS
+from .inspection_jobs import InspectionRefusal, assignment_job, authorize_manager_inspection, restoration_contract, validated
+from .inspection_jobs_catalog import RESTORATION_UNITS
 from .manager_contracts import DecisionEstimate, DecisionTrigger, ManagerDecision, ManagerProposal
 from .operations_facts import bind_fact, expired_checkpoint_fact, invalidated_by
 from .platform_config import DiagnosisHalt, PlatformLimits
@@ -18,7 +18,7 @@ from .platform_ledger import balances, check_start, record_elapsed, remaining_at
 from .platform_store import PlatformScope, evidence_window, read_record, save_task, terminate_root
 from .recovery_contracts import SupportedManagerDecision
 from .recovery_store import (
-    RecoveryConflict, authorize_restoration, closure_gate, records, task_record, update_case,
+    closure_gate, records, task_record, update_case,
 )
 from .seed import WORKSPACE_ID
 
@@ -333,6 +333,15 @@ def claim(db, clock, limits):
         facts["inspection_synthesis"] = {"evidence_id": report.evidence_id, "observation": report.observation,
                                          "limitations": report.limitations, "next_evidence": report.next_evidence}
         ids.append(report.evidence_id)
+    if any(link.sample_id.endswith(":mppt_current") for item in evidence for link in item.samples):
+        from .string_fault_replay import electrical_findings
+
+        facts["circuit_tests"] = [
+            {"test": job.quote.inspection_type, "target": job.target_id, "quality": job.evidence.quality,
+             "observation": report.observation, "evidence_id": job.evidence.id}
+            for job, report in electrical_findings(db, case)[:6]
+        ]
+        ids.extend(item["evidence_id"] for item in facts["circuit_tests"])
     if verification and verification.verdict and verification.interpretation:
         from .recovery_interpretation import pre_effect_context
 
@@ -349,6 +358,8 @@ def claim(db, clock, limits):
                                       "footprint": verification.contract.draft.asset_id,
                                       "measurement": verification.contract.draft.measurement,
                                       "pi_reference": verification.contract.pi_ref, "pi_before": verification.contract.pi_before}
+        if verification.contract.draft.service_target:
+            facts["recovery_contract"]["service_target"] = verification.contract.draft.service_target.model_dump(mode="json")
         if verification.state == "registered":
             ids.append(verification.contract.id)
     ids.extend(item.id for item in evidence)
@@ -559,14 +570,9 @@ def validate_restoration(db, clock, case, choice, grant):
         raise InspectionRefusal("recovery_contract_required", "Restoration requires a validated preregistered recovery contract.")
     if grant.target_id != choice.target_id or grant.case_revision != case.revision:
         raise InspectionRefusal("superseded", "Restoration must use the current case and exact target footprint.")
-    try:
-        contract = authorize_restoration(db, clock, case.run_id, grant.recovery_contract_id, grant.target_id)
-        if contract.case_id != case.id:
-            raise RecoveryConflict("The recovery contract belongs to a different case.")
-    except RecoveryConflict as exc:
-        raise InspectionRefusal("recovery_contract_required", str(exc)) from exc
-    if choice.action not in CLEANING_UNITS:
+    if choice.action not in RESTORATION_UNITS:
         raise InspectionRefusal("restoration_unavailable", "Restorative execution is unavailable for this action.")
+    contract = restoration_contract(db, clock, case, grant.recovery_contract_id, grant.target_id, choice.action)
     if choice.recovery_contract_id != contract.id or choice.unavailable_reason:
         raise InspectionRefusal("restoration_unavailable", choice.unavailable_reason or
                                 "Choose the enabled exact restoration option from the current comparison.")

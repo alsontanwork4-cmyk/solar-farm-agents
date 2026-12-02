@@ -54,7 +54,8 @@ export function CaseTimeline({ events, revision, detail, hasCases, runId, error,
                   {'farm_id' in event.payload ? (<>
                     <div>
                       <span>{event.kind === 'scenario.skipped' ? eventLabels[event.kind] : event.payload.replay ? `Replay ${event.payload.replay.state}` : event.payload.inspection_transition
-                        ? `Inspection ${event.payload.inspection_transition}` : eventLabels[event.kind]}</span>
+                        ? event.payload.inspection_transition === 'returned' ? 'Returned to service'
+                          : `Inspection ${event.payload.inspection_transition}` : eventLabels[event.kind]}</span>
                       {recordedPane ? <small>{event.payload.asset_id ?? event.payload.farm_id} · event {event.id}</small> :
                       <a href={assetHref(event.payload.asset_id ?? event.payload.farm_id, event.payload.case_id ?? undefined)}>
                         {event.payload.asset_id ?? event.payload.farm_id}

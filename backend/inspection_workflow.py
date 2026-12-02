@@ -271,6 +271,7 @@ def settle(db, clock, run, trace, code, detail, report):
             material = {
                 'current_difference', 'reference_difference', 'surface_deposit_like',
                 'surface_shadow_like', 'surface_damage_like', 'thermal_pattern', 'thermal_readings',
+                'connector_seating', 'module_test_readings', 'iv_readings', 'insulation_readings',
             }
             if (case.stage == 'decision_ready' and report.disposition == 'scoped_observation'
                     and load_assignment(db, scope.assignment_id).origin == 'farm_manager'

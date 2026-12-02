@@ -13,7 +13,7 @@ const actionLabels: Record<ReplayAction, string> = {
   start: 'Start', pause: 'Pause', resume: 'Resume', reset: 'Reset', skip: 'Skip to next event',
 };
 const scenarioLabels: Record<ReplayClock['scenario_id'], string> = {
-  'healthy-day': 'Healthy day replay', 'soiling-recovery': 'Soiling recovery replay',
+  'healthy-day': 'Healthy day replay', 'soiling-recovery': 'Soiling recovery replay', 'string-fault': 'String fault replay',
 };
 const modeLabels: Record<ReplayMode, string> = {
   adaptive: 'Adaptive idle', interactive: 'Interactive',

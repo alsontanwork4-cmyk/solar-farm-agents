@@ -2,6 +2,8 @@ from .inspection_jobs_contracts import InspectionQuote
 from .seed import WEATHER_ID
 
 CLEANING_UNITS = {'cleaning_test_section': 'mppt', 'cleaning_block': 'block'}
+ELECTRICAL_UNITS = {'connector_repair': 'string', 'module_replace': 'module'}
+RESTORATION_UNITS = {**CLEANING_UNITS, **ELECTRICAL_UNITS}
 
 
 def quote(action, label, unit, minutes, usd, resource, observes, limitations, *, isolation=False):
@@ -27,6 +29,10 @@ CATALOG = {item.inspection_type: item for item in (
           'Insulation resistance at a simulated test voltage.', 'The test does not exclude unrelated power-loss causes.', isolation=True),
     quote('sensor_check', 'Sensor check', 'One weather station or reference', 30, 80, 'crew',
           'Station readings compared with an independent portable reference.', 'Reference and spatial differences add uncertainty. This check does not recalibrate.'),
+    quote('connector_repair', 'Connector repair', 'One confirmed string connection', 60, 180, 'crew',
+          'Restore the assigned connection and check its seating.', 'Other connection and module faults remain.', isolation=True),
+    quote('module_replace', 'Module replacement', 'One tested module', 90, 280, 'crew',
+          'Replace the assigned module and check its electrical response.', 'Other module or circuit faults remain.', isolation=True),
     quote('cleaning_test_section', 'Cleaning test section', 'One MPPT footprint', 45, 120, 'crew',
           'Simulated deposit removal on the assigned MPPT.', 'Verification applies only to the tested input.'),
     quote('cleaning_block', 'Cleaning block', 'One block', 240, 1000, 'crew',
@@ -50,6 +56,8 @@ def options_for(db, case):
     by_kind = {'block': ('drone_rgb', 'drone_thermal'), 'inverter': ('ground_visual',),
                'mppt': ('ground_visual', 'string_current_clamp'), 'string': ('iv_curve_test', 'insulation_test')}
     yield from ((action, row['id']) for row in rows for action in by_kind[row['kind']])
+    if db.execute("SELECT kind FROM assets WHERE id = ?", (case.asset_id,)).fetchone()[0] == "mppt":
+        yield from (('ground_visual', row['id']) for row in rows if row['kind'] == 'string')
     if case.category in ('weather', 'reference') or case.asset_id == WEATHER_ID:
         yield from (('sensor_check', target) for target in (WEATHER_ID, f'{WEATHER_ID}:poa_east', f'{WEATHER_ID}:poa_west', f'{WEATHER_ID}:ghi'))
 

@@ -299,7 +299,8 @@ def assess_qualified_window(
                 f"Component check {check.check} ({check.evidence_id}) measured {check.outcome} "
                 f"while receipt {check.id} reported {item.conflicting_claim}."
             )
-    wrong_service = serviced_asset is not None and serviced_asset != draft.asset_id
+    expected_service = draft.service_target.target_id if draft.service_target else draft.asset_id
+    wrong_service = serviced_asset is not None and serviced_asset != expected_service
     if wrong_service:
         limitations.append("Actual service footprint differs from the preregistered footprint.")
 

@@ -343,6 +343,7 @@ class Replay:
         from .cleaning_replay import collect_cleaning_samples
         from .inspection_job_lifecycle import process_minute
         from .manager_store import advance_due
+        from .string_fault_replay import collect_repair_samples
 
         model = replay_model(db, site)
         memory = load_memory(db, current.run_id)
@@ -361,7 +362,10 @@ class Replay:
                 if process_minute(db, site, clock, self.inspection_captures, arrived_at):
                     model = replay_model(db, site)
             detect_minutes(db, model, clock, range(tick, tick + 1), arrived_at, batch_memory=memory)
-            eligible = self.inspection_captures and collect_cleaning_samples(db, clock, model)
+            eligible = False
+            if self.inspection_captures:
+                eligible = collect_cleaning_samples(db, clock, model)
+                eligible = collect_repair_samples(db, clock, model) or eligible
             expire_windows(db, clock, scenario_ended=finished)
             manager_due = self.manager_enabled and advance_due(db, clock)
             self._notify_portfolio(db, previous, clock)

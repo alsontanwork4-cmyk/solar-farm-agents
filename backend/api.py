@@ -43,7 +43,7 @@ from .recovery_contracts import RecoveryCriteria
 from .recovery_service import RecoveryService
 from .replay import Replay
 from .replay_contracts import ReplayMode
-from .replay_fixture import ReplayFixture, soiling_demo
+from .replay_fixture import ReplayFixture, soiling_demo, string_fault_demo
 from .scenarios import scenario_router
 from .seed import FARM_ID, WORKSPACE_ID
 from .solar_mcp import SolarMCP
@@ -65,8 +65,10 @@ def create_app(
 ) -> FastAPI:
     if db_path is None:
         db_path = Path(os.environ.get("SOLAR_DB_PATH", "data/workspaces/solar-demo/farm.sqlite3"))
-    if replay_fixture is None and os.environ.get("SOLAR_DEMO_SCENARIO") == "soiling":
-        replay_fixture = soiling_demo()
+    if replay_fixture is None:
+        preset = {"soiling": soiling_demo, "string-fault": string_fault_demo}.get(os.environ.get("SOLAR_DEMO_SCENARIO"))
+        if preset:
+            replay_fixture = preset()
 
     mode = replay_mode or ("interactive" if os.environ.get("SOLAR_REPLAY_MODE") == "interactive" else "adaptive")
     replay = Replay(db_path, monotonic, replay_fixture, mode)
