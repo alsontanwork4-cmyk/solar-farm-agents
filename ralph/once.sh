@@ -3,7 +3,7 @@ set -euo pipefail
 
 issues="$(
   found=0
-  for issue in issues/*.md docs/issues/*.md; do
+  for issue in docs/issues/*.md; do
     if [ -f "$issue" ]; then
       found=1
       printf '\n--- %s ---\n' "$issue"

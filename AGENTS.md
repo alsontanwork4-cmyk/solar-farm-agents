@@ -4,9 +4,9 @@
 
 ## Issue work
 
-- Before editing, read the assigned issue in `issues/`, the architecture sections it cites, and recent commits. Deliver one verifiable vertical slice using the [Ralph TDD workflow](ralph/prompt.md).
+- Before editing, read the assigned issue in `docs/issues/`, the architecture sections it cites, and recent commits. Deliver one verifiable vertical slice using the [Ralph TDD workflow](ralph/prompt.md).
 - The coordinator may run the full v1 backlog autonomously. Dispatch only after GitHub blockers are closed and their code is integrated. Use the [execution guide](docs/agents/execution.md) for worker settings, test boundaries, and integration. Report unavailable worker settings.
-- Workers commit locally and return evidence through their Orca dispatch. Record the failing test, passing commands, acceptance coverage, commit, and remaining limits in `progress.txt`. Move the issue to `issues/done/` when every criterion passes. Otherwise keep it open with the next concrete step. The coordinator reviews, integrates, and closes the GitHub issue.
+- Workers commit locally and return evidence through their Orca dispatch. Record the failing test, passing commands, acceptance coverage, commit, and remaining limits in `progress.txt`. Move the issue to `docs/issues/done/` when every criterion passes. Otherwise keep it open with the next concrete step. The coordinator reviews, integrates, and closes the GitHub issue.
 
 ## Project constraints
 

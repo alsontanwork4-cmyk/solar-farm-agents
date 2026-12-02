@@ -4,7 +4,7 @@ Read AGENTS.md and docs/agents/execution.md. GitHub dependencies and coordinator
 
 # ISSUES
 
-Local issue files from `issues/` or `docs/issues/` are provided at the start of context. Parse them to understand the open issues.
+Local issue files from `docs/issues/` are provided at the start of context. Parse them to understand the open issues.
 
 Work on AFK issues only. Do not work on HITL issues.
 

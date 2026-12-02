@@ -13,7 +13,7 @@ for ((i=1; i<=$1; i++)); do
   commits=$(git log -n 5 --format="%H%n%ad%n%B---" --date=short 2>/dev/null || echo "No commits found")
   issues="$(
     found=0
-    for issue in issues/*.md docs/issues/*.md; do
+    for issue in docs/issues/*.md; do
       if [ -f "$issue" ]; then
         found=1
         printf '\n--- %s ---\n' "$issue"

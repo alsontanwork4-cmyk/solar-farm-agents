@@ -19,7 +19,7 @@ Use existing feedback commands once available. Run the targeted tests, affected 
 
 ## Ralph and orchestration
 
-The coordinator maintains a durable Orca Run and the GitHub dependency frontier. It dispatches a fresh worker context per issue and reads the worker's evidence before integration. GitHub is canonical; the tracked `issues/` files are the per-iteration Ralph input, and completed mirrors move into `issues/done/`.
+The coordinator maintains a durable Orca Run and the GitHub dependency frontier. It dispatches a fresh worker context per issue and reads the worker's evidence before integration. GitHub is canonical; the tracked `docs/issues/` files are the per-iteration Ralph input, and completed mirrors move into `docs/issues/done/`.
 
 `ralph/once.sh` and `ralph/afk.sh` are standalone equivalents adapted from the installed Ralph skill. Do not run a competing standalone issue-selection loop while this coordinator has active workers. Orca supervision supplies the fresh worker iteration and wakes the coordinator on completion; no polling daemon consumes its mailbox.
 
