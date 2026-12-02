@@ -5,7 +5,7 @@ from pathlib import Path
 
 from .ai_spend import AI_SPEND_SCHEMA
 from .case_store import CASE_SCHEMA, CASE_TASKS_SCHEMA
-from .platform_ledger import PLATFORM_SCHEMA
+from .platform_ledger import CLOCK_HOLD_SCHEMA, PLATFORM_SCHEMA
 from .contracts import EventPayload
 from .recovery_store import RECOVERY_SCHEMA
 from .observations import SAMPLE_FARM_TIME, seed_observations
@@ -145,6 +145,7 @@ def initialize(path: Path) -> None:
         db.execute("PRAGMA journal_mode = WAL")
         db.executescript(SCHEMA + CASE_SCHEMA + WEATHER_SCHEMA + PLATFORM_SCHEMA + AI_SPEND_SCHEMA + RECOVERY_SCHEMA)
         allow_conversation_tasks(db)
+        allow_parallel_conversation_holds(db)
         with db:
             db.execute("BEGIN IMMEDIATE")
             if db.execute("SELECT 1 FROM farm_state WHERE workspace_id = ?", (WORKSPACE_ID,)).fetchone() is None:
@@ -160,6 +161,18 @@ def initialize(path: Path) -> None:
                     ("platform_engineer", "platform-engineer"),
                     ("field_ops_manager", "field-ops-manager"),
                 ])
+
+
+def allow_parallel_conversation_holds(db: sqlite3.Connection) -> None:
+    if any(column["name"] == "root_id" and column["pk"]
+           for column in db.execute("PRAGMA table_info(platform_clock_hold)")):
+        return
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("ALTER TABLE platform_clock_hold RENAME TO single_platform_clock_hold")
+        db.execute(CLOCK_HOLD_SCHEMA)
+        db.execute("INSERT INTO platform_clock_hold SELECT * FROM single_platform_clock_hold")
+        db.execute("DROP TABLE single_platform_clock_hold")
 
 
 def allow_conversation_tasks(db: sqlite3.Connection) -> None:

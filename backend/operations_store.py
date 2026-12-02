@@ -10,6 +10,7 @@ from .operations_contracts import (
     MessageCommand, OperationsGroup, PrivateArtifact,
 )
 from .operations_facts import SCHEMA as FACT_SCHEMA, FactConflict, invalidated_by, promote, recent_facts
+from .peer_store import PEER_SCHEMA, tree_results
 from .platform_ledger import observed
 from .portfolio_scope import shared_sources_sql
 from .seed import WORKSPACE_ID
@@ -78,7 +79,7 @@ class ChatError(Exception):
 
 def initialize(path):
     with connect(path) as db:
-        db.executescript(SCHEMA + FACT_SCHEMA + ACCESS_SCHEMA)
+        db.executescript(SCHEMA + FACT_SCHEMA + ACCESS_SCHEMA + PEER_SCHEMA)
         with db:
             db.execute("INSERT OR IGNORE INTO conversations VALUES (?, ?, 'Solar Operations', 'workspace')",
                        (WORKSPACE_ID, GROUP_ID))
@@ -184,7 +185,7 @@ def accept(db, clock, scope, conversation_id, command, link_case):
     recipient = agents[0] if private else existing_task.recipient if existing_task else (
         command.mentions[0] if len(command.mentions) == 1 else "farm_manager"
     )
-    consultation = "unavailable" if len(command.mentions) > 1 else None
+    consultation = "available" if len(command.mentions) > 1 else None
     for resolved in command.resolves:
         cleared = db.execute("""
             UPDATE conversation_turns SET correction_open = 0, resolved_by = ?
@@ -227,7 +228,7 @@ def accept(db, clock, scope, conversation_id, command, link_case):
     return receipt
 
 
-def publish(db, clock, message_id, actor_id, *, message=None, task=None, tools=()):
+def publish(db, clock, message_id, actor_id, *, message=None, task=None, consultation=None, assignee_account=None, tools=()):
     row = db.execute("""
         UPDATE conversation_turns SET revision = revision + 1 WHERE id = ?
         RETURNING workspace_id, conversation_id, audience, run_id, context_epoch, task_id, revision
@@ -237,7 +238,8 @@ def publish(db, clock, message_id, actor_id, *, message=None, task=None, tools=(
     """, (row["workspace_id"],)).fetchone()[0]
     payload = ChatEvent(
         conversation_id=row["conversation_id"], run_id=row["run_id"], context_epoch=row["context_epoch"],
-        message_id=message_id, task_id=row["task_id"], actor_id=actor_id, message=message, task=task, tools=list(tools),
+        message_id=message_id, task_id=row["task_id"], actor_id=actor_id, message=message, task=task,
+        consultation=consultation, assignee_account=assignee_account, tools=list(tools),
     )
     db.execute("""
         INSERT INTO farm_events (
@@ -281,6 +283,7 @@ def page(db, clock, scope, conversation_id, before, limit, message_ids):
             reply=ChatMessage.model_validate_json(row["reply"]) if row["reply"] else None,
             task=read_chat_task(db, row) if row["kind"] == CHAT_KIND else None,
             runtime_observed=observed(db, row["task_id"]) if row["kind"] == CHAT_KIND else None,
+            consultations=tree_results(db, row["task_id"]) if row["kind"] == CHAT_KIND else [],
             case_progress=CaseChatProgress(
                 stage=row["case_stage"], revision=row["case_revision"], task_state=row["task_state"],
             ) if row["case_stage"] and scope.allows(scope.workspace_id, "synthetic-telemetry")

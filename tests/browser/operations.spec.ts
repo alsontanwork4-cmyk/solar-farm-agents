@@ -71,7 +71,7 @@ test('CLI Proxy streams separate attributed answers from all three operations ro
     { id: 'field_ops_manager', name: 'Field Ops Manager', mention: ['Field Ops Manager'], operation: 'get_field_method',
       question: 'Use get_field_method for drone_rgb. What can that method observe, and what is one limitation? Explain whether asking here schedules a visit.' },
     { id: 'farm_manager', name: 'Farm Manager', mention: ['Platform Engineer', 'Field Ops Manager'], operation: undefined,
-      question: 'Could both specialists discuss why a drone RGB survey cannot by itself verify electrical recovery? Explain who is answering and whether a specialist consultation is available.' },
+      question: 'Could both specialists discuss why a drone RGB survey cannot by itself verify electrical recovery? Collect both real specialist findings with consult_peer, then give your own synthesis.' },
   ];
   const results: ChatTurn[] = [];
   for (const item of planned) {
@@ -100,8 +100,8 @@ test('CLI Proxy streams separate attributed answers from all three operations ro
     if (item.operation) expect(turn?.runtime_observed?.tools.some((entry) =>
       entry.operation === item.operation && entry.status === 'ok' && entry.evidence_id)).toBe(true);
     else {
-      expect(turn?.accepted.consultation).toBe('unavailable');
-      await expect(article.getByText('Specialist consultation is unavailable.', { exact: true })).toBeVisible();
+      expect(turn?.accepted.consultation).toBe('available');
+      expect(turn?.consultations?.some((entry) => entry.assignee_account)).toBe(true);
     }
     await expect(article.getByText(item.name, { exact: true })).toBeVisible();
     await expect(article.locator('[data-kind=agent] p')).toHaveText(turn?.reply?.text ?? '');

@@ -8,9 +8,12 @@ from pathlib import Path
 from time import monotonic
 
 from .demo import INSPECTION_TASK
+from .operations_access import permitted_sources_sql
 from .operations_contracts import ChatMessage, ChatTask, MessageAccepted
 from .operations_facts import bind_fact, bound_fact, invalidated_by
 from .operations_store import CHAT_SOURCE, ChatError, publish, require_conversation
+from .peer_contracts import PeerTask
+from .peer_store import active_peers, finish_peer, require_peer_active
 from .platform_config import DiagnosisHalt
 from .platform_ledger import balances, check_start
 from .platform_store import save_task, terminate_root
@@ -28,6 +31,8 @@ ROLE_SOURCES = {
     "platform_engineer": {CHAT_SOURCE, "farm-topology", "synthetic-telemetry"},
     "field_ops_manager": {CHAT_SOURCE, "synthetic-telemetry"},
 }
+MAX_EXECUTING_LEAVES = 2
+
 SELECT_TURN = """
     SELECT c.rowid AS sequence, c.*, t.record AS task, t.state
     FROM conversation_turns c JOIN case_tasks t ON t.id = c.task_id
@@ -52,6 +57,13 @@ class ChatScope:
     case_id: str | None
     asset_id: str
     source_ids: frozenset[str]
+    original_deadline: float
+    origin_scope: "ChatScope | None" = None
+    peer: PeerTask | None = None
+
+    @property
+    def tool_tree_id(self):
+        return self.origin_scope.root_id if self.origin_scope else self.root_id
 
 
 @dataclass(frozen=True)
@@ -78,6 +90,10 @@ def shared_role_sources(db, row):
 
 
 def require_active(db, scope):
+    if scope.peer:
+        row = require_active(db, scope.origin_scope)
+        require_peer_active(db, scope.peer)
+        return row
     row = db.execute(SELECT_TURN + """
         AND c.id = ? AND t.id = ? AND t.state = 'running' AND c.workspace_id = ? AND c.conversation_id = ?
         AND c.audience = ? AND c.caller_id = ? AND c.recipient_id = ? AND EXISTS (
@@ -101,6 +117,12 @@ def require_active(db, scope):
         raise DiagnosisHalt("superseded", "This conversation task is no longer active in the current replay.")
     if CHAT_SOURCE not in scope.source_ids or not scope.source_ids <= shared_role_sources(db, row):
         raise DiagnosisHalt("out_of_scope", "The audience no longer shares this role's source grants.")
+    if not db.execute(
+        "SELECT 1 FROM conversation_turns c WHERE c.id = ? AND "
+        + permitted_sources_sql("c.id", "c.workspace_id", "c.conversation_id"),
+        (row["id"],),
+    ).fetchone():
+        raise DiagnosisHalt("out_of_scope", "The audience no longer shares the evidence used in this conversation.")
     if invalidated_by(db, scope.task_id):
         raise DiagnosisHalt("superseded", "A corrected crew report superseded this conversation checkpoint.")
     if (fact := bound_fact(db, scope.task_id)) and read_clock(db, site_for_replay(db)).farm_time >= fact.valid_until:
@@ -109,18 +131,32 @@ def require_active(db, scope):
 
 
 def claim(db, clock, limits):
-    row = db.execute(SELECT_TURN + " AND t.state = 'ready' ORDER BY c.rowid LIMIT 1").fetchone()
+    if clock.state == "paused" or clock.diagnostic_hold_task_id:
+        return None
+    # Each active root owns one leaf slot. The serial inline tool transfers
+    # that slot to its child until the child settles, while retaining this hold.
+    occupied = db.execute(
+        "SELECT count(*) FROM platform_clock_hold WHERE run_id = ?", (clock.run_id,),
+    ).fetchone()[0]
+    if occupied >= MAX_EXECUTING_LEAVES:
+        return None
+    row = db.execute(SELECT_TURN + """
+        AND t.state = 'ready' AND NOT EXISTS (
+            SELECT 1 FROM conversation_turns running JOIN case_tasks active ON active.id = running.task_id
+            WHERE running.workspace_id = c.workspace_id AND running.conversation_id = c.conversation_id
+              AND active.kind = 'group_chat' AND active.state = 'running'
+        ) ORDER BY c.rowid LIMIT 1
+    """).fetchone()
     if row is None:
         return None
     if row["context_epoch"] != clock.context_epoch or row["run_id"] != clock.run_id:
         finish(db, clock, row, "superseded", "Replay reset.")
         return None
-    if clock.state == "paused" or clock.inference_held:
-        return None
     task = ChatTask.model_validate_json(row["task"])
     receipt = MessageAccepted.model_validate_json(row["accepted"])
+    original_deadline = monotonic() + limits.root_seconds
     now = datetime.now(UTC)
-    budget_id = task.id
+    budget_id = receipt.case_id or task.id
     try:
         check_start(db, row["workspace_id"], budget_id, balances(db, row["workspace_id"], budget_id, limits, now),
                     limits, now)
@@ -152,6 +188,7 @@ def claim(db, clock, limits):
         row["workspace_id"], row["conversation_id"], row["audience"], row["caller_id"], row["recipient_id"],
         row["id"], task.id, task.id, clock.run_id, clock.context_epoch, clock.version, budget_id,
         receipt.case_id, receipt.case_asset_id or json.loads(row["command"])["asset_id"] or FARM_ID, sources,
+        original_deadline,
     )
     publish(db, clock, row["id"], task.recipient_id, task=task)
     policy = (
@@ -164,8 +201,10 @@ def claim(db, clock, limits):
         "Use only authorized evidence shared with the entire audience."
     )
     if receipt.consultation:
-        policy += " This is a Manager-owned discussion. Explicitly state that specialist consultation is unavailable."
-    return ChatRun(scope, f"{soul.strip()}\n\n{policy}", monotonic() + limits.root_seconds)
+        selected = json.loads(row["command"])["mentions"]
+        policy += (" This is a Manager-owned discussion. Use consult_peer for actual findings from the selected "
+                   f"specialists: {', '.join(selected)}. Preserve their uncertainties and any disagreement.")
+    return ChatRun(scope, f"{soul.strip()}\n\n{policy}", original_deadline)
 
 
 def ready_reply(db, clock):
@@ -201,6 +240,11 @@ def finish(db, clock, row, code, detail, *, text=None, actor=None):
         return task
     current = row["run_id"] == clock.run_id and row["context_epoch"] == clock.context_epoch
     state = {"validated": "done", "stopped": "cancelled", "superseded": "cancelled"}.get(code, "blocked")
+    for child in active_peers(db, task.id):
+        child_code = code if code in ("stopped", "superseded", "paused", "timeout") else "interrupted"
+        updated, tools = finish_peer(db, child, child_code, "The original conversation ended.")
+        if current and updated:
+            publish(db, clock, row["id"], child.recipient_id, consultation=updated, tools=tools)
     task = update_task(db, task, state=state, code=code, detail=detail, stopped_by=actor)
     reply = write_reply(db, clock, row, text) if current and text is not None else None
     cancelled_tools = terminate_root(db, task.id, code)

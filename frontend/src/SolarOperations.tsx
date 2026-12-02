@@ -11,6 +11,7 @@ const MAX_MESSAGE_IDS = 30;
 
 const toolLabels: Record<string, string> = {
   read_portfolio_record: 'Read portfolio record',
+  consult_peer: 'Consult specialist',
   get_farm_context: 'Read farm context',
   get_case_evidence: 'Read case evidence',
   get_field_method: 'Read field method',
@@ -43,6 +44,8 @@ function clientMessageId() {
 function awaitingReply(turn: ChatTurn) {
   return turn.task?.state === 'ready' || turn.task?.state === 'running';
 }
+
+type ToolActivity = NonNullable<ChatTurn['runtime_observed']>['tools'][number];
 
 export function SolarOperations({
   group, persona, epoch, farmTime, factRevision, caseProgressRevision, roles, subscribeConversation, reconnects,
@@ -445,25 +448,71 @@ function Turn({ turn, labels, persona, scopeChanges, stop, resolve, openCase }: 
         </>}
         {turn.case_progress && <> · {turn.case_progress.stage.replaceAll('_', ' ')} · task {turn.case_progress.task_state}</>}
       </p>}
-      {accepted.consultation && <p className="operations-note">Specialist consultation is unavailable.</p>}
       {active && task && <div className="operations-note operations-turn-control">
         <span>{labels[task.recipient_id]} · {task.state === 'ready' ? 'Queued' : 'Replying'}</span>
         <button type="button" className="operations-inline" onClick={() => void stop(task.id)}>Stop reply</button>
       </div>}
+      {(turn.consultations ?? []).map((consultation) =>
+        <Consultation key={consultation.task.id} consultation={consultation} labels={labels} />)}
       {reply && <Message message={reply} label={labels[reply.actor_id]} />}
       {task?.checkpoint_invalidated_by && <p className="operations-note">A later crew report superseded this reply’s context.</p>}
       {task?.detail && (task.state === 'blocked' || task.state === 'cancelled') &&
         <p className="operations-problem">{labels[task.recipient_id]} · {task.detail}</p>}
-      {!!tools.length && <details className="operations-tools">
-        <summary>{tools.length} tool {tools.length === 1 ? 'call' : 'calls'}</summary>
-        <ul>{tools.map((tool) => <li key={tool.number}>
-          <div>{toolLabels[tool.operation] ?? tool.operation} · {tool.status}</div>
-          {tool.evidence_id && <code>{tool.evidence_id}</code>}
-          {tool.detail && <p>{tool.detail}</p>}
-          {tool.evidence && <pre>{JSON.stringify(tool.evidence, null, 2)}</pre>}
-        </li>)}</ul>
-      </details>}
+      <ToolCalls tools={tools} />
     </article>
+  );
+}
+
+
+function Consultation({ consultation, labels }: {
+  consultation: NonNullable<ChatTurn['consultations']>[number];
+  labels: Record<string, string>;
+}) {
+  const { task, assignee_account: account, runtime_observed: observed } = consultation;
+  const specialist = labels[task.recipient_id] ?? task.recipient_id;
+  return (
+    <section className="operations-consultation" data-depth={task.depth} aria-label={`${specialist} consultation`}>
+      <p className="operations-note">{labels[task.requester_id] ?? task.requester_id} asked {specialist}</p>
+      <div className="operations-message">
+        <div><strong>{specialist}</strong>
+          <span className="operations-note">{account ? 'Specialist finding' : task.state === 'running'
+            ? 'Consulting' : task.state === 'cancelled' ? 'Cancelled' : 'Finding unavailable'}</span>
+        </div>
+        {account && <p>{account.summary}</p>}
+        {!account && task.detail && <p>{task.detail}</p>}
+      </div>
+      <details className="operations-tools">
+        <summary>Consultation details</summary>
+        <code>{task.id}</code>
+        <p>{task.brief}</p>
+        {account && <>
+          <p>Uncertainty · {account.uncertainty}</p>
+          <p>Suggested next step · {account.suggested_next_step}</p>
+          {!!account.claims.length && <ul>{account.claims.map((claim, index) => <li key={index}>
+            {claim.statement}
+            {claim.evidence_ids.map((id) => <div key={id}><code>{id}</code></div>)}
+          </li>)}</ul>}
+        </>}
+        {observed?.partial_output && task.state !== 'running' &&
+          <div><p>Unvalidated output</p><pre>{observed.partial_output}</pre></div>}
+        <ToolCalls tools={observed?.tools ?? []} />
+      </details>
+    </section>
+  );
+}
+
+function ToolCalls({ tools }: { tools: ToolActivity[] }) {
+  if (!tools.length) return null;
+  return (
+    <details className="operations-tools">
+      <summary>{tools.length} tool {tools.length === 1 ? 'call' : 'calls'}</summary>
+      <ul>{tools.map((tool) => <li key={tool.number}>
+        <div>{toolLabels[tool.operation] ?? tool.operation} · {tool.status}</div>
+        {tool.evidence_id && <code>{tool.evidence_id}</code>}
+        {tool.detail && <p>{tool.detail}</p>}
+        {tool.evidence && <pre>{JSON.stringify(tool.evidence, null, 2)}</pre>}
+      </li>)}</ul>
+    </details>
   );
 }
 
