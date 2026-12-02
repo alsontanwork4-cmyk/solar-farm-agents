@@ -1,0 +1,169 @@
+import gzip
+import json
+from collections.abc import Callable
+from hashlib import sha256
+from pathlib import Path
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi.responses import JSONResponse, Response
+from fastapi.sse import EventSourceResponse, ServerSentEvent
+from pydantic import BaseModel, ConfigDict
+
+from .case_contracts import CaseDetail
+from .contracts import FarmEvent, FarmSnapshot
+from .demo import FarmReadScope
+from .inspection_jobs_contracts import InspectionCaseView
+from .seed import WORKSPACE_ID
+
+EVIDENCE = Path(__file__).resolve().parents[1] / "docs" / "evidence"
+INDEX = EVIDENCE / "sol12" / "recordings.v1.json"
+
+
+class RecordingSummary(BaseModel):
+    id: str
+    title: str
+    provider: Literal["cli-proxy"]
+    source_revision: str | None
+    outcome: str
+
+
+class RecordedArtifact(BaseModel):
+    id: str
+    kind: Literal["case_ledger", "events", "image", "public_history", "sdk_spans"]
+    sha256: str
+    provenance: str
+
+
+class RecordedLedger(BaseModel):
+    detail: CaseDetail
+    work: InspectionCaseView
+
+
+class RecordedRun(RecordingSummary):
+    manifest_version: Literal[1]
+    source_versions: dict[str, str]
+    limitations: list[str]
+    artifacts: list[RecordedArtifact]
+    map: list[FarmSnapshot]
+    ledger: RecordedLedger
+    events: list[FarmEvent]
+
+
+class StoredArtifact(RecordedArtifact):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    path: str
+
+
+class StoredRecording(RecordingSummary):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    source_versions: dict[str, str]
+    limitations: list[str]
+    artifacts: list[StoredArtifact]
+
+
+class RecordingIndex(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    manifest_version: Literal[1]
+    topology_path: str
+    topology_sha256: str
+    runs: list[StoredRecording]
+
+
+def artifact_bytes(path: str, digest: str) -> bytes:
+    # Paths come only from the checked-in recording inventory.
+    source = (EVIDENCE / path).resolve()
+    if not source.is_relative_to(EVIDENCE):
+        raise HTTPException(503, "Recording artifact is outside the evidence store.")
+    try:
+        data = source.read_bytes()
+    except OSError:
+        raise HTTPException(503, "Recording artifact is unavailable.") from None
+    if sha256(data).hexdigest() != digest:
+        raise HTTPException(503, "Recording artifact failed its integrity check.")
+    return data
+
+
+def read_artifact(artifact: StoredArtifact):
+    data = artifact_bytes(artifact.path, artifact.sha256)
+    if artifact.path.endswith(".gz"):
+        data = gzip.decompress(data)
+    return json.loads(data)
+
+
+def read_events(run: StoredRecording):
+    artifact = next((row for row in run.artifacts if row.kind == "events"), None)
+    return read_artifact(artifact) if artifact else []
+
+
+def recording_router(inspection_scope: Callable[..., FarmReadScope]) -> APIRouter:
+    router = APIRouter(prefix="/api/recorded-runs")
+
+    def recording_scope(scope: Annotated[FarmReadScope, Depends(inspection_scope)]) -> FarmReadScope:
+        # Each archived ledger includes inspection and resource receipts.
+        required = ("farm-topology", "synthetic-telemetry", "inspection-media", "field-resources")
+        if not all(scope.allows(WORKSPACE_ID, source) for source in required):
+            raise HTTPException(403, "Recorded runs are outside this demo persona's source scope.")
+        return scope
+
+    def recording_index() -> RecordingIndex:
+        try:
+            return RecordingIndex.model_validate_json(INDEX.read_bytes())
+        except (OSError, ValueError):
+            raise HTTPException(503, "Recording inventory is unavailable.") from None
+
+    def resolve_recording(
+        run_id: str, _scope: Annotated[FarmReadScope, Depends(recording_scope)],
+        index: Annotated[RecordingIndex, Depends(recording_index)],
+    ) -> StoredRecording:
+        for run in index.runs:
+            if run.id == run_id:
+                return run
+        raise HTTPException(404, "Recorded run not found.")
+
+    @router.get("", response_model=list[RecordingSummary])
+    def list_recordings(
+        _scope: Annotated[FarmReadScope, Depends(recording_scope)],
+        index: Annotated[RecordingIndex, Depends(recording_index)],
+    ):
+        return index.runs
+
+    @router.get("/{run_id}", response_model=RecordedRun)
+    def get_recording(
+        run: Annotated[StoredRecording, Depends(resolve_recording)],
+        index: Annotated[RecordingIndex, Depends(recording_index)],
+    ):
+        trace, = (row for row in run.artifacts if row.kind == "case_ledger")
+        # Return the stored wire data. Defaults and timestamp normalization from
+        # today's live contracts would change observations in older recordings.
+        return JSONResponse({
+            **run.model_dump(exclude={"artifacts"}),
+            "manifest_version": index.manifest_version,
+            "artifacts": [row.model_dump(exclude={"path"}) for row in run.artifacts],
+            "map": json.loads(artifact_bytes(index.topology_path, index.topology_sha256)),
+            "ledger": read_artifact(trace),
+            "events": read_events(run),
+        }, headers={"Cache-Control": "no-cache"})
+
+    @router.get("/{run_id}/events", response_class=EventSourceResponse, responses={200: {"model": FarmEvent}})
+    def get_events(
+        run: Annotated[StoredRecording, Depends(resolve_recording)],
+        after: Annotated[int, Query(ge=0)] = 0,
+        last_event_id: Annotated[int | None, Header(ge=0)] = None,
+    ):
+        cursor = after if last_event_id is None else last_event_id
+        for event in read_events(run):
+            if event["id"] > cursor:
+                yield ServerSentEvent(event=event["kind"], id=str(event["id"]), raw_data=json.dumps(event))
+        yield ServerSentEvent(comment="caught up")
+
+    @router.get("/{run_id}/artifacts/{artifact_id}")
+    def get_artifact(run: Annotated[StoredRecording, Depends(resolve_recording)], artifact_id: str):
+        types = {"image": "image/jpeg", "sdk_spans": "application/json"}
+        for artifact in run.artifacts:
+            if artifact.id == artifact_id and artifact.kind in types:
+                return Response(artifact_bytes(artifact.path, artifact.sha256), media_type=types[artifact.kind],
+                                headers={"ETag": f'"{artifact.sha256}"', "Cache-Control": "private, no-cache"})
+        raise HTTPException(404, "Recorded artifact not found.")
+
+    return router
