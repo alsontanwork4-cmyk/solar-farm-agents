@@ -7,8 +7,9 @@ from .detector import number
 from .detector_mppt import installed_inputs
 from .inspection_job_evidence import COLLAR_GAP, MODULE_CURRENT, signal, topology
 from .inspection_jobs_contracts import InspectionEvidence, InspectionJob, ServiceComparison
+from .recovery_checks import ELECTRICAL_CALIBRATION, ELECTRICAL_PROTOCOLS, electrical_return_evidence
 from .recovery_contracts import (
-    RecoveryCheck, RecoveryComponentProtocol, RecoveryDraft, RecoveryIrradianceOrigin, RecoveryObservation,
+    RecoveryDraft, RecoveryIrradianceOrigin, RecoveryObservation,
     RecoverySource, RecoveryServiceTarget,
 )
 from .recovery_numerics import assess_pre_effect, observation_interval, post_eligibility
@@ -18,11 +19,8 @@ from .replay_measurements import MinuteSamples, calibration_arrival, calibration
 from .seed import CONTROLLER_ID, WEATHER_ID
 from .solar_day import minute_of_day
 
-CALIBRATION = 'mppt-same-inverter-peer-v1'
-PROTOCOLS = {
-    'connector_repair': RecoveryComponentProtocol(check='connection-seating', unit='mm', lower=0, upper=.5),
-    'module_replace': RecoveryComponentProtocol(check='tested-module-current', unit='ratio', lower=.90, upper=1.10),
-}
+CALIBRATION = ELECTRICAL_CALIBRATION
+PROTOCOLS = ELECTRICAL_PROTOCOLS
 
 
 def circuit_for(db, asset_id):
@@ -199,23 +197,10 @@ def pre_effect_evidence(db, site, clock, contract):
     ))
 
 
-def record_return_check(db, clock, contract, evidence):
-    target = contract.draft.service_target
-    component = next(item for item in contract.sources if item.kind == 'component_test')
-    protocol = component.component_protocol
-    reading = next(item for item in evidence.readings if item.channel == protocol.check and item.asset_id == target.target_id)
-    test = RecoveryObservation(
-        id=f'{evidence.id}:{protocol.check}', source_id=component.id, run_id=clock.run_id, asset_id=contract.draft.asset_id,
-        farm_time=evidence.captured_at_farm, measured=reading.value, expected=None, poa_wm2=None,
-        poa_reference_id=component.poa_reference_id, poa_quality='missing', quality=reading.quality, regime='normal',
-        correlation_group=f'service-return:{clock.tick}', clipped=False, curtailed=False,
-    )
-    check = RecoveryCheck(
-        id=f'{test.id}:check', check=protocol.check, run_id=clock.run_id, asset_id=test.asset_id,
-        farm_time=test.farm_time, outcome='pass' if protocol.lower <= test.measured <= protocol.upper else 'fail',
-        evidence_id=test.id,
-    )
-    ingest(db, clock, clock.run_id, observations=(test,), checks=(check,), contract_id=contract.id)
+def record_return_check(db, clock, record):
+    if committed := electrical_return_evidence(db, record.contract, record.service):
+        sample, check = committed
+        ingest(db, clock, clock.run_id, observations=(sample,), checks=(check,), contract_id=record.contract.id)
 
 
 def collect_repair_samples(db, clock, model):

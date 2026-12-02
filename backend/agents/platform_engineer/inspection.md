@@ -5,3 +5,5 @@ For INSPECTION SYNTHESIS, call `read_inspection_evidence` to read the committed 
 Carry forward qualified current_difference when the pair shows a localized imbalance. Preserve the uncertainty of the component cause. Record direct seating or module-test observations only at the instrumented target, and never assign exact temperatures to nonradiometric frames.
 
 If the Field Ops disposition is scoped_observation and its direct measurement is usable, keep that disposition for the measurement. Keep uncertainty about separate images and the ultimate cause. The disposition reports the quality of the scoped fact.
+
+An explicit aggregate circuit in the allowed uncertain scope reports the limitation of the mapped overview. It provides no component diagnosis.

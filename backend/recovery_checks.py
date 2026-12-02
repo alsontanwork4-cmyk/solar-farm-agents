@@ -7,6 +7,8 @@ from math import isclose
 from .detector import ElectricalTarget, number, usable
 from .detector_references import CLEAR_SKY_PEAK, CORROBORATION, compare_references
 from .detector_weather import farm_production
+from .inspection_jobs_contracts import InspectionJob
+from .recovery_contracts import RecoveryCheck, RecoveryComponentProtocol, RecoveryObservation
 from .recovery_numerics import BUILTIN_CHECKS, SupportedCheck, eligible, observation_interval, post_eligibility
 from .replay_measurements import MinuteSamples, replay_model
 from .replay_physics import daylight, horizontal_irradiance
@@ -14,7 +16,77 @@ from .seed import CONTROLLER_ID, WEATHER_ID
 from .solar_day import SOLAR_MIDNIGHT
 
 
-def resolve_window_evidence(db, clock, contract, window_start, post, receipts, sample_by_id, *, affected_blocks=()):
+ELECTRICAL_CALIBRATION = "mppt-same-inverter-peer-v1"
+ELECTRICAL_PROTOCOLS = {
+    "connector_repair": RecoveryComponentProtocol(check="connection-seating", unit="mm", lower=0, upper=.5),
+    "module_replace": RecoveryComponentProtocol(check="tested-module-current", unit="ratio", lower=.90, upper=1.10),
+}
+
+
+def is_return_observation_id(sample_id):
+    job_id, separator, check = sample_id.partition(":evidence:")
+    return bool(separator and job_id.startswith("job_") and any(check == protocol.check for protocol in ELECTRICAL_PROTOCOLS.values()))
+
+
+def returned_electrical_job(db, contract, service):
+    target = contract.draft.service_target
+    if target is None or service is None:
+        return None
+    row = db.execute("""
+        SELECT j.record, e.effective_tick FROM inspection_jobs j
+        JOIN electrical_repair_effects e ON e.job_id = j.id AND e.run_id = j.run_id
+        WHERE j.run_id = ? AND j.case_id = ? AND j.id = ?
+    """, (contract.run_id, contract.case_id, service.id)).fetchone()
+    if row is None:
+        return None
+    job = InspectionJob.model_validate_json(row["record"])
+    if (job.id != service.id or job.case_id != contract.case_id or job.run_id != contract.run_id
+            or job.status != "completed" or job.recovery_contract_id != contract.id
+            or job.recovery_contract_version != contract.version
+            or job.quote.inspection_type != target.action or job.target_id != target.target_id
+            or service.asset_id != job.target_id or service.attended_at != job.attended_at_farm
+            or service.work_completed_at != job.completed_at_farm or service.returned_to_service_at != job.returned_at_farm):
+        return None
+    return job, row["effective_tick"]
+
+
+def electrical_return_evidence(db, contract, service):
+    returned = returned_electrical_job(db, contract, service)
+    if returned is None:
+        return None
+    job, tick = returned
+    evidence = job.evidence
+    sources = [source for source in contract.sources if source.id in contract.draft.component_source_ids]
+    if (not evidence or evidence.id != f"{job.id}:evidence" or evidence.source_id != "synthetic-telemetry"
+            or evidence.captured_at_farm != service.returned_to_service_at
+            or job.target_id not in evidence.covered_asset_ids or len(sources) != 1):
+        return None
+    source, = sources
+    protocol = ELECTRICAL_PROTOCOLS[target.action] if (target := contract.draft.service_target) else None
+    if (not protocol or source.kind != "component_test" or source.component_protocol != protocol
+            or source.run_id != contract.run_id or source.asset_id != contract.draft.asset_id
+            or source.calibration != ELECTRICAL_CALIBRATION):
+        return None
+    readings = [reading for reading in evidence.readings if reading.asset_id == job.target_id
+                and reading.channel == protocol.check and reading.unit == protocol.unit]
+    if len(readings) != 1 or readings[0].quality != "usable" or not isinstance(readings[0].value, (int, float)):
+        return None
+    reading, = readings
+    sample = RecoveryObservation(
+        id=f"{evidence.id}:{protocol.check}", source_id=source.id, run_id=contract.run_id,
+        asset_id=contract.draft.asset_id, farm_time=evidence.captured_at_farm, measured=reading.value,
+        expected=None, poa_wm2=None, poa_reference_id=source.poa_reference_id, poa_quality="missing",
+        quality=reading.quality, regime="normal", correlation_group=f"service-return:{tick}", clipped=False, curtailed=False,
+    )
+    check = RecoveryCheck(
+        id=f"{sample.id}:check", check=protocol.check, run_id=sample.run_id, asset_id=sample.asset_id,
+        farm_time=sample.farm_time, outcome="pass" if protocol.lower <= sample.measured <= protocol.upper else "fail",
+        evidence_id=sample.id,
+    )
+    return sample, check
+
+
+def resolve_window_evidence(db, clock, contract, window_start, post, receipts, sample_by_id, *, affected_blocks=(), service=None):
     start, deadline = observation_interval(contract, window_start)
 
     @lru_cache(maxsize=None)
@@ -47,15 +119,18 @@ def resolve_window_evidence(db, clock, contract, window_start, post, receipts, s
     samples = {row.sample.id: row.sample for row in eligible(qualified)}
     sources = {source.id: source for source in contract.sources}
     allowed = set(contract.component_checks)
+    if contract.draft.service_target:
+        committed = electrical_return_evidence(db, contract, service)
+        if committed:
+            sample, check = committed
+            if check in receipts and sample_by_id(sample.id) == sample and check.farm_time == window_start:
+                return qualified, (SupportedCheck(check),)
+        return qualified, ()
+
     verified = []
     for check in receipts:
-        # Electrical service receipts bind the one-time component check to
-        # return. Production samples still start after the settling interval.
-        if contract.draft.service_target and check.farm_time != window_start:
-            continue
-        earliest = window_start if contract.draft.service_target else start
         if (check.check not in allowed or check.run_id != contract.run_id or check.asset_id != contract.draft.asset_id
-                or not earliest <= check.farm_time <= min(deadline, clock.farm_time)):
+                or not start <= check.farm_time <= min(deadline, clock.farm_time)):
             continue
         if check.check in BUILTIN_CHECKS:
             sample = samples.get(check.evidence_id)

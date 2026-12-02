@@ -444,3 +444,176 @@ def test_stopping_an_unbooked_repair_fences_the_late_order(tmp_path, monkeypatch
         assert len(work()["jobs"]) == 2 and work()["incurred_case_usd"] == 140 and work()["reserved_case_usd"] == 0
         assert detail()["recovery"][-1]["state"] == "registered"
         assert next(task for task in detail()["tasks"] if task["id"] == assignment["id"] + ":inspection_order")["state"] == "cancelled"
+
+
+@pytest.mark.parametrize("substitution", (
+    "retimestamped_ground", "wrong_job", "wrong_scope", "wrong_source", "overwritten_reading", "preseeded_return_id",
+))
+def test_electrical_recovery_rejects_substituted_return_evidence(tmp_path, monkeypatch, substitution):
+    import httpx
+
+    from backend.platform_config import PlatformLimits
+    from backend.recovery_contracts import RecoveryCheck, RecoveryObservation
+    from backend.recovery_store import RecoveryConflict
+    from backend.replay_fixture import string_fault_demo
+    from tests.test_inspection_jobs import eventually
+    from tests.test_platform_diagnosis import scope_proxy
+
+    scope_proxy(monkeypatch)
+    wall = WallClock()
+    app = create_app(tmp_path / "farm.sqlite3", monotonic=wall, replay_fixture=string_fault_demo(power_noise=0),
+                     manager_enabled=True, platform_limits=PlatformLimits(case_starts=22),
+                     platform_transport=httpx.MockTransport(controlled_policy()))
+    with TestClient(app) as client:
+        before_return = substitution == "preseeded_return_id"
+        actions = ("string_current_clamp", "ground_visual")
+        detail, work = run_plan(client, wall, actions if before_return else (*actions, "connector_repair"))
+        if before_return:
+            eventually(work, lambda view: len(view["jobs"]) == 3)
+        _, ground, repair = work()["jobs"]
+        record, = detail()["recovery"]
+        contract = record["contract"]
+        source, = [row for row in contract["sources"] if row["kind"] == "component_test"]
+        repair_source = source["id"]
+        observed = ground["evidence"]["readings"][0]
+        assert observed["value"] == 2.4
+        if not before_return:
+            assert repair["evidence"]["readings"][0]["value"] == 0
+        evidence_id = {
+            "retimestamped_ground": ground["evidence"]["id"],
+            "wrong_job": ground["evidence"]["id"] + ":connection-seating",
+            "overwritten_reading": f"{repair['id']}:evidence:connection-seating",
+            "preseeded_return_id": f"{repair['id']}:evidence:connection-seating",
+        }.get(substitution, f"{repair['id']}:evidence:substitution")
+        scope = CIRCUIT if substitution == "wrong_scope" else MPPT
+        if substitution in ("wrong_source", "preseeded_return_id"):
+            repair_source = contract["draft"]["post_source_ids"][0]
+        sample = RecoveryObservation(
+            id=evidence_id, source_id=repair_source, run_id=repair["run_id"], asset_id=scope,
+            farm_time=clock(client)["farm_time"] if before_return else record["service"]["returned_to_service_at"],
+            measured=observed["value"],
+            expected=None, poa_wm2=None, poa_reference_id=source["poa_reference_id"], poa_quality="missing",
+            quality="usable", regime="normal", correlation_group="old-inspection", clipped=False, curtailed=False,
+        )
+        check = RecoveryCheck(
+            id=evidence_id + ":check", check="connection-seating", run_id=repair["run_id"], asset_id=scope,
+            farm_time=sample.farm_time, outcome="fail", evidence_id=evidence_id,
+        )
+        with pytest.raises(RecoveryConflict):
+            if before_return:
+                app.state.recovery.ingest(repair["run_id"], observations=(sample,))
+            else:
+                app.state.recovery.ingest(repair["run_id"], observations=(sample,), checks=(check,), contract_id=contract["id"])
+        wall.seconds += 1100 - clock(client)["tick"]
+        settled = eventually(detail, lambda view: view["stage"] == "resolved", seconds=22)
+        verdict = settled["recovery"][0]["verdict"]["window"]
+        assert verdict["status"] == "recovered"
+        assert verdict["calculation"]["pi_after"] == pytest.approx(1)
+        accepted, = verdict["checks"]
+        assert accepted["evidence_id"] == f"{repair['id']}:evidence:connection-seating"
+        assert accepted["outcome"] == "pass"
+
+
+@pytest.mark.parametrize("branch", ("dead", "nonzero", "different_operating_point"))
+def test_repair_downtime_uses_only_the_measured_branch(tmp_path, monkeypatch, branch):
+    import httpx
+
+    from backend.platform_config import PlatformLimits
+    from backend.replay_fixture import string_fault_demo
+    from tests.test_inspection_jobs import eventually
+    from tests.test_platform_diagnosis import scope_proxy
+
+    scope_proxy(monkeypatch)
+    wall = WallClock()
+    window, = string_fault_demo().string_windows
+    defect, = window.defects
+    current = 0 if branch == "dead" else .2
+    changed = window.model_copy(update={"defects": (defect.model_copy(update={"current_fraction": current}),)})
+    later = branch == "different_operating_point"
+    app = create_app(tmp_path / "farm.sqlite3", monotonic=wall,
+                     replay_fixture=string_fault_demo(string_windows=(changed,), power_noise=0), manager_enabled=True,
+                     platform_limits=PlatformLimits(case_starts=22),
+                     platform_transport=httpx.MockTransport(controlled_policy(measure_insulation=later)))
+    with TestClient(app) as client:
+        actions = ("string_current_clamp", "insulation_test", "ground_visual") if later else ("string_current_clamp", "ground_visual")
+        detail, work = run_plan(client, wall, actions)
+        decision = eventually(detail, lambda view: any(row["chosen"].get("action") == "connector_repair"
+                                                       for row in view["decisions"]))["decisions"][-1]
+        clamp = work()["jobs"][0]["evidence"]["readings"]
+        assert clamp[0]["value"] == pytest.approx(current * clamp[1]["value"], abs=.0001)
+        assert decision["chosen"]["target_id"] == CIRCUIT and decision["chosen"]["duration_minutes"] == 60
+        assert decision["estimate"]["comparison"]["horizon_hours"] == 2160
+        estimate = next(row for row in decision["estimate"]["comparison"]["options"] if row["id"] == decision["option_id"])
+        assert estimate["future_cost_usd"] == 180
+        if later:
+            assert estimate["downtime_export_kwh"] is None
+            assert "target_isolation_power_kw" in estimate["missing_fields"]
+        elif branch == "dead":
+            assert estimate["downtime_export_kwh"] == estimate["downtime_cost_usd"] == 0
+        else:
+            # A branch producing 20% of its healthy sibling carries one sixth
+            # of the input, around two kWh during this illustrative hour.
+            assert 1 < estimate["downtime_export_kwh"] < 3.5
+
+
+@pytest.mark.parametrize("unsupported", (False, True))
+def test_sdk_accepts_advertised_uncertainty_and_refuses_exact_module_inference(tmp_path, monkeypatch, unsupported):
+    import json
+
+    import httpx
+
+    from backend.platform_config import PlatformLimits
+    from backend.replay_fixture import string_fault_demo
+    from tests.test_inspection_jobs import eventually
+    from tests.test_platform_diagnosis import answer_response, scope_proxy
+    from tests.test_soiling_loop import output_json
+
+    scope_proxy(monkeypatch)
+    wall = WallClock()
+    normal = controlled_policy()
+    advertised = []
+    pixel_inputs = []
+
+    async def respond(request):
+        body = json.loads(request.content)
+        output = output_json(body)
+        if (body["instructions"].startswith(("INSPECTION INTERPRETATION", "INSPECTION SYNTHESIS"))
+                and output and output["data"]["test_type"] == "ground_visual"):
+            data = output["data"]
+            covered = data["evidence"]["covered_asset_ids"]
+            assert len(covered) == 27 and data["evidence"]["capture"]["quality"] == "inconclusive"
+            permitted = data["allowed_claim_assets"]["uncertain"]
+            ids = covered if permitted is None else permitted
+            advertised.append(ids)
+            for item in body["input"]:
+                if isinstance(item.get("output"), list):
+                    pixel_inputs.extend(frame for frame in item["output"] if frame["type"] == "input_image")
+            claim = {"kind": "module_test_readings", "asset_ids": [f"{CIRCUIT}-P07"]} if unsupported else {
+                "kind": "uncertain", "asset_ids": ids,
+            }
+            return answer_response(91, {"evidence_id": output["evidence_id"], "disposition": "inconclusive", "claims": [claim]})
+        return await normal(request)
+
+    app = create_app(tmp_path / "farm.sqlite3", monotonic=wall, replay_fixture=string_fault_demo(),
+                     manager_enabled=True, platform_limits=PlatformLimits(case_starts=22),
+                     platform_transport=httpx.MockTransport(respond))
+    with TestClient(app) as client:
+        detail, work = run_plan(client, wall, ("string_current_clamp", "ground_visual"))
+        job = work()["jobs"][-1]
+        task_id = job["assignment_id"] + ":inspection_interpretation"
+        read_task = lambda: next(task for task in detail()["tasks"] if task["id"] == task_id)
+        task = eventually(read_task, lambda item: item["state"] in ("done", "blocked"))
+        if unsupported:
+            assert task["state"] == "blocked" and task["last_outcome"]["code"] == "invalid_output"
+            assert task["inspection_account"] is None
+        else:
+            assert task["state"] == "done", task["last_outcome"]
+            assert task["inspection_account"]["claims"] == [{"kind": "uncertain", "asset_ids": [CIRCUIT]}]
+            synthesizer = eventually(detail, lambda view: any(
+                step["kind"] == "inspection_synthesis" and step["causation_id"] == job["assignment_id"]
+                and step["state"] == "done" for step in view["tasks"]
+            ))
+            assert not synthesizer["recovery"]
+        assert all(ids == [CIRCUIT] for ids in advertised)
+        assert pixel_inputs and any(receipt["inspection_images"] for receipt in task["runtime_observed"]["requests"])
+        assert all(row["quote"]["inspection_type"] != "module_replace" for row in work()["jobs"])

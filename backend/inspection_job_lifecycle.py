@@ -145,12 +145,12 @@ def complete_restoration(db, site, clock, captures, job, case, arrived_at):
         task_outcome(db, order, 'done', 'validated', 'Simulated service completed. Code is collecting verification.')
     if electrical:
         publish_inspection(db, clock, case, job.assignment_id, 'completed', job_id=job.id, at=arrived_at)
-    record_return(db, clock, clock.run_id, job.recovery_contract_id, RecoveryServiceReceipt(
+    returned = record_return(db, clock, clock.run_id, job.recovery_contract_id, RecoveryServiceReceipt(
         id=job.id, asset_id=job.target_id, attended_at=job.attended_at_farm, work_completed_at=clock.farm_time,
         returned_to_service_at=clock.farm_time,
     ), pre_effect=pre_effect)
     if electrical:
-        string_fault_replay.record_return_check(db, clock, record.contract, evidence)
+        string_fault_replay.record_return_check(db, clock, returned)
     publish_inspection(db, clock, require_case(db, clock, clock.run_id, case.id), job.assignment_id,
                        'returned' if electrical else 'completed', job_id=job.id, at=arrived_at)
 

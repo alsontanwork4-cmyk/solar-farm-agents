@@ -1,5 +1,5 @@
 from .inspection_job_evidence import COLLAR_GAP, MODULE_CURRENT
-from .inspection_jobs_contracts import InspectionReport, InspectionReportResult
+from .inspection_jobs_contracts import MAX_CLAIM_ASSETS, InspectionReport, InspectionReportResult
 
 SURFACE = ('surface_deposit_like', 'surface_shadow_like', 'surface_damage_like', 'surface_no_distinct_pattern')
 VISUAL = ('drone_rgb', 'drone_thermal', 'ground_visual')
@@ -29,18 +29,27 @@ NEXT_CHECK = {
 }
 
 
+def uncertainty_scope(job, covered):
+    if len(covered) <= MAX_CLAIM_ASSETS:
+        return covered
+    # A mapped overview can include one string plus all 26 modules.
+    # The aggregate uncertainty belongs to the mapped circuit or tested unit.
+    capture = job.evidence.capture
+    return set(capture.asset_ids) if capture else {job.target_id}
+
+
 def claim_scopes(job):
     evidence = job.evidence
     covered = set(evidence.covered_asset_ids)
     action = job.quote.inspection_type
-    scopes = {'uncertain': covered}
+    scopes = {'uncertain': uncertainty_scope(job, covered)}
     if action in VISUAL:
         capture = evidence.capture
         connections = {reading.asset_id for reading in evidence.readings
                        if reading.channel == COLLAR_GAP and reading.quality == 'usable'}
         if connections:
             scopes['connector_seating'] = connections
-            scopes['uncertain'] = covered | connections
+            scopes['uncertain'] = uncertainty_scope(job, covered | connections)
         if not capture or evidence.quality != 'usable' or capture.quality == 'inconclusive':
             return scopes
         scopes.update(dict.fromkeys(SURFACE, set(capture.frame_geometry['rgb_wide'].target_module_ids)))

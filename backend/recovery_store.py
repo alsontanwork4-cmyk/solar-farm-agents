@@ -7,7 +7,7 @@ from pydantic import TypeAdapter
 from .case_contracts import CaseEvidence, CaseHold, CaseTask, TaskOutcome, WeatherEpisode
 from .case_store import case_summary, publish_case_event
 from .contracts import RecoveryEventPayload
-from .recovery_checks import resolve_window_evidence
+from .recovery_checks import resolve_window_evidence, returned_electrical_job
 from .recovery_contracts import (
     ClosureGate, RecoveryCheck, RecoveryContract, RecoveryInterpretation, RecoveryObservation, RecoveryPreEffect,
     RecoveryRecord, RecoveryServiceReceipt, RecoverySource, RecoveryVerdict, SampleEligibility,
@@ -357,16 +357,8 @@ def record_return(db, clock, run_id, contract_id, service, *, pre_effect=None):
         raise RecoveryConflict("Service must start after registration and return by the committed farm minute.")
     if not in_scope(db, FARM_ID, service.asset_id):
         raise RecoveryConflict("Service receipt footprint is outside the farm.")
-    if registered_target := record.contract.draft.service_target:
-        row = db.execute("SELECT record FROM inspection_jobs WHERE run_id = ? AND case_id = ? AND id = ?",
-                         (run_id, case.id, service.id)).fetchone()
-        from .inspection_jobs_contracts import InspectionJob
-
-        job = read_model(InspectionJob, row["record"]) if row else None
-        if (job is None or job.status != "completed" or job.recovery_contract_id != contract_id
-                or job.quote.inspection_type != registered_target.action
-                or job.target_id != registered_target.target_id or service.asset_id != job.target_id):
-            raise RecoveryConflict("Return must match the exact completed repair and preregistered contract.")
+    if record.contract.draft.service_target and not returned_electrical_job(db, record.contract, service):
+        raise RecoveryConflict("Return must match the exact completed repair and preregistered contract.")
     if db.execute("SELECT 1 FROM recovery_windows WHERE service_id = ?", (service.id,)).fetchone():
         raise RecoveryConflict("This service receipt already belongs to another contract.")
     activated = start_window(db, clock, case, record.contract, service.returned_to_service_at, service,
@@ -486,7 +478,7 @@ def resolved_window_evidence(db, clock, case, record, post):
 
     return resolve_window_evidence(
         db, clock, contract, record.window_start, post, checks_for_window(db, contract.id), sample_by_id,
-        affected_blocks=episode.affected_blocks if episode else (),
+        affected_blocks=episode.affected_blocks if episode else (), service=record.service,
     )
 
 
@@ -674,6 +666,10 @@ def closure_gate(db, clock, decision):
     )
     post = samples_for_window(db, contract.id)
     qualified, checks = resolved_window_evidence(db, clock, case, record, post)
+    if contract.draft.service_target:
+        credited_checks = {item.receipt.check for item in checks if item.receipt in verdict.window.checks}
+        if set(contract.component_checks) != credited_checks:
+            reasons.append("The electrical verdict needs its exact committed repair check.")
     if contract.draft.calibration == LEGACY_CALIBRATION:
         credited = {row.sample.id for row in verdict.window.post_evidence if row.pi is not None}
         if not credited <= {row.sample.id for row in qualified if row.pi is not None}:

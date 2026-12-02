@@ -215,13 +215,14 @@ ClaimKind = Literal[
     'iv_readings', 'connector_seating', 'module_test_readings', 'insulation_readings', 'reference_readings', 'reference_difference', 'uncertain',
 ]
 ReportDisposition = Literal['scoped_observation', 'inconclusive']
+MAX_CLAIM_ASSETS = 26
 
 
 class InspectionClaim(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
     kind: ClaimKind
-    asset_ids: Annotated[list[Identity], Field(min_length=1, max_length=26)]
+    asset_ids: Annotated[list[Identity], Field(min_length=1, max_length=MAX_CLAIM_ASSETS)]
 
 
 class InspectionReportResult(BaseModel):
