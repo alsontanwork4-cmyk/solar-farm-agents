@@ -5,6 +5,7 @@ import type { FarmEvent } from './api';
 export const eventLabels: Record<FarmEvent['kind'], string> = {
   'farm.seeded': 'Canonical farm seeded',
   'resources.seeded': 'Field resources seeded',
+  'field_ops.run': 'Field Ops fixture proof',
   'scenario.state_changed': 'Replay state changed',
   'farm.observed': 'Farm observations committed',
 };

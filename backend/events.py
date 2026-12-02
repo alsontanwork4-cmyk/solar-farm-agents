@@ -1,7 +1,8 @@
+import json
 import sqlite3
 from pathlib import Path
 
-from .contracts import EventPayload, FarmEvent
+from .contracts import FarmEvent
 from .demo import FarmReadScope
 from .storage import connect
 
@@ -31,6 +32,6 @@ def replay_events(path: Path, scope: FarmReadScope, after: int) -> list[FarmEven
         for row in event_rows(db, scope, after, newest_first=False):
             data = dict(row)
             if scope.allows(data["workspace_id"], data["source_id"]):
-                data["payload"] = EventPayload.model_validate_json(data["payload"])
+                data["payload"] = json.loads(data["payload"])
                 events.append(FarmEvent(**data))
     return events

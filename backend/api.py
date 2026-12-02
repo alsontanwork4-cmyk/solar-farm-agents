@@ -6,6 +6,7 @@ from pathlib import Path
 from time import monotonic as system_monotonic
 from typing import Annotated
 
+import httpx
 from anyio import create_task_group
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response
 from fastapi.concurrency import run_in_threadpool
@@ -16,32 +17,44 @@ from .contracts import ApiError, Bootstrap, FarmEvent, FarmSnapshot
 from .demo import FarmReadScope, inspect_bootstrap, resolve_inspection_scope
 from .events import event_cursor, replay_events
 from .farm import read_snapshot
+from .field_ops_api import field_ops_router, initialize_field_ops_access
+from .field_ops_runtime import FieldOpsRuntime
 from .replay import Replay
 from .replay_fixture import ReplayFixture
 from .scenarios import scenario_router
-from .seed import FARM_ID
+from .seed import FARM_ID, WORKSPACE_ID
+from .solar_mcp import SolarMCP
 from .storage import connect, initialize
 
 
 def create_app(
     db_path: Path | None = None, *, monotonic: Callable[[], float] = system_monotonic,
     replay_fixture: ReplayFixture | None = None,
+    vision_transport: httpx.AsyncBaseTransport | None = None,
 ) -> FastAPI:
     if db_path is None:
         db_path = Path(os.environ.get("SOLAR_DB_PATH", "data/workspaces/solar-demo/farm.sqlite3"))
 
     replay = Replay(db_path, monotonic, replay_fixture)
+    solar_mcp = SolarMCP()
+    field_ops = FieldOpsRuntime(db_path, solar_mcp, vision_transport)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         await run_in_threadpool(initialize, db_path)
+        await run_in_threadpool(initialize_field_ops_access, db_path)
         await run_in_threadpool(replay.recover)
-        async with create_task_group() as tasks:
-            tasks.start_soon(replay.run)
+        async with solar_mcp.lifespan():
+            field_ops.initialize(WORKSPACE_ID)
             try:
-                yield
+                async with create_task_group() as tasks:
+                    tasks.start_soon(replay.run)
+                    try:
+                        yield
+                    finally:
+                        tasks.cancel_scope.cancel()
             finally:
-                tasks.cancel_scope.cancel()
+                await field_ops.close(WORKSPACE_ID)
 
     app = FastAPI(title="Solar Operations API", version="0.1.0", lifespan=lifespan)
 
@@ -89,7 +102,10 @@ def create_app(
         while True:
             batch = await run_in_threadpool(replay_events, db_path, scope, cursor)
             for event in batch:
-                yield ServerSentEvent(event=event.kind, id=str(event.id), raw_data=event.model_dump_json(exclude_none=True))
+                yield ServerSentEvent(
+                    event=event.kind, id=str(event.id),
+                    raw_data=event.model_dump_json(exclude_none=event.kind != "field_ops.run"),
+                )
                 cursor = event.id
             if batch:
                 continue
@@ -97,6 +113,8 @@ def create_app(
                 yield ServerSentEvent(comment="caught up", retry=1500)
                 announced = True
             await sleep(0.5)
+
+    app.include_router(field_ops_router(inspection_scope, field_ops))
 
     frontend = Path(__file__).resolve().parents[1] / "frontend" / "dist"
     if (frontend / "index.html").is_file():

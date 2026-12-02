@@ -43,7 +43,7 @@ test('resume the workspace timeline without duplicate transitions or cross-perso
   await expect(details.getByRole('heading', { name: 'Module 01', exact: true })).toBeVisible();
   const reconnect = page.waitForRequest((request) => {
     const url = new URL(request.url());
-    return url.pathname === '/api/events' && url.searchParams.get('after') === '2';
+    return url.pathname === '/api/events' && Number(url.searchParams.get('after')) >= 2;
   });
   await context.setOffline(false);
   await reconnect;
@@ -107,4 +107,54 @@ test('run the healthy day, pause, reconnect without a browser and reset', async 
   const reset = (await (await context.request.get('/api/farm/snapshot')).json()).replay;
   expect(reset.run_id).not.toBe(whenClosed.run_id);
   expect(reset.context_epoch).toBe(whenClosed.context_epoch + 1);
+});
+
+test('reset the replay during a standalone Field Ops stream and stop only that inspection', async ({ page }) => {
+  test.skip(process.env.SOLAR_LIVE_VISION === '1', 'Stop uses a controlled provider stream');
+  await page.goto('/#asset=B02-I03-M04-S01-P01');
+  const controls = page.getByRole('region', { name: 'Healthy day replay' });
+  const state = controls.getByRole('status', { name: 'Replay state' });
+  const time = controls.getByLabel('Local solar time', { exact: true });
+  await expect(state).toHaveText('Ready');
+  const initial = (await (await page.request.get('/api/farm/snapshot')).json()).replay;
+  await controls.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(state).toHaveText('Running');
+
+  await page.getByRole('button', { name: 'Field Ops', exact: true }).click();
+  const proof = page.getByRole('region', { name: 'Field Ops inspection' });
+  const observation = proof.getByRole('article', { name: 'Field Ops observation' });
+  const fixture = proof.getByLabel('Inspection fixture');
+  await expect(proof.getByText('Standalone fixture proof · Read only')).toBeVisible();
+  await fixture.selectOption('F-041');
+  await proof.getByRole('button', { name: 'Run inspection' }).click();
+  await expect(observation.getByRole('status')).toHaveText('Inspecting');
+  await expect(observation.getByText('A visible patch')).toBeVisible();
+  await expect(fixture).toBeDisabled();
+  await expect(time).not.toHaveText(initial.solar_time);
+  const inspection = await (await page.request.get('/api/field-ops/runs/latest')).json();
+
+  await controls.getByRole('button', { name: 'Reset', exact: true }).click();
+  await expect(state).toHaveText('Ready');
+  await expect(time).toHaveText(initial.solar_time);
+  await expect(observation.getByRole('status')).toHaveText('Inspecting');
+  await expect(observation.getByText('A visible patch')).toBeVisible();
+  await proof.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(observation.getByRole('status')).toHaveText('Stopped');
+  await expect(observation.getByText('A visible patch')).toBeVisible();
+
+  await page.reload();
+  await expect(state).toHaveText('Ready');
+  await expect(fixture).toBeEnabled();
+  await expect(fixture).toHaveValue('F-041');
+  await expect(observation.getByRole('status')).toHaveText('Stopped');
+  await expect(observation.getByText('A visible patch')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Asset details' }).getByRole('heading', { name: 'Module 01', exact: true })).toBeVisible();
+  const timeline = page.getByRole('region', { name: 'Case timeline' });
+  await expect(timeline.getByText('Field Ops fixture proof', { exact: true })).toHaveCount(1);
+  await expect(timeline.getByText('Replay ready').last()).toBeVisible();
+  const stopped = await (await page.request.get('/api/field-ops/runs/latest')).json();
+  expect(stopped).toMatchObject({ id: inspection.id, context: 'standalone_fixture', status: 'stopped' });
+  const reset = (await (await page.request.get('/api/farm/snapshot')).json()).replay;
+  expect(reset.run_id).not.toBe(initial.run_id);
+  expect(reset.context_epoch).toBe(initial.context_epoch + 1);
 });

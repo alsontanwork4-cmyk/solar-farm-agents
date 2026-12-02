@@ -4,6 +4,8 @@ import { assetHref } from './FarmMap';
 import { eventLabels } from './useWorkspaceEvents';
 
 export function CaseTimeline({ events, revision }: { events: FarmEvent[]; revision: number }) {
+  const latestByRun = new Map(events.filter((event) => event.kind === 'field_ops.run').map((event) => [event.entity_id, event.id]));
+  const activity = events.filter((event) => event.kind !== 'field_ops.run' || latestByRun.get(event.entity_id) === event.id);
   return (
     <section className="card timeline-card" id="case-timeline" aria-labelledby="timeline-title">
       <div className="section-top">
@@ -12,20 +14,28 @@ export function CaseTimeline({ events, revision }: { events: FarmEvent[]; revisi
       </div>
       <div className="timeline-body">
         <p className="timeline-empty">No cases have been opened.</p>
-        {events.length > 0 && (
+        {activity.length > 0 && (
           <>
             <h3>Workspace activity</h3>
             <ol className="activity-list">
-              {events.map((event) => (
+              {activity.map((event) => (
                 <li key={event.id}>
                   <GitCommitHorizontal className="activity-icon" size={18} aria-hidden="true" />
-                  <div>
-                    <span>{event.payload.replay ? `Replay ${event.payload.replay.state}` : eventLabels[event.kind]}</span>
-                    <a href={assetHref(event.payload.farm_id)}>{event.payload.farm_id}</a>
-                  </div>
-                  <time dateTime={event.farm_time} title={`Farm ${event.farm_time} · Committed ${event.wall_time}`}>
-                    {event.payload.replay ? `${event.payload.replay.solar_time} solar` : `${event.farm_time.slice(11, 16)} civil`}
-                  </time>
+                  {'farm_id' in event.payload ? (<>
+                    <div>
+                      <span>{event.payload.replay ? `Replay ${event.payload.replay.state}` : eventLabels[event.kind]}</span>
+                      <a href={assetHref(event.payload.farm_id)}>{event.payload.farm_id}</a>
+                    </div>
+                    <time dateTime={event.farm_time} title={`Farm ${event.farm_time} · Committed ${event.wall_time}`}>
+                      {event.payload.replay ? `${event.payload.replay.solar_time} solar` : `${event.farm_time.slice(11, 16)} civil`}
+                    </time>
+                  </>) : (<>
+                    <div>
+                      <span>{eventLabels[event.kind]}</span>
+                      <small> · {event.payload.fixture_id} · {event.payload.status.replace('_', ' ')}</small>
+                    </div>
+                    <time dateTime={event.wall_time} title="Wall time">{new Date(event.wall_time).toLocaleTimeString()}</time>
+                  </>)}
                 </li>
               ))}
             </ol>
