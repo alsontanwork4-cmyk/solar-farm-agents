@@ -1,5 +1,7 @@
 # SOL-06 Platform diagnosis evidence
 
+These receipts and browser captures were collected for implementation commit `47938fb`. The review fixes have [separate live evidence](review-7558764/README.md).
+
 Playwright opened the live case timeline from a detected case for each fixture. Both runs used the local CLI Proxy, the Agents SDK Responses stream and the internal Solar MCP reads. The JSON receipts contain the validated account, attributed hypotheses, acknowledged model and tool usage, evidence and dependent task states. They were exported from the case API without request bodies, credentials or evaluator configuration.
 
 | Fixture | Observed result | Live receipts |

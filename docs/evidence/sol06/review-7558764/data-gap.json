@@ -1,0 +1,657 @@
+{
+  "fixture": "data-gap",
+  "stage": "decision_ready",
+  "asset": "B02-I03",
+  "runtime": {
+    "requests": [
+      {
+        "number": 1,
+        "model_requested": "gpt-6.2-sol",
+        "effort": "high",
+        "service_tier_requested": "fast",
+        "input_token_ceiling": 8678,
+        "input_budget": 40000,
+        "response_token_ceiling": 3200,
+        "image_count": 0,
+        "config_version": "platform-limits-v2:80e71f6cd83c",
+        "pricing_version": "cli-proxy-conservative-ceiling-v2:15:90",
+        "input_ceiling_usd_per_million": 15,
+        "output_ceiling_usd_per_million": 90,
+        "reserved_microusd": 448890,
+        "accounted_microusd": 31950,
+        "http_status": 200,
+        "response_id": "resp_0da97f6e59dc683d016b0fa66f390c87d09dfede1aea9114c7",
+        "response_status": "completed",
+        "model_returned": "gpt-6.2-sol",
+        "service_tier_returned": "default",
+        "usage": {
+          "input_tokens": 2040,
+          "output_tokens": 15,
+          "total_tokens": 2055,
+          "cached_input_tokens": 0,
+          "reasoning_tokens": 0
+        },
+        "usage_over_reserve": false
+      },
+      {
+        "number": 2,
+        "model_requested": "gpt-6.2-sol",
+        "effort": "high",
+        "service_tier_requested": "fast",
+        "input_token_ceiling": 10727,
+        "input_budget": 40000,
+        "response_token_ceiling": 3200,
+        "image_count": 0,
+        "config_version": "platform-limits-v2:80e71f6cd83c",
+        "pricing_version": "cli-proxy-conservative-ceiling-v2:15:90",
+        "input_ceiling_usd_per_million": 15,
+        "output_ceiling_usd_per_million": 90,
+        "reserved_microusd": 479625,
+        "accounted_microusd": 47310,
+        "http_status": 200,
+        "response_id": "resp_0da97f6e59dc683d016b0fa671c95c87d083179571f87e7c7f",
+        "response_status": "completed",
+        "model_returned": "gpt-6.2-sol",
+        "service_tier_returned": "default",
+        "usage": {
+          "input_tokens": 2638,
+          "output_tokens": 86,
+          "total_tokens": 2724,
+          "cached_input_tokens": 0,
+          "reasoning_tokens": 0
+        },
+        "usage_over_reserve": false
+      },
+      {
+        "number": 3,
+        "model_requested": "gpt-6.2-sol",
+        "effort": "high",
+        "service_tier_requested": "fast",
+        "input_token_ceiling": 18939,
+        "input_budget": 40000,
+        "response_token_ceiling": 3200,
+        "image_count": 0,
+        "config_version": "platform-limits-v2:80e71f6cd83c",
+        "pricing_version": "cli-proxy-conservative-ceiling-v2:15:90",
+        "input_ceiling_usd_per_million": 15,
+        "output_ceiling_usd_per_million": 90,
+        "reserved_microusd": 602805,
+        "accounted_microusd": 145185,
+        "http_status": 200,
+        "response_id": "resp_0da97f6e59dc683d016b0fa674d44887d0b2c40fcc5f5cc6ba",
+        "response_status": "completed",
+        "model_returned": "gpt-6.2-sol",
+        "service_tier_returned": "default",
+        "usage": {
+          "input_tokens": 4795,
+          "output_tokens": 814,
+          "total_tokens": 5609,
+          "cached_input_tokens": 2048,
+          "reasoning_tokens": 166
+        },
+        "usage_over_reserve": false
+      }
+    ],
+    "tools": [
+      {
+        "number": 1,
+        "operation": "check_data_quality",
+        "status": "ok",
+        "recorded_at": "2026-12-02T05:02:40.757939Z",
+        "evidence_id": "72f924ab41a847399431e8a5d01a20b7:read:1",
+        "code": null,
+        "detail": null,
+        "evidence": {
+          "dataset": "30f606ff1d804bafbc8569645f7a2382",
+          "ticks": [
+            510,
+            513
+          ],
+          "quality_counts": {
+            "good": 38,
+            "missing": 2
+          },
+          "gap_count": 1,
+          "latest_gaps": [
+            {
+              "sample": "B02-I03:ac_power",
+              "value": null,
+              "unit": "kW",
+              "quality": "missing",
+              "observed_at": null
+            }
+          ],
+          "latest": [
+            {
+              "sample": "B02-I03:dc_power",
+              "value": 137.145213,
+              "unit": "kW",
+              "quality": "good",
+              "observed_at": "2026-12-02T09:46:00+08:00"
+            },
+            {
+              "sample": "B02-I03:ac_power",
+              "value": null,
+              "unit": "kW",
+              "quality": "missing",
+              "observed_at": null
+            },
+            {
+              "sample": "B02-I03:state",
+              "value": "Operating",
+              "unit": "state",
+              "quality": "good",
+              "observed_at": "2026-12-02T09:46:00+08:00"
+            },
+            {
+              "sample": "B02-I03:alarm",
+              "value": "None reported",
+              "unit": "state",
+              "quality": "good",
+              "observed_at": "2026-12-02T09:46:00+08:00"
+            },
+            {
+              "sample": "WX-01:poa_east",
+              "value": 465.515911,
+              "unit": "W/m²",
+              "quality": "good",
+              "observed_at": "2026-12-02T09:46:00+08:00"
+            },
+            {
+              "sample": "WX-01:poa_west",
+              "value": 453.436642,
+              "unit": "W/m²",
+              "quality": "good",
+              "observed_at": "2026-12-02T09:46:00+08:00"
+            },
+            {
+              "sample": "WX-01:ghi",
+              "value": 396.430751,
+              "unit": "W/m²",
+              "quality": "good",
+              "observed_at": "2026-12-02T09:46:00+08:00"
+            },
+            {
+              "sample": "CTRL-01:export_limit",
+              "value": 8000,
+              "unit": "kW",
+              "quality": "good",
+              "observed_at": "2026-12-02T09:46:00+08:00"
+            },
+            {
+              "sample": "CTRL-01:state",
+              "value": "Normal",
+              "unit": "state",
+              "quality": "good",
+              "observed_at": "2026-12-02T09:46:00+08:00"
+            },
+            {
+              "sample": "GRID-01:grid_export",
+              "value": 4183.369171,
+              "unit": "kW",
+              "quality": "good",
+              "observed_at": "2026-12-02T09:46:00+08:00"
+            }
+          ],
+          "observed_alarm_count": 0
+        }
+      },
+      {
+        "number": 2,
+        "operation": "get_farm_context",
+        "status": "ok",
+        "recorded_at": "2026-12-02T05:02:44.221979Z",
+        "evidence_id": "72f924ab41a847399431e8a5d01a20b7:read:2",
+        "code": null,
+        "detail": null,
+        "evidence": {
+          "farm": "FARM-01",
+          "site": {
+            "latitude_deg": 2.93,
+            "longitude_deg": 101.64,
+            "tilt_deg": 12,
+            "azimuth_deg": 180,
+            "timezone": "Asia/Kuala_Lumpur"
+          },
+          "case_asset": {
+            "id": "B02-I03",
+            "kind": "inverter",
+            "label": "Inverter 03",
+            "parent_id": "B02",
+            "dc_kw": 312,
+            "ac_kw": 250
+          },
+          "observation_boundary": "MPPT current/voltage and inverter/block aggregate power. Strings/modules have no direct telemetry.",
+          "reference_assets": [
+            "WX-01",
+            "CTRL-01",
+            "GRID-01"
+          ]
+        }
+      },
+      {
+        "number": 3,
+        "operation": "reconcile_irradiance",
+        "status": "ok",
+        "recorded_at": "2026-12-02T05:02:44.222056Z",
+        "evidence_id": "72f924ab41a847399431e8a5d01a20b7:read:3",
+        "code": null,
+        "detail": null,
+        "evidence": {
+          "dataset": "30f606ff1d804bafbc8569645f7a2382",
+          "version": "independent-ghi-plane-projection-v2",
+          "site_tilt_deg": 12,
+          "method": "Compare both POAs with geometry-projected independent GHI and check spatial gradients. Projection assumes 80% beam and isotropic diffuse; sky composition was not measured.",
+          "samples": [
+            "WX-01:poa_east",
+            "WX-01:poa_west",
+            "WX-01:ghi"
+          ],
+          "minutes": [
+            {
+              "tick": 510,
+              "POA_East_W_m2": 452.564117,
+              "POA_West_W_m2": 450.092967,
+              "GHI_W_m2": 409.870316,
+              "GHI_projected_POA_W_m2": 452.82,
+              "east_reference": "poa_east",
+              "west_reference": "poa_west",
+              "reference_module_temperature_C": 35.30385,
+              "controller": {
+                "sample": "CTRL-01:state",
+                "value": "Normal",
+                "unit": "state",
+                "quality": "good",
+                "observed_at": "2026-12-02T09:43:00+08:00"
+              },
+              "export_limit_kw": 8000
+            },
+            {
+              "tick": 511,
+              "POA_East_W_m2": 459.109116,
+              "POA_West_W_m2": 442.831828,
+              "GHI_W_m2": 403.961141,
+              "GHI_projected_POA_W_m2": 446.02,
+              "east_reference": "poa_east",
+              "west_reference": "poa_west",
+              "reference_module_temperature_C": 35.517212,
+              "controller": {
+                "sample": "CTRL-01:state",
+                "value": "Normal",
+                "unit": "state",
+                "quality": "good",
+                "observed_at": "2026-12-02T09:44:00+08:00"
+              },
+              "export_limit_kw": 8000
+            },
+            {
+              "tick": 512,
+              "POA_East_W_m2": 452.735032,
+              "POA_West_W_m2": 455.618201,
+              "GHI_W_m2": 409.933458,
+              "GHI_projected_POA_W_m2": 452.34,
+              "east_reference": "poa_east",
+              "west_reference": "poa_west",
+              "reference_module_temperature_C": 35.544576,
+              "controller": {
+                "sample": "CTRL-01:state",
+                "value": "Normal",
+                "unit": "state",
+                "quality": "good",
+                "observed_at": "2026-12-02T09:45:00+08:00"
+              },
+              "export_limit_kw": 8000
+            },
+            {
+              "tick": 513,
+              "POA_East_W_m2": 465.515911,
+              "POA_West_W_m2": 453.436642,
+              "GHI_W_m2": 396.430751,
+              "GHI_projected_POA_W_m2": 437.18,
+              "east_reference": "poa_east",
+              "west_reference": "poa_west",
+              "reference_module_temperature_C": 35.724415,
+              "controller": {
+                "sample": "CTRL-01:state",
+                "value": "Normal",
+                "unit": "state",
+                "quality": "good",
+                "observed_at": "2026-12-02T09:46:00+08:00"
+              },
+              "export_limit_kw": 8000
+            }
+          ]
+        }
+      },
+      {
+        "number": 4,
+        "operation": "compare_peers",
+        "status": "ok",
+        "recorded_at": "2026-12-02T05:02:44.222072Z",
+        "evidence_id": "72f924ab41a847399431e8a5d01a20b7:read:4",
+        "code": null,
+        "detail": null,
+        "evidence": {
+          "dataset": "30f606ff1d804bafbc8569645f7a2382",
+          "ticks": [
+            510,
+            511,
+            512,
+            513
+          ],
+          "version": "shared-minute-ac-peers-v2",
+          "status": "comparable",
+          "overlap_ticks": [
+            510,
+            511
+          ],
+          "minimum_overlap_minutes": 2,
+          "method": "Same-side peers, same block preferred. AC divided by DC nameplate and corroborated POA/1000. All medians use only the minutes shared by every listed asset.",
+          "assets": [
+            {
+              "asset_id": "B02-I03",
+              "role": "case",
+              "ac_per_unit_median": 0.9299,
+              "eligible_ticks": [
+                510,
+                511
+              ],
+              "sample_id": "B02-I03:ac_power"
+            },
+            {
+              "asset_id": "B02-I01",
+              "role": "peer",
+              "ac_per_unit_median": 0.9315,
+              "eligible_ticks": [
+                510,
+                511,
+                512,
+                513
+              ],
+              "sample_id": "B02-I01:ac_power"
+            },
+            {
+              "asset_id": "B02-I02",
+              "role": "peer",
+              "ac_per_unit_median": 0.9299,
+              "eligible_ticks": [
+                510,
+                511,
+                512,
+                513
+              ],
+              "sample_id": "B02-I02:ac_power"
+            },
+            {
+              "asset_id": "B02-I04",
+              "role": "peer",
+              "ac_per_unit_median": 0.9302,
+              "eligible_ticks": [
+                510,
+                511,
+                512,
+                513
+              ],
+              "sample_id": "B02-I04:ac_power"
+            }
+          ]
+        }
+      },
+      {
+        "number": 5,
+        "operation": "estimate_expected_output",
+        "status": "ok",
+        "recorded_at": "2026-12-02T05:02:44.222081Z",
+        "evidence_id": "72f924ab41a847399431e8a5d01a20b7:read:5",
+        "code": null,
+        "detail": null,
+        "evidence": {
+          "version": "aligned-ac-archive-median-v3",
+          "irradiance_version": "independent-ghi-plane-projection-v2",
+          "scope": "B02-I03",
+          "minutes": [
+            {
+              "tick": 510,
+              "eligibility": "eligible",
+              "actual_kw": 131.017,
+              "expected_kw": 131.368,
+              "expected_middle_50_kw": [
+                129.306,
+                133.636
+              ],
+              "poa_wm2": 452.56,
+              "reference_channel": "poa_east",
+              "has_minute_interval": false
+            },
+            {
+              "tick": 511,
+              "eligibility": "eligible",
+              "actual_kw": 133.499,
+              "expected_kw": 133.268,
+              "expected_middle_50_kw": [
+                131.176,
+                135.569
+              ],
+              "poa_wm2": 459.11,
+              "reference_channel": "poa_east",
+              "has_minute_interval": true
+            },
+            {
+              "tick": 512,
+              "eligibility": "unavailable_or_unaligned_inputs"
+            },
+            {
+              "tick": 513,
+              "eligibility": "unavailable_or_unaligned_inputs"
+            }
+          ],
+          "references": [
+            {
+              "dataset": "healthy-calibration-2026-12-01",
+              "ticks": [
+                480,
+                720
+              ],
+              "coverage": 241
+            },
+            {
+              "dataset": "30f606ff1d804bafbc8569645f7a2382",
+              "ticks": [
+                510,
+                511,
+                512,
+                513
+              ],
+              "sample_ids": [
+                "B02-I03:ac_power"
+              ]
+            }
+          ],
+          "ratings": {
+            "inverters": 1,
+            "dc_kw": 312,
+            "ac_kw": 250
+          },
+          "calibration_eligible_per_inverter": [
+            218
+          ],
+          "method": "Median of archive AC/DC nameplate at corroborated POA per kW/m²; middle 50% is archive spread. Require aligned normal controller, >=300 W/m², observed and expected below 95% AC rating and live irradiance within archive support. Irradiance-only fit does not correct temperature."
+        }
+      },
+      {
+        "number": 6,
+        "operation": "reconcile_meter",
+        "status": "ok",
+        "recorded_at": "2026-12-02T05:02:44.222090Z",
+        "evidence_id": "72f924ab41a847399431e8a5d01a20b7:read:6",
+        "code": null,
+        "detail": null,
+        "evidence": {
+          "version": "aligned-export-boundary-v1",
+          "dataset": "30f606ff1d804bafbc8569645f7a2382",
+          "collection_ratio": 0.98,
+          "station_load_kw": 12,
+          "meter_sample": "GRID-01:grid_export",
+          "minutes": [
+            {
+              "tick": 510,
+              "farm_time": "2026-12-02T09:43:00+08:00",
+              "state": "consistent",
+              "covered_inverters": 32,
+              "total_inverters": 32,
+              "missing_inverter_ids": [],
+              "measured_export_kw": 4129.84933,
+              "expected_export_kw": 4117.293350139999,
+              "residual_fraction": -0.003040299743816722
+            },
+            {
+              "tick": 511,
+              "farm_time": "2026-12-02T09:44:00+08:00",
+              "state": "consistent",
+              "covered_inverters": 32,
+              "total_inverters": 32,
+              "missing_inverter_ids": [],
+              "measured_export_kw": 4133.999793,
+              "expected_export_kw": 4146.5243618800005,
+              "residual_fraction": 0.003020498081511808
+            },
+            {
+              "tick": 512,
+              "farm_time": "2026-12-02T09:45:00+08:00",
+              "state": "incomplete",
+              "covered_inverters": 31,
+              "total_inverters": 32,
+              "missing_inverter_ids": [
+                "B02-I03"
+              ],
+              "measured_export_kw": 4208.37228,
+              "expected_export_kw": null,
+              "residual_fraction": null
+            },
+            {
+              "tick": 513,
+              "farm_time": "2026-12-02T09:46:00+08:00",
+              "state": "incomplete",
+              "covered_inverters": 31,
+              "total_inverters": 32,
+              "missing_inverter_ids": [
+                "B02-I03"
+              ],
+              "measured_export_kw": 4183.369171,
+              "expected_export_kw": null,
+              "residual_fraction": null
+            }
+          ],
+          "meter_intervals": 3,
+          "matched_intervals": 1,
+          "measured_export_kwh": 208.7624,
+          "expected_export_kwh": null,
+          "coverage_rule": "Missing or stale inverter AC is excluded; aggregate expectation is unavailable until full coverage."
+        }
+      }
+    ],
+    "playbook": "coverage",
+    "partial_output": null,
+    "accounted_microusd": 224445,
+    "unconfirmed_microusd": 0,
+    "root_model_limit": 12,
+    "root_tool_limit": 24,
+    "root_seconds": 300
+  },
+  "assignee_account": {
+    "disposition": "inconclusive",
+    "findings": "B02-I03's delivered AC reading is missing at ticks 512–513; missing is not zero. At tick 513, aligned telemetry showed 137.15 kW DC, Operating state, and no reported alarm. East/West POA (466/453 W/m²) were broadly consistent with the independent GHI projection (437 W/m²). The controller was Normal, and farm export (4,183 kW) was below the 8,000 kW limit. At the only shared AC ticks (510–511), B02-I03 matched same-block peers after normalization, and measured AC (131.0 and 133.5 kW) was within the archive reference ranges and well below its 250 kW rating. Those comparisons do not extend into the gap. Farm export reconciled with all 32 inverters at ticks 510–511; coverage dropped to 31 of 32 at ticks 512–513, with only B02-I03 missing. Export confirms ongoing farm production, not this inverter's individual output. The AC coverage gap is confirmed, but its cause and any associated energy loss are unresolved. The trusted-evidence hold remains in effect.",
+    "hypotheses": [
+      {
+        "cause": "An interruption in the B02-I03 AC measurement or reporting path, with the inverter potentially still producing AC.",
+        "state": "supported",
+        "evidence_for": [
+          "72f924ab41a847399431e8a5d01a20b7:read:1",
+          "72f924ab41a847399431e8a5d01a20b7:read:6"
+        ],
+        "evidence_against": [],
+        "uncertainty": "The selective AC gap is confirmed, but it is not clear whether the value was absent at the inverter or lost downstream. Fresh DC and state readings do not prove AC delivery.",
+        "next_discriminating_test": "Compare timestamped inverter-local AC records for ticks 512–513 with gateway and historian records. A valid local AC value missing downstream would confirm a reporting-path fault."
+      },
+      {
+        "cause": "A coincident inverter-level AC production interruption or reduction during the telemetry gap.",
+        "state": "inconclusive",
+        "evidence_for": [],
+        "evidence_against": [
+          "72f924ab41a847399431e8a5d01a20b7:read:1"
+        ],
+        "uncertainty": "Operating state, DC input, and no reported alarm weigh against a shutdown but do not rule out reduced or absent AC delivery. No independent inverter-level AC reading covers the gap.",
+        "next_discriminating_test": "Check for archived, time-aligned inverter-level AC metering at ticks 512–513. If none exists, compare a synchronized independent AC reading with local and historian records if the gap recurs; that would distinguish a recurrence but not establish historical loss."
+      }
+    ]
+  },
+  "outcome": {
+    "status": "validated_success",
+    "detail": "Platform assessment validated. Farm Manager decision is ready.",
+    "recorded_at": "2026-12-02T05:02:57.682786Z",
+    "code": "validated"
+  },
+  "hypotheses": [
+    {
+      "id": "19bc4b98b6104f14b5ccb21e6b59df8f:initial",
+      "cause": "Interruption in measurement coverage",
+      "asset_id": "B02-I03",
+      "state": "proposed",
+      "evidence_for": [
+        "512:B02-I03:missing:ac_power",
+        "513:B02-I03:missing:ac_power",
+        "513:B02-I03:meter_coverage:"
+      ],
+      "evidence_against": [],
+      "limitations": [
+        "Deterministic screening at the instrumented scope. Cause requires diagnostic assessment."
+      ],
+      "next_discriminating_test": "Compare sensor timestamps with current independent measurements.",
+      "author_id": "detector",
+      "revision": 1
+    },
+    {
+      "id": "19bc4b98b6104f14b5ccb21e6b59df8f:diagnostic:hypothesis:1",
+      "cause": "An interruption in the B02-I03 AC measurement or reporting path, with the inverter potentially still producing AC.",
+      "asset_id": "B02-I03",
+      "state": "supported",
+      "evidence_for": [
+        "72f924ab41a847399431e8a5d01a20b7:read:1",
+        "72f924ab41a847399431e8a5d01a20b7:read:6"
+      ],
+      "evidence_against": [],
+      "limitations": [
+        "The selective AC gap is confirmed, but it is not clear whether the value was absent at the inverter or lost downstream. Fresh DC and state readings do not prove AC delivery."
+      ],
+      "next_discriminating_test": "Compare timestamped inverter-local AC records for ticks 512–513 with gateway and historian records. A valid local AC value missing downstream would confirm a reporting-path fault.",
+      "author_id": "platform_engineer",
+      "revision": 1
+    },
+    {
+      "id": "19bc4b98b6104f14b5ccb21e6b59df8f:diagnostic:hypothesis:2",
+      "cause": "A coincident inverter-level AC production interruption or reduction during the telemetry gap.",
+      "asset_id": "B02-I03",
+      "state": "inconclusive",
+      "evidence_for": [],
+      "evidence_against": [
+        "72f924ab41a847399431e8a5d01a20b7:read:1"
+      ],
+      "limitations": [
+        "Operating state, DC input, and no reported alarm weigh against a shutdown but do not rule out reduced or absent AC delivery. No independent inverter-level AC reading covers the gap."
+      ],
+      "next_discriminating_test": "Check for archived, time-aligned inverter-level AC metering at ticks 512–513. If none exists, compare a synchronized independent AC reading with local and historian records if the gap recurs; that would distinguish a recurrence but not establish historical loss.",
+      "author_id": "platform_engineer",
+      "revision": 1
+    }
+  ],
+  "dependencies": [
+    {
+      "role": "platform_engineer",
+      "state": "done"
+    },
+    {
+      "role": "farm_manager",
+      "state": "ready"
+    }
+  ]
+}
