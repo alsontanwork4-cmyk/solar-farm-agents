@@ -1,0 +1,219 @@
+{
+  "schema_version": 1,
+  "observed_on": "2026-12-02 Asia/Kuala_Lumpur",
+  "source_revision": "f3f6cce20fd924e91c48307b390be0f161ffcac4",
+  "host": {
+    "os": "macOS 26.6.2 (25G83) arm64",
+    "orca": "1.4.280",
+    "origin": "http://192.168.100.69:8088",
+    "interface": "en0",
+    "persistent_worker_db": "data/shared-demo-sol28/farm.sqlite3"
+  },
+  "macos_browsers": [
+    {
+      "browser": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.8078.100 Electron/45.4.1 Safari/537.36",
+      "connection": "Connected",
+      "origin": "http://192.168.100.69:8088",
+      "persona": "alice",
+      "resume": true,
+      "state": "Paused",
+      "timeline": true,
+      "url": "http://192.168.100.69:8088/#asset=B02-I01-M04&case=234ac2ece885437e80fadab724a1e713"
+    },
+    {
+      "browser": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.8078.100 Electron/45.4.1 Safari/537.36",
+      "connection": "Connected",
+      "origin": "http://192.168.100.69:8088",
+      "persona": "bob",
+      "resume": false,
+      "state": "Paused",
+      "timeline": true,
+      "url": "http://192.168.100.69:8088/?persona=bob#asset=B02-I01-M04&case=234ac2ece885437e80fadab724a1e713"
+    }
+  ],
+  "windows_browser": null,
+  "case": {
+    "id": "234ac2ece885437e80fadab724a1e713",
+    "asset_id": "B02-I01-M04",
+    "stage": "triage",
+    "revision": 35,
+    "milestones": {
+      "detected_at": "2026-12-02T09:47:00+08:00",
+      "attended_at": null,
+      "work_completed_at": null,
+      "returned_to_service_at": null,
+      "verified_outcome_at": null
+    }
+  },
+  "shared_case_event_marker": {
+    "id": 10,
+    "kind": "case.opened",
+    "farm_time": "2026-12-02T09:47:00+08:00"
+  },
+  "shared_case_event_ids_in_overlapping_stream": [
+    10,
+    13,
+    15,
+    17,
+    19,
+    21,
+    23,
+    25,
+    27,
+    29,
+    31,
+    33,
+    35,
+    37,
+    39,
+    41,
+    43
+  ],
+  "clock_before_close": {
+    "run_id": "30584b36c774459ab42ada2cc72d8106",
+    "tick": 532,
+    "state": "running",
+    "context_epoch": 2
+  },
+  "clock_after_close": {
+    "run_id": "30584b36c774459ab42ada2cc72d8106",
+    "tick": 536,
+    "state": "running",
+    "context_epoch": 2
+  },
+  "clock_before_restart_request": {
+    "scenario_id": "string-fault",
+    "run_id": "30584b36c774459ab42ada2cc72d8106",
+    "context_epoch": 2,
+    "version": 5,
+    "state": "running",
+    "tick": 543,
+    "farm_time": "2026-12-02T10:16:00+08:00",
+    "solar_time": "09:03",
+    "solar_date": "2026-12-02",
+    "farm_seconds_per_wall_second": 60,
+    "mode": "interactive"
+  },
+  "clock_after_restart_and_playback": {
+    "scenario_id": "string-fault",
+    "run_id": "30584b36c774459ab42ada2cc72d8106",
+    "context_epoch": 2,
+    "version": 6,
+    "state": "paused",
+    "tick": 548,
+    "farm_time": "2026-12-02T10:21:00+08:00",
+    "solar_time": "09:08",
+    "solar_date": "2026-12-02",
+    "farm_seconds_per_wall_second": 60,
+    "mode": "interactive",
+    "restart_pending": true
+  },
+  "paused_retained_work": {
+    "run_id": "30584b36c774459ab42ada2cc72d8106",
+    "version": 6,
+    "cases": []
+  },
+  "independent_meter": {
+    "server": "solar-demo-meter",
+    "version": "1.0.0",
+    "protocol": "2025-11-25",
+    "probe_passed": true,
+    "id": "mcp-c16c8430a4b14ff8a0b1d4582131efe1",
+    "enabled": true,
+    "grants": [
+      {
+        "role": "platform_engineer",
+        "identities": [
+          "alice"
+        ]
+      }
+    ],
+    "resources": [
+      "GRID-01"
+    ]
+  },
+  "recordings_on_integrated_app": [
+    {
+      "id": "sol10-accepted",
+      "outcome": "Resolved",
+      "source_revision": "cc82523c3c4393c4d7c8d5e08afcb9f21d03d113",
+      "events": 15,
+      "artifacts": 5,
+      "case_id": "76aba65e7f1c4d538f865759243f8cf0"
+    },
+    {
+      "id": "sol13-attempt-2",
+      "outcome": "resolved",
+      "source_revision": "d988dae9876bf115d70e95ad8d14a0745f5bb311",
+      "events": 531,
+      "artifacts": 5,
+      "case_id": "62efe8829e19488597d4a913ec99ff24"
+    },
+    {
+      "id": "sol14-attempt-1",
+      "outcome": "resolved",
+      "source_revision": "a55034a3ae0fd758aa46c8be85e5e92c3ea9ebc6",
+      "events": 527,
+      "artifacts": 5,
+      "case_id": "49bf01789d024b9ca2f59208a9487ab8"
+    },
+    {
+      "id": "sol15-attempt-1",
+      "outcome": "Resolved, incomplete history capture",
+      "source_revision": "51a7d5e8493216a1e5be86bf1ba3a0875113fb77",
+      "events": 106,
+      "artifacts": 4,
+      "case_id": "89c3dd153d6c4d4ea081aa4304076d4d"
+    },
+    {
+      "id": "sol15-attempt-2",
+      "outcome": "resolved",
+      "source_revision": "08ae444df8f9873e674cd54358f79d9a89d3df16",
+      "events": 98,
+      "artifacts": 5,
+      "case_id": "3eeeadd55fc343f0aa576c8fa8b292e5"
+    }
+  ],
+  "accepted_soiling_milestones": {
+    "detected_at": "2026-12-02T09:47:00+08:00",
+    "attended_at": "2026-12-02T10:14:00+08:00",
+    "work_completed_at": "2026-12-02T14:14:00+08:00",
+    "returned_to_service_at": "2026-12-02T14:14:00+08:00",
+    "verified_outcome_at": "2026-12-02T16:38:00+08:00"
+  },
+  "accepted_soiling_artifacts": [
+    {
+      "id": "case-ledger",
+      "kind": "case_ledger",
+      "sha256": "addbd3938ad5c536fedd9f78ec818409449ab64a0664b0813e32cd1cbc12e2c7"
+    },
+    {
+      "id": "sse-ledger",
+      "kind": "events",
+      "sha256": "057a6715b12e60640a06bed092ef2c81a89d8c68f7366f5e386efc07fa2b7af4"
+    },
+    {
+      "id": "img_42384d0b0b734d44a805b07ebf808aab",
+      "kind": "image",
+      "sha256": "16b36713d9a320846f06ca9fa747793d1bedbc0f0fe3c142fe65f33f21f30df7"
+    },
+    {
+      "id": "img_adb42da4a0d241c7b55b43a3cc1e3482",
+      "kind": "image",
+      "sha256": "dfa442e9652e5cd7c2ab81352d07bd42f66cbb8d141e910e2d672e5d7fa9c73c"
+    },
+    {
+      "id": "pre-effect-public-history.json.gz",
+      "kind": "public_history",
+      "sha256": "41c67517b5d76167f2552049d0ae5e9371fd4f64af21c3d41d864074bd640874"
+    }
+  ],
+  "playback_before_and_after_live_counts": {
+    "platform_requests": 0,
+    "workspace_ai_requests": 0,
+    "inspection_jobs": 0,
+    "inspection_reservations": 0,
+    "cleaning_effects": 0,
+    "electrical_repair_effects": 0
+  }
+}

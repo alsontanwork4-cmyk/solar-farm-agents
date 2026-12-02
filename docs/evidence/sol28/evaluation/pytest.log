@@ -1,0 +1,14 @@
+...................................................................      [100%]
+=============================== warnings summary ===============================
+tests/test_soiling_evaluation.py: 2 warnings
+tests/test_soiling_loop.py: 58 warnings
+tests/test_soiling_recovery_evidence.py: 16 warnings
+tests/test_string_fault.py: 72 warnings
+tests/test_inverter_scenario.py: 17 warnings
+tests/test_weather_scenario.py: 30 warnings
+tests/test_sensor_comms.py: 8 warnings
+  /Users/alsontan/.local/share/uv/python/cpython-3.12.13-macos-aarch64-none/lib/python3.12/contextlib.py:105: DeprecationWarning: Use `streamable_http_client` instead.
+    self.gen = func(*args, **kwds)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+67 passed, 203 warnings in 183.18s (0:03:03)

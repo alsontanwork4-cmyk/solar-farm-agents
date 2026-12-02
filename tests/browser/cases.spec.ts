@@ -30,7 +30,8 @@ test('follow live triage to the affected inverter and request one cloud assessme
   await expect(queue.getByText('Consistent with irradiance')).toBeVisible();
   await investigate.click();
   await expect(queue.getByRole('link', { name: /Production drop assessment.*FARM-01/ })).toHaveCount(1);
-  await expect(timeline.getByText('Operator Alice requested investigation of this production drop')).toBeVisible();
+  const operatorRequest = timeline.getByText('Operator Alice requested investigation of this production drop', { exact: true });
+  await expect(operatorRequest).toBeVisible();
 
   await context.setOffline(true);
   await expect(page.getByRole('status', { name: 'Event connection' })).toHaveText('Reconnecting');
@@ -38,7 +39,7 @@ test('follow live triage to the affected inverter and request one cloud assessme
   await context.setOffline(false);
   await expect(page.getByRole('status', { name: 'Event connection' })).toHaveText('Connected');
   await expect(queue.getByRole('link', { name: /Production drop assessment.*FARM-01/ })).toHaveCount(1);
-  await expect(timeline.getByText('Operator Alice requested investigation of this production drop')).toHaveCount(1);
+  await expect(operatorRequest).toHaveCount(1);
 
   await replay.getByRole('button', { name: 'Pause', exact: true }).click();
   await expect(replay.getByRole('status', { name: 'Replay state' })).toHaveText('Paused');

@@ -1,0 +1,96 @@
+
+Running 16 tests using 1 worker
+
+
+(node:19447) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+[1/16] tests/browser/agent-memory.spec.ts:3:1 › opens the authored profile and records a private correction from chat
+[2/16] tests/browser/agent-memory.spec.ts:40:1 › keeps an open profile current through scoped task and case activity
+[3/16] tests/browser/case-steering.spec.ts:15:1 › Bob and Alice route competing group and private directions through the shared case controls
+[4/16] tests/browser/connectors.spec.ts:3:1 › Alice previews a snapshot, grants scoped agent evidence, and can disable and remove it
+[5/16] tests/browser/connectors.spec.ts:147:1 › the live farm refreshes after a snapshot replacement with the same grants
+[6/16] tests/browser/connectors.spec.ts:167:1 › the DM withholds cached snapshot evidence during revocation and reconnect revalidation
+[7/16] tests/browser/custom-mcp.spec.ts:4:1 › Alice reconnects, enables and revokes an independent read-only MCP source
+[8/16] tests/browser/inspection-import.spec.ts:8:1 › a mapped import previews and analyzes the selected image, then disappears on disable
+[9/16] tests/browser/inspection-import.spec.ts:78:1 › video setup previews only the selected source offsets and retains the original
+[10/16] tests/browser/operations-review.spec.ts:6:1 › Investigate clears mentions and displays the actual case task receipt
+[11/16] tests/browser/operations-review.spec.ts:40:1 › loaded older replies settle through SSE and reconcile on reconnect
+[12/16] tests/browser/operations-review.spec.ts:129:1 › the farm skip control waits for an active Operations reply
+[13/16] tests/browser/operations.spec.ts:5:1 › routes explicit mentions, keeps one reply across reconnect, and opens conversation on mobile
+[14/16] tests/browser/peer-consultation.spec.ts:94:1 › renders and reconnects one attributed specialist finding before the Manager reply
+[15/16] tests/browser/persona-dms.spec.ts:12:1 › two browser sessions scope DM state, evidence, reports and identity streams
+[16/16] tests/browser/persona-dms.spec.ts:121:1 › reconciles a DM terminal event received before the initial transcript
+
+[WebServer] ERROR:    Exception in ASGI application
+[WebServer]   + Exception Group Traceback (most recent call last):
+[WebServer]   |   File "/Users/alsontan/Desktop/solar-agents/.claude/worktrees/solar-agents/sol-28-v1-acceptance-handoff/.venv/lib/python3.12/site-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+[WebServer]   |     result = await app(  # type: ignore[func-returns-value]
+[WebServer]   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[WebServer]   |   File "/Users/alsontan/Desktop/solar-agents/.claude/worktrees/solar-agents/sol-28-v1-acceptance-handoff/.venv/lib/python3.12/site-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+[WebServer]   |     return await self.app(scope, receive, send)
+[WebServer]   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[WebServer]   |   File "/Users/alsontan/Desktop/solar-agents/.claude/worktrees/solar-agents/sol-28-v1-acceptance-handoff/.venv/lib/python3.12/site-packages/fastapi/applications.py", line 1224, in __call__
+[WebServer]   |     await super().__call__(scope, receive, send)
+[WebServer]   |   File "/Users/alsontan/Desktop/solar-agents/.claude/worktrees/solar-agents/sol-28-v1-acceptance-handoff/.venv/lib/python3.12/site-packages/starlette/applications.py", line 96, in __call__
+[WebServer]   |     await self.middleware_stack(scope, receive, send)
+[WebServer]   |   File "/Users/alsontan/Desktop/solar-agents/.claude/worktrees/solar-agents/sol-28-v1-acceptance-handoff/.venv/lib/python3.12/site-packages/starlette/middleware/errors.py", line 186, in __call__
+[WebServer]   |     raise exc
+[WebServer]   |   File "/Users/alsontan/Desktop/solar-agents/.claude/worktrees/solar-agents/sol-28-v1-acceptance-handoff/.venv/lib/python3.12/site-packages/starlette/middleware/errors.py", line 164, in __call__
+[WebServer]   |     await self.app(scope, receive, _send)
+[WebServer]   |   File "/Users/alsontan/Desktop/solar-agents/.claude/worktrees/solar-agents/sol-28-v1-acceptance-handoff/.venv/lib/python3.12/site-packages/fastapi/telemetry/_asgi.py", line 151, in __call__
+[WebServer]   |     await self.app(scope, receive, send)
+[WebServer]   |   File "/Users/alsontan/Desktop/solar-agents/.claude/worktrees/solar-agents/sol-28-v1-acceptance-handoff/.venv/lib/python3.12/site-packages/fastapi/_body_limit.py", line 80, in __call__
+[WebServer]   |     await self.app(scope, receive, send)
+[WebServer]   |   File "/Users/alsontan/Desktop/solar-agents/.claude/worktrees/solar-agents/sol-28-v1-acceptance-handoff/backend/recorded_runs.py", line 126, in __call__
+[WebServer]   |     await self.app(scope, receive, send)
+[WebServer]   |   File "/Users/alsontan/Desktop/solar-agents/.claude/worktrees/solar-agents/sol-28-v1-acceptance-handoff/.venv/lib/python3.12/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+[WebServer]   |     await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+[WebServer]   |   File "/Users/alsontan/Desktop/solar-agents/.claude/worktrees/solar-agents/sol-28-v1-acceptance-handoff/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+[WebServer]   |     raise exc
+[WebServer]   |   File "/Users/alsontan/Desktop/solar-agents/.claude/worktrees/solar-agents/sol-28-v1-acceptance-handoff/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+[WebServer]   |     await app(scope, receive, sender)
+[WebServer]   |   File "/Users/alsontan/Desktop/solar-agents/.claude/worktrees/solar-agents/sol-28-v1-acceptance-handoff/.venv/lib/python3.12/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+[WebServer]   |     await self.app(scope, receive, send)
+[WebServer]   |   File "/Users/alsontan/Desktop/solar-agents/.claude/worktrees/solar-agents/sol-28-v1-acceptance-handoff/.venv/lib/python3.12/site-packages/starlette/routing.py", line 683, in __call__
+[WebServer]   |     await self.middleware_stack(scope, receive, send)
+[WebServer]   |   File "/Users/alsontan/Desktop/solar-agents/.claude/worktrees/solar-agents/sol-28-v1-acceptance-handoff/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 2929, in app
+[WebServer]   |     await route.handle(scope, receive, send)
+[WebServer]   |   File "/Users/alsontan/Desktop/solar-agents/.claude/worktrees/solar-agents/sol-28-v1-acceptance-handoff/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1375, in handle
+[WebServer]   |     await super().handle(scope, receive, send)
+[WebServer]   |   File "/Users/alsontan/Desktop/solar-agents/.claude/worktrees/solar-agents/sol-28-v1-acceptance-handoff/.venv/lib/python3.12/site-packages/starlette/routing.py", line 289, in handle
+[WebServer]   |     await self.app(scope, receive, send)
+[WebServer]   |   File "/Users/alsontan/Desktop/solar-agents/.claude/worktrees/solar-agents/sol-28-v1-acceptance-handoff/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 175, in app
+[WebServer]   |     await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+[WebServer]   |   File "/Users/alsontan/Desktop/solar-agents/.claude/worktrees/solar-agents/sol-28-v1-acceptance-handoff/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+[WebServer]   |     raise exc
+[WebServer]   |   File "/Users/alsontan/Desktop/solar-agents/.claude/worktrees/solar-agents/sol-28-v1-acceptance-handoff/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+[WebServer]   |     await app(scope, receive, sender)
+[WebServer]   |   File "/Users/alsontan/Desktop/solar-agents/.claude/worktrees/solar-agents/sol-28-v1-acceptance-handoff/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 157, in app
+[WebServer]   |     async with AsyncExitStack() as request_stack:
+[WebServer]   |                ^^^^^^^^^^^^^^^^
+[WebServer]   |   File "/Users/alsontan/.local/share/uv/python/cpython-3.12.13-macos-aarch64-none/lib/python3.12/contextlib.py", line 754, in __aexit__
+[WebServer]   |     raise exc_details[1]
+[WebServer]   |   File "/Users/alsontan/.local/share/uv/python/cpython-3.12.13-macos-aarch64-none/lib/python3.12/contextlib.py", line 737, in __aexit__
+[WebServer]   |     cb_suppress = await cb(*exc_details)
+[WebServer]   |                   ^^^^^^^^^^^^^^^^^^^^^^
+[WebServer]   |   File "/Users/alsontan/.local/share/uv/python/cpython-3.12.13-macos-aarch64-none/lib/python3.12/contextlib.py", line 217, in __aexit__
+[WebServer]   |     await anext(self.gen)
+[WebServer]   |   File "/Users/alsontan/Desktop/solar-agents/.claude/worktrees/solar-agents/sol-28-v1-acceptance-handoff/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 660, in _sse_producer_cm
+[WebServer]   |     async with anyio.create_task_group() as tg:
+[WebServer]   |                ^^^^^^^^^^^^^^^^^^^^^^^^^
+[WebServer]   |   File "/Users/alsontan/Desktop/solar-agents/.claude/worktrees/solar-agents/sol-28-v1-acceptance-handoff/.venv/lib/python3.12/site-packages/anyio/_backends/_asyncio.py", line 871, in __aexit__
+[WebServer]   |     raise BaseExceptionGroup(
+[WebServer]   | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+[WebServer]   +-+---------------- 1 ----------------
+[WebServer]     | Traceback (most recent call last):
+[WebServer]     |   File "/Users/alsontan/Desktop/solar-agents/.claude/worktrees/solar-agents/sol-28-v1-acceptance-handoff/.venv/lib/python3.12/site-packages/anyio/_core/_tasks.py", line 327, in _run_coro
+[WebServer]     |     retval = await self._coro
+[WebServer]     |              ^^^^^^^^^^^^^^^^
+[WebServer]     |   File "/Users/alsontan/Desktop/solar-agents/.claude/worktrees/solar-agents/sol-28-v1-acceptance-handoff/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 654, in _keepalive_inserter
+[WebServer]     |     await send_keepalive.send(data)
+[WebServer]     |   File "/Users/alsontan/Desktop/solar-agents/.claude/worktrees/solar-agents/sol-28-v1-acceptance-handoff/.venv/lib/python3.12/site-packages/anyio/streams/memory.py", line 287, in send
+[WebServer]     |     raise BrokenResourceError from None
+[WebServer]     | anyio.BrokenResourceError
+[WebServer]     +------------------------------------
+  16 passed (37.8s)
