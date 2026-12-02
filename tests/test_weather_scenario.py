@@ -13,7 +13,7 @@ from tests.test_case_queue import replay_to
 from tests.test_inspection_jobs import eventually
 from tests.test_manager_decisions import decision_reply
 from tests.test_platform_diagnosis import answer_response, assessment, result_from, scope_proxy, tool_response
-from tests.test_replay import WallClock, clock, command
+from tests.test_replay import WallClock, clock, command, observations
 
 
 def test_weather_preset_waits_for_attributed_operator_request_and_reuses_case(tmp_path, monkeypatch):
@@ -128,11 +128,21 @@ def test_sdk_manager_waits_for_code_and_interpretation_then_closes_without_work(
         assert lesson["verdict_id"] == verdict["id"]
         assert lesson["closure_decision_id"] == closed["decisions"][-1]["id"]
         assert lesson["affected_footprint"] == tool["evidence"]["affected_blocks"]
+        attribution, = lesson["cause_attributions"]
+        assert attribution["diagnostic_task_id"] == diagnostics["id"]
+        assert attribution["evidence_against"] == [tool["evidence_id"]]
+        assert attribution["hypothesis_id"] in {item["id"] for item in closed["hypotheses"]}
         from evaluation.sol15.live_capture import read_history
 
         history, _ = read_history(client, "weather-drop", case["run_id"], 510, 541, lesson["affected_footprint"])
         assert [item["tick"] for item in history["frames"]] == list(range(510, 542))
         assert all(sum(item["channel"] == "ac_power" for item in frame["observations"]) == 32 for frame in history["frames"])
+        cloud_output = observations(client, "FARM-01")["inverter_ac_total"]["value"]
+        call_count = len(requests)
+        replay_to(client, wall, 552)
+        assert observations(client, "FARM-01")["inverter_ac_total"]["value"] > cloud_output * 1.25
+        assert detail()["recovery"][0]["verdict"] == verdict and verdict["window"]["calculation"]["gain"] is None
+        assert len(requests) == call_count
         new_run = command(client, "reset", clock(client)).raise_for_status().json()
         assert new_run["run_id"] != case["run_id"]
         profile = client.get("/api/agents/platform_engineer/profile", params={"case_id": case["id"]}).json()
