@@ -25,11 +25,26 @@ def member_sources_sql(message, workspace, conversation):
         SELECT 1 FROM conversation_source_uses used JOIN json_each(used.sources) source
         JOIN conversation_members member ON member.workspace_id = {workspace}
             AND member.conversation_id = {conversation} AND member.kind = 'human'
+        LEFT JOIN demo_personas persona ON persona.workspace_id = member.workspace_id AND persona.id = member.member_id
         WHERE used.message_id = {message} AND NOT EXISTS (
-            SELECT 1 FROM demo_personas persona JOIN demo_grants grant_row ON grant_row.workspace_id = persona.workspace_id
-            WHERE persona.workspace_id = member.workspace_id AND persona.id = member.member_id
+            SELECT 1 FROM demo_grants grant_row WHERE grant_row.workspace_id = persona.workspace_id
               AND grant_row.role = persona.role AND grant_row.task_id = 'farm-inspection'
               AND grant_row.source_id = source.value
+        ) AND NOT EXISTS (
+            SELECT 1 FROM snapshot_human_source_grants snapshot
+            JOIN demo_grants topology ON topology.workspace_id = member.workspace_id AND topology.role = persona.role
+                AND topology.task_id = 'farm-inspection' AND topology.source_id = 'farm-topology'
+            WHERE snapshot.workspace_id = member.workspace_id AND snapshot.identity = member.member_id
+              AND snapshot.source_key = source.value
+        )
+    )"""
+
+
+def permitted_run_sources_sql(message):
+    return f"""NOT EXISTS (
+        SELECT 1 FROM conversation_source_uses used JOIN json_each(used.sources) source
+        WHERE used.message_id = {message} AND source.value GLOB 'snapshot-*' AND NOT EXISTS (
+            SELECT 1 FROM snapshot_run_receipts receipt WHERE receipt.root_id = ? AND receipt.source_key = source.value
         )
     )"""
 
@@ -160,7 +175,7 @@ def backfill(path):
 
 def group_access_stamp(db, scope):
     """Compare current membership and grants without sending either over SSE."""
-    return tuple(map(tuple, db.execute("""
+    audience = tuple(map(tuple, db.execute("""
         SELECT m.conversation_id, m.member_id, g.source_id FROM conversation_members m
         LEFT JOIN demo_personas p ON p.workspace_id = m.workspace_id AND p.id = m.member_id
         LEFT JOIN demo_grants g ON g.workspace_id = p.workspace_id AND g.role = p.role
@@ -172,3 +187,17 @@ def group_access_stamp(db, scope):
         )
         ORDER BY m.conversation_id, m.member_id, g.source_id
     """, (scope.workspace_id, scope.persona.id))))
+    sources = tuple(map(tuple, db.execute("""
+        SELECT current.identity, current.source_id, current.asset_id, current.role, current.generation,
+            connector.configuration_revision, connector.revision
+        FROM snapshot_authorities current
+        JOIN snapshot_authorities viewer ON viewer.source_id = current.source_id
+            AND viewer.asset_id = current.asset_id AND viewer.role = current.role AND viewer.identity = ?
+        JOIN snapshot_connectors connector ON connector.id = current.source_id
+        JOIN snapshot_ingestions ingestion ON ingestion.source_id = connector.id
+            AND ingestion.configuration_revision = connector.configuration_revision
+        WHERE connector.workspace_id = ? AND connector.enabled = 1 AND connector.removed = 0
+            AND current.identity IN ('alice', 'bob')
+        ORDER BY current.identity, current.source_id, current.asset_id, current.role
+    """, (scope.persona.id, scope.workspace_id))))
+    return audience, sources

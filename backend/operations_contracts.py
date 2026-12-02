@@ -148,6 +148,7 @@ class ChatTurn(BaseModel):
     consultations: list[PeerResult] = Field(default_factory=list)
     case_progress: CaseChatProgress | None = None
     unresolved_correction: bool
+    source_dependent: bool
     revision: int
 
 

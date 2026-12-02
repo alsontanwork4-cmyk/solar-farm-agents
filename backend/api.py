@@ -14,6 +14,8 @@ from fastapi.sse import EventSourceResponse, ServerSentEvent
 from fastapi.staticfiles import StaticFiles
 
 from .case_routes import case_router
+from .connector_api import connector_router
+from .connector_store import initialize as initialize_connectors
 from .contracts import ApiError, Bootstrap, FarmEvent, FarmSnapshot
 from .demo import FarmReadScope, inspect_bootstrap, resolve_inspection_scope
 from .events import event_cursor, stream_batch
@@ -103,6 +105,7 @@ def create_app(
         await run_in_threadpool(initialize_manager)
         await run_in_threadpool(initialize_operations, db_path)
         await run_in_threadpool(initialize_portfolio, db_path)
+        await run_in_threadpool(initialize_connectors, db_path)
         await run_in_threadpool(backfill_operations_access, db_path)
         await run_in_threadpool(captures.restrict_legacy_rgb_jobs)
         await run_in_threadpool(replay.recover)
@@ -161,6 +164,7 @@ def create_app(
     ))
     app.include_router(portfolio_router(replay, inspection_scope))
     app.include_router(inspection_jobs_router(replay, inspection_scope, inspections))
+    app.include_router(connector_router(db_path, inspection_scope, operations.cancel_stale))
 
     @app.get("/api/bootstrap", responses={403: {"model": ApiError}})
     def get_bootstrap(response: Response, scope: Annotated[FarmReadScope, Depends(inspection_scope)]) -> Bootstrap:

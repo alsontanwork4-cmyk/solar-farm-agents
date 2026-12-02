@@ -264,8 +264,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Private Evidence */
-        get: operations["get_private_evidence_api_evidence__artifact_id__content_get"];
+        /** Get Evidence */
+        get: operations["get_evidence_api_evidence__artifact_id__content_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -421,6 +421,76 @@ export interface paths {
         put?: never;
         /** Resume Work */
         post: operations["resume_work_api_cases__case_id__inspections_resume_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/connectors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Connectors */
+        get: operations["connectors_api_connectors_get"];
+        put?: never;
+        /** Create */
+        post: operations["create_api_connectors_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/connectors/{source_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove */
+        delete: operations["remove_api_connectors__source_id__delete"];
+        options?: never;
+        head?: never;
+        /** Edit */
+        patch: operations["edit_api_connectors__source_id__patch"];
+        trace?: never;
+    };
+    "/api/connectors/{source_id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Test */
+        post: operations["test_api_connectors__source_id__test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/farm/observations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Observations */
+        get: operations["observations_api_farm_observations_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1455,6 +1525,8 @@ export interface components {
             case_progress?: components["schemas"]["CaseChatProgress"] | null;
             /** Unresolved Correction */
             unresolved_correction: boolean;
+            /** Source Dependent */
+            source_dependent: boolean;
             /** Revision */
             revision: number;
         };
@@ -1471,6 +1543,34 @@ export interface components {
             incurred_usd: number;
             /** Options */
             options: components["schemas"]["OptionEstimate"][];
+        };
+        /** ConnectorApiError */
+        ConnectorApiError: {
+            detail: components["schemas"]["ConnectorFailure"];
+        };
+        /** ConnectorEdit */
+        ConnectorEdit: {
+            /** Revision */
+            revision: number;
+            config?: components["schemas"]["SnapshotConfig"] | null;
+            /**
+             * Replace Snapshot
+             * @default false
+             */
+            replace_snapshot: boolean;
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Resources */
+            resources?: string[] | null;
+            /** Grants */
+            grants?: components["schemas"]["SnapshotGrant"][] | null;
+        };
+        /** ConnectorFailure */
+        ConnectorFailure: {
+            /** Code */
+            code: string;
+            /** Detail */
+            detail: string;
         };
         /** CrewReport */
         CrewReport: {
@@ -1768,6 +1868,8 @@ export interface components {
             resources: components["schemas"]["Resource"][];
             /** Observations */
             observations: components["schemas"]["Observation"][];
+            /** Imported Observations */
+            imported_observations?: components["schemas"]["ImportedObservation"][];
             replay?: components["schemas"]["ReplayClock"] | null;
         };
         /** FieldOpsRun */
@@ -2069,6 +2171,77 @@ export interface components {
             sha256: string;
             /** Byte Count */
             byte_count: number;
+        };
+        /** ImportedObservation */
+        ImportedObservation: {
+            /** Id */
+            id: string;
+            /** Source Id */
+            source_id: string;
+            /** Source Name */
+            source_name: string;
+            /** Configuration Revision */
+            configuration_revision: number;
+            /** Row */
+            row: number;
+            /** Asset Id */
+            asset_id: string;
+            /**
+             * Metric
+             * @enum {string}
+             */
+            metric: "power_ac" | "energy_ac" | "voltage_dc" | "current_dc" | "irradiance" | "temperature" | "wind_speed" | "rainfall";
+            /** Value */
+            value: number | null;
+            /** Unit */
+            unit: string;
+            /** Original Unit */
+            original_unit: string;
+            /** Original Value */
+            original_value: number | null;
+            /**
+             * Source Kind
+             * @default snapshot
+             * @constant
+             */
+            source_kind: "snapshot";
+            /**
+             * Provenance
+             * @enum {string}
+             */
+            provenance: "operator_upload" | "synthetic" | "public";
+            /** Source Reference */
+            source_reference: string;
+            /**
+             * Quality
+             * @enum {string}
+             */
+            quality: "good" | "missing" | "stale";
+            /** Reported Quality */
+            reported_quality?: ("good" | "missing" | "stale") | null;
+            /**
+             * Measured At
+             * Format: date-time
+             */
+            measured_at: string;
+            /** Measured At Original */
+            measured_at_original: string;
+            /** Captured At */
+            captured_at?: string | null;
+            /** Captured At Original */
+            captured_at_original?: string | null;
+            /** Timezone */
+            timezone?: string | null;
+            /**
+             * Retrieved At
+             * Format: date-time
+             */
+            retrieved_at: string;
+            /**
+             * Fresh Until
+             * Format: date-time
+             */
+            fresh_until: string;
         };
         /** InspectionAssignment */
         InspectionAssignment: {
@@ -3128,6 +3301,15 @@ export interface components {
             height: number;
             /** Row Id */
             row_id: string | null;
+        };
+        /** PreviewIssue */
+        PreviewIssue: {
+            /** Row */
+            row?: number | null;
+            /** Code */
+            code: string;
+            /** Detail */
+            detail: string;
         };
         /** PriorityRecord */
         PriorityRecord: {
@@ -4222,6 +4404,61 @@ export interface components {
             /** Delivered Export Delta Kw */
             delivered_export_delta_kw: number;
         };
+        /** SimulatorConnector */
+        SimulatorConnector: {
+            /**
+             * Id
+             * @default solar-simulator
+             * @constant
+             */
+            id: "solar-simulator";
+            /**
+             * Name
+             * @default Solar Simulator
+             * @constant
+             */
+            name: "Solar Simulator";
+            /**
+             * Kind
+             * @default simulator
+             * @constant
+             */
+            kind: "simulator";
+            /**
+             * Configuration Revision
+             * @default 1
+             * @constant
+             */
+            configuration_revision: 1;
+            /**
+             * Enabled
+             * @default true
+             * @constant
+             */
+            enabled: true;
+            /**
+             * Health
+             * @default built_in
+             * @constant
+             */
+            health: "built_in";
+            /** Resources */
+            resources: string[];
+            /** Grants */
+            grants: components["schemas"]["SimulatorGrant"][];
+        };
+        /** SimulatorGrant */
+        SimulatorGrant: {
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "farm_manager" | "platform_engineer" | "field_ops_manager";
+            /** Reads */
+            reads: string[];
+            /** Assigned Actions */
+            assigned_actions: string[];
+        };
         /** Site */
         Site: {
             /** Latitude Deg */
@@ -4234,6 +4471,158 @@ export interface components {
             azimuth_deg: number;
             /** Timezone */
             timezone: string;
+        };
+        /** SnapshotConfig */
+        SnapshotConfig: {
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "telemetry" | "weather";
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "csv" | "json";
+            /**
+             * Provenance
+             * @enum {string}
+             */
+            provenance: "operator_upload" | "synthetic" | "public";
+            /** Source Reference */
+            source_reference: string;
+            mapping: components["schemas"]["SnapshotMapping"];
+        };
+        /** SnapshotConnector */
+        SnapshotConnector: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "telemetry" | "weather";
+            /** Revision */
+            revision: number;
+            /** Configuration Revision */
+            configuration_revision: number;
+            config: components["schemas"]["SnapshotConfig"];
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Health
+             * @enum {string}
+             */
+            health: "untested" | "healthy" | "failed";
+            /**
+             * Capabilities
+             * @default [
+             *       "read_observations"
+             *     ]
+             */
+            capabilities: "read_observations"[];
+            /** Resources */
+            resources: string[];
+            /** Grants */
+            grants: components["schemas"]["SnapshotGrant"][];
+            last_test: components["schemas"]["SnapshotPreview"] | null;
+            ingestion: components["schemas"]["SnapshotIngestion"] | null;
+        };
+        /** SnapshotEvidence */
+        SnapshotEvidence: {
+            /** Source Id */
+            source_id: string;
+            /** Asset Id */
+            asset_id: string;
+            /** Start */
+            start?: string | null;
+            /** End */
+            end?: string | null;
+            /** Truncated */
+            truncated: boolean;
+            /** Observations */
+            observations: components["schemas"]["ImportedObservation"][];
+        };
+        /** SnapshotGrant */
+        SnapshotGrant: {
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "farm_manager" | "platform_engineer" | "field_ops_manager";
+            /** Identities */
+            identities: ("alice" | "bob" | "farm-service")[];
+        };
+        /** SnapshotIngestion */
+        SnapshotIngestion: {
+            /** Configuration Revision */
+            configuration_revision: number;
+            /**
+             * Committed At
+             * Format: date-time
+             */
+            committed_at: string;
+            /** Row Count */
+            row_count: number;
+        };
+        /** SnapshotMapping */
+        SnapshotMapping: {
+            /** Asset */
+            asset: string;
+            /** Measured At */
+            measured_at: string;
+            /** Value */
+            value: string;
+            /** Unit */
+            unit: string;
+            /**
+             * Metric
+             * @enum {string}
+             */
+            metric: "power_ac" | "energy_ac" | "voltage_dc" | "current_dc" | "irradiance" | "temperature" | "wind_speed" | "rainfall";
+            /** Captured At */
+            captured_at?: string | null;
+            /** Quality */
+            quality?: string | null;
+            /** Timezone */
+            timezone?: string | null;
+            /** Asset Ids */
+            asset_ids?: {
+                [key: string]: string;
+            };
+            /**
+             * Max Age Seconds
+             * @default 86400
+             */
+            max_age_seconds: number;
+        };
+        /** SnapshotPreview */
+        SnapshotPreview: {
+            /** Revision */
+            revision: number;
+            /** Configuration Revision */
+            configuration_revision: number;
+            /**
+             * Tested At
+             * Format: date-time
+             */
+            tested_at: string;
+            /** Passed */
+            passed: boolean;
+            /** Row Count */
+            row_count: number;
+            /** Issue Count */
+            issue_count: number;
+            /** Issues */
+            issues: components["schemas"]["PreviewIssue"][];
+            /** Observations */
+            observations: components["schemas"]["ImportedObservation"][];
+            /** Discovered Assets */
+            discovered_assets: string[];
         };
         /** SpecialistClaim */
         SpecialistClaim: {
@@ -5361,7 +5750,7 @@ export interface operations {
             };
         };
     };
-    get_private_evidence_api_evidence__artifact_id__content_get: {
+    get_evidence_api_evidence__artifact_id__content_get: {
         parameters: {
             query?: {
                 demo_persona_id?: string;
@@ -5380,6 +5769,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/json": components["schemas"]["ImportedObservation"];
                     "text/plain": string;
                 };
             };
@@ -5389,7 +5779,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "text/plain": components["schemas"]["ApiError"];
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             /** @description Not Found */
@@ -5398,7 +5788,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "text/plain": components["schemas"]["ApiError"];
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             /** @description Conflict */
@@ -5407,7 +5797,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "text/plain": components["schemas"]["ApiError"];
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             /** @description Validation Error */
@@ -5963,6 +6353,431 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    connectors_api_connectors_get: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": (components["schemas"]["SnapshotConnector"] | components["schemas"]["SimulatorConnector"])[];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_api_connectors_post: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SnapshotConfig"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotConnector"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_api_connectors__source_id__delete: {
+        parameters: {
+            query: {
+                revision: number;
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_api_connectors__source_id__patch: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectorEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotConnector"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_api_connectors__source_id__test_post: {
+        parameters: {
+            query: {
+                config_revision: number;
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotPreview"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    observations_api_farm_observations_get: {
+        parameters: {
+            query: {
+                asset_id: string;
+                start?: string | null;
+                end?: string | null;
+                limit?: number;
+                source_id: string;
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotEvidence"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
                 };
             };
             /** @description Validation Error */

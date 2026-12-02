@@ -1,8 +1,9 @@
-import { Aperture, Camera, ClipboardList, Clock3, MapPinned, MessageSquare, Radio, SquareStack, Sun } from 'lucide-react';
+import { Aperture, Cable, Camera, ClipboardList, Clock3, MapPinned, MessageSquare, Radio, SquareStack, Sun } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { AssetDetails } from './AssetDetails';
 import { CaseQueue } from './CaseQueue';
 import { CaseTimeline } from './CaseTimeline';
+import { Connectors } from './Connectors';
 import { FarmMap, assetHref } from './FarmMap';
 import { FieldOps } from './FieldOps';
 import { Portfolio, usePortfolio } from './Portfolio';
@@ -24,6 +25,7 @@ const destinations = [
   { id: 'asset-details', label: 'Asset details', Icon: SquareStack },
   { id: 'case-queue', label: 'Case queue', Icon: ClipboardList },
   { id: 'case-timeline', label: 'Case timeline', Icon: ClipboardList },
+  { id: 'connectors', label: 'Connectors', Icon: Cable },
 ];
 
 export function App() {
@@ -53,6 +55,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
 }) {
   const [bootstrap, setBootstrap] = useState<Bootstrap>();
   const [snapshot, setSnapshot] = useState<FarmSnapshot>();
+  const [snapshotScope, setSnapshotScope] = useState<string>();
   const [bootstrapError, setBootstrapError] = useState<string>();
   const [snapshotError, setSnapshotError] = useState<string>();
   const [caseQueue, setCaseQueue] = useState<CaseQueueData>();
@@ -67,6 +70,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
   const [recordings, setRecordings] = useState<RecordingSummary[]>([]);
   const stream = useWorkspaceEvents(persona, !!bootstrap && !recording);
   const { reconnects, revision, scopeChanges } = stream;
+  const importScope = `${asset ?? ''}:${reconnects}:${scopeChanges}:${request}`;
   const canInspectFrames = bootstrap?.scope.source_ids.includes('field-ops-fixtures');
   const canBrowseCatalog = bootstrap?.scope.source_ids.includes('inspection-media');
   const latestReplay = stream.events.flatMap(({ payload }) => 'farm_id' in payload && payload.replay ? [payload.replay] : []).at(-1);
@@ -87,6 +91,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
       url.searchParams.set('recording', id);
     } else {
       url.searchParams.delete('recording');
+      retry((version) => version + 1);
     }
     window.history.replaceState(null, '', url);
     setRecording(id);
@@ -110,10 +115,15 @@ function Workspace({ persona, asset, caseId, changePersona }: {
     const controller = new AbortController();
     setSnapshotError(undefined);
     loadSnapshot(persona, asset, controller.signal)
-      .then((data) => { if (!controller.signal.aborted) setSnapshot(data); })
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setSnapshot(data);
+          setSnapshotScope(importScope);
+        }
+      })
       .catch((error: Error) => { if (!controller.signal.aborted) setSnapshotError(error.message); });
     return () => controller.abort();
-  }, [persona, asset, request, reconnects, revision, recording]);
+  }, [persona, asset, importScope, revision, recording]);
 
   const runId = snapshot?.replay?.run_id;
   const queue = caseQueue?.run_id === runId ? caseQueue : undefined;
@@ -260,7 +270,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
                 <div className="inspector-grid">
                   <div className="map-and-asset">
                     <FarmMap snapshot={snapshot} selectedCase={selectedCase} affectedBlocks={affectedBlocks} />
-                    <AssetDetails snapshot={snapshot} />
+                    <AssetDetails snapshot={snapshot} persona={persona} showImports={snapshotScope === importScope} />
                   </div>
                   {snapshot.replay && <CaseQueue key={runId} queue={queue} selected={caseId} persona={persona}
                     operator={bootstrap?.selected.role === 'operator'} clock={snapshot.replay}
@@ -282,6 +292,8 @@ function Workspace({ persona, asset, caseId, changePersona }: {
                   persona={persona} events={stream.events} showFixture={!!canInspectFrames}
                   clock={canBrowseCatalog ? replay ?? undefined : undefined} asset={snapshot.asset} reconnects={reconnects}
                 />}
+                {bootstrap && <Connectors persona={persona} operator={bootstrap.selected.role === 'operator'}
+                  scopeChanges={scopeChanges + reconnects} refreshFarm={() => retry((version) => version + 1)} />}
               </div>
               {group && replay && <div className="operations-column" id="solar-operations">
                 <button className="operations-back" type="button" onClick={() => visit('farm-map')}>Farm workspace</button>
@@ -290,7 +302,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
                 {conversations.filter((item) => visitedThreads.has(item.id)).map((item) =>
                   <div key={item.id} hidden={item.id !== activeThread}>
                     <SolarOperations key={replay.context_epoch} group={item} persona={persona} epoch={replay.context_epoch}
-                      roles={bootstrap?.roles} scopeChanges={scopeChanges}
+                      roles={bootstrap?.roles} scopeChanges={scopeChanges} connected={connected}
                       portfolio={item.id === group.id ? <Portfolio key={persona} {...portfolio} mode="group"
                         persona={persona} clock={replay} connected={connected} /> : undefined}
                       farmTime={replay.farm_time} factRevision={stream.factRevision} caseProgressRevision={stream.caseProgressRevision}

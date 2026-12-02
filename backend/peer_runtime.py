@@ -13,6 +13,8 @@ from agents.exceptions import MaxTurnsExceeded, ModelBehaviorError
 from openai import APITimeoutError
 from pydantic import ValidationError
 
+from .connector_reads import consultation_snapshot, inherited_snapshot_versions, pin_consultation_snapshots
+from .connector_store import ConnectorError
 from .inspection_jobs_catalog import CATALOG
 from .operations_access import (
     PRIVATE_EVIDENCE_SOURCES, origin_caller_sql, permitted_sources_sql, record_peer_origin, record_sources, tool_sources,
@@ -37,7 +39,7 @@ DESCRIPTION = (
     "Ask a specialist for a read-only finding using fresh context. Use a stable purpose and a short scoped brief. "
     "Select only relevant evidence IDs: farm_context (when available), case_evidence (linked case only), "
     "field_method:drone_rgb, field_method:drone_thermal, field_method:ground_visual, "
-    "field_method:string_current_clamp, or the exact artifact ID from this DM. "
+    "field_method:string_current_clamp, an exact snapshot evidence ID, or the exact artifact ID from this DM. "
     "Stay on the assigned asset and current time window. The result contract is specialist_finding_v1. "
     "Set rework to null unless revisiting an ended consultation in this root; then specify its task ID and why."
 )
@@ -55,6 +57,19 @@ def relevant_evidence(db, row, parent, reads, command, sources):
     selected = {}
     dependencies = {CHAT_SOURCE}
     for key in sorted(set(command.evidence_ids)):
+        if key.startswith("snapshot-"):
+            if parent.peer and key not in reads.selected:
+                raise DiagnosisHalt("evidence_scope", "A specialist can pass only its pinned evidence.")
+            try:
+                data, parent_sources, recipient_sources = consultation_snapshot(
+                    db, parent.workspace_id, parent.root_id, parent.agent_id,
+                    parent.tool_tree_id, command.recipient_id, key,
+                )
+            except (ConnectorError, ValidationError):
+                raise DiagnosisHalt("evidence_scope", "This snapshot is outside the inherited requester and specialist grants.") from None
+            selected[key] = ("get_snapshot_evidence", {"evidence_id": key}, data, recipient_sources)
+            dependencies.update(parent_sources | recipient_sources)
+            continue
         if parent.peer:
             item = reads.selected.get(key)
             if item is None:
@@ -180,11 +195,13 @@ class PeerConsultations:
             case_revision = case[0]
         fact = bound_fact(db, origin.task_id)
         fact_context = {"operational_fact": fact.model_dump(mode="json")} if fact else {}
+        snapshot_versions = inherited_snapshot_versions(db, origin.root_id, used)
         version = digest({
             "run": scope.run_id, "epoch": scope.context_epoch, "tick": clock.tick, "case_revision": case_revision,
             "selected": {key: {name: val for name, val in item[2].items() if name != "workspace_revision"}
                          for key, item in selected.items()},
             **fact_context,
+            **({"snapshot_grants": snapshot_versions} if snapshot_versions else {}),
         })
         evidence = EvidenceScope(asset_id=scope.asset_id, run_id=scope.run_id, context_epoch=scope.context_epoch,
                                  tick=clock.tick, case_revision=case_revision, evidence_ids=list(selected), version=version)
@@ -253,15 +270,18 @@ class PeerConsultations:
                     balances(db, scope.workspace_id, scope.budget_id, limits, started), limits, started, resuming=True)
         soul = (SOULS / command.recipient_id / "soul.md").read_text()
         task_id = f"peer_{uuid4().hex}"
+        child_snapshot_sources = set().union(*(item[3] for item in selected.values() if item[0] == "get_snapshot_evidence"))
         task = PeerTask(
             id=task_id, parent_task_id=scope.task_id, root_task_id=origin.task_id, requester_id=scope.agent_id,
             recipient_id=command.recipient_id, origin_conversation_id=scope.conversation_id, audience=scope.audience,
-            case_id=scope.case_id, evidence_scope=evidence, source_ids=sorted(sources),
+            case_id=scope.case_id, evidence_scope=evidence, source_ids=sorted(sources | child_snapshot_sources),
             role_revision=sha256(soul.encode()).hexdigest(), depth=depth, purpose=command.purpose, brief=command.brief,
             result_contract=command.result_contract, rework=command.rework, started_at=started,
             original_root_deadline=root.deadline, deadline=deadline,
         )
         insert_peer(db, task, scope.message_id, key, scope.budget_id, limits)
+        if child_snapshot_sources:
+            pin_consultation_snapshots(db, task_id, origin.root_id, task.recipient_id, child_snapshot_sources)
         record_sources(db, scope.message_id, used)
         publish(db, clock, scope.message_id, scope.agent_id, consultation=task)
         child_scope = replace(scope, task_id=task_id, root_id=task_id, agent_id=command.recipient_id,
