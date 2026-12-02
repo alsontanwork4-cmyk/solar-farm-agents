@@ -112,8 +112,6 @@ def ready_step(db, clock, limits):
     now = datetime.now(UTC)
     prior = step(db, assignment.id, 'inspection_interpretation').inspection_account if task.kind == 'inspection_synthesis' else None
     try:
-        if task.inspection_resume_pending:
-            require_field_work(db, case)
         if any(not validated(db, dependency) for dependency in task.dependency_ids):
             raise InspectionRefusal('failed_prerequisite', 'A validated predecessor is required.')
         if task.kind == 'inspection_synthesis' and (prior is None or not prior.claims):

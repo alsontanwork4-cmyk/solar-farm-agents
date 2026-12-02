@@ -633,6 +633,53 @@ def test_paused_or_proposed_clamp_keeps_original_authorization(tmp_path, monkeyp
         assert job["assignment_id"] == assigned["id"] and job["status"] == "scheduled"
 
 
+def test_paused_result_can_be_interpreted_while_new_field_work_is_held(tmp_path, monkeypatch):
+    scope_proxy(monkeypatch)
+    wall = WallClock()
+    entered, release = Event(), Event()
+    interpretations = []
+
+    async def proxy(request):
+        body = json.loads(request.content)
+        if body["instructions"].startswith("INSPECTION INTERPRETATION") and not function_output(body):
+            interpretations.append(body)
+            if len(interpretations) == 1:
+                entered.set()
+                while not release.is_set():
+                    await asyncio.sleep(.01)
+        return await workflow_proxy(request)
+
+    app = create_app(tmp_path / "farm.sqlite3", monotonic=wall, replay_fixture=FIXTURE,
+                     platform_transport=httpx.MockTransport(proxy))
+    with TestClient(app) as client:
+        case, work_url = case_ready(client, wall)
+        case_id = case["id"]
+        assigned = client.post(work_url + "/demo-assignments", json=demo_request(client, case)).json()
+        work = lambda: client.get(work_url).json()
+        eventually(work, lambda view: len(view["jobs"]) == 1)
+        eventually(lambda: clock(client), lambda value: not value.get("diagnostic_hold_task_id"))
+        replay_to(client, wall, 545)
+        interpretation = lambda: read_step(client, case_id, assigned["id"], "inspection_interpretation")
+        try:
+            assert entered.wait(5)
+            original = interpretation()
+            paused = command(client, "pause", clock(client)).json()
+            assert interpretation()["inspection_resume_pending"]
+            assert steer(client, case_id, "wait-during-results", "Wait before booking more work.", "wait").status_code == 202
+            assert case_detail(client, case_id)["operator_direction"] == "wait"
+            assert command(client, "resume", paused).status_code == 200
+        finally:
+            release.set()
+        completed = eventually(interpretation, lambda task: task["state"] in ("blocked", "done"))
+        assert completed["state"] == "done", completed["last_outcome"]
+        assert completed["deadline"] == original["deadline"]
+        assert len(completed["runtime_observed"]["requests"]) == 3
+        job, = work()["jobs"]
+        assert job["status"] == "completed" and job["charged_usd"] == 80
+        refused = client.post(work_url + "/demo-assignments", json=demo_request(client, case_detail(client, case_id)))
+        assert refused.status_code == 409 and "directed the case to wait" in refused.json()["detail"]
+
+
 def test_ai_cap_must_cover_the_rejected_reservation_before_explicit_resume(tmp_path, monkeypatch):
     scope_proxy(monkeypatch)
     wall = WallClock()
