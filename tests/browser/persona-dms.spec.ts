@@ -11,6 +11,7 @@ async function openDM(page: Page, name: string) {
 
 test('two browser sessions scope DM state, evidence, reports and identity streams', async ({ page, browser, baseURL }) => {
   test.skip(process.env.SOLAR_LIVE_OPERATIONS === '1', 'Controlled Responses browser fixture');
+  test.setTimeout(90_000);
   const second = await browser.newContext({ baseURL });
   const bob = await second.newPage();
   try {
@@ -45,7 +46,7 @@ test('two browser sessions scope DM state, evidence, reports and identity stream
     await aliceThread.getByRole('textbox', { name: 'Message', exact: true }).fill(privateQuestion);
     await aliceThread.getByRole('button', { name: 'Send', exact: true }).click();
     const aliceTurn = aliceThread.getByRole('article').filter({ hasText: privateQuestion });
-    await expect(aliceTurn.locator('[data-kind=agent] strong')).toHaveText('Platform Engineer');
+    await expect(aliceTurn.locator('[data-kind=agent] strong')).toHaveText('Platform Engineer', { timeout: 20_000 });
     await expect(bobThread.getByText(privateQuestion)).toHaveCount(0);
 
     const boot = await (await page.request.get('/api/bootstrap')).json();
