@@ -138,6 +138,7 @@ def controlled_policy(*, service="connector_repair", pixels=None, measure_insula
 
 
 def test_connector_repair_uses_ambiguous_pixels_and_exact_affected_scope(tmp_path, monkeypatch):
+    import json
     from datetime import datetime, timedelta
 
     import httpx
@@ -148,12 +149,33 @@ def test_connector_repair_uses_ambiguous_pixels_and_exact_affected_scope(tmp_pat
     from tests.test_case_queue import replay_to
     from tests.test_inspection_jobs import eventually
     from tests.test_platform_diagnosis import scope_proxy
+    from tests.test_soiling_loop import output_json
 
     scope_proxy(monkeypatch)
     wall = WallClock()
     pixels = []
+    provider = controlled_policy(pixels=pixels)
+    observed_profiles = set()
+
+    async def profile_checked_provider(request):
+        body = json.loads(request.content)
+        instructions = body["instructions"]
+        if instructions.startswith(("INSPECTION ORDER", "INSPECTION SYNTHESIS")) and not output_json(body):
+            checkpoint = json.loads(body["input"][0]["content"])
+            role = checkpoint["role"]
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as profile_client:
+                profile = (await profile_client.get(f"/api/agents/{role}/profile",
+                                                    params={"case_id": checkpoint["case_id"]})).json()
+            task = profile["current_task"]
+            assert task["state"] == "running" and task["kind"] == checkpoint["step"]
+            tools = {tool["name"] for tool in body["tools"]}
+            observed_profiles.add(frozenset(task["tools"]))
+            assert set(task["tools"]) == tools
+            assert "operations-group" not in task["source_ids"]
+        return await provider(request)
+
     app = create_app(tmp_path / "farm.sqlite3", monotonic=wall, replay_fixture=string_fault_demo(power_noise=0),
-                     platform_transport=httpx.MockTransport(controlled_policy(pixels=pixels)), manager_enabled=True,
+                     platform_transport=httpx.MockTransport(profile_checked_provider), manager_enabled=True,
                      platform_limits=PlatformLimits(case_starts=20))
     with TestClient(app) as client:
         replay_to(client, wall, 514)
@@ -196,8 +218,22 @@ def test_connector_repair_uses_ambiguous_pixels_and_exact_affected_scope(tmp_pat
         assert returned_check["farm_time"] == current_job["returned_at_farm"]
         assert record["verdict"]["window"]["calculation"]["restored_fraction"] == pytest.approx(1, abs=.015)
         assert record["interpretation"]["finding"] is not None
+        assert {"request_inspection", "get_job"} in observed_profiles
+        assert {"read_inspection_evidence", "get_recovery_inputs", "register_recovery_contract"} in observed_profiles
         order = next(task for task in closed["tasks"] if task["causation_id"] == job["assignment_id"])
         assert {call["evidence_id"] for call in order["runtime_observed"]["tools"]} == {job["id"]}
+        for role in ("farm_manager", "platform_engineer", "field_ops_manager"):
+            profile = client.get(f"/api/agents/{role}/profile", params={"case_id": case["id"]}).json()
+            assert profile["learning_outcome"] == "learned"
+            fact, = profile["memory"]["facts"]
+            assert (fact["action"], fact["service_target_id"], fact["affected_footprint"], fact["cause_status"]) == (
+                "connector_repair", CIRCUIT, [MPPT], "inconclusive",
+            )
+            assert {
+                job["id"], returned_check["id"], returned_check["evidence_id"], record["verdict"]["id"],
+                f"{record['contract']['id']}:recovery_interpretation",
+            } <= set(fact["evidence_ids"])
+            assert set(record["contract"]["draft"]["component_source_ids"]) <= set(fact["observation_source_ids"])
         assert command(client, "reset", clock(client)).status_code == 200
         replay_to(client, wall, 514)
         replayed, = client.get("/api/cases").json()["cases"]
@@ -286,6 +322,14 @@ def test_authorized_service_does_not_clear_a_different_fault(tmp_path, monkeypat
         assert state["recovery"][-1]["verdict"]["window"]["status"] == verdict
         assert (state["stage"] == "resolved") == (verdict == "recovered")
         assert state["decisions"][-1]["chosen"]["kind"] == ("close" if verdict == "recovered" else "request_evidence")
+        profile = client.get("/api/agents/platform_engineer/profile", params={"case_id": state["id"]}).json()
+        facts = profile["memory"]["facts"]
+        if verdict == "recovered":
+            fact, = facts
+            assert fact["service_target_id"] == service["target_id"]
+            assert fact["cause_status"] == "inconclusive"
+        else:
+            assert facts == []
 
 
 def test_ambiguous_overview_and_aggregate_iv_do_not_authorize_a_component(tmp_path, monkeypatch):
@@ -617,3 +661,131 @@ def test_sdk_accepts_advertised_uncertainty_and_refuses_exact_module_inference(t
         assert all(ids == [CIRCUIT] for ids in advertised)
         assert pixel_inputs and any(receipt["inspection_images"] for receipt in task["runtime_observed"]["requests"])
         assert all(row["quote"]["inspection_type"] != "module_replace" for row in work()["jobs"])
+
+
+@pytest.mark.parametrize("after_draft_read", [False, True])
+def test_retracting_clamp_synthesis_input_withholds_repair_but_keeps_measurements(tmp_path, monkeypatch, after_draft_read):
+    import asyncio
+    import json
+    from threading import Event
+
+    import httpx
+
+    from backend.platform_config import PlatformLimits
+    from backend.replay_fixture import string_fault_demo
+    from backend.storage import connect
+    from tests.test_agent_memory import correct
+    from tests.test_case_queue import replay_to
+    from tests.test_inspection_jobs import eventually
+    from tests.test_manager_decisions import decision_reply
+    from tests.test_platform_diagnosis import answer_response, scope_proxy
+    from tests.test_soiling_loop import output_json
+
+    scope_proxy(monkeypatch)
+    wall, database = WallClock(), tmp_path / "farm.sqlite3"
+    provider = controlled_policy()
+    draft_results, post_retraction_plans = [], []
+    clamp_consumed = retracted = False
+    draft_read, release_registration = Event(), Event()
+    fact_id = "fixture:platform-clamp-history"
+
+    async def proxy(request):
+        nonlocal clamp_consumed
+        body = json.loads(request.content)
+        checkpoint = json.loads(body["input"][0]["content"]) if body["instructions"].startswith(
+            ("INSPECTION SYNTHESIS", "FARM MANAGER DECISION"),
+        ) else {}
+        if body["instructions"].startswith("INSPECTION SYNTHESIS"):
+            if "string_current_clamp" in json.dumps(checkpoint) and fact_id in json.dumps(body["input"]):
+                clamp_consumed = True
+            output = output_json(body)
+            if output and "drafts" in output["data"]:
+                draft_results.append(output["data"]["drafts"])
+                if after_draft_read:
+                    draft_read.set()
+                    await asyncio.to_thread(release_registration.wait, 8)
+        if body["instructions"].startswith("FARM MANAGER DECISION") and retracted and (output := output_json(body)):
+            post_retraction_plans.append((checkpoint, output["data"]))
+            return answer_response(20, decision_reply(body, "request_evidence"))
+        return await provider(request)
+
+    app = create_app(database, monotonic=wall, replay_fixture=string_fault_demo(power_noise=0),
+                     platform_transport=httpx.MockTransport(proxy), manager_enabled=True,
+                     platform_limits=PlatformLimits(case_starts=20))
+    with TestClient(app) as client:
+        replay_to(client, wall, 514)
+        case, = client.get("/api/cases").json()["cases"]
+        path = f"/api/cases/{case['id']}"
+        detail = lambda: client.get(path).json()
+        work = lambda: client.get(path + "/inspections").json()
+        eventually(work, lambda value: len(value["jobs"]) == 1)
+        eventually(lambda: clock(client), lambda item: not item.get("diagnostic_hold_task_id"))
+        with connect(database) as db, db:
+            # A separate closed outcome in this replay provides applicable memory.
+            db.execute("""
+                INSERT INTO operational_cases
+                SELECT 'fixture-earlier-mppt', workspace_id, run_id, asset_id, category,
+                    'resolved', 480, 480, NULL,
+                    json_set(record, '$.id', 'fixture-earlier-mppt', '$.stage', 'resolved')
+                FROM operational_cases WHERE id = ?
+            """, (case["id"],))
+            payload = {
+                "case_id": "fixture-earlier-mppt", "run_id": case["run_id"], "asset_id": MPPT,
+                "affected_footprint": [MPPT], "action": "no_repair",
+                "contract_id": "earlier-contract", "verdict_id": "earlier-verdict",
+                "result": "consistent", "cause_status": "supported", "verified_at": "2026-12-02T09:20:00+08:00",
+                "evidence_ids": ["earlier-verdict"], "source_ids": ["synthetic-telemetry"], "configuration": {},
+                "limitations": [], "calculation": {
+                    "id": "earlier-calculation", "version": "v1", "pi_ref": 1, "pi_before": None, "pi_after": 1,
+                    "healthy_scatter": None, "n_eff_ref": 1, "n_eff_pre": 0, "n_eff_post": 1,
+                },
+            }
+            db.execute("""
+                INSERT INTO role_memory (workspace_id, role_id, id, case_id, record)
+                SELECT workspace_id, 'platform_engineer', ?, id, ? FROM operational_cases WHERE id = 'fixture-earlier-mppt'
+            """, (fact_id, json.dumps(payload)))
+        replay_to(client, wall, 545)
+        jobs = eventually(work, lambda value: len(value["jobs"]) == 2)["jobs"]
+        clamp, visual = jobs
+        assert clamp_consumed
+        assert (clamp["status"], visual["quote"]["inspection_type"]) == ("completed", "ground_visual")
+        original_readings = clamp["evidence"]["readings"]
+        assert len(original_readings) == 2
+        clamp_synthesis = next(task for task in detail()["tasks"] if task["kind"] == "inspection_synthesis")
+        assert any(claim["kind"] == "current_difference" for claim in clamp_synthesis["inspection_account"]["claims"])
+        try:
+            eventually(lambda: clock(client), lambda item: not item.get("diagnostic_hold_task_id"))
+            if after_draft_read:
+                replay_to(client, wall, 566)
+                assert draft_read.wait(7)
+            response = correct(client, {"id": "solar-operations"}, "retract-clamp-reference", {
+                "scope": "shared", "fact_id": fact_id, "expected_revision": 1,
+                "reason": "Withdraw the scoped comparison used by the clamp synthesis.",
+            }, mentions=["platform_engineer"])
+            assert response.status_code == 202, response.text
+            retracted = True
+        finally:
+            release_registration.set()
+        if not after_draft_read:
+            replay_to(client, wall, 566)
+        def synthesis_for(value):
+            return next(task for task in value["tasks"]
+                        if task["kind"] == "inspection_synthesis" and task["causation_id"] == visual["assignment_id"])
+
+        if after_draft_read:
+            state = eventually(detail, lambda value: synthesis_for(value)["state"] == "blocked")
+            assert draft_results[0][0]["service_target"]["action"] == "connector_repair"
+            assert synthesis_for(state)["last_outcome"]["code"] == "superseded"
+            assert not post_retraction_plans
+        else:
+            state = eventually(detail, lambda value: len(value["decisions"]) >= 3)
+            assert draft_results == [[]]
+            checkpoint, estimate = post_retraction_plans[-1]
+            assert clamp["evidence"]["id"] not in json.dumps(checkpoint["circuit_tests"])
+            assert not any(option["kind"] == "restoration" and option["action"] == "connector_repair"
+                           for option in estimate["options"])
+        assert state["recovery"] == []
+        refreshed_clamp, refreshed_visual = work()["jobs"]
+        assert refreshed_clamp["evidence"]["readings"] == original_readings
+        assert refreshed_visual["status"] == "completed" and refreshed_visual["evidence"]["readings"]
+        assert any(task["id"] == clamp_synthesis["id"] and task["state"] == "done" for task in state["tasks"])

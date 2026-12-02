@@ -26,22 +26,36 @@ RESULT_OPERATIONS = {
 }
 
 
+def recovery_reports(prior):
+    if not prior or prior.disposition != 'scoped_observation':
+        return False, None
+    kinds = {claim.kind for claim in prior.claims}
+    return ('surface_deposit_like' in kinds,
+            prior if kinds & {'connector_seating', 'module_test_readings'} else None)
+
+
+def inspection_operations(kind, prepare_cleaning=False, electrical_report=None):
+    if kind == 'inspection_order':
+        return ORDER_OPERATIONS
+    if kind == 'inspection_synthesis' and (prepare_cleaning or electrical_report):
+        return {
+            **RESULT_OPERATIONS,
+            GET_RECOVERY_INPUTS: (InspectionEvidenceQuery, 'Read committed baseline, reference and follow-up drafts for the serviced boundary.'),
+            REGISTER_RECOVERY: (RecoveryDraft, 'Preregister one exact draft returned by get_recovery_inputs.'),
+        }
+    return RESULT_OPERATIONS
+
+
 class InspectionTools:
     def __init__(self, replay, captures, scope: InspectionScope, active_deadline, *, criteria=None, prepare_cleaning=False, electrical_report=None):
         self.replay = replay
         self.captures = captures
         self.scope = scope
         self.active_deadline = active_deadline
-        self.operations = ORDER_OPERATIONS if scope.kind == 'inspection_order' else RESULT_OPERATIONS
+        self.operations = inspection_operations(scope.kind, prepare_cleaning, electrical_report)
         self.criteria = criteria
         self.drafts = ()
         self.electrical_report = electrical_report
-        if (prepare_cleaning or electrical_report) and scope.kind == 'inspection_synthesis':
-            self.operations = {
-                **self.operations,
-                GET_RECOVERY_INPUTS: (InspectionEvidenceQuery, 'Read committed baseline, reference and follow-up drafts for the serviced boundary.'),
-                REGISTER_RECOVERY: (RecoveryDraft, 'Preregister one exact draft returned by get_recovery_inputs.'),
-            }
 
     def list(self):
         return [Tool(name=name, description=description, inputSchema=contract.model_json_schema(),
@@ -93,7 +107,9 @@ class InspectionTools:
             if self.electrical_report:
                 from .string_fault_replay import repair_drafts
 
-                self.drafts = repair_drafts(db, site, clock, case, self.criteria, (job, self.electrical_report))
+                self.drafts = repair_drafts(
+                    db, site, clock, case, self.criteria, (job, self.electrical_report), consumer=self.scope.root_id,
+                )
             else:
                 self.drafts = cleaning_drafts(db, site, clock, case, job.evidence.capture,
                                               self.criteria, self.scope.task_id)

@@ -44,6 +44,22 @@ test('soiling passes through the map, attributed field work and verified outcome
     const milestones = page.getByLabel('Visit and outcome milestones');
     await expect(milestones.locator('time')).toHaveCount(5);
     await expect(page.getByRole('article', { name: 'Platform Engineer interpretation' })).toContainText('Done');
+    if (!live) {
+      await page.getByRole('button', { name: 'Farm Manager profile', exact: true }).click();
+      const profile = page.getByRole('dialog', { name: 'Farm Manager profile' });
+      await profile.getByText('B02 · cleaning block · recovered · verified', { exact: true }).click();
+      await expect(profile).toContainText('cause inconclusive');
+      await expect(profile.getByRole('link', { name: `Source case · ${id}` })).toBeVisible();
+      await profile.getByText('Evidence and configuration', { exact: true }).click();
+      await expect(profile.getByText(recovery.verdict!.id, { exact: true })).toBeVisible();
+      await profile.getByRole('button', { name: 'Correct this fact in chat' }).click();
+      const thread = page.getByRole('region', { name: 'Solar Operations', exact: true });
+      await thread.getByRole('textbox', { name: 'Correction reason' }).fill('Withdraw the lesson pending scope review.');
+      await thread.getByRole('button', { name: 'Record correction' }).click();
+      await expect(thread.getByText(/Revision 2 recorded/)).toBeVisible();
+      await thread.getByText('Correction audit', { exact: true }).click();
+      await expect(thread).toContainText('Withdraw the lesson pending scope review.');
+    }
     if (live && process.env.SOLAR_SOILING_EVIDENCE_DIR) {
       await mkdir(process.env.SOLAR_SOILING_EVIDENCE_DIR, { recursive: true });
       await page.screenshot({ path: process.env.SOLAR_SOILING_EVIDENCE_DIR + '/recovered.png', fullPage: true });

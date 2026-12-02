@@ -27,10 +27,12 @@ def circuit_for(db, asset_id):
     return next(row['id'] for row in topology(db, asset_id) if row['kind'] == 'string')
 
 
-def electrical_findings(db, case):
+def electrical_findings(db, case, *, consumer=None, limit=12):
     """Only observations carried through validated Field Ops and Platform steps."""
+    from .memory_context import reuse_task_memory
+
     rows = db.execute("""
-        SELECT j.record AS job, json_extract(t.record, '$.inspection_account') AS report
+        SELECT t.id AS task_id, j.record AS job, json_extract(t.record, '$.inspection_account') AS report
         FROM inspection_jobs j JOIN inspection_steps s ON s.assignment_id = j.assignment_id
         JOIN case_tasks t ON t.id = s.task_id
         WHERE j.case_id = ? AND j.run_id = ? AND t.state = 'done'
@@ -40,11 +42,17 @@ def electrical_findings(db, case):
     """, (case.id, case.run_id)).fetchall()
     from .inspection_jobs_contracts import InspectionReport
 
-    return [(read_model(InspectionJob, row['job']), read_model(InspectionReport, row['report'])) for row in rows]
+    findings = []
+    for row in rows:
+        if row['report'] and reuse_task_memory(db, row['task_id'], consumer):
+            findings.append((read_model(InspectionJob, row['job']), read_model(InspectionReport, row['report'])))
+            if len(findings) >= limit:
+                break
+    return findings
 
 
-def repair_choices(db, case, *, current=None):
-    findings = electrical_findings(db, case)
+def repair_choices(db, case, *, current=None, consumer=None):
+    findings = electrical_findings(db, case, consumer=consumer)
     if current:
         findings.insert(0, current)
     known = {}
@@ -111,10 +119,10 @@ def observation(frame, source, circuit_boundary):
     )
 
 
-def repair_drafts(db, site, clock, case, criteria, current):
+def repair_drafts(db, site, clock, case, criteria, current, *, consumer=None):
     if db.execute("SELECT kind FROM assets WHERE id = ?", (case.asset_id,)).fetchone()[0] != 'mppt':
         return ()
-    choices = tuple(repair_choices(db, case, current=current))
+    choices = tuple(repair_choices(db, case, current=current, consumer=consumer))
     if not choices:
         return ()
     live = replay_model(db, site)

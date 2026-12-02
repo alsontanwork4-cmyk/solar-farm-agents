@@ -11,6 +11,7 @@ from openai.types.shared import Reasoning
 from .manager_contracts import ManagerProposal, PlanningPolicy
 from .manager_store import MANAGER_EVENT, claim, recover, require_active, select, settle
 from .manager_tools import ManagerTools
+from .memory_context import FACT_POLICY, operational_prompt
 from .platform_config import DiagnosisHalt
 from .platform_model import PlatformResponses, PlatformTrace, input_ceiling
 from .platform_runtime import PlatformRuntime, ToolGateway, consume
@@ -127,6 +128,9 @@ class ManagerRuntime(PlatformRuntime):
                 ),
             )
             inputs = [{"role": "user", "content": run.checkpoint}]
+            if memory := operational_prompt(self.path, run.scope, "farm_manager", run.scope.asset_id):
+                agent.instructions += "\n" + FACT_POLICY
+                inputs.append(memory)
             for correction in (False, True):
                 remaining = limits.root_turns - len(trace.requests)
                 if remaining <= 0:

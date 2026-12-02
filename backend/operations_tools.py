@@ -68,7 +68,7 @@ class ChatReads:
             self.add("read_portfolio_record", NoArguments, "Read the frozen output, attributed evidence and its limitations.")
             return
         self.add("search_history", HistoryArguments,
-                 "Retrieve up to four complete earlier exchanges for your role, by exact message ID or text.")
+                 "Retrieve scoped conversation excerpts, historical cases and verified outcome facts by ID or search terms.")
         if "synthetic-telemetry" in scope.source_ids:
             self.add("get_case_evidence", NoArguments,
                      "Read the linked case's committed stage and observed evidence at its actual scope.")
@@ -134,7 +134,7 @@ class ChatReads:
                     ):
                         raise DiagnosisHalt("source_revoked", "This consultation lost its inherited connector grant.")
                 elif name == "search_history":
-                    data, sources = search(db, turn, query=args.query, message_id=args.message_id)
+                    data, sources = search(db, turn, self.scope, query=args.query, message_id=args.message_id)
                 elif name == "get_snapshot_evidence":
                     data, sources = run_evidence(db, self.scope.workspace_id, self.scope.root_id, self.scope.agent_id, args)
                 else:

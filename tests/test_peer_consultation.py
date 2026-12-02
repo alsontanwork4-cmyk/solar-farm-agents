@@ -70,6 +70,10 @@ def test_snapshot_consultation_pins_an_exact_read_and_keeps_origin_grants(tmp_pa
         platform, = source["grants"]
         manager = {"role": "farm_manager", "identities": ["alice", "bob"]}
         both = client.patch(base, json={"revision": source["revision"], "grants": [manager, platform]}).json()
+        profile = "/api/agents/platform_engineer/profile"
+        granted = client.get(profile, params={"asset_id": "GRID-01"}).json()
+        assert [entry["source_id"] for entry in granted["snapshot_grants"]] == [source["id"]]
+        assert "get_snapshot_evidence" in granted["tools"]
         snapshot_id = f"{source['id']}-r1-1"
         receipt = send(client, "pinned-snapshot", "Consult on the exact imported meter reading.",
                        mentions=["platform_engineer", "field_ops_manager"], asset_id="GRID-01").json()
@@ -89,6 +93,9 @@ def test_snapshot_consultation_pins_an_exact_read_and_keeps_origin_grants(tmp_pa
         narrowed = client.patch(base, json={"revision": both["revision"], "grants": [
             manager, {**platform, "identities": ["alice"]},
         ]}).json()
+        shared_profile = client.get(profile, params={"asset_id": "GRID-01"}).json()
+        assert shared_profile["snapshot_grants"] == []
+        assert "get_snapshot_evidence" not in shared_profile["tools"]
         for viewer in ("alice", "bob"):
             ids = [receipt["message_id"], duplicate["message_id"]]
             params = {"message_ids": ids, "demo_persona_id": viewer}

@@ -1,8 +1,10 @@
 import json
 
+from .memory_context import prompt_facts
 from .operations_access import inherit_peer_origins, permitted_run_sources_sql, permitted_sources_sql, source_uses
 from .operations_contracts import ChatMessage
 from .operations_facts import bound_fact, day_start
+from .operations_history import fts_query, related
 from .platform_config import DiagnosisHalt
 from .platform_model import OPTIONAL_CHAT_PREFIX, input_ceiling
 from .portfolio_scope import shared_sources_sql
@@ -86,8 +88,17 @@ def inputs(db, row, scope, budget):
     }
     if fact := bound_fact(db, scope.task_id):
         protected["operational_facts"] = [fact.model_dump(mode="json")]
+    checkpoint_sources = set()
+    if scope.case_id and "synthetic-telemetry" in scope.source_ids:
+        case = db.execute("""
+            SELECT id, stage, asset_id, json_extract(record, '$.revision') revision
+            FROM operational_cases WHERE workspace_id = ? AND run_id = ? AND id = ?
+        """, (scope.workspace_id, scope.run_id, scope.case_id)).fetchone()
+        if case:
+            protected["case_checkpoint"] = dict(case)
+            checkpoint_sources.add("synthetic-telemetry")
     tail = []
-    sources = set()
+    sources = checkpoint_sources
     for pair in db.execute(SCOPED_TURNS + CURRENT_EXCHANGES + " ORDER BY c.rowid DESC LIMIT ?",
                            (*current_exchange_scope(db, row), TAIL_MESSAGES // 2)):
         candidate = [exchange(pair), *tail]
@@ -105,25 +116,33 @@ def inputs(db, row, scope, budget):
         messages.insert(0, {
             "role": "user", "content": OPTIONAL_CHAT_PREFIX + json.dumps(tail, ensure_ascii=False, separators=(",", ":")),
         })
+    memory, memory_sources = prompt_facts(
+        db, row["id"], scope.workspace_id, scope.agent_id, scope.asset_id, scope.source_ids, scope.run_id,
+        persona=scope.caller_id if scope.audience == scope.caller_id else None,
+    )
+    if memory:
+        messages.append({"role": "user", "content": memory})
+    sources.update(memory_sources)
     return messages, sources
 
 
-def search(db, row, *, query=None, message_id=None):
+def search(db, row, scope, *, query=None, message_id=None):
     sql = SCOPED_TURNS + CURRENT_EXCHANGES
     params = current_exchange_scope(db, row)
     if message_id:
         sql += " AND (c.id = ? OR c.id || ':reply' = ?)"
         params += (message_id, message_id)
-    if query:
-        sql += """
-            AND (instr(lower(json_extract(c.request, '$.text')), lower(?)) > 0
-                 OR instr(lower(json_extract(c.reply, '$.text')), lower(?)) > 0)
-        """
-        params += (query, query)
+    match = fts_query(query)
+    if query is not None:
+        sql += """ AND c.id IN (SELECT id FROM operations_history_fts
+            WHERE kind = 'turn' AND operations_history_fts MATCH ?)"""
+        params += (match or '""',)
     matches = db.execute(sql + " ORDER BY c.rowid DESC LIMIT 4", params).fetchall()
     inherit_peer_origins(db, row["id"], [item["id"] for item in matches])
     sources = set().union(*(source_uses(db, item["id"]) for item in matches))
+    cases, memory, related_sources = related(db, row, scope, match)
     return {
         "context_epoch": row["context_epoch"],
-        "matches": [exchange(item, limit=350) for item in matches],
-    }, sources
+        "matches": [[message | {"validity": "current"} for message in exchange(item, limit=350)] for item in matches],
+        "cases": cases, "facts": memory,
+    }, sources | related_sources
