@@ -75,6 +75,16 @@ END;
 """
 
 
+class OutcomeCause(BaseModel):
+    hypothesis_id: str
+    diagnostic_task_id: str
+    author_id: AgentID
+    revision: int
+    disposition: Literal["supported", "inconclusive"]
+    evidence_for: list[str]
+    evidence_against: list[str]
+
+
 class OutcomePayload(BaseModel):
     case_id: str
     run_id: str
@@ -84,8 +94,12 @@ class OutcomePayload(BaseModel):
     service_target_id: str | None = None
     contract_id: str
     verdict_id: str
+    interpretation_task_id: str | None = None
+    closure_task_id: str | None = None
+    closure_decision_id: str | None = None
     result: Literal["recovered", "consistent"]
     cause_status: Literal["supported", "inconclusive"]
+    cause_attributions: list[OutcomeCause] = []
     verified_at: str
     evidence_ids: list[str]
     source_ids: list[str]

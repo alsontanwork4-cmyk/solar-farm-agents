@@ -76,6 +76,10 @@ class ChatRun:
 
 
 def shared_role_sources(db, row):
+    return conversation_sources(db, row["workspace_id"], row["conversation_id"]) & ROLE_SOURCES[row["recipient_id"]]
+
+
+def conversation_sources(db, workspace_id, conversation_id):
     # A reply is seen by every human in this group. Intersect all of their
     # grants before issuing a capability to a role, including the caller.
     grants = db.execute("""
@@ -86,9 +90,8 @@ def shared_role_sources(db, row):
         GROUP BY g.source_id HAVING count(*) = (
             SELECT count(*) FROM conversation_members WHERE workspace_id = ? AND conversation_id = ? AND kind = 'human'
         )
-    """, (INSPECTION_TASK, row["workspace_id"], row["conversation_id"],
-          row["workspace_id"], row["conversation_id"]))
-    return frozenset(item["source_id"] for item in grants) & ROLE_SOURCES[row["recipient_id"]]
+    """, (INSPECTION_TASK, workspace_id, conversation_id, workspace_id, conversation_id))
+    return frozenset(item["source_id"] for item in grants)
 
 
 def require_active(db, scope):

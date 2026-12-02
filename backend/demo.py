@@ -7,6 +7,7 @@ from .seed import FARM_ID
 from .storage import connect
 
 INSPECTION_TASK = "farm-inspection"
+CASE_SOURCES = frozenset({"synthetic-telemetry", "farm-topology"})
 
 
 @dataclass(frozen=True)

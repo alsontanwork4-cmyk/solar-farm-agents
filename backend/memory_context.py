@@ -29,14 +29,15 @@ def fact_excerpt(fact):
     }) | {"calculation_id": fact.calculation.id}
 
 
-def select_facts(db, workspace, role, asset, sources):
+def select_facts(db, workspace, role, asset, sources, run_id):
     if not asset:
         return []
-    return [fact for fact in facts(db, workspace, role, sources, asset_id=asset) if fact.status == "verified"][:2]
+    return [fact for fact in facts(db, workspace, role, sources, asset_id=asset)
+            if fact.status == "verified" and fact.run_id == run_id][:2]
 
 
-def prompt_facts(db, owner, workspace, role, asset, sources, *, persona=None):
-    selected = select_facts(db, workspace, role, asset, sources)
+def prompt_facts(db, owner, workspace, role, asset, sources, run_id, *, persona=None):
+    selected = select_facts(db, workspace, role, asset, sources, run_id)
     preferences = private_preferences(db, workspace, role, persona) if persona else []
     bind_dependencies(db, owner, workspace, role, selected, preferences, persona)
     return prompt_data(selected, preferences), {source for item in selected for source in item.source_ids}
@@ -138,5 +139,5 @@ def operational_prompt(path, scope, role, asset):
     with connect(path) as db, db:
         db.execute("BEGIN IMMEDIATE")
         sources = operational_sources(db, scope.workspace_id, role)
-        prompt, _ = prompt_facts(db, scope.root_id, scope.workspace_id, role, asset, sources)
+        prompt, _ = prompt_facts(db, scope.root_id, scope.workspace_id, role, asset, sources, scope.run_id)
         return {"role": "user", "content": prompt} if prompt else None

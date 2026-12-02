@@ -3055,6 +3055,29 @@ export interface components {
             /** Break Even Hour */
             break_even_hour?: number | null;
         };
+        /** OutcomeCause */
+        OutcomeCause: {
+            /** Hypothesis Id */
+            hypothesis_id: string;
+            /** Diagnostic Task Id */
+            diagnostic_task_id: string;
+            /**
+             * Author Id
+             * @enum {string}
+             */
+            author_id: "farm_manager" | "platform_engineer" | "field_ops_manager";
+            /** Revision */
+            revision: number;
+            /**
+             * Disposition
+             * @enum {string}
+             */
+            disposition: "supported" | "inconclusive";
+            /** Evidence For */
+            evidence_for: string[];
+            /** Evidence Against */
+            evidence_against: string[];
+        };
         /** OutcomeFact */
         OutcomeFact: {
             /** Case Id */
@@ -3073,6 +3096,12 @@ export interface components {
             contract_id: string;
             /** Verdict Id */
             verdict_id: string;
+            /** Interpretation Task Id */
+            interpretation_task_id?: string | null;
+            /** Closure Task Id */
+            closure_task_id?: string | null;
+            /** Closure Decision Id */
+            closure_decision_id?: string | null;
             /**
              * Result
              * @enum {string}
@@ -3083,6 +3112,11 @@ export interface components {
              * @enum {string}
              */
             cause_status: "supported" | "inconclusive";
+            /**
+             * Cause Attributions
+             * @default []
+             */
+            cause_attributions: components["schemas"]["OutcomeCause"][];
             /** Verified At */
             verified_at: string;
             /** Evidence Ids */

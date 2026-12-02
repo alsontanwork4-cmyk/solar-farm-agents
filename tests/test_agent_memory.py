@@ -42,6 +42,30 @@ def test_profiles_use_authored_roles_and_conversation_scope(tmp_path):
         assert group["current_task"] is None
 
 
+def test_profile_case_scope_matches_current_grants_for_every_human_in_the_conversation(tmp_path):
+    from backend.storage import connect
+    from tests.test_case_queue import replay_to
+    from tests.test_platform_diagnosis import FIXTURE
+
+    database, wall = tmp_path / "farm.sqlite3", WallClock()
+    with TestClient(create_app(database, monotonic=wall, replay_fixture=FIXTURE, platform_enabled=False)) as client:
+        replay_to(client, wall, 514)
+        case, = client.get("/api/cases").json()["cases"]
+        path = f"/api/cases/{case['id']}"
+        profile = "/api/agents/platform_engineer/profile"
+        shared = {"case_id": case["id"], "demo_persona_id": "bob"}
+        assert client.get(profile, params=shared).json()["checkpoint"]["case_id"] == case["id"]
+        thread = dm(client, "alice", "platform_engineer")
+        with connect(database) as db, db:
+            db.execute("DELETE FROM demo_grants WHERE role = 'engineer' AND source_id = 'farm-topology'")
+        assert client.get(path, params={"demo_persona_id": "bob"}).status_code == 403
+        for persona in ("alice", "bob"):
+            hidden = client.get(profile, params={**shared, "demo_persona_id": persona}).json()
+            assert hidden["checkpoint"] is None and hidden["current_task"] is None
+        private = client.get(profile, params={"case_id": case["id"], "conversation_id": thread["id"]}).json()
+        assert private["checkpoint"]["case_id"] == case["id"]
+
+
 def correct(client, conversation, key, patch, persona="alice", **fields):
     from tests.test_replay import clock
 
@@ -193,3 +217,47 @@ def test_sdk_root_and_specialist_cannot_write_role_files_or_memory(tmp_path, mon
             profile = client.get(path).json()
             assert profile["memory"]["facts"] == []
             assert profile["soul"]["revision"] == revision
+
+
+def test_history_uses_canonical_electrical_ancestry_and_current_grants(tmp_path, monkeypatch):
+    import json
+
+    import httpx
+
+    from backend.storage import connect
+    from tests.test_case_queue import replay_to
+    from tests.test_inspection_jobs import function_output
+    from tests.test_operations import answer, send as send_group, settled
+    from tests.test_platform_diagnosis import FIXTURE, result_from, scope_proxy, tool_response
+
+    scope_proxy(monkeypatch)
+    database, wall = tmp_path / "farm.sqlite3", WallClock()
+    matches = []
+
+    async def proxy(request):
+        body = json.loads(request.content)
+        if function_output(body) is None:
+            return tool_response(1, "search_history", '{"query":"production concern"}')
+        matches.extend(result_from(body)["data"]["cases"])
+        return answer(2, "The bounded lookup finished.")
+
+    app = create_app(database, monotonic=wall, replay_fixture=FIXTURE, platform_enabled=False,
+                     operations_transport=httpx.MockTransport(proxy))
+    with TestClient(app) as client:
+        replay_to(client, wall, 514)
+        case, = client.get("/api/cases").json()["cases"]
+        assert case["asset_id"] == "B02-I03"
+        assert command(client, "reset", clock(client)).status_code == 200
+
+        def lookup(key, asset):
+            matches.clear()
+            receipt = send_group(client, key, "Find production history.", asset_id=asset).json()
+            assert settled(client, receipt["task_id"])["task"]["state"] == "done"
+            return [(entry["case_id"], entry["validity"]) for entry in matches]
+
+        assert lookup("exact", "B02-I03") == [(case["id"], "historical")]
+        assert lookup("ancestor", "B02") == [(case["id"], "historical")]
+        assert lookup("sibling", "B03") == []
+        with connect(database) as db, db:
+            db.execute("DELETE FROM demo_grants WHERE role = 'engineer' AND source_id = 'synthetic-telemetry'")
+        assert lookup("revoked", "B02") == []

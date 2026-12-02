@@ -117,7 +117,7 @@ def inputs(db, row, scope, budget):
             "role": "user", "content": OPTIONAL_CHAT_PREFIX + json.dumps(tail, ensure_ascii=False, separators=(",", ":")),
         })
     memory, memory_sources = prompt_facts(
-        db, row["id"], scope.workspace_id, scope.agent_id, scope.asset_id, scope.source_ids,
+        db, row["id"], scope.workspace_id, scope.agent_id, scope.asset_id, scope.source_ids, scope.run_id,
         persona=scope.caller_id if scope.audience == scope.caller_id else None,
     )
     if memory:

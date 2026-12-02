@@ -196,7 +196,7 @@ class PeerConsultations:
             case_revision = case[0]
         fact = bound_fact(db, origin.task_id)
         fact_context = {"operational_fact": fact.model_dump(mode="json")} if fact else {}
-        memory = select_facts(db, scope.workspace_id, command.recipient_id, scope.asset_id, sources)
+        memory = select_facts(db, scope.workspace_id, command.recipient_id, scope.asset_id, sources, scope.run_id)
         snapshot_versions = inherited_snapshot_versions(db, origin.root_id, used)
         version = digest({
             "run": scope.run_id, "epoch": scope.context_epoch, "tick": clock.tick, "case_revision": case_revision,

@@ -4,7 +4,7 @@
 
 **GitHub:** https://github.com/alsontanwork4-cmyk/solar-farm-agents/issues/21
 
-**Status:** implemented and verified
+**Status:** open for consolidated acceptance fixes
 
 **Blocking issue numbers:** 12, 18
 

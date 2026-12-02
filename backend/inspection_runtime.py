@@ -13,7 +13,7 @@ from openai.types.shared import Reasoning
 from .field_ops_model import IMAGE_TOKEN_RESERVE, image_receipt
 from .inspection_capture import CaptureMissing
 from .inspection_claims import validate_report
-from .inspection_job_tools import InspectionTools
+from .inspection_job_tools import InspectionTools, recovery_reports
 from .inspection_jobs_contracts import InspectionOrderAck, InspectionReportResult
 from .inspection_workflow import ready_step, recover_interrupted, require_active, settle
 from .memory_context import FACT_POLICY, operational_prompt
@@ -208,11 +208,7 @@ class InspectionRuntime(PlatformRuntime):
 
     async def run_agent(self, run, trace):
         limits, scope = run.limits, run.scope
-        prepare_cleaning = bool(run.prior and run.prior.disposition == 'scoped_observation'
-                                and any(claim.kind == 'surface_deposit_like' for claim in run.prior.claims or ()))
-        electrical_report = run.prior if run.prior and run.prior.disposition == 'scoped_observation' and any(
-            claim.kind in ('connector_seating', 'module_test_readings') for claim in run.prior.claims
-        ) else None
+        prepare_cleaning, electrical_report = recovery_reports(run.prior)
         tools = InspectionTools(self.replay, self.solar.captures, scope, lambda: trace.expires_at,
                                 criteria=self.recovery_criteria, prepare_cleaning=prepare_cleaning, electrical_report=electrical_report)
         try:

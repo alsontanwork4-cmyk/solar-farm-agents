@@ -79,13 +79,16 @@ def related(db, turn, scope, match):
     cases = []
     if "synthetic-telemetry" in scope.source_ids:
         rows = db.execute("""
+            WITH RECURSIVE descendants(id) AS (
+                SELECT id FROM assets WHERE id = ?
+                UNION ALL
+                SELECT a.id FROM assets a JOIN descendants d ON a.parent_id = d.id
+            )
             SELECT c.* FROM operations_history_fts f JOIN operational_cases c ON c.id = f.id
             WHERE operations_history_fts MATCH ? AND f.kind = 'case' AND c.workspace_id = ?
-              AND (? = 'FARM-01' OR c.asset_id = ? OR EXISTS (
-                  SELECT 1 FROM json_each(c.record, '$.asset_path') asset WHERE asset.value = ?
-              ))
+              AND c.asset_id IN (SELECT id FROM descendants)
             ORDER BY c.run_id = ? DESC, c.last_tick DESC, c.id LIMIT 4
-        """, (match, scope.workspace_id, scope.asset_id, scope.asset_id, scope.asset_id, scope.run_id))
+        """, (scope.asset_id, match, scope.workspace_id, scope.run_id))
         for row in rows:
             case = case_summary(row)
             validity = "historical" if row["run_id"] != scope.run_id else (

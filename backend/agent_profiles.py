@@ -1,8 +1,10 @@
 """Read-only anatomy assembled from the same role definitions and runtime ledger."""
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from hashlib import sha256
 from json import loads
+from types import SimpleNamespace
 from typing import Literal
 
 from pydantic import BaseModel
@@ -10,16 +12,23 @@ from pydantic import BaseModel
 from .case_correlation import CLOSED_STAGES
 from .case_store import case_summary
 from .connector_reads import receipt_is_current, snapshot_scope_grants
+from .demo import CASE_SOURCES
+from .inspection_job_tools import inspection_operations, recovery_reports
+from .inspection_job_lifecycle import step
+from .inspection_jobs import WORK_KINDS, assignment_job, validated
 from .manager_tools import OPERATIONS as MANAGER_TOOLS
 from .operations_access import permitted_sources_sql
 from .operations_store import CHAT_SOURCE, ChatError, require_conversation
-from .operations_tasks import SOULS, ChatScope, shared_role_sources
+from .operations_tasks import ROLE_SOURCES, SOULS, ChatScope, conversation_sources
 from .operations_tools import ChatReads
 from .peer_contracts import AgentID
 from .peer_runtime import CHILD_SECONDS, CHILD_TURNS, MAX_CONSULTATIONS, MAX_DEPTH
 from .platform_ledger import balances
-from .platform_reads import OPERATIONS as PLATFORM_TOOLS, PlaybookArguments, playbook_text
+from .platform_reads import PlaybookArguments, diagnostic_operations, playbook_text
+from .portfolio_scope import SHARED_SOURCES
+from .recovery_store import in_scope
 from .role_memory import MemoryUsage, RoleMemory, facts, private_preferences, private_usage, usage
+from .seed import FARM_ID
 
 
 class AuthoredDocument(BaseModel):
@@ -106,9 +115,9 @@ def profile(db, path, clock, caller, role_id, conversation_id, case_id, asset_id
     if not any(member.kind == "agent" and member.id == role_id for member in conversation.members):
         raise ChatError(404, "This role is outside the selected conversation.")
     workspace_id = caller.workspace_id
-    sources = shared_role_sources(db, {
-        "workspace_id": workspace_id, "conversation_id": conversation.id, "recipient_id": role_id,
-    })
+    audience_sources = conversation_sources(db, workspace_id, conversation.id)
+    case_access = CASE_SOURCES <= audience_sources
+    sources = audience_sources & ROLE_SOURCES[role_id]
     if CHAT_SOURCE not in sources:
         raise ChatError(404, "This role is unavailable to the conversation audience.")
     task = db.execute("""
@@ -119,6 +128,7 @@ def profile(db, path, clock, caller, role_id, conversation_id, case_id, asset_id
         WHERE c.workspace_id = ? AND c.conversation_id = ? AND c.audience = ?
           AND c.run_id = ? AND c.context_epoch = ? AND c.recipient_id = ?
           AND t.state IN ('ready', 'running') AND (? IS NULL OR case_id = ?)
+          AND (? OR case_id IS NULL)
           AND EXISTS (
               SELECT 1 FROM conversation_members m WHERE m.workspace_id = c.workspace_id
               AND m.conversation_id = c.conversation_id AND m.kind = 'human' AND m.member_id = c.caller_id
@@ -126,7 +136,7 @@ def profile(db, path, clock, caller, role_id, conversation_id, case_id, asset_id
     """ + permitted_sources_sql("c.id", "c.workspace_id", "c.conversation_id") + """
         ORDER BY t.state = 'running' DESC, c.rowid DESC LIMIT 1
     """, (workspace_id, conversation.id, conversation.audience, clock.run_id, clock.context_epoch,
-          role_id, case_id, case_id)).fetchone()
+          role_id, case_id, case_id, case_access)).fetchone()
     peer_rows = db.execute("""
         SELECT t.id, t.state, t.kind, t.record, json_extract(t.record, '$.deadline') deadline
         FROM peer_consultations p JOIN case_tasks t ON t.id = p.task_id
@@ -134,15 +144,16 @@ def profile(db, path, clock, caller, role_id, conversation_id, case_id, asset_id
         WHERE c.workspace_id = ? AND c.conversation_id = ? AND c.audience = ?
           AND c.run_id = ? AND c.context_epoch = ?
           AND (json_extract(t.record, '$.recipient_id') = ? OR c.recipient_id = ?)
+          AND (? OR json_extract(t.record, '$.case_id') IS NULL)
           AND (? IS NULL OR json_extract(t.record, '$.case_id') = ?) AND
     """ + permitted_sources_sql("c.id", "c.workspace_id", "c.conversation_id") + """
         ORDER BY t.state = 'running' DESC, p.rowid DESC LIMIT 4
     """, (workspace_id, conversation.id, conversation.audience, clock.run_id, clock.context_epoch,
-          role_id, role_id, case_id, case_id)).fetchall()
+          role_id, role_id, case_access, case_id, case_id)).fetchall()
     checkpoint = None
     charter = db.execute("SELECT label FROM agent_roles WHERE id = ?", (role_id,)).fetchone()
     selected_case = case_id or (task["case_id"] if task else None)
-    if selected_case and "synthetic-telemetry" in sources:
+    if selected_case and case_access:
         row = db.execute("""
             SELECT * FROM operational_cases WHERE workspace_id = ? AND run_id = ? AND id = ?
         """, (workspace_id, clock.run_id, selected_case)).fetchone()
@@ -172,16 +183,26 @@ def profile(db, path, clock, caller, role_id, conversation_id, case_id, asset_id
                       "", "", "", clock.run_id, clock.context_epoch, clock.version, "",
                       checkpoint.case_id if checkpoint else None, checkpoint.asset_id if checkpoint else asset_id, sources, 0)
     preferences = private_preferences(db, workspace_id, role_id, caller.persona.id) if conversation.audience != "workspace" else []
-    snapshots = snapshot_profile_grants(db, scope, conversation, task)
     portfolio = task and task["kind"] == "group_chat" and db.execute(
         "SELECT 1 FROM portfolio_records WHERE task_id = ?", (task["id"],),
     ).fetchone()
+    snapshots = [] if portfolio else snapshot_profile_grants(db, scope, conversation, task)
     chat_tools = [*ChatReads(path, scope, lambda: None, portfolio=bool(portfolio), snapshots=bool(snapshots)).operations,
                   *([] if portfolio else ["consult_peer"])]
     playbooks = [document(name, playbook_text(name)) for name in PLAYBOOKS]
     if role_id != "farm_manager":
         playbooks.append(document("inspection", (SOULS / role_id / "inspection.md").read_text(encoding="utf-8")))
-    current = task_profile(task, sources, chat_tools) if task else None
+    current = None
+    if task:
+        if task["kind"] == "group_chat":
+            frozen = loads(task["record"]).get("source_ids") or sources
+            current_sources = (SHARED_SOURCES if portfolio else set(frozen)) & sources
+            task_scope = replace(scope, source_ids=frozenset(current_sources))
+            current_tools = [*ChatReads(path, task_scope, lambda: None, portfolio=bool(portfolio),
+                                       snapshots=bool(snapshots)).operations, *([] if portfolio else ["consult_peer"])]
+        else:
+            current_tools, current_sources = case_capabilities(db, task, clock, checkpoint, audience_sources)
+        current = task_profile(task, current_sources, current_tools)
     outcome = db.execute("SELECT outcome FROM role_memory_outcomes WHERE case_id = ? AND role_id = ?",
                          (checkpoint.case_id, role_id)).fetchone() if checkpoint else None
     return AgentProfile(
@@ -201,30 +222,48 @@ def profile(db, path, clock, caller, role_id, conversation_id, case_id, asset_id
         ),
         current_task=current,
         checkpoint=checkpoint,
-        consultations=[task_profile(peer, sources, ()) for peer in peer_rows],
+        consultations=[task_profile(peer, set(loads(peer["record"])["source_ids"])) for peer in peer_rows],
         learning_outcome=outcome["outcome"] if outcome else None,
-        memory=RoleMemory(facts=facts(db, workspace_id, role_id, sources,
-                                     asset_id=checkpoint.asset_id if checkpoint else None),
+        memory=RoleMemory(facts=profile_facts(db, workspace_id, role_id, sources,
+                                           checkpoint.asset_id if checkpoint else asset_id),
                           usage=usage(db, workspace_id, role_id) if "synthetic-telemetry" in sources
                           else MemoryUsage(entries=0, bytes=0, full_cases=0), private_preferences=preferences,
                           private_bytes=private_usage(preferences)),
     )
 
 
-def task_profile(task, sources, chat_tools):
-    record = loads(task["record"])
+def profile_facts(db, workspace_id, role_id, sources, asset_id):
+    return [fact for fact in facts(db, workspace_id, role_id, sources)
+            if asset_id == FARM_ID or any(in_scope(db, asset_id, candidate)
+                                         for candidate in (fact.asset_id, *fact.affected_footprint))]
+
+
+def case_capabilities(db, task, clock, checkpoint, audience_sources):
     kind = task["kind"]
-    tools = {
-        "group_chat": chat_tools, "decision": MANAGER_TOOLS, "diagnostic": PLATFORM_TOOLS,
-        "inspection_order": ["request_inspection"],
-        "inspection_interpretation": ["read_inspection_evidence"],
-        "inspection_synthesis": ["read_inspection_evidence"],
-    }.get(kind, ())
-    permitted = set(record.get("source_ids") or sources) & sources
-    # For separate case work, this profile exposes the scoped tool family.
-    # The task runtime additionally checks its exact contract and remaining allowance.
-    return ProfileTask(id=task["id"], kind=kind, state=task["state"], deadline=task["deadline"],
-                       tools=list(tools), source_ids=sorted(permitted))
+    sources = set(CASE_SOURCES)
+    tools = ()
+    if kind == "decision":
+        tools = MANAGER_TOOLS
+        sources.add("field-resources")
+    elif kind == "diagnostic":
+        tools = diagnostic_operations(db, SimpleNamespace(run_id=clock.run_id, asset_id=checkpoint.asset_id))
+    elif kind in WORK_KINDS:
+        assignment = db.execute("SELECT assignment_id FROM inspection_steps WHERE task_id = ?", (task["id"],)).fetchone()
+        if assignment:
+            assignment_id = assignment["assignment_id"]
+            interpretation = step(db, assignment_id, "inspection_interpretation") if kind == "inspection_synthesis" else None
+            prior = interpretation.inspection_account if interpretation and validated(db, interpretation.id) else None
+            tools = inspection_operations(kind, *recovery_reports(prior))
+            if kind == "inspection_order":
+                sources.add("field-resources")
+            elif kind == "inspection_interpretation" and (job := assignment_job(db, assignment_id)) and job.evidence:
+                sources.add(job.evidence.source_id)
+    return tools, sources & audience_sources
+
+
+def task_profile(task, sources, tools=()):
+    return ProfileTask(id=task["id"], kind=task["kind"], state=task["state"], deadline=task["deadline"],
+                       tools=list(tools), source_ids=sorted(sources))
 
 
 def snapshot_profile_grants(db, scope, conversation, task):

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { loadAgentProfile } from './api';
 import type { AgentID, AgentProfile } from './api';
 import { assetHref } from './FarmMap';
+import type { SubscribeConversation } from './useWorkspaceEvents';
 
 export type CorrectionSelection = {
   role: AgentID;
@@ -20,6 +21,9 @@ type Props = {
   assetId: string;
   connected: boolean;
   epoch: number;
+  caseProgressRevision: number;
+  caseRevision?: number;
+  subscribeConversation: SubscribeConversation;
   operator: boolean;
   close: () => void;
   correct: (selection: CorrectionSelection) => void;
@@ -31,25 +35,38 @@ function display(value: string) {
 }
 
 export function AgentProfilePanel({ role, label, persona, conversationId, caseId, assetId, connected, epoch, operator, close, correct,
-  openCase }: Props) {
+  openCase, caseProgressRevision, caseRevision, subscribeConversation }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [profile, setProfile] = useState<AgentProfile>();
-  const [problem, setProblem] = useState('');
+  const [taskRevision, advanceTaskRevision] = useState(0);
+  const requestRevision = `${taskRevision}:${caseProgressRevision}:${caseRevision ?? ''}`;
+  const [result, setResult] = useState<{ revision: string; profile?: AgentProfile; error?: string }>();
+  const current = result?.revision === requestRevision;
+  const profile = result?.profile;
 
   useLayoutEffect(() => {
     dialog.current?.showModal();
   }, []);
 
+  useEffect(() => subscribeConversation((activity) => {
+    if (activity.conversation_id !== conversationId || activity.context_epoch !== epoch) return;
+    if (activity.task?.recipient_id === role || activity.consultation?.recipient_id === role
+      || activity.consultation?.requester_id === role) {
+      advanceTaskRevision((revision) => revision + 1);
+    }
+  }), [conversationId, epoch, role, subscribeConversation]);
+
   useEffect(() => {
     if (!connected) return;
     const controller = new AbortController();
     loadAgentProfile(persona, role, conversationId, caseId, assetId, controller.signal).then((value) => {
-      if (!controller.signal.aborted && value.context_epoch === epoch) setProfile(value);
+      if (!controller.signal.aborted && value.context_epoch === epoch) {
+        setResult({ revision: requestRevision, profile: value });
+      }
     }).catch((error: Error) => {
-      if (!controller.signal.aborted) setProblem(error.message);
+      if (!controller.signal.aborted) setResult({ revision: requestRevision, error: error.message });
     });
     return () => controller.abort();
-  }, [persona, role, conversationId, caseId, assetId, connected, epoch]);
+  }, [persona, role, conversationId, caseId, assetId, connected, epoch, requestRevision]);
 
   return <dialog ref={dialog} className="agent-profile" aria-label={`${label} profile`} onClose={close}>
     <header>
@@ -57,9 +74,9 @@ export function AgentProfilePanel({ role, label, persona, conversationId, caseId
       <button type="button" onClick={() => dialog.current?.close()}>Close profile</button>
     </header>
     {!connected && <p role="status">Reconnecting…</p>}
-    {connected && problem && <p role="alert">{problem}</p>}
-    {connected && !profile && !problem && <p role="status">Loading profile…</p>}
-    {connected && profile && <>
+    {connected && current && result.error && <p role="alert">{result.error}</p>}
+    {connected && !current && <p role="status">Loading profile…</p>}
+    {connected && profile && <div hidden={!current}>
       <section>
         <h3>Current assignment</h3>
         {profile.current_task ? <p>
@@ -165,6 +182,6 @@ export function AgentProfilePanel({ role, label, persona, conversationId, caseId
             revision: preference.revision, text: preference.text ?? '' })}>Correct {preference.id} in chat</button>
         </div>)}
       </section>}
-    </>}
+    </div>}
   </dialog>;
 }

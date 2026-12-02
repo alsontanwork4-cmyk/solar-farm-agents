@@ -113,25 +113,46 @@ def soiling_proxy(pixels, *, action="cleaning_block", verdict="recovered", omit_
     return respond
 
 
-@pytest.mark.parametrize(("action", "effect", "status", "footprint", "quote", "minutes"), [
-    ("cleaning_block", "complete", "recovered", "B02", 1000, 240),
-    ("cleaning_block", "partial", "not_recovered", "B02", 1000, 240),
-    ("cleaning_block", "ineffective", "not_recovered", "B02", 1000, 240),
-    ("cleaning_test_section", "complete", "recovered", "B02-I01-M04", 120, 45),
+@pytest.mark.parametrize(("action", "effect", "status", "footprint", "quote", "minutes", "supported"), [
+    ("cleaning_block", "complete", "recovered", "B02", 1000, 240, False),
+    ("cleaning_block", "complete", "recovered", "B02", 1000, 240, True),
+    ("cleaning_block", "partial", "not_recovered", "B02", 1000, 240, False),
+    ("cleaning_block", "ineffective", "not_recovered", "B02", 1000, 240, False),
+    ("cleaning_test_section", "complete", "recovered", "B02-I01-M04", 120, 45, False),
 ])
-def test_cleaning_flows_through_roles_and_verification(tmp_path, monkeypatch, action, effect, status, footprint, quote, minutes):
+def test_cleaning_flows_through_roles_and_verification(tmp_path, monkeypatch, action, effect, status, footprint, quote, minutes,
+                                                      supported):
     from tests.test_operations import MESSAGES, answer, decode_prompt, send as send_group, settled as settled_chat
+    from tests.test_peer_consultation import consult, finding
+    from tests.test_platform_diagnosis import assessment
 
     scope_proxy(monkeypatch)
     wall = WallClock()
     pixels = []
     database = tmp_path / "farm.sqlite3"
     prompts, history = [], []
+    provider = soiling_proxy(pixels, action=action, verdict=status,
+                             close_extra_citation=action == "cleaning_block" and status == "recovered")
+
+    async def platform_proxy(request):
+        body = json.loads(request.content)
+        if supported and body["instructions"].startswith("# Platform Engineer") and (
+            output := output_json(body)
+        ):
+            result = assessment(output["evidence_id"])
+            result["hypotheses"][0]["state"] = "supported"
+            return answer_response(12, result)
+        return await provider(request)
 
     async def operations_proxy(request):
         body = json.loads(request.content)
         prompts.append(body)
         number = len(prompts)
+        if "Read-only specialist consultation." in body["instructions"]:
+            return finding(number)
+        request_text = decode_prompt(body)["Current attributed request and protected context"]["request"]["text"]
+        if request_text == "Ask Platform to assess this asset.":
+            return (consult(number) if output_json(body) is None else answer(number, "Platform provided a scoped result."))
         if (output := output_json(body)) is None:
             assert all("write_memory" != tool["name"] for tool in body["tools"])
             return tool_response(number, "search_history", '{"query":"B02"}')
@@ -140,8 +161,7 @@ def test_cleaning_flows_through_roles_and_verification(tmp_path, monkeypatch, ac
 
     app = create_app(database, monotonic=wall,
                      replay_fixture=soiling_demo(cleaning_effect=effect, power_noise=0),
-                     platform_transport=httpx.MockTransport(soiling_proxy(pixels, action=action, verdict=status,
-                                                                  close_extra_citation=action == "cleaning_block" and status == "recovered")),
+                     platform_transport=httpx.MockTransport(platform_proxy),
                      operations_transport=httpx.MockTransport(operations_proxy),
                      manager_enabled=True)
     with TestClient(app) as client:
@@ -232,11 +252,23 @@ def test_cleaning_flows_through_roles_and_verification(tmp_path, monkeypatch, ac
             projection = (tmp_path / "agents" / role / "memory.md").read_text()
             if full_recovery:
                 fact, = facts
+                case_cause = "supported" if supported else "inconclusive"
                 assert (fact["case_id"], fact["asset_id"], fact["action"], fact["cause_status"]) == (
-                    case["id"], "B02", "cleaning_block", "inconclusive",
+                    case["id"], "B02", "cleaning_block", case_cause,
                 )
                 assert fact["calculation"]["pi_after"] == calculation["pi_after"]
                 assert {record["verdict"]["id"], cleaning["id"]} <= set(fact["evidence_ids"])
+                occurrence = next(task for task in resolved["tasks"] if task["kind"] == "recovery_interpretation")
+                closure = resolved["decisions"][-1]
+                assert (fact["interpretation_task_id"], fact["closure_task_id"], fact["closure_decision_id"]) == (
+                    occurrence["id"], closure["task_id"], closure["id"],
+                )
+                assert {occurrence["id"], closure["task_id"], closure["id"]} <= set(fact["evidence_ids"])
+                attribution = next(item for item in fact["cause_attributions"] if item["disposition"] == case_cause)
+                original = next(hypothesis for hypothesis in resolved["hypotheses"] if hypothesis["id"] == attribution["hypothesis_id"])
+                assert attribution["author_id"] == "platform_engineer"
+                assert attribution["evidence_for"] == original["evidence_for"]
+                assert attribution["evidence_against"] == original["evidence_against"]
                 assert fact["id"] in projection and fact["evidence_ids"][0] in projection
                 assert profile["learning_outcome"] == "learned"
             else:
@@ -248,6 +280,9 @@ def test_cleaning_flows_through_roles_and_verification(tmp_path, monkeypatch, ac
             ("request_inspection", cleaning["id"]), ("request_inspection", cleaning["id"]),
         ]
         if full_recovery:
+            profile_path = "/api/agents/farm_manager/profile"
+            assert client.get(profile_path, params={"asset_id": "B03"}).json()["memory"]["facts"] == []
+            assert len(client.get(profile_path, params={"asset_id": "B02"}).json()["memory"]["facts"]) == 1
             with connect(database) as db:
                 assert db.execute("SELECT count(*) FROM role_memory WHERE case_id = ?", (case["id"],)).fetchone()[0] == 3
                 assert db.execute("SELECT count(*) FROM role_memory_outcomes WHERE case_id = ?", (case["id"],)).fetchone()[0] == 3
@@ -261,7 +296,13 @@ def test_cleaning_flows_through_roles_and_verification(tmp_path, monkeypatch, ac
             active_prompt = decode_prompt(prompts[0])
             assert not active_prompt["Current attributed request and protected context"]["case_id"]
             assert "Optional completed conversation exchanges" not in active_prompt
-            assert active_prompt["Optional scoped factual data"]["verified_historical_outcomes"][0]["case_id"] == case["id"]
+            assert case["id"] not in json.dumps(active_prompt) and "cleaning_block" not in json.dumps(active_prompt)
+            assert case["id"] in json.dumps(output_json(prompts[1])["data"])
+            consultation = send_group(client, "fresh-peer", "Ask Platform to assess this asset.", asset_id="B02").json()
+            settled = settled_chat(client, consultation["task_id"])
+            assert settled["task"]["state"] == "done"
+            child, = [body for body in prompts if "Read-only specialist consultation." in body["instructions"]]
+            assert case["id"] not in json.dumps(child["input"]) and "cleaning_block" not in json.dumps(child["input"])
 
             from tests.test_agent_memory import correct
             group = {"id": "solar-operations"}

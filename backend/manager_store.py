@@ -344,7 +344,7 @@ def claim(db, clock, limits):
         facts["circuit_tests"] = [
             {"test": job.quote.inspection_type, "target": job.target_id, "quality": job.evidence.quality,
              "observation": report.observation, "evidence_id": job.evidence.id}
-            for job, report in electrical_findings(db, case)[:6]
+            for job, report in electrical_findings(db, case, consumer=root, limit=6)
         ]
         ids.extend(item["evidence_id"] for item in facts["circuit_tests"])
     if verification and verification.verdict and verification.interpretation:
@@ -359,14 +359,24 @@ def claim(db, clock, limits):
             facts["verification"]["pre_effect"] = pre_effect
         ids.extend([verification.verdict.id, *verification.interpretation.evidence_ids])
     elif verification:
-        facts["recovery_contract"] = {"id": verification.contract.id, "state": verification.state,
-                                      "footprint": verification.contract.draft.asset_id,
-                                      "measurement": verification.contract.draft.measurement,
-                                      "pi_reference": verification.contract.pi_ref, "pi_before": verification.contract.pi_before}
-        if verification.contract.draft.service_target:
-            facts["recovery_contract"]["service_target"] = verification.contract.draft.service_target.model_dump(mode="json")
-        if verification.state == "registered":
-            ids.append(verification.contract.id)
+        contract = verification.contract
+        target = contract.draft.service_target
+        applicable = True
+        if target:
+            from .string_fault_replay import repair_choices
+
+            applicable = (target in tuple(repair_choices(db, case, consumer=root))
+                          and bool(contract.registration_task_id)
+                          and validated(db, contract.registration_task_id)
+                          and reuse_task_memory(db, contract.registration_task_id, root))
+        if applicable:
+            facts["recovery_contract"] = {"id": contract.id, "state": verification.state,
+                                          "footprint": contract.draft.asset_id, "measurement": contract.draft.measurement,
+                                          "pi_reference": contract.pi_ref, "pi_before": contract.pi_before}
+            if target:
+                facts["recovery_contract"]["service_target"] = target.model_dump(mode="json")
+            if verification.state == "registered":
+                ids.append(contract.id)
     ids.extend(item.id for item in evidence)
     facts["evidence_ids"] = list(dict.fromkeys(ids))
     if fact := bind_fact(db, clock, WORKSPACE_ID, task.id):
@@ -587,8 +597,6 @@ def validate_restoration(db, clock, case, choice, grant):
 
 
 def close_case(db, clock, case, task, proposal):
-    from .outcome_learning import learn_closed_case
-
     latest = records(db, case.id)
     record = latest[-1] if latest else None
     if not record or not record.verdict:
@@ -603,9 +611,7 @@ def close_case(db, clock, case, task, proposal):
         raise InspectionRefusal("closure_held", " ".join(gate.reasons))
     if task.id != f"{record.contract.id}:decision" or task.parent_id != interpretation_task_id:
         raise InspectionRefusal("closure_held", "Only the active decision dependent on this interpretation can close the case.")
-    closed = update_case(db, case, "resolved", case.milestones)
-    learn_closed_case(db, WORKSPACE_ID, closed, record)
-    return closed
+    return update_case(db, case, "resolved", case.milestones), record
 
 
 def commit(db, clock, case, task, result, policy, limits):
@@ -625,13 +631,14 @@ def commit(db, clock, case, task, result, policy, limits):
     if choice.kind == "restoration":
         validate_restoration(db, clock, case, choice, proposal.authorization)
     assignment = None
+    closure = None
     due = clock.farm_time + timedelta(minutes=policy.reconsider_minutes)
     trigger_kind = "reconsideration"
     if failed_source:
         due = None
         trigger_kind = "operator_review"
     if choice.kind == "close":
-        case = close_case(db, clock, case, task, proposal)
+        case, closure = close_case(db, clock, case, task, proposal)
         due = None
         trigger_kind = "closed"
     _complete(db, clock, case, task, "validated", "Farm Manager's scoped decision was committed.")
@@ -654,6 +661,10 @@ def commit(db, clock, case, task, result, policy, limits):
     )
     db.execute("INSERT INTO manager_decisions VALUES (?, ?, ?, ?)",
                (decision.id, case.id, task.id, decision.model_dump_json()))
+    if closure:
+        from .outcome_learning import learn_closed_case
+
+        learn_closed_case(db, WORKSPACE_ID, case, closure, decision)
     cancel_reconsiderations(db, clock, case, "Replaced by the latest decision.")
     if due and case.stage != "triage":
         enqueue(db, clock, case, "reconsideration", decision.id,

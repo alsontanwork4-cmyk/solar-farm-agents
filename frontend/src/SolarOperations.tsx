@@ -345,6 +345,7 @@ export function SolarOperations({
       {profileRole && <AgentProfilePanel key={`${persona}:${generation}:${connected}:${selectedCase?.id ?? ''}:${assetId}`}
         role={profileRole} label={labels[profileRole] ?? profileRole} persona={persona} conversationId={group.id}
         caseId={selectedCase?.id} assetId={assetId} connected={connected} epoch={epoch} operator={operator} close={closeProfile}
+        caseRevision={selectedCase?.revision} caseProgressRevision={caseProgressRevision} subscribeConversation={subscribeConversation}
         correct={selectMemory} openCase={openCase} />}
       {portfolio}
       <div className="operations-thread" ref={scroll} aria-label="Conversation messages" tabIndex={0}
