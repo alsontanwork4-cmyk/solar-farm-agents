@@ -1,5 +1,6 @@
 import asyncio
 import json
+import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from time import monotonic, sleep
@@ -287,6 +288,34 @@ def test_order_retry_mutation_and_logical_duplicates_and_two_status_polls(tmp_pa
         assert "Two unchanged status reads" in observed["yield_reason"]
         assert len(client.get(base).json()["jobs"]) == 1
         assert clock(client).get("diagnostic_hold_task_id") is None
+
+
+def test_failed_completion_registration_is_visible_and_rolls_back_job(tmp_path, monkeypatch):
+    scope_proxy(monkeypatch)
+    wall = WallClock()
+    with TestClient(app_for(tmp_path, wall, workflow_proxy)) as client:
+        case, base = case_ready(client, wall)
+        # Fault at the storage boundary after inserting the job intent.
+        # Everything we observe below is from the public case and clock APIs.
+        with sqlite3.connect(tmp_path / "farm.sqlite3") as db:
+            db.execute("""
+                CREATE TRIGGER controlled_registration_failure BEFORE INSERT ON inspection_reservations
+                BEGIN SELECT RAISE(ABORT, 'controlled completion registration failure'); END
+            """)
+        accepted = client.post(base + "/demo-assignments", json=demo_request(client, case))
+        assert accepted.status_code == 202
+        assignment = accepted.json()
+        order = eventually(lambda: read_step(client, case["id"], assignment["id"], "inspection_order"),
+                           lambda task: task["state"] in ("waiting", "blocked"), seconds=30)
+        assert order["state"] == "blocked"
+        assert order["last_outcome"]["code"] == "notification_registration_failed"
+        assert "completion event" in order["last_outcome"]["detail"]
+        attempt, = order["runtime_observed"]["tools"]
+        assert (attempt["status"], attempt["code"]) == ("refused", "notification_registration_failed")
+        assert not attempt["evidence"] and "controlled completion" not in attempt["detail"]
+        work = client.get(base).json()
+        assert not work["jobs"] and not work["reserved_case_usd"] and not work["incurred_case_usd"]
+        assert not clock(client).get("diagnostic_hold_task_id")
 
 
 def test_competing_crew_requests_cannot_overbook(tmp_path, monkeypatch):

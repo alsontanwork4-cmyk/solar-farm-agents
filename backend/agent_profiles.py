@@ -9,6 +9,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from .ai_spend import workspace_cap
 from .case_correlation import CLOSED_STAGES
 from .case_store import case_summary
 from .connector_reads import receipt_is_current, snapshot_scope_grants
@@ -23,7 +24,7 @@ from .operations_tasks import ROLE_SOURCES, SOULS, ChatScope, conversation_sourc
 from .operations_tools import ChatReads
 from .peer_contracts import AgentID
 from .peer_runtime import CHILD_SECONDS, CHILD_TURNS, MAX_CONSULTATIONS, MAX_DEPTH
-from .platform_ledger import balances
+from .platform_ledger import balances, case_caps, configured_case_caps
 from .platform_reads import PlaybookArguments, diagnostic_operations, playbook_text
 from .portfolio_scope import SHARED_SOURCES
 from .recovery_store import in_scope
@@ -206,6 +207,8 @@ def profile(db, path, clock, caller, role_id, conversation_id, case_id, asset_id
         current = task_profile(task, current_sources, current_tools)
     outcome = db.execute("SELECT outcome FROM role_memory_outcomes WHERE case_id = ? AND role_id = ?",
                          (checkpoint.case_id, role_id)).fetchone() if checkpoint else None
+    caps = case_caps(db, checkpoint.budget_id, limits) if checkpoint else configured_case_caps(limits)
+    today = datetime.now(UTC).date().isoformat()
     return AgentProfile(
         role_id=role_id, label=charter["label"], audience=conversation.audience,
         run_id=clock.run_id, context_epoch=clock.context_epoch,
@@ -214,9 +217,9 @@ def profile(db, path, clock, caller, role_id, conversation_id, case_id, asset_id
         limits=ProfileLimits(
             config_revision=limits.config_stamp, root_turns=limits.root_turns, root_tools=limits.root_tools,
             root_seconds=limits.root_seconds, request_seconds=limits.request_seconds,
-            inactivity_seconds=limits.inactivity_seconds, input_budget=limits.input_budget, case_starts=limits.case_starts,
-            case_turns=limits.case_turns, case_tools=limits.case_tools, case_microusd=limits.case_microusd,
-            workspace_microusd=limits.workspace_microusd,
+            inactivity_seconds=limits.inactivity_seconds, input_budget=limits.input_budget, case_starts=caps["case_starts"],
+            case_turns=caps["case_turns"], case_tools=caps["case_tools"], case_microusd=caps["case_ai_microusd"],
+            workspace_microusd=workspace_cap(db, workspace_id, today, limits),
             consultation_depth=MAX_DEPTH, consultation_starts=MAX_CONSULTATIONS, consultation_turns=CHILD_TURNS,
             consultation_seconds=CHILD_SECONDS,
             stop_control="Stop in the active conversation or case. A stop cancels pending descendants.",

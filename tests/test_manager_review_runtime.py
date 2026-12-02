@@ -433,9 +433,11 @@ def test_repeating_a_completed_clamp_requires_a_changed_or_authorized_basis(tmp_
 
 def test_physical_case_spend_survives_reset_and_restart_with_replay_local_workspace(tmp_path, monkeypatch):
     scope_proxy(monkeypatch)
-    fixture = STRING_FIXTURE.model_copy(update={"inverter_windows": (*STRING_FIXTURE.inverter_windows,
-        InverterWindow(asset_id="B04-I01", start_tick=516, end_tick=900, output_fraction=.55),
-    )})
+    fixture = STRING_FIXTURE.model_copy(update={
+        "physical_case_cap_usd": 800, "physical_replay_cap_usd": 2400,
+        "inverter_windows": (*STRING_FIXTURE.inverter_windows,
+            InverterWindow(asset_id="B04-I01", start_tick=516, end_tick=900, output_fraction=.55)),
+    })
     path = tmp_path / "physical-lineage.sqlite3"
     wall = WallClock()
     proxy = use_manager(decision_reply)

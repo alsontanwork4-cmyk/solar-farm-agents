@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from mcp.types import ImageContent, TextContent
 
 from backend.api import create_app
+from backend.platform_config import PlatformLimits
 from backend.solar_mcp import FieldOpsScope, SolarMCP
 from tests.test_events import replay, serve
 
@@ -252,13 +253,13 @@ def held_proxy(stream=None):
 def test_output_cap_closes_provider_before_inactivity_and_persists_truncated_text(tmp_path, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "test-proxy-key")
     monkeypatch.setenv("OPENAI_BASE_URL", "http://127.0.0.1:8317/v1")
-    monkeypatch.setattr("backend.field_ops_model.INACTIVITY_SECONDS", 2.0)
     retained = "Observed RGB and IR. " + "x" * 2379
     stream = HoldAfterDelta(retained + " beyond the bound")
     path = tmp_path / "farm.sqlite3"
-    with TestClient(create_app(path, vision_transport=held_proxy(stream))) as client:
+    with TestClient(create_app(path, vision_transport=held_proxy(stream),
+                               platform_limits=PlatformLimits(inactivity_seconds=2))) as client:
         assert client.post("/api/field-ops/runs", json={"fixture_id": "F-017"}).status_code == 202
-        assert stream.sent.wait(3)
+        assert stream.sent.wait(8)
         assert stream.closed.wait(0.75), client.get("/api/field-ops/runs/latest").json()["status"]
         run = settled(client)
         assert run["status"] == "failed"
@@ -356,14 +357,41 @@ def test_timeout_closes_the_stream_and_releases_the_run(tmp_path, monkeypatch, d
     monkeypatch.setenv("OPENAI_API_KEY", "test-proxy-key")
     monkeypatch.setenv("OPENAI_BASE_URL", "http://127.0.0.1:8317/v1")
     boundaries = {
-        "idle": "backend.field_ops_model.INACTIVITY_SECONDS",
-        "request": "backend.field_ops_model.REQUEST_SECONDS",
-        "root": "backend.field_ops_runtime.ROOT_SECONDS",
+        "idle": PlatformLimits(inactivity_seconds=0.3),
+        "request": PlatformLimits(inactivity_seconds=0.3, request_seconds=0.3),
+        "root": PlatformLimits(root_seconds=0.3),
     }
-    monkeypatch.setattr(boundaries[deadline], 0.3)
     stream = HoldAfterDelta()
-    with TestClient(create_app(tmp_path / "farm.sqlite3", vision_transport=held_proxy(stream))) as client:
+    with TestClient(create_app(tmp_path / "farm.sqlite3", vision_transport=held_proxy(stream),
+                               platform_limits=boundaries[deadline])) as client:
         assert client.post("/api/field-ops/runs", json={"fixture_id": "F-041"}).status_code == 202
+
+
+def test_vision_empty_items_do_not_renew_configured_inactivity(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-proxy-key")
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://127.0.0.1:8317/v1")
+
+    class EmptyItems(HoldAfterDelta):
+        async def __aiter__(self):
+            initial = {"type": "response.output_text.delta", "delta": "A visible patch", "sequence_number": 0,
+                       "item_id": "msg_held", "content_index": 0, "output_index": 0, "logprobs": []}
+            yield f"data: {json.dumps(initial)}\n\n".encode()
+            for number in range(1, 8):
+                await asyncio.sleep(0.12)
+                event = {"type": "response.output_item.done", "output_index": number, "sequence_number": number,
+                         "item": {"type": "message", "id": f"empty-{number}", "role": "assistant",
+                                  "content": [], "status": "completed"}}
+                yield f"data: {json.dumps(event)}\n\n".encode()
+
+    stream = EmptyItems()
+    limits = PlatformLimits(inactivity_seconds=0.35, request_seconds=4)
+    with TestClient(create_app(tmp_path / "farm.sqlite3", vision_transport=held_proxy(stream),
+                               platform_limits=limits)) as client:
+        assert client.post("/api/field-ops/runs", json={"fixture_id": "F-041"}).status_code == 202
+        run = settled(client)
+        assert run["status"] == "timed_out" and run["observation"] == "A visible patch"
+        assert stream.closed.wait(2)
+        assert run["requests"][-1]["images"]
         run = settled(client)
         assert run["status"] == "timed_out"
         assert run["observation"] == "A visible patch"

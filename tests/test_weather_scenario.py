@@ -40,6 +40,8 @@ def test_weather_preset_waits_for_attributed_operator_request_and_reuses_case(tm
         assert "requested investigation of this production drop" in request["summary"]
         assert case["weather_episode_id"] == episode["id"]
         assert case["budget_id"] == response.json()["budget_id"]
+        work = client.get(f"/api/cases/{case['id']}/inspections").json()
+        assert (work["case_cap_usd"], work["replay_cap_usd"]) == (800, 2400)
         task, = detail["tasks"]
         assert task["recipient"] == "platform_engineer"
 
