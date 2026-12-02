@@ -11,5 +11,6 @@ __pycache__/
 node_modules/
 dist/
 /data/
+.connector-secrets/
 /test-results/
 /playwright-report/

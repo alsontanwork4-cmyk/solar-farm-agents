@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from .connector_contracts import (
-    MAX_CONNECTORS, MAX_PREVIEW, ImportedObservation, PreviewIssue, SimulatorConnector, SimulatorGrant,
+    MAX_CONNECTORS, MAX_PREVIEW, ConnectorError, ImportedObservation, PreviewIssue, SimulatorConnector, SimulatorGrant,
     SnapshotConfig, SnapshotConnector, SnapshotIngestion, SnapshotPreview,
 )
 from .seed import FARM_ID
@@ -65,6 +65,18 @@ CREATE VIEW IF NOT EXISTS snapshot_human_source_grants AS
 SELECT c.workspace_id, a.identity, a.source_id || ':' || a.asset_id || ':' || a.role AS source_key
 FROM snapshot_authorities a JOIN snapshot_connectors c ON c.id = a.source_id
 WHERE c.enabled = 1 AND c.removed = 0 AND a.identity IN ('alice', 'bob');
+CREATE TABLE IF NOT EXISTS custom_mcp_configurations (
+    source_id TEXT PRIMARY KEY REFERENCES snapshot_connectors(id),
+    secret_ref TEXT,
+    capabilities TEXT NOT NULL DEFAULT '[]',
+    runtime_issue TEXT
+);
+CREATE TABLE IF NOT EXISTS custom_mcp_evidence (
+    id TEXT PRIMARY KEY,
+    source_key TEXT NOT NULL,
+    message_id TEXT NOT NULL REFERENCES conversation_turns(id),
+    record TEXT NOT NULL
+);
 """
 
 SIMULATOR = SimulatorConnector(resources=[FARM_ID], grants=[
@@ -75,13 +87,6 @@ SIMULATOR = SimulatorConnector(resources=[FARM_ID], grants=[
     SimulatorGrant(role="field_ops_manager", reads=["Scoped case evidence, procedures and inspection results"],
                    assigned_actions=["Simulated inspection", "Approved simulated maintenance"]),
 ])
-
-
-class ConnectorError(ValueError):
-    def __init__(self, status, code, message):
-        super().__init__(message)
-        self.status = status
-        self.code = code
 
 
 def initialize(path):
@@ -98,7 +103,7 @@ def source_row(db, workspace, source_id):
 def require_source(db, workspace, source_id):
     row = source_row(db, workspace, source_id)
     if row is None:
-        raise ConnectorError(404, "source_unavailable", "Select a configured snapshot connector.")
+        raise ConnectorError(404, "source_unavailable", "Select a configured connector.")
     return row
 
 
@@ -122,24 +127,38 @@ def serialize(db, row):
     )
 
 
-def registry(db, workspace):
-    return [SIMULATOR, *(serialize(db, row) for row in db.execute("""
+def registry(db, workspace, serialize_mcp):
+    return [SIMULATOR, *((serialize_mcp if row["id"].startswith("mcp-") else serialize)(db, row) for row in db.execute("""
         SELECT * FROM snapshot_connectors WHERE workspace_id = ? AND removed = 0 ORDER BY rowid
     """, (workspace,)))]
 
 
 def create(db, workspace, config):
+    source_id = create_row(db, workspace, config, "snapshot")
+    return serialize(db, require_source(db, workspace, source_id))
+
+
+def create_row(db, workspace, config, prefix):
     count = db.execute("""
         SELECT count(*) FROM snapshot_connectors WHERE workspace_id = ? AND removed = 0
     """, (workspace,)).fetchone()[0]
     if count >= MAX_CONNECTORS:
         raise ConnectorError(409, "connector_limit", f"Remove a connector before exceeding {MAX_CONNECTORS} active records.")
-    source_id = f"snapshot-{uuid4().hex}"
+    source_id = f"{prefix}-{uuid4().hex}"
     db.execute("""
         INSERT INTO snapshot_connectors(id, workspace_id, revision, configuration_revision, config)
         VALUES (?, ?, 1, 1, ?)
     """, (source_id, workspace, config.model_dump_json()))
-    return serialize(db, require_source(db, workspace, source_id))
+    return source_id
+
+
+def validate_access(resources, grants, passed, discovered_assets):
+    if len(set(resources)) != len(resources) or len({grant.role for grant in grants}) != len(grants) or any(
+        len(set(grant.identities)) != len(grant.identities) for grant in grants
+    ):
+        raise ConnectorError(422, "ambiguous_access", "Select each resource, role and identity once.")
+    if resources and (not passed or not set(resources) <= set(discovered_assets)):
+        raise ConnectorError(422, "invalid_resources", "Select only asset IDs discovered in a successful test.")
 
 
 def grants_for(db, source_id, resources, grants, enabled):
@@ -165,12 +184,7 @@ def edit(db, workspace, source_id, command):
     test = None if changed else current.last_test
     resources = command.resources if command.resources is not None else ([] if changed else current.resources)
     grants = command.grants if command.grants is not None else current.grants
-    if len(set(resources)) != len(resources) or len({grant.role for grant in grants}) != len(grants) or any(
-        len(set(grant.identities)) != len(grant.identities) for grant in grants
-    ):
-        raise ConnectorError(422, "ambiguous_access", "Select each resource, role and identity once.")
-    if resources and (not test or not test.passed or not set(resources) <= set(test.discovered_assets)):
-        raise ConnectorError(422, "invalid_resources", "Select only asset IDs discovered in a successful preview.")
+    validate_access(resources, grants, test and test.passed, test.discovered_assets if test else [])
     if enabled:
         if not test or not test.passed:
             raise ConnectorError(409, "test_required", "Test a valid snapshot for this configuration first.")

@@ -80,6 +80,8 @@ class ToolGateway:
             db.execute("BEGIN IMMEDIATE")
             case = self.trace.require_active(db)
             self.trace.check_time()
+            if attempt.evidence_id:
+                self.record_evidence(db, attempt, data)
             update_tool(db, self.scope.root_id, attempt)
             self.trace.publish_tools(db, case, [attempt])
         fingerprint = json.dumps([attempt.operation, arguments, result], sort_keys=True, separators=(",", ":"))
@@ -97,6 +99,9 @@ class ToolGateway:
 
     def evidence_id(self, attempt, data):
         return f"{self.scope.root_id}:read:{attempt.number}"
+
+    def record_evidence(self, db, attempt, data):
+        pass
 
     def audit_batch(self, calls, *, blocked=None):
         first = next(calls, None)

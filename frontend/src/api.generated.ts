@@ -1562,7 +1562,8 @@ export interface components {
         ConnectorEdit: {
             /** Revision */
             revision: number;
-            config?: components["schemas"]["SnapshotConfig"] | null;
+            /** Config */
+            config?: components["schemas"]["SnapshotConfig"] | components["schemas"]["MCPSetup"] | null;
             /**
              * Replace Snapshot
              * @default false
@@ -1574,6 +1575,8 @@ export interface components {
             resources?: string[] | null;
             /** Grants */
             grants?: components["schemas"]["SnapshotGrant"][] | null;
+            /** Capabilities */
+            capabilities?: "read_demo_meter"[] | null;
         };
         /** ConnectorFailure */
         ConnectorFailure: {
@@ -2564,6 +2567,171 @@ export interface components {
             cap_kw: number;
             /** Loss Kw */
             loss_kw: number;
+        };
+        /** MCPCapability */
+        MCPCapability: {
+            /** Name */
+            name: string;
+            /** Reviewed */
+            reviewed: boolean;
+        };
+        /** MCPConfig */
+        MCPConfig: {
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "mcp";
+            /** Endpoint */
+            endpoint: string;
+            /**
+             * Auth
+             * @default none
+             * @enum {string}
+             */
+            auth: "none" | "bearer" | "api_key";
+        };
+        /** MCPConnector */
+        MCPConnector: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @default mcp
+             * @constant
+             */
+            kind: "mcp";
+            /** Revision */
+            revision: number;
+            /** Configuration Revision */
+            configuration_revision: number;
+            config: components["schemas"]["MCPConfig"];
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Health
+             * @enum {string}
+             */
+            health: "untested" | "healthy" | "failed";
+            /** Capabilities */
+            capabilities: "read_demo_meter"[];
+            /** Resources */
+            resources: string[];
+            /** Grants */
+            grants: components["schemas"]["SnapshotGrant"][];
+            last_test: components["schemas"]["MCPTest"] | null;
+            runtime_issue?: components["schemas"]["ConnectorFailure"] | null;
+        };
+        /** MCPEvidence */
+        MCPEvidence: {
+            /**
+             * Asset Id
+             * @constant
+             */
+            asset_id: "GRID-01";
+            /**
+             * Measured At
+             * Format: date-time
+             */
+            measured_at: string;
+            /** Value */
+            value: number;
+            /**
+             * Unit
+             * @constant
+             */
+            unit: "kW";
+            /**
+             * Quality
+             * @constant
+             */
+            quality: "synthetic";
+            /** Id */
+            id: string;
+            /** Source Id */
+            source_id: string;
+            /** Configuration Revision */
+            configuration_revision: number;
+            /**
+             * Source Kind
+             * @default custom_mcp
+             * @constant
+             */
+            source_kind: "custom_mcp";
+            /**
+             * Provenance
+             * @default synthetic
+             * @constant
+             */
+            provenance: "synthetic";
+            /**
+             * Server Name
+             * @default solar-demo-meter
+             * @constant
+             */
+            server_name: "solar-demo-meter";
+            /**
+             * Server Version
+             * @default 1.0.0
+             * @constant
+             */
+            server_version: "1.0.0";
+            /** Protocol */
+            protocol: string;
+            /**
+             * Retrieved At
+             * Format: date-time
+             */
+            retrieved_at: string;
+        };
+        /** MCPSetup */
+        MCPSetup: {
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "mcp";
+            /** Endpoint */
+            endpoint: string;
+            /**
+             * Auth
+             * @default none
+             * @enum {string}
+             */
+            auth: "none" | "bearer" | "api_key";
+            /** Secret */
+            secret?: string | null;
+        };
+        /** MCPTest */
+        MCPTest: {
+            /** Revision */
+            revision: number;
+            /** Configuration Revision */
+            configuration_revision: number;
+            /**
+             * Tested At
+             * Format: date-time
+             */
+            tested_at: string;
+            /** Passed */
+            passed: boolean;
+            /** Server Name */
+            server_name?: "solar-demo-meter" | null;
+            /** Server Version */
+            server_version?: "1.0.0" | null;
+            /** Protocol */
+            protocol?: string | null;
+            /** Capabilities */
+            capabilities?: components["schemas"]["MCPCapability"][];
+            /** Discovered Assets */
+            discovered_assets?: string[];
+            issue?: components["schemas"]["ConnectorFailure"] | null;
         };
         /** ManagerAuthorization */
         ManagerAuthorization: {
@@ -5794,7 +5962,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ImportedObservation"];
+                    "application/json": components["schemas"]["ImportedObservation"] | components["schemas"]["MCPEvidence"];
                     "text/plain": string;
                 };
             };
@@ -6408,7 +6576,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": (components["schemas"]["SnapshotConnector"] | components["schemas"]["SimulatorConnector"])[];
+                    "application/json": (components["schemas"]["SnapshotConnector"] | components["schemas"]["MCPConnector"] | components["schemas"]["SimulatorConnector"])[];
                 };
             };
             /** @description Forbidden */
@@ -6447,13 +6615,13 @@ export interface operations {
                     "application/json": components["schemas"]["ConnectorApiError"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unprocessable Entity */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ConnectorApiError"];
                 };
             };
         };
@@ -6469,7 +6637,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SnapshotConfig"];
+                "application/json": components["schemas"]["SnapshotConfig"] | components["schemas"]["MCPSetup"];
             };
         };
         responses: {
@@ -6479,7 +6647,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SnapshotConnector"];
+                    "application/json": components["schemas"]["SnapshotConnector"] | components["schemas"]["MCPConnector"];
                 };
             };
             /** @description Forbidden */
@@ -6518,13 +6686,13 @@ export interface operations {
                     "application/json": components["schemas"]["ConnectorApiError"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unprocessable Entity */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ConnectorApiError"];
                 };
             };
         };
@@ -6586,13 +6754,13 @@ export interface operations {
                     "application/json": components["schemas"]["ConnectorApiError"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unprocessable Entity */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ConnectorApiError"];
                 };
             };
         };
@@ -6620,7 +6788,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SnapshotConnector"];
+                    "application/json": components["schemas"]["SnapshotConnector"] | components["schemas"]["MCPConnector"];
                 };
             };
             /** @description Forbidden */
@@ -6659,13 +6827,13 @@ export interface operations {
                     "application/json": components["schemas"]["ConnectorApiError"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unprocessable Entity */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ConnectorApiError"];
                 };
             };
         };
@@ -6694,7 +6862,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SnapshotPreview"];
+                    "application/json": components["schemas"]["SnapshotPreview"] | components["schemas"]["MCPTest"];
                 };
             };
             /** @description Forbidden */
@@ -6733,13 +6901,13 @@ export interface operations {
                     "application/json": components["schemas"]["ConnectorApiError"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unprocessable Entity */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ConnectorApiError"];
                 };
             };
         };
@@ -6805,13 +6973,13 @@ export interface operations {
                     "application/json": components["schemas"]["ConnectorApiError"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unprocessable Entity */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ConnectorApiError"];
                 };
             };
         };
