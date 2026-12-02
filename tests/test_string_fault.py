@@ -190,3 +190,118 @@ def test_connector_repair_uses_ambiguous_pixels_and_exact_affected_scope(tmp_pat
         assert record["interpretation"]["finding"] is not None
         order = next(task for task in closed["tasks"] if task["causation_id"] == job["assignment_id"])
         assert {call["evidence_id"] for call in order["runtime_observed"]["tools"]} == {job["id"]}
+
+
+def run_plan(client, wall, expected_actions, *, detection=514):
+    from datetime import datetime, timedelta
+
+    from tests.test_case_queue import replay_to
+    from tests.test_inspection_jobs import eventually
+
+    replay_to(client, wall, detection)
+    case, = client.get("/api/cases").json()["cases"]
+    path = f"/api/cases/{case['id']}"
+    detail = lambda: client.get(path).json()
+    work = lambda: client.get(path + "/inspections").json()
+    for number, action in enumerate(expected_actions, 1):
+        job = eventually(work, lambda view: len(view["jobs"]) == number, seconds=10)["jobs"][-1]
+        assert job["quote"]["inspection_type"] == action
+        state = eventually(lambda: clock(client), lambda view: not view.get("diagnostic_hold_task_id"))
+        minutes = (datetime.fromisoformat(job["due_at_farm"]) - datetime.fromisoformat(state["farm_time"])) // timedelta(minutes=1)
+        replay_to(client, wall, state["tick"] + minutes)
+    return detail, work
+
+
+import pytest
+
+
+@pytest.mark.parametrize(("chosen", "fault", "verdict", "cost"), [
+    ("module_replace", "matched", "recovered", 500),
+    ("module_replace", "wrong_target", "not_recovered", 500),
+    ("connector_repair", "wrong_type", "not_recovered", 320),
+    ("cleaning_test_section", "cleaning", "not_recovered", 180),
+])
+def test_authorized_service_does_not_clear_a_different_fault(tmp_path, monkeypatch, chosen, fault, verdict, cost):
+    import httpx
+
+    from backend.platform_config import PlatformLimits
+    from backend.replay_fixture import ElectricalDefect, string_fault_demo
+    from tests.test_inspection_jobs import eventually
+    from tests.test_platform_diagnosis import scope_proxy
+
+    scope_proxy(monkeypatch)
+    wall = WallClock()
+    authored = string_fault_demo(power_noise=0)
+    window, = authored.string_windows
+    module = f"{CIRCUIT}-P07"
+    if fault == "cleaning":
+        window = window.model_copy(update={"reflected_fraction": 0, "transmission": .975})
+    else:
+        failing = module if fault != "wrong_target" else f"{CIRCUIT}-P08"
+        defects = [ElectricalDefect(kind="module", target_id=failing, current_fraction=.55)]
+        if fault == "wrong_type":
+            # The closer inspection really sees a displaced collar, but it
+            # does not explain the current deficit in this control.
+            defects.append(ElectricalDefect(kind="connector", target_id=CIRCUIT, current_fraction=1, collar_gap_mm=2.4))
+        if fault == "wrong_target":
+            defects.append(ElectricalDefect(kind="module", target_id=module, current_fraction=1, module_test_fraction=.79))
+        window = window.model_copy(update={"defects": tuple(defects)})
+    fixture = string_fault_demo(power_noise=0, string_windows=(window,),
+                                module_resolved_tests=(module,) if chosen == "module_replace" else (),
+                                visible_connections=(CIRCUIT,) if chosen == "connector_repair" else ())
+    if chosen == "module_replace":
+        # Production monitoring sees only the string imbalance. The exact
+        # accessible module enters through the isolated test.
+        actions = ("string_current_clamp", "iv_curve_test", "module_replace")
+    elif chosen == "cleaning_test_section":
+        actions = ("ground_visual", "cleaning_test_section")
+    else:
+        actions = ("string_current_clamp", "ground_visual", "connector_repair")
+    cost = 80 + 140 + 280 if chosen == "module_replace" else cost
+    app = create_app(tmp_path / "farm.sqlite3", monotonic=wall, replay_fixture=fixture, manager_enabled=True,
+                     platform_limits=PlatformLimits(case_starts=20),
+                     platform_transport=httpx.MockTransport(controlled_policy(service=chosen)))
+    with TestClient(app) as client:
+        detail, work = run_plan(client, wall, actions)
+        service = work()["jobs"][-1]
+        assert service["status"] == "completed"
+        assert work()["incurred_case_usd"] == cost and work()["reserved_case_usd"] == 0
+        assert (service["service_comparison"]["physical_dc_delta_kw"] > 1) == (fault == "matched")
+        if chosen == "module_replace":
+            assert service["target_id"] == module and service["quote"]["farm_minutes"] == 90
+            assert service["quote"]["isolation"]
+        wall.seconds += 1120 - clock(client)["tick"]
+        state = eventually(detail, lambda item: len(item["decisions"]) == len(actions) + 1, seconds=22)
+        assert state["recovery"][-1]["verdict"]["window"]["status"] == verdict
+        assert (state["stage"] == "resolved") == (verdict == "recovered")
+        assert state["decisions"][-1]["chosen"]["kind"] == ("close" if verdict == "recovered" else "request_evidence")
+
+
+def test_ambiguous_overview_and_aggregate_iv_do_not_authorize_a_component(tmp_path, monkeypatch):
+    import httpx
+
+    from backend.platform_config import PlatformLimits
+    from backend.replay_fixture import string_fault_demo
+    from tests.test_inspection_jobs import demo_request, eventually
+    from tests.test_platform_diagnosis import scope_proxy
+
+    scope_proxy(monkeypatch)
+    wall = WallClock()
+    fixture = string_fault_demo(visible_connections=())
+    app = create_app(tmp_path / "farm.sqlite3", monotonic=wall, replay_fixture=fixture, manager_enabled=True,
+                     platform_limits=PlatformLimits(case_starts=22),
+                     platform_transport=httpx.MockTransport(controlled_policy(service="module_replace")))
+    with TestClient(app) as client:
+        detail, work = run_plan(client, wall, ("string_current_clamp", "iv_curve_test", "ground_visual"))
+        state = eventually(detail, lambda item: len(item["decisions"]) == 4, seconds=10)
+        assert state["decisions"][-1]["chosen"]["kind"] == "request_evidence"
+        assert state["recovery"] == []
+        iv, visual = work()["jobs"][1:]
+        assert iv["evidence"]["covered_asset_ids"] == [CIRCUIT]
+        assert any(reading["channel"] == "Peak sweep power" for reading in iv["evidence"]["readings"])
+        assert visual["evidence"]["capture"]["quality"] == "inconclusive" and visual["evidence"]["readings"] == []
+        base = f"/api/cases/{state['id']}/inspections"
+        for repair, target in (("connector_repair", CIRCUIT), ("module_replace", f"{CIRCUIT}-P07")):
+            refused = client.post(base + "/demo-assignments", json=demo_request(client, state, repair, target))
+            assert refused.status_code == 409
+        assert work()["incurred_case_usd"] == 280 and len(work()["assignments"]) == 3

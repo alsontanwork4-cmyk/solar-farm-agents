@@ -204,7 +204,14 @@ def register(db, clock, case, draft, criteria, *, registration_task_id=None):
         raise RecoveryConflict("An active observation window retains its preregistered criteria.")
     registering_task = task_record(db, registration_task_id) if registration_task_id else None
     after_inspection = registering_task and registering_task.kind == "inspection_synthesis"
-    if not latest and (case.milestones.returned_to_service_at or (case.milestones.attended_at and not after_inspection)):
+    prior_return = case.milestones.returned_to_service_at
+    if prior_return and after_inspection and draft.service_target:
+        prior_return = db.execute("""
+            SELECT 1 FROM inspection_jobs WHERE case_id = ?
+              AND json_extract(record, '$.recovery_contract_id') IS NOT NULL
+              AND json_extract(record, '$.returned_at_farm') IS NOT NULL LIMIT 1
+        """, (case.id,)).fetchone()
+    if not latest and (prior_return or (case.milestones.attended_at and not after_inspection)):
         raise RecoveryConflict("The visit already started before this proposal.")
     if not in_scope(db, case.asset_id, draft.asset_id):
         raise RecoveryConflict("Verification footprint is outside the affected case.")
@@ -645,7 +652,8 @@ def closure_gate(db, clock, decision):
         reasons.append("The recovery or non-fault gate did not pass.")
     pre_effect = record.pre_effect or legacy_pre_effect(db, clock, record)
     if pre_effect and pre_effect.material_rebound:
-        reasons.append("Comparable production improved before the service effect. Investigate the earlier rebound.")
+        service = "repair" if contract.draft.service_target else "cleaning"
+        reasons.append(f"Comparable production improved before the {service} effect. Investigate the earlier rebound.")
     parent = task_record(db, task_id(contract.id, INTERPRETATION))
     manager = task_record(db, task_id(contract.id, "decision"))
     interpretation = record.interpretation

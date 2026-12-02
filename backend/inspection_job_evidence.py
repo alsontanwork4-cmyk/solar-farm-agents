@@ -121,6 +121,7 @@ def test_evidence(db, site, clock, captures, case, job):
             unit = next(item for item in model.inverters if item.asset_id == inverter_id)
             if model.minute(clock.tick).weather[unit.side].poa >= 350:
                 evidence.quality = 'usable'
+                evidence.covered_asset_ids.append(asset)
                 evidence.readings.append(signal(asset, COLLAR_GAP, 'mm', model.collar_gap(clock.tick, asset)))
                 evidence.limitations.append('The simulated close-range seating observation is separate from the overview '
                                             'pixels. A visible gap alone does not establish electrical loss.')

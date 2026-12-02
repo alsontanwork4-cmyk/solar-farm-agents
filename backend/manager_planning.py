@@ -46,8 +46,9 @@ def catalog_page(db, clock, case, page, authorized_repeat=None):
     delays = {resource: next_start_tick(db, clock, resource) - clock.tick for resource in calendar}
     full = {resource for resource in calendar if len(reservations(db, clock, resource)) >= MAX_RESOURCE_RESERVATIONS}
     remaining_case, remaining_workspace, _ = physical_balances(db, clock, case)
+    is_input = db.execute("SELECT kind FROM assets WHERE id = ?", (case.asset_id,)).fetchone()[0] == "mppt"
     scope = sorted(options_for(db, case), key=lambda pair: (
-        pair[1] != case.asset_id, not pair[1].startswith(case.asset_id + "-"), pair[1], pair[0],
+        pair[1] != case.asset_id, is_input and not pair[1].startswith(case.asset_id + "-"), pair[1], pair[0],
     ))
     field_work_held = has_hold(db, case.id, "field_work")
     offset = page * PAGE_SIZE
@@ -345,8 +346,6 @@ def estimate(path, db, clock, case, estimate_id, page, policy, limits, now, cont
         # Use half the MPPT contribution as a conservative downtime estimate.
         offline = fractions.get(target, 0)
         if electrical and scoped_profile and loss_id:
-            from .replay_measurements import mppt_strings
-
             loss_kw, _, _, _ = qualified_loss(db, case, anchor_tick)
             loss = next(item for item in evidence_window(db, case.id, 30) if item.id == loss_id)
             fleet_kw = sum(row.available_kw for row in scoped_profile) / len(scoped_profile)

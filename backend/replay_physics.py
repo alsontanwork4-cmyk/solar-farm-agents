@@ -216,7 +216,8 @@ class HealthyReplay:
                     if item.kind == "connector" and item.target_id == circuit), default=0.0)
 
     def module_current_fraction(self, tick, circuit, module):
-        return prod(item.current_fraction for item in self.active_defects(tick, circuit)
+        return prod((item.module_test_fraction if item.module_test_fraction is not None else item.current_fraction)
+                    for item in self.active_defects(tick, circuit)
                     if item.kind == "module" and item.target_id == module)
 
     def string_operating_point(self, tick, inverter_id, strings):

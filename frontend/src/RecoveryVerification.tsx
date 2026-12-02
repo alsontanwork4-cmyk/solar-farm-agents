@@ -102,16 +102,18 @@ export function RecoveryVerification({ records, caseAsset }: { records: Recovery
       {record.state === 'waiting' && <p>{post.filter((item) => item.pi != null).length} of {criteria.post_samples} eligible samples.
         {' '}The window uses comparable irradiance and operating conditions at {draft.asset_id}.</p>}
       {draft.asset_id !== caseAsset && <p className="case-problem">This result covers {draft.asset_id}. Case footprint {caseAsset} still requires verification.</p>}
-      {service && service.asset_id !== draft.asset_id && <p className="case-problem">Service receipt footprint {service.asset_id}</p>}
+      {draft.service_target ? <p>Authorized {draft.service_target.action === 'connector_repair' ? 'connector repair' : 'module replacement'}
+        {' · '}{draft.service_target.target_id}</p>
+        : service && service.asset_id !== draft.asset_id && <p className="case-problem">Service receipt footprint {service.asset_id}</p>}
       <dl className="recovery-values">
         <Ratio label="Healthy reference PI" value={contract.pi_ref} />
         <Ratio label="Before PI" value={contract.pi_before} />
         <Ratio label="After PI" value={calculation?.pi_after} />
       </dl>
       {preEffect && <details className="case-hypothesis">
-        <summary>Production before the cleaning effect</summary>
+        <summary>Production before the {contract.draft.service_target ? 'repair' : 'cleaning'} effect</summary>
         {preEffect.material_rebound && <p className="case-problem">
-          The earlier increase prevents attributing the measured gain to cleaning.
+          The earlier increase prevents attributing the measured gain to {draft.service_target ? 'the repair' : 'cleaning'}.
         </p>}
         <p>Committed observations from <FarmTime time={preEffect.start} /> until the effect at <FarmTime time={preEffect.effect_at} />.</p>
         <p>{preEffect.independent_samples} independent comparable samples · {preEffect.required_independent_samples} needed to assess a material increase.</p>

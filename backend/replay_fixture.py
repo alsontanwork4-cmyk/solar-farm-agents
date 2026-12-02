@@ -60,6 +60,7 @@ class ElectricalDefect(BaseModel):
     target_id: str
     current_fraction: float = Field(ge=0, le=1)
     collar_gap_mm: float = Field(default=0, ge=0, le=10)
+    module_test_fraction: float | None = Field(default=None, ge=0, le=1)
 
 
 class StringWindow(MinuteWindow):

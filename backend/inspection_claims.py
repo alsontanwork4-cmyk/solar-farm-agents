@@ -43,7 +43,7 @@ def claim_scopes(job):
             scopes['uncertain'] = covered | connections
         if not capture or evidence.quality != 'usable' or capture.quality == 'inconclusive':
             return scopes
-        scopes.update(dict.fromkeys(SURFACE, covered))
+        scopes.update(dict.fromkeys(SURFACE, set(capture.frame_geometry['rgb_wide'].target_module_ids)))
         if (action == 'drone_thermal' and capture.views.ir_wide
                 and capture.thermal_operating_point and capture.thermal_operating_point.qualified):
             scopes['thermal_pattern'] = covered
