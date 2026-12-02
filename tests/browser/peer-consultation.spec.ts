@@ -163,7 +163,8 @@ test('CLI Proxy runs Field Ops to Platform in Alice’s DM with scoped case evid
   expect(turn.reply?.actor_id).toBe('field_ops_manager');
   expect(turn.reply?.audience).toBe('alice');
   expect(turn.consultations).toHaveLength(1);
-  const child = turn.consultations![0];
+  const child = turn.consultations?.[0];
+  if (!child) throw new Error("The Platform Engineer consultation receipt is missing.");
   expect(child.task.case_id).toBe(case_id);
   expect(child.task.audience).toBe('alice');
   await assertFinding(pane, child, 'Platform Engineer', 'get_case_evidence');
