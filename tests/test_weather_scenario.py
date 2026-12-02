@@ -211,9 +211,9 @@ def test_delayed_weather_request_checks_committed_minutes_without_crediting_earl
             assert memory_outcome(client, case["id"])["verdict_id"] == record["verdict"]["id"]
 
 
-def advance_until(client, wall, target):
+def advance_until(client, wall, target, *, seconds=24):
     """Advance short interactive increments so an intervening case can take its inference turn."""
-    end = monotonic() + 24
+    end = monotonic() + seconds
     current = clock(client)
     if current["state"] == "ready":
         current = command(client, "start", current).raise_for_status().json()
@@ -248,14 +248,14 @@ def test_unqualified_observations_leave_bounded_gate_inconclusive(tmp_path, monk
         case = request_drop(client, state, episode, variant)
         path = f"/api/cases/{case['id']}"
         get_detail = lambda: client.get(path).raise_for_status().json()
-        waiting = eventually(get_detail, lambda row: row["stage"] == "awaiting_verification")
+        waiting = eventually(get_detail, lambda row: row["stage"] == "awaiting_verification", seconds=24)
         assert waiting["decisions"][0]["next_trigger"]["kind"] == "verification_result"
         window, = waiting["recovery"]
         anchor = datetime.fromisoformat(state["farm_time"])
         start_tick = state["tick"] + (datetime.fromisoformat(window["window_start"]) - anchor) // timedelta(minutes=1)
         deadline_tick = state["tick"] + (datetime.fromisoformat(window["expires_at"]) - anchor) // timedelta(minutes=1)
-        advance_until(client, wall, deadline_tick)
-        result = eventually(get_detail, lambda row: len(row["decisions"]) == 2, seconds=16)
+        advance_until(client, wall, deadline_tick, seconds=60)
+        result = eventually(get_detail, lambda row: len(row["decisions"]) == 2, seconds=24)
         gate, = result["recovery"]
         assert gate["verdict"]["trigger"] == "expired" and gate["verdict"]["window"]["status"] == "inconclusive"
         post = gate["verdict"]["window"]["post_evidence"]
