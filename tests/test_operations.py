@@ -414,10 +414,12 @@ def test_held_chat_is_fenced_without_replay(action, tmp_path, monkeypatch):
             assert closed.wait(2)
     assert closed.wait(2)
     with TestClient(create_app(path, **options)) as client:
-        assert send(client, "old", mentions=["field_ops_manager"], context_epoch=old_clock["context_epoch"]).json() == receipt
+        retry = send(client, "old", mentions=["field_ops_manager"], context_epoch=old_clock["context_epoch"])
         if action == "reset":
+            assert retry.status_code == 409
             assert transcript(client) == []
         else:
+            assert retry.json() == receipt
             turn = settled(client, receipt["task_id"])
             assert turn["reply"] is None
             assert turn["task"]["code"] == {"stop": "stopped", "restart": "interrupted", "pause": "paused"}[action]
