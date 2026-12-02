@@ -7,6 +7,7 @@ from agents.exceptions import MaxTurnsExceeded
 from openai import APITimeoutError, AsyncOpenAI
 from openai.types.shared import Reasoning
 
+from .connector_reads import run_has_snapshots
 from .operations_access import record_sources
 from .operations_context import inputs
 from .operations_store import publish
@@ -151,7 +152,8 @@ class OperationsRuntime(PlatformRuntime):
             else:
                 messages, sources = inputs(db, row, run.scope, limits.input_budget)
             record_sources(db, row["id"], sources)
-        reads = ChatReads(self.path, run.scope, trace.check_time, portfolio=bool(portfolio))
+            snapshots = run_has_snapshots(db, run.scope.root_id)
+        reads = ChatReads(self.path, run.scope, trace.check_time, portfolio=bool(portfolio), snapshots=snapshots)
         instructions = run.instructions
         if portfolio:
             instructions += (

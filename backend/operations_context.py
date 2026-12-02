@@ -1,6 +1,6 @@
 import json
 
-from .operations_access import permitted_sources_sql, source_uses
+from .operations_access import permitted_run_sources_sql, permitted_sources_sql, source_uses
 from .operations_contracts import ChatMessage
 from .operations_facts import bound_fact, day_start
 from .platform_config import DiagnosisHalt
@@ -17,7 +17,7 @@ SCOPED_TURNS = """
       AND (NOT EXISTS (SELECT 1 FROM portfolio_records p WHERE p.task_id = c.task_id) OR
 """ + shared_sources_sql("c.workspace_id", "c.conversation_id") + ") AND " + permitted_sources_sql(
     "c.id", "c.workspace_id", "c.conversation_id",
-)
+) + " AND " + permitted_run_sources_sql("c.id")
 
 CURRENT_EXCHANGES = """
     AND t.kind = 'group_chat' AND t.state = 'done' AND c.reply IS NOT NULL
@@ -34,7 +34,7 @@ CURRENT_EXCHANGES = """
 
 def prior_scope(row):
     return tuple(row[key] for key in (
-        "workspace_id", "conversation_id", "audience", "run_id", "context_epoch", "recipient_id", "sequence",
+        "workspace_id", "conversation_id", "audience", "run_id", "context_epoch", "recipient_id", "sequence", "task_id",
     ))
 
 

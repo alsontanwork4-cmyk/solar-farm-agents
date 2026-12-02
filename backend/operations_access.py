@@ -25,6 +25,21 @@ def permitted_sources_sql(message, workspace, conversation):
             SELECT 1 FROM demo_grants grant_row WHERE grant_row.workspace_id = member.workspace_id
               AND grant_row.role = persona.role AND grant_row.task_id = 'farm-inspection'
               AND grant_row.source_id = source.value
+        ) AND NOT EXISTS (
+            SELECT 1 FROM snapshot_human_source_grants snapshot
+            JOIN demo_grants topology ON topology.workspace_id = member.workspace_id AND topology.role = persona.role
+                AND topology.task_id = 'farm-inspection' AND topology.source_id = 'farm-topology'
+            WHERE snapshot.workspace_id = member.workspace_id AND snapshot.identity = member.member_id
+              AND snapshot.source_key = source.value
+        )
+    )"""
+
+
+def permitted_run_sources_sql(message):
+    return f"""NOT EXISTS (
+        SELECT 1 FROM conversation_source_uses used JOIN json_each(used.sources) source
+        WHERE used.message_id = {message} AND source.value GLOB 'snapshot-*' AND NOT EXISTS (
+            SELECT 1 FROM snapshot_run_receipts receipt WHERE receipt.root_id = ? AND receipt.source_key = source.value
         )
     )"""
 
@@ -95,7 +110,7 @@ def backfill(path):
 
 def group_access_stamp(db, scope):
     """Compare current membership and grants without sending either over SSE."""
-    return tuple(map(tuple, db.execute("""
+    audience = tuple(map(tuple, db.execute("""
         SELECT m.conversation_id, m.member_id, g.source_id FROM conversation_members m
         LEFT JOIN demo_personas p ON p.workspace_id = m.workspace_id AND p.id = m.member_id
         LEFT JOIN demo_grants g ON g.workspace_id = p.workspace_id AND g.role = p.role
@@ -107,3 +122,10 @@ def group_access_stamp(db, scope):
         )
         ORDER BY m.conversation_id, m.member_id, g.source_id
     """, (scope.workspace_id, scope.persona.id))))
+    sources = tuple(map(tuple, db.execute("""
+        SELECT current.identity, current.source_key FROM snapshot_human_source_grants current
+        JOIN snapshot_human_source_grants viewer ON viewer.workspace_id = current.workspace_id
+          AND viewer.source_key = current.source_key AND viewer.identity = ?
+        WHERE current.workspace_id = ? ORDER BY current.identity, current.source_key
+    """, (scope.persona.id, scope.workspace_id))))
+    return audience, sources

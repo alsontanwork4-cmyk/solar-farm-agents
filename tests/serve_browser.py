@@ -89,8 +89,14 @@ async def operations_proxy(request):
             return tool_response(1, "search_history", json.dumps({"query": "Prepare the simulated farm report."}))
         if question == "An unrelated conversation.":
             return answer(2, "The unrelated conversation is visible.")
+        if question.startswith("Read the imported training snapshot "):
+            source_id = question.removeprefix("Read the imported training snapshot ").removesuffix(".")
+            return tool_response(1, "get_snapshot_evidence", json.dumps({"source_id": source_id, "asset_id": "GRID-01"}))
         return tool_response(1, "get_farm_context")
     data = result_from(body)["data"]
+    if "source_id" in data and "observations" in data:
+        row = data["observations"][0]
+        return answer(2, f"Grid snapshot evidence measured {row['value']} {row['unit']}. Evidence {row['id']}.")
     if "matches" in data:
         return answer(2, "Earlier report excerpt: " + data["matches"][0][-1]["text"])
     return answer(2, f"{data['farm_id']} is the selected farm.")

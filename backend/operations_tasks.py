@@ -7,7 +7,9 @@ from hashlib import sha256
 from pathlib import Path
 from time import monotonic
 
+from .connector_reads import snapshot_run_grants, used_snapshots_current
 from .demo import INSPECTION_TASK
+from .operations_access import source_uses
 from .operations_contracts import ChatMessage, ChatTask, MessageAccepted
 from .operations_facts import bind_fact, bound_fact, invalidated_by
 from .operations_store import CHAT_SOURCE, ChatError, publish, require_conversation
@@ -101,6 +103,8 @@ def require_active(db, scope):
         raise DiagnosisHalt("superseded", "This conversation task is no longer active in the current replay.")
     if CHAT_SOURCE not in scope.source_ids or not scope.source_ids <= shared_role_sources(db, row):
         raise DiagnosisHalt("out_of_scope", "The audience no longer shares this role's source grants.")
+    if not used_snapshots_current(db, scope.workspace_id, scope.root_id, source_uses(db, scope.message_id)):
+        raise DiagnosisHalt("source_revoked", "The current task lost access to snapshot evidence it used.")
     if invalidated_by(db, scope.task_id):
         raise DiagnosisHalt("superseded", "A corrected crew report superseded this conversation checkpoint.")
     if (fact := bound_fact(db, scope.task_id)) and read_clock(db, site_for_replay(db)).farm_time >= fact.valid_until:
@@ -153,6 +157,11 @@ def claim(db, clock, limits):
         row["id"], task.id, task.id, clock.run_id, clock.context_epoch, clock.version, budget_id,
         receipt.case_id, receipt.case_asset_id or json.loads(row["command"])["asset_id"] or FARM_ID, sources,
     )
+    if not db.execute("SELECT 1 FROM portfolio_records WHERE task_id = ?", (task.id,)).fetchone():
+        audience = tuple(item["member_id"] for item in db.execute("""
+            SELECT member_id FROM conversation_members WHERE workspace_id = ? AND conversation_id = ? AND kind = 'human'
+        """, (scope.workspace_id, scope.conversation_id)))
+        snapshot_run_grants(db, scope.root_id, scope.workspace_id, scope.agent_id, audience, scope.asset_id)
     publish(db, clock, row["id"], task.recipient_id, task=task)
     policy = (
         "This assignment is a read-only conversation response. Your role policy above describes capabilities for "

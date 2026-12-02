@@ -3,6 +3,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { ReactNode } from 'react';
 import { loadConversation, loadPrivateEvidence, sendMessage, stopReply } from './api';
 import type { AgentID, CaseSummary, ChatCommand, ChatMessage, ChatTurn, OperationalFact, OperationsGroup } from './api';
+import type { ImportedObservation } from './connectorApi';
+import { SnapshotEvidence } from './SnapshotEvidence';
 import { assetHref } from './FarmMap';
 import type { SubscribeConversation } from './useWorkspaceEvents';
 import './operations.css';
@@ -15,6 +17,7 @@ const toolLabels: Record<string, string> = {
   get_case_evidence: 'Read case evidence',
   get_field_method: 'Read field method',
   get_private_evidence: 'Read private evidence',
+  get_snapshot_evidence: 'Read snapshot evidence',
   search_history: 'Search conversation history',
 };
 
@@ -456,12 +459,17 @@ function Turn({ turn, labels, persona, scopeChanges, stop, resolve, openCase }: 
         <p className="operations-problem">{labels[task.recipient_id]} · {task.detail}</p>}
       {!!tools.length && <details className="operations-tools">
         <summary>{tools.length} tool {tools.length === 1 ? 'call' : 'calls'}</summary>
-        <ul>{tools.map((tool) => <li key={tool.number}>
-          <div>{toolLabels[tool.operation] ?? tool.operation} · {tool.status}</div>
-          {tool.evidence_id && <code>{tool.evidence_id}</code>}
-          {tool.detail && <p>{tool.detail}</p>}
-          {tool.evidence && <pre>{JSON.stringify(tool.evidence, null, 2)}</pre>}
-        </li>)}</ul>
+        <ul>{tools.map((tool) => {
+          const snapshots = tool.operation === 'get_snapshot_evidence' && Array.isArray(tool.evidence?.observations)
+            ? tool.evidence.observations as ImportedObservation[] : undefined;
+          return <li key={tool.number}>
+            <div>{toolLabels[tool.operation] ?? tool.operation} · {tool.status}</div>
+            {tool.evidence_id && <code>{tool.evidence_id}</code>}
+            {tool.detail && <p>{tool.detail}</p>}
+            {snapshots?.length ? <SnapshotEvidence rows={snapshots} persona={persona} />
+              : tool.evidence && <pre>{JSON.stringify(tool.evidence, null, 2)}</pre>}
+          </li>;
+        })}</ul>
       </details>}
     </article>
   );

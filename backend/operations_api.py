@@ -2,8 +2,10 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 
+from .connector_contracts import ImportedObservation
+from .connector_reads import exact as exact_snapshot_evidence
 from .contracts import ApiError
 from .demo import FarmReadScope
 from .operations_contracts import ChatPage, ChatTask, Identifier, MessageAccepted, MessageCommand
@@ -46,15 +48,20 @@ def operations_router(replay, persona_scope, link_case, runtime):
         except ChatError as exc:
             raise HTTPException(exc.status, str(exc)) from None
 
-    @router.get("/evidence/{artifact_id}/content", response_class=PlainTextResponse)
-    def get_private_evidence(artifact_id: Identifier, scope: Annotated[FarmReadScope, Depends(persona_scope)]):
+    @router.get("/evidence/{artifact_id}/content", responses={200: {
+        "model": ImportedObservation, "content": {"text/plain": {"schema": {"type": "string"}}},
+    }})
+    def get_evidence(artifact_id: Identifier, scope: Annotated[FarmReadScope, Depends(persona_scope)]):
+        headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
         with connect(replay.path) as db:
             db.execute("BEGIN")
+            if artifact_id.startswith("snapshot-"):
+                observation = exact_snapshot_evidence(db, scope, artifact_id)
+                if observation:
+                    return JSONResponse(observation.model_dump(mode="json"), headers=headers)
             artifact = private_artifact(db, artifact_id, scope.workspace_id, scope.persona.id)
             if artifact:
-                return PlainTextResponse(artifact["content"], headers={
-                    "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
-                })
+                return PlainTextResponse(artifact["content"], headers=headers)
         raise HTTPException(404, "Evidence unavailable for this demo persona and replay.")
 
     @router.post("/conversations/{conversation_id}/tasks/{task_id}/stop")
