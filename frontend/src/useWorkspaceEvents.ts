@@ -12,6 +12,7 @@ export const eventLabels: Record<FarmEvent['kind'], string> = {
   'case.diagnostic_activity': 'Platform task updated',
   'case.inspection_changed': 'Assigned inspection updated',
   'case.manager_decision': 'Farm Manager decision recorded',
+  'conversation.activity': 'Solar Operations activity',
   'case.verification_registered': 'Recovery contract registered',
   'case.verification_started': 'Verification window started',
   'case.verification_evidence': 'Verification evidence updated',
@@ -25,6 +26,7 @@ export function useWorkspaceEvents(persona: string, ready: boolean) {
   const [events, setEvents] = useState<FarmEvent[]>([]);
   const [reconnects, setReconnects] = useState(0);
   const [revision, setRevision] = useState(0);
+  const [conversationRevision, setConversationRevision] = useState(0);
 
   useEffect(() => {
     if (!ready) return;
@@ -52,6 +54,10 @@ export function useWorkspaceEvents(persona: string, ready: boolean) {
         const event = JSON.parse(message.data) as FarmEvent;
         if (event.id !== id || event.kind !== message.type) return;
         cursor = id;
+        if (event.kind === 'conversation.activity') {
+          setConversationRevision(id);
+          return;
+        }
         setRevision(event.workspace_revision);
         if (event.kind !== 'farm.observed' && event.kind !== 'case.evidence_added') {
           const clock = 'farm_id' in event.payload ? event.payload.replay : undefined;
@@ -92,5 +98,5 @@ export function useWorkspaceEvents(persona: string, ready: boolean) {
     };
   }, [persona, ready]);
 
-  return { status, events, reconnects, revision };
+  return { status, events, reconnects, revision, conversationRevision };
 }

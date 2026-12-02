@@ -1,0 +1,95 @@
+import json
+
+from .operations_contracts import ChatMessage
+from .platform_config import DiagnosisHalt
+from .platform_model import OPTIONAL_CHAT_PREFIX, input_ceiling
+
+TAIL_MESSAGES = 12
+TAIL_TOKENS = 8_000
+SCOPED_TURNS = """
+    SELECT c.* FROM conversation_turns c JOIN case_tasks t ON t.id = c.task_id
+    WHERE c.workspace_id = ? AND c.conversation_id = ? AND c.audience = ?
+      AND c.run_id = ? AND c.context_epoch = ? AND c.recipient_id = ? AND c.rowid < ?
+"""
+
+
+def prior_scope(row):
+    return tuple(row[key] for key in (
+        "workspace_id", "conversation_id", "audience", "run_id", "context_epoch", "recipient_id", "sequence",
+    ))
+
+
+def attributed(raw, limit=None):
+    message = ChatMessage.model_validate_json(raw)
+    text = message.text
+    return {
+        "id": message.id, "actor": message.actor_id, "kind": message.actor_kind,
+        "farm_time": message.farm_time.isoformat(), "text": text if limit is None else text[:limit],
+        **({"mentions": message.mentions} if message.mentions else {}),
+        **({"excerpt": True} if limit is not None and len(text) > limit else {}),
+    }
+
+
+def exchange(row, limit=None):
+    return [attributed(row["request"], limit), attributed(row["reply"], limit)]
+
+
+def inputs(db, row, scope, budget):
+    corrections = []
+    protected_tokens = 0
+    request = attributed(row["request"])
+    for prior in db.execute(SCOPED_TURNS + """
+        AND (c.correction_open = 1 OR EXISTS (
+            SELECT 1 FROM conversation_turns resolution
+            WHERE resolution.id = c.resolved_by AND resolution.rowid > ?
+        ))
+        ORDER BY c.rowid
+    """, (*prior_scope(row), row["sequence"])):
+        correction = attributed(prior["request"])
+        protected_tokens += input_ceiling(correction)[0]
+        if protected_tokens > budget:
+            raise DiagnosisHalt("context_limit", "Unresolved corrections exceed the protected conversation input budget.")
+        corrections.append(correction)
+    protected = {
+        "workspace_id": scope.workspace_id, "conversation_id": scope.conversation_id, "audience": scope.audience,
+        "caller_id": scope.caller_id, "recipient_id": scope.agent_id, "context_epoch": scope.context_epoch,
+        "simulation_run_id": scope.run_id, "task_id": scope.task_id, "case_id": scope.case_id,
+        "asset_id": scope.asset_id, "authority": "conversation_read_only",
+        "request": request, "unresolved_corrections": corrections,
+    }
+    tail = []
+    for pair in db.execute(SCOPED_TURNS + """
+        AND t.kind = 'group_chat' AND t.state = 'done' AND c.reply IS NOT NULL
+        ORDER BY c.rowid DESC LIMIT ?
+    """, (*prior_scope(row), TAIL_MESSAGES // 2)):
+        candidate = [exchange(pair), *tail]
+        if input_ceiling(candidate)[0] > TAIL_TOKENS:
+            break
+        tail = candidate
+    messages = [{
+        "role": "user",
+        "content": "Current attributed request and protected context\n" + json.dumps(protected, ensure_ascii=False),
+    }]
+    if tail:
+        messages.insert(0, {
+            "role": "user", "content": OPTIONAL_CHAT_PREFIX + json.dumps(tail, ensure_ascii=False, separators=(",", ":")),
+        })
+    return messages
+
+
+def search(db, row, *, query=None, message_id=None):
+    sql = SCOPED_TURNS + " AND t.kind = 'group_chat' AND t.state = 'done' AND c.reply IS NOT NULL"
+    params = prior_scope(row)
+    if message_id:
+        sql += " AND (c.id = ? OR c.id || ':reply' = ?)"
+        params += (message_id, message_id)
+    if query:
+        sql += """
+            AND (instr(lower(json_extract(c.request, '$.text')), lower(?)) > 0
+                 OR instr(lower(json_extract(c.reply, '$.text')), lower(?)) > 0)
+        """
+        params += (query, query)
+    return {
+        "context_epoch": row["context_epoch"],
+        "matches": [exchange(item, limit=350) for item in db.execute(sql + " ORDER BY c.rowid DESC LIMIT 4", params)],
+    }

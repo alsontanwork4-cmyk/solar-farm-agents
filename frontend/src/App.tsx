@@ -1,4 +1,4 @@
-import { Aperture, Camera, ClipboardList, Clock3, MapPinned, Radio, SquareStack, Sun } from 'lucide-react';
+import { Aperture, Camera, ClipboardList, Clock3, MapPinned, MessageSquare, Radio, SquareStack, Sun } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { AssetDetails } from './AssetDetails';
 import { CaseQueue } from './CaseQueue';
@@ -6,6 +6,7 @@ import { CaseTimeline } from './CaseTimeline';
 import { FarmMap, assetHref } from './FarmMap';
 import { FieldOps } from './FieldOps';
 import { ReplayPanel } from './ReplayPanel';
+import { SolarOperations } from './SolarOperations';
 import { loadBootstrap, loadCase, loadCaseQueue, loadSnapshot } from './api';
 import type { Bootstrap, CaseDetail, CaseQueueData, FarmSnapshot } from './api';
 import { useWorkspaceEvents } from './useWorkspaceEvents';
@@ -57,6 +58,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
   const [caseDetail, setCaseDetail] = useState<CaseDetail>();
   const [detailError, setDetailError] = useState<{ caseId: string; message: string }>();
   const [request, retry] = useState(0);
+  const [conversationOpen, setConversationOpen] = useState(false);
   const stream = useWorkspaceEvents(persona, !!bootstrap);
   const { reconnects, revision } = stream;
   const canInspectFrames = bootstrap?.scope.source_ids.includes('field-ops-fixtures');
@@ -98,6 +100,12 @@ function Workspace({ persona, asset, caseId, changePersona }: {
     ? queue?.weather_episodes.find((episode) => episode.id === selectedCase.weather_episode_id)?.affected_blocks
     : undefined;
   const detail = caseDetail?.run_id === runId && caseDetail?.id === caseId ? caseDetail : undefined;
+  const group = bootstrap?.conversations[0];
+
+  function visit(id: string) {
+    setConversationOpen(id === 'solar-operations');
+    requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView());
+  }
 
   useEffect(() => {
     if (!runId) return;
@@ -133,14 +141,15 @@ function Workspace({ persona, asset, caseId, changePersona }: {
         <div className="brand"><div className="brand-icon"><Sun size={23} /></div><span>Solar Operations</span></div>
         <nav className="workspace-nav" aria-label="Workspace">
           {destinations.map(({ id, label, Icon }) => (
-            <button key={id} type="button" onClick={() => document.getElementById(id)?.scrollIntoView()}>
+            <button key={id} type="button" onClick={() => visit(id)}>
               <Icon size={17} /> {label}
             </button>
           ))}
-          {canInspectFrames && <button type="button" onClick={() => document.getElementById('field-ops')?.scrollIntoView()}>
+          {group && <button type="button" onClick={() => visit('solar-operations')}><MessageSquare size={17} /> Conversation</button>}
+          {canInspectFrames && <button type="button" onClick={() => visit('field-ops')}>
             <Camera size={17} /> Field Ops
           </button>}
-          {canBrowseCatalog && <button type="button" onClick={() => document.getElementById('inspection-media')?.scrollIntoView()}>
+          {canBrowseCatalog && <button type="button" onClick={() => visit('inspection-media')}>
             <Aperture size={17} /> Inspection media
           </button>}
         </nav>
@@ -188,29 +197,44 @@ function Workspace({ persona, asset, caseId, changePersona }: {
               />
             )}
             <FarmSummary snapshot={snapshot} />
-            <div className="inspector-grid">
-              <div className="map-and-asset">
-                <FarmMap snapshot={snapshot} selectedCase={selectedCase} affectedBlocks={affectedBlocks} />
-                <AssetDetails snapshot={snapshot} />
+            <div className="operations-workspace" data-conversation-open={conversationOpen} data-has-conversation={!!group}>
+              <div className="farm-workflow">
+                <div className="inspector-grid">
+                  <div className="map-and-asset">
+                    <FarmMap snapshot={snapshot} selectedCase={selectedCase} affectedBlocks={affectedBlocks} />
+                    <AssetDetails snapshot={snapshot} />
+                  </div>
+                  {snapshot.replay && <CaseQueue key={runId} queue={queue} selected={caseId} persona={persona}
+                    operator={bootstrap?.selected.role === 'operator'} clock={snapshot.replay}
+                    connected={stream.status === 'Connected'} error={caseError}
+                    selectCase={(item) => {
+                      window.location.hash = assetHref(item.asset_id, item.id);
+                      retry((version) => version + 1);
+                    }} />}
+                </div>
+                <CaseTimeline
+                  events={stream.events} revision={snapshot.revision} detail={detail} runId={runId}
+                  hasCases={!!queue?.cases.length} error={detailError?.caseId === caseId ? detailError?.message : undefined}
+                  persona={persona} refresh={() => retry((version) => version + 1)}
+                  clock={replay ?? undefined} canBrowse={!!canBrowseCatalog} inspectionActivity={caseActivity + reconnects}
+                />
+                {(canInspectFrames || canBrowseCatalog) && <FieldOps
+                  persona={persona} events={stream.events} showFixture={!!canInspectFrames}
+                  clock={canBrowseCatalog ? replay ?? undefined : undefined} asset={snapshot.asset} reconnects={reconnects}
+                />}
               </div>
-              {snapshot.replay && <CaseQueue key={runId} queue={queue} selected={caseId} persona={persona}
-                operator={bootstrap?.selected.role === 'operator'} clock={snapshot.replay}
-                connected={stream.status === 'Connected'} error={caseError}
-                selectCase={(item) => {
-                  window.location.hash = assetHref(item.asset_id, item.id);
-                  retry((version) => version + 1);
-                }} />}
+              {group && replay && <div className="operations-column">
+                <button className="operations-back" type="button" onClick={() => visit('farm-map')}>Farm workspace</button>
+                <SolarOperations key={replay.context_epoch} group={group} persona={persona} epoch={replay.context_epoch}
+                  activity={stream.conversationRevision} reconnects={reconnects} selectedCase={selectedCase}
+                  assetId={snapshot.asset.id} canStartCase={bootstrap?.selected.role === 'operator'
+                    && ['block', 'inverter', 'mppt'].includes(snapshot.asset.kind)}
+                  openCase={(id, assetId) => {
+                    window.location.hash = assetHref(assetId, id);
+                    visit('case-timeline');
+                  }} />
+              </div>}
             </div>
-            <CaseTimeline
-              events={stream.events} revision={snapshot.revision} detail={detail} runId={runId}
-              hasCases={!!queue?.cases.length} error={detailError?.caseId === caseId ? detailError?.message : undefined}
-              persona={persona} refresh={() => retry((version) => version + 1)}
-              clock={replay ?? undefined} canBrowse={!!canBrowseCatalog} inspectionActivity={caseActivity + reconnects}
-            />
-            {(canInspectFrames || canBrowseCatalog) && <FieldOps
-              persona={persona} events={stream.events} showFixture={!!canInspectFrames}
-              clock={canBrowseCatalog ? replay ?? undefined : undefined} asset={snapshot.asset} reconnects={reconnects}
-            />}
           </>
         )}
       </main>

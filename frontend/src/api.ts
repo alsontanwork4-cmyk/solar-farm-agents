@@ -14,8 +14,38 @@ export type Fixture = components['schemas']['Fixture'];
 export type ReplayClock = components['schemas']['ReplayClock'];
 export type ReplayAction = paths['/api/scenarios/{scenario_id}/{action}']['post']['parameters']['path']['action'];
 export type ObservationFrame = components['schemas']['ObservationFrame'];
+export type OperationsGroup = components['schemas']['OperationsGroup'];
+export type ChatTurn = components['schemas']['ChatTurn'];
+export type ChatMessage = components['schemas']['ChatMessage'];
+export type ChatCommand = components['schemas']['MessageCommand'];
+export type AgentID = NonNullable<ChatCommand['mentions']>[number];
 
 const api = createClient<paths>();
+
+export async function loadConversation(persona: string, conversation_id: string, signal?: AbortSignal, before?: string) {
+  const { data, error } = await api.GET('/api/conversations/{conversation_id}/messages', {
+    params: { path: { conversation_id }, query: { demo_persona_id: persona, before_message_id: before } },
+    signal, cache: 'no-store',
+  });
+  if (!data) throw new Error(typeof error?.detail === 'string' ? error.detail : 'Could not load the conversation.');
+  return data;
+}
+
+export async function sendMessage(persona: string, conversation_id: string, body: ChatCommand) {
+  const { data, error } = await api.POST('/api/conversations/{conversation_id}/messages', {
+    params: { path: { conversation_id }, query: { demo_persona_id: persona } }, body,
+  });
+  if (!data) throw new Error(typeof error?.detail === 'string' ? error.detail : 'Could not confirm this message.');
+  return data;
+}
+
+export async function stopReply(persona: string, conversation_id: string, task_id: string) {
+  const { data, error } = await api.POST('/api/conversations/{conversation_id}/tasks/{task_id}/stop', {
+    params: { path: { conversation_id, task_id }, query: { demo_persona_id: persona } },
+  });
+  if (!data) throw new Error(typeof error?.detail === 'string' ? error.detail : 'Could not stop this reply.');
+  return data;
+}
 
 export async function loadBootstrap(persona: string, signal: AbortSignal) {
   const { data, response } = await api.GET('/api/bootstrap', {

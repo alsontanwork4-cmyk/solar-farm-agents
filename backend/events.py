@@ -26,6 +26,14 @@ def event_rows(db: sqlite3.Connection, scope: FarmReadScope, after: int, newest_
         SELECT * FROM farm_events
         WHERE workspace_id = ? AND id > ? AND audience IN ('workspace', ?)
             AND source_id IN ({placeholders}) AND {CURRENT_CAPTURE_EVENT}
+            AND (kind <> 'conversation.activity' OR EXISTS (
+                SELECT 1 FROM conversation_members AS member
+                JOIN replay_clock AS clock ON clock.workspace_id = member.workspace_id
+                WHERE member.workspace_id = farm_events.workspace_id AND member.kind = 'human' AND member.member_id = ?
+                  AND member.conversation_id = json_extract(payload, '$.conversation_id')
+                  AND clock.run_id = json_extract(payload, '$.run_id')
+                  AND clock.context_epoch = json_extract(payload, '$.context_epoch')
+            ))
             AND (
                 kind NOT LIKE 'case.%' OR (
                     ? AND json_extract(payload, '$.run_id') = (
@@ -37,7 +45,7 @@ def event_rows(db: sqlite3.Connection, scope: FarmReadScope, after: int, newest_
         LIMIT ?
     """, (
         scope.workspace_id, after, scope.persona.role, *scope.source_ids,
-        "farm-topology" in scope.source_ids, limit,
+        scope.persona.id, "farm-topology" in scope.source_ids, limit,
     ))
 
 

@@ -55,15 +55,20 @@ CREATE TABLE IF NOT EXISTS case_holds (
     case_id TEXT NOT NULL REFERENCES operational_cases(id),
     record TEXT NOT NULL
 );
+"""
+
+CASE_TASKS_SCHEMA = """
 CREATE TABLE IF NOT EXISTS case_tasks (
     id TEXT PRIMARY KEY,
-    case_id TEXT NOT NULL REFERENCES operational_cases(id),
+    case_id TEXT REFERENCES operational_cases(id),
     kind TEXT NOT NULL,
     state TEXT NOT NULL CHECK (state IN ('ready', 'running', 'waiting', 'blocked', 'done', 'cancelled')),
     record TEXT NOT NULL,
     UNIQUE (case_id, kind)
 );
 """
+
+CASE_SCHEMA += CASE_TASKS_SCHEMA
 
 CASE_TITLES = {
     "equipment": "Production concern",

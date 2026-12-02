@@ -256,10 +256,11 @@ def finish(db, clock, scope, code, detail, assessment=None):
 
 
 def terminate_root(db, task_id, code):
-    end_open_tools(db, task_id, code)
+    cancelled = end_open_tools(db, task_id, code)
     db.execute("DELETE FROM platform_clock_hold WHERE root_id IN (SELECT id FROM platform_roots WHERE task_id = ?)",
                (task_id,))
     db.execute("UPDATE platform_roots SET outcome = ? WHERE task_id = ? AND outcome IS NULL", (code, task_id))
+    return cancelled
 
 
 def stop(db, clock, case_id, request, actor):
