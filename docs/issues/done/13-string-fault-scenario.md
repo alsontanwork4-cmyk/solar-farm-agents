@@ -4,7 +4,7 @@
 
 **GitHub:** https://github.com/alsontanwork4-cmyk/solar-farm-agents/issues/13
 
-**Status:** open for consolidated acceptance fixes
+**Status:** verified after consolidated acceptance fixes
 
 **Blocking issue numbers:** 12
 
@@ -27,7 +27,9 @@ Replay a panel/string problem where agents localize the loss using electrical an
 
 Run one real authored fault seed and deterministic wrong-cleaning/wrong-repair, ambiguous-image and small-scope checks. Verify a matching repair and abstain when localization is insufficient.
 
-The live CLI Proxy run resolved the exact affected MPPT after a matching S01 connector repair. The controlled suite covered component ambiguity, clipping, wrong work, exact-once accounting and interrupted assignments. [SOL-13 evidence and regression commands](../evidence/sol13/README.md)
+The live CLI Proxy run resolved the exact affected MPPT after a matching S01 connector repair. The controlled suite covered component ambiguity, clipping, wrong work, exact-once accounting and interrupted assignments. [SOL-13 evidence and regression commands](../../evidence/sol13/README.md)
+
+The consolidated fixes passed on the application combining accepted SOL-19 and SOL-22. [Single-review fixes and combined verification](../../evidence/sol13/README.md#consolidated-fixes-from-the-single-acceptance-review)
 
 ## Blocked by
 
