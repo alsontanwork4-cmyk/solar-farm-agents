@@ -198,7 +198,8 @@ class HealthyReplay:
         for effect in self.cleaning.get(asset_id, ()):
             if effect.tick <= tick and self.string_window(effect.tick, asset_id) == window:
                 transmission += max(0, 0.995 - transmission) * effect.fraction
-        health *= prod(defect.current_fraction for defect in self.active_defects(tick, asset_id))
+        if window and window.defects:
+            health *= prod(defect.current_fraction for defect in self.active_defects(tick, asset_id))
         return transmission, health, insulation
 
     def active_defects(self, tick, circuit):
