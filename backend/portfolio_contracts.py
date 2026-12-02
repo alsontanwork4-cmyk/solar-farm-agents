@@ -170,4 +170,3 @@ class PortfolioView(ManagerRecord):
     schedule_changes: list[ScheduleRecord]
     recent_cases: list[CaseSummary]
     calendar: list[ResourceCalendar] | None = None
-
