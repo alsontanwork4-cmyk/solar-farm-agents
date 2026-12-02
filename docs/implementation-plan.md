@@ -4,7 +4,7 @@
 
 ## Source and scope
 
-The [architecture](../architecture.md), especially section H, defines the v1 cut. [project.md](../project.md) provides domain context. Each issue links to the immutable specification commit used for this conversion. Numerical defaults remain proposed; implementation behavior and acceptance tests remain unverified until each issue supplies evidence.
+The [architecture](architecture.md), especially section H, defines the v1 cut. [project.md](project.md) provides domain context. Each issue links to the immutable specification commit used for this conversion. Numerical defaults remain proposed; implementation behavior and acceptance tests remain unverified until each issue supplies evidence.
 
 Source architecture SHA-256: `a2837aa871f9aa4f63f63cdab7b1e9dbea25d98734277e21791eea380dc7d818`. Source commit: `53a08d10918bfdafab69c89063fed3b163adfcc8`.
 

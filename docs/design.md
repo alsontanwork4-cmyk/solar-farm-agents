@@ -4,7 +4,7 @@ An operator opening a case should be able to point to the affected equipment, na
 
 ## Approved desktop agent workspace
 
-![Approved agent workspace showing the agent list, case conversation and settings inspector](docs/agent-workspace-linear.png)
+![Approved agent workspace showing the agent list, case conversation and settings inspector](agent-workspace-linear.png)
 
 Use the approved mockup as the visual reference for chat and agent settings. The left rail holds conversations and agents. Selecting an agent opens its thread in the center. Its settings open in a right-hand panel so the operator can inspect instructions, memory, playbooks and source access while reading the reply.
 
