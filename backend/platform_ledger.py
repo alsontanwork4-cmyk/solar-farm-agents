@@ -3,6 +3,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 
 from .ai_spend import check_workspace_breach, reserve_workspace, settle_workspace, workspace_spent
+from .custom_mcp_contracts import READ_CUSTOM
 from .platform_config import DiagnosisHalt, PlatformLimits
 from .platform_contracts import PlatformObserved, PlatformRequest, PlatformToolActivity
 
@@ -267,6 +268,9 @@ def end_open_tools(db, task_id, code):
         tool.status = "cancelled"
         tool.code = code
         tool.detail = "The diagnostic ended before this read returned."
+        if code == "source_revoked" and tool.operation == READ_CUSTOM:
+            tool.status = "failed"
+            tool.detail = "The grant changed before the meter read returned. Its result is unconfirmed."
         update_tool(db, row["root_id"], tool)
         cancelled.append(tool)
     return cancelled

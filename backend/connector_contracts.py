@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, SecretStr, StringConstraints, model_validator
 
 MAX_BYTES = 128 * 1024
 MAX_ROWS = 500
@@ -10,6 +10,13 @@ MAX_RESULTS = 50
 MAX_CONNECTORS = 32
 MAX_RESOURCES = 50
 
+
+class ConnectorError(ValueError):
+    def __init__(self, status, code, message):
+        super().__init__(message)
+        self.status = status
+        self.code = code
+
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 Reference = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 AssetID = Annotated[str, StringConstraints(pattern=r"^[A-Z0-9-]{1,64}$")]
@@ -17,6 +24,7 @@ AgentRole = Literal["farm_manager", "platform_engineer", "field_ops_manager"]
 Identity = Literal["alice", "bob", "farm-service"]
 Metric = Literal["power_ac", "energy_ac", "voltage_dc", "current_dc", "irradiance", "temperature", "wind_speed", "rainfall"]
 Provenance = Literal["operator_upload", "synthetic", "public"]
+READ_METER = "read_demo_meter"
 
 
 class ConnectorInput(BaseModel):
@@ -50,13 +58,25 @@ class SnapshotGrant(ConnectorInput):
     identities: list[Identity] = Field(min_length=1, max_length=3)
 
 
+class MCPConfig(ConnectorInput):
+    name: Label
+    kind: Literal["mcp"]
+    endpoint: Annotated[str, StringConstraints(min_length=1, max_length=300)]
+    auth: Literal["none", "bearer", "api_key"] = "none"
+
+
+class MCPSetup(MCPConfig):
+    secret: SecretStr | None = Field(default=None, min_length=1, max_length=512, json_schema_extra={"writeOnly": True})
+
+
 class ConnectorEdit(ConnectorInput):
     revision: int = Field(ge=1)
-    config: SnapshotConfig | None = None
+    config: SnapshotConfig | MCPSetup | None = None
     replace_snapshot: bool = False
     enabled: bool | None = None
     resources: list[AssetID] | None = Field(default=None, max_length=MAX_RESOURCES)
     grants: list[SnapshotGrant] | None = Field(default=None, max_length=3)
+    capabilities: list[Literal[READ_METER]] | None = Field(default=None, max_length=1)
 
 
 class ImportedObservation(BaseModel):

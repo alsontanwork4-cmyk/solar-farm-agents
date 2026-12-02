@@ -7,9 +7,9 @@ from hashlib import sha256
 from pathlib import Path
 from time import monotonic
 
-from .connector_reads import snapshot_run_grants, used_snapshots_current
+from .connector_reads import meter_run_receipts, receipt_is_current, snapshot_run_grants, used_snapshots_current
 from .demo import INSPECTION_TASK
-from .operations_access import permitted_sources_sql, source_uses
+from .operations_access import conversation_humans, permitted_sources_sql, source_uses
 from .operations_contracts import ChatMessage, ChatTask, MessageAccepted
 from .operations_facts import bind_fact, bound_fact, invalidated_by
 from .operations_store import CHAT_SOURCE, ChatError, publish, require_conversation
@@ -118,8 +118,15 @@ def require_active(db, scope):
         raise DiagnosisHalt("superseded", "This conversation task is no longer active in the current replay.")
     if CHAT_SOURCE not in scope.source_ids or not scope.source_ids <= shared_role_sources(db, row):
         raise DiagnosisHalt("out_of_scope", "The audience no longer shares this role's source grants.")
+    # The model sees these direct grants from the first request. The root
+    # remains bound to them even if the model hasn't used a meter reading.
+    if meters := meter_run_receipts(db, scope.root_id, scope.agent_id):
+        audience = conversation_humans(db, scope.workspace_id, scope.conversation_id)
+        if any(audience != json.loads(meter["authorities"]).keys()
+               or not receipt_is_current(db, scope.workspace_id, meter) for meter in meters):
+            raise DiagnosisHalt("source_revoked", "The current task lost a meter grant in its advertised tool set.")
     if not used_snapshots_current(db, scope.workspace_id, scope.root_id, source_uses(db, scope.message_id)):
-        raise DiagnosisHalt("source_revoked", "The current task lost access to snapshot evidence it used.")
+        raise DiagnosisHalt("source_revoked", "The current task lost access to connector evidence it used.")
     if not db.execute(
         "SELECT 1 FROM conversation_turns c WHERE c.id = ? AND "
         + permitted_sources_sql("c.id", "c.workspace_id", "c.conversation_id"),
@@ -202,9 +209,7 @@ def claim(db, clock, limits):
         original_deadline,
     )
     if not db.execute("SELECT 1 FROM portfolio_records WHERE task_id = ?", (task.id,)).fetchone():
-        audience = tuple(item["member_id"] for item in db.execute("""
-            SELECT member_id FROM conversation_members WHERE workspace_id = ? AND conversation_id = ? AND kind = 'human'
-        """, (scope.workspace_id, scope.conversation_id)))
+        audience = sorted(conversation_humans(db, scope.workspace_id, scope.conversation_id))
         snapshot_run_grants(db, scope.root_id, scope.workspace_id, scope.agent_id, audience, scope.asset_id)
     publish(db, clock, row["id"], task.recipient_id, task=task)
     policy = (
