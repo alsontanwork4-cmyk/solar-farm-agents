@@ -4,7 +4,7 @@
 
 **GitHub:** https://github.com/alsontanwork4-cmyk/solar-farm-agents/issues/14
 
-**Status:** open
+**Status:** done
 
 **Blocking issue numbers:** 12
 
@@ -17,11 +17,11 @@ Replay an inverter trip/derating case and show agents select service based on al
 
 ## Acceptance criteria
 
-- [ ] Add the inverter issue fixture/playbook with output, delivered DC/AC, temperature, state/alarm and operating-limit evidence under the existing case workflow.
-- [ ] Implement inverter_reset, inverter_cooling_service and inverter_component_repair with D.1 scoped quotes/durations and condition-specific effects. Reset retains an underlying fault that can recur.
-- [ ] Use authorized visual/thermal/ground tests where useful and acknowledge capture/load limitations. Healthy state alone is not proof of full production.
-- [ ] Apply action-specific economics, resource reservations and preregistered affected-inverter verification; retain downtime and unsuccessful action costs.
-- [ ] Link recurrence to history without renewing budgets. Expose the difference between service completion, return to service and independently verified outcome.
+- [x] Add the inverter issue fixture/playbook with output, delivered DC/AC, temperature, state/alarm and operating-limit evidence under the existing case workflow.
+- [x] Implement inverter_reset, inverter_cooling_service and inverter_component_repair with D.1 scoped quotes/durations and condition-specific effects. Reset retains an underlying fault that can recur.
+- [x] Use authorized visual/thermal/ground tests where useful and acknowledge capture/load limitations. Healthy state alone is not proof of full production.
+- [x] Apply action-specific economics, resource reservations and preregistered affected-inverter verification; retain downtime and unsuccessful action costs.
+- [x] Link recurrence to history without renewing budgets. Expose the difference between service completion, return to service and independently verified outcome.
 
 ## Verification
 
@@ -42,3 +42,7 @@ No general vendor control or unsupported alarm-code knowledge is required.
 Section H is authoritative for hackathon v1. Numerical values remain proposed demo defaults; acceptance checks are untested until implementation evidence is recorded. Implement this end-to-end slice with its relevant API, UI, persisted state and verification; source-research patterns in section G do not add deferred requirements.
 
 `ready-for-agent` means the specification is ready. Work starts only when every blocker is complete.
+
+## Evidence
+
+[Red and green checks, sealed CLI Proxy run, and acceptance mapping](../../evidence/sol14/README.md). The tested implementation is `5581daac76f8e096039a94f75f692032941d6e1a`. The coordinator owns integration and GitHub closure.
