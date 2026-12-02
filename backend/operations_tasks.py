@@ -156,8 +156,16 @@ def claim(db, clock, limits):
     receipt = MessageAccepted.model_validate_json(row["accepted"])
     original_deadline = monotonic() + limits.root_seconds
     now = datetime.now(UTC)
-    budget_id = receipt.case_id or task.id
+    budget_id = task.id
     try:
+        if receipt.case_id:
+            case = db.execute("""
+                SELECT json_extract(record, '$.budget_id') AS budget_id FROM operational_cases
+                WHERE id = ? AND workspace_id = ? AND run_id = ?
+            """, (receipt.case_id, row["workspace_id"], row["run_id"])).fetchone()
+            if not case or not case["budget_id"]:
+                raise DiagnosisHalt("superseded", "The linked case allowance is unavailable in this replay.")
+            budget_id = case["budget_id"]
         check_start(db, row["workspace_id"], budget_id, balances(db, row["workspace_id"], budget_id, limits, now),
                     limits, now)
         sources = shared_role_sources(db, row)

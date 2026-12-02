@@ -1,6 +1,8 @@
 import asyncio
 import json
+from contextlib import closing
 from datetime import datetime, timedelta
+from http.client import HTTPConnection
 from threading import Event
 from time import monotonic, sleep
 
@@ -10,11 +12,15 @@ from fastapi.testclient import TestClient
 
 from backend.api import create_app
 from backend.platform_config import PlatformLimits
+from backend.storage import connect
+from tests.test_case_queue import QUEUE, replay_to
 from tests.test_events import replay, serve
 from tests.test_operations import answer, decode_prompt, send, settled, stop, transcript
-from tests.test_persona_dms import dm, path, read_turn, send as send_dm
+from tests.test_persona_dms import crew_report, dm, path, read_turn, send as send_dm
 from tests.test_platform_diagnosis import answer_response, result_from, scope_proxy, tool_response
-from tests.test_replay import clock
+from tests.test_platform_review import two_distinct_episodes, valid_diagnosis
+from tests.test_platform_diagnosis import settled as settled_case
+from tests.test_replay import WallClock, clock, command
 
 
 def consult(number, recipient="platform_engineer", *, brief="Assess the instrumented scope.", purpose="diagnosis",
@@ -523,4 +529,301 @@ def test_linked_roots_and_children_spend_the_same_case_model_allowance(tmp_path,
         refused = settled(client, send(client, "different-message-id", case_id=case).json()["task_id"])
         assert refused["task"]["code"] == "case_limit"
         assert refused["runtime_observed"] is None
+        assert len(requests) == 2
+
+
+@pytest.mark.parametrize("case_turns", [2, 3])
+def test_operations_keeps_diagnostic_episode_budget_across_reset(tmp_path, monkeypatch, case_turns):
+    scope_proxy(monkeypatch)
+    platform_requests = []
+    chat_requests = []
+
+    async def diagnosis(request):
+        platform_requests.append(request)
+        return await valid_diagnosis(request)
+
+    async def chat(request):
+        chat_requests.append(request)
+        return answer(len(chat_requests), "Case observation acknowledged.")
+
+    wall = WallClock()
+    app = create_app(tmp_path / "farm.sqlite3", monotonic=wall, replay_fixture=two_distinct_episodes(),
+                     platform_transport=httpx.MockTransport(diagnosis), operations_transport=httpx.MockTransport(chat),
+                     platform_limits=PlatformLimits(case_turns=case_turns), manager_enabled=False)
+    with TestClient(app) as client:
+        replay_to(client, wall, 514)
+        first, = client.get(QUEUE).json()["cases"]
+        assert settled_case(client, first["id"])["tasks"][0]["last_outcome"]["code"] == "validated"
+        receipt = send(client, "budget-before-reset", case_id=first["id"]).json()
+        turn = settled(client, receipt["task_id"])
+        assert turn["task"]["code"] == ("case_limit" if case_turns == 2 else "validated")
+        assert len(platform_requests) == 2
+        assert len(chat_requests) == case_turns - 2
+
+        assert command(client, "reset", clock(client)).status_code == 200
+        replay_to(client, wall, 514)
+        repeated, = client.get(QUEUE).json()["cases"]
+        assert repeated["id"] != first["id"] and repeated["budget_id"] == first["budget_id"]
+        receipt = send(client, "budget-after-reset", case_id=repeated["id"]).json()
+        assert settled(client, receipt["task_id"])["task"]["code"] == "case_limit"
+        assert settled_case(client, repeated["id"])["tasks"][0]["last_outcome"]["code"] == "case_limit"
+        assert len(platform_requests) == 2
+        assert len(chat_requests) == case_turns - 2
+
+        receipt = send(client, "no-case", "An independent question.").json()
+        assert settled(client, receipt["task_id"])["task"]["code"] == "validated"
+        replay_to(client, wall, 525)
+        independent = next(case for case in client.get(QUEUE).json()["cases"] if case["asset_id"] == "B02-I05")
+        assert independent["budget_id"] != first["budget_id"]
+        assert settled_case(client, independent["id"])["tasks"][0]["last_outcome"]["code"] == "validated"
+        assert len(platform_requests) == 4 and len(chat_requests) == case_turns - 1
+
+
+def test_same_tick_crew_correction_invalidates_a_completed_consultation(tmp_path, monkeypatch):
+    scope_proxy(monkeypatch)
+    held, release = Event(), Event()
+    summaries = []
+    specialist_facts = []
+    accounts = []
+    original_text = "Crew is available under the first report."
+    corrected_text = "Crew is unavailable under the corrected report."
+
+    async def proxy(request):
+        body = json.loads(request.content)
+        if "Read-only specialist consultation." in body["instructions"]:
+            scoped = decode_prompt(body)["Scoped specialist brief"]
+            brief = scoped["brief"]
+            summaries.append(brief)
+            specialist_facts.append(scoped["operational_fact"]["id"])
+            return finding(2, summary=brief)
+        context = decode_prompt(body)["Current attributed request and protected context"]
+        if context["audience"] == "alice":
+            return answer(9, "Crew report acknowledged.")
+        fact, = context["operational_facts"]
+        if any(item.get("type") == "function_call_output" for item in body["input"]):
+            accounts.append(result_from(body)["data"]["assignee_account"]["summary"])
+            if fact["revision"] == 1:
+                held.set()
+                while not release.is_set():
+                    await asyncio.sleep(0.01)
+            return answer(3, "Manager synthesized the scoped finding.")
+        return consult(1, brief=original_text if fact["available"] else corrected_text,
+                       purpose="operational_advice", evidence_ids=("field_method:drone_rgb",))
+
+    app = create_app(tmp_path / "farm.sqlite3", operations_transport=httpx.MockTransport(proxy),
+                     platform_limits=PlatformLimits(case_turns=8), platform_enabled=False)
+    with TestClient(app) as client:
+        case = send(client, "crew-case", intent="investigate", asset_id="B03").json()["case_id"]
+        thread = dm(client, "alice", "field_ops_manager")
+        first_fact = crew_report(client, thread, "crew-first", True)
+        wait_dm(client, thread, first_fact)
+        tick = clock(client)["tick"]
+        first = send(client, "consult-first-fact", case_id=case).json()
+        try:
+            assert held.wait(4)
+            corrected = crew_report(client, thread, "crew-correction", False, revision=1)
+            wait_dm(client, thread, corrected)
+            prior = settled(client, first["task_id"])
+            assert prior["task"]["code"] == "superseded" and prior["reply"] is None
+            assert prior["task"]["checkpoint_invalidated_by"] == corrected["shared_fact"]["id"]
+            original, = prior["consultations"]
+            assert original["assignee_account"]["summary"] == original_text
+            assert prior["runtime_observed"]["unconfirmed_microusd"] > 0
+
+            second = send(client, "consult-corrected-fact", case_id=case).json()
+            fresh = settled(client, second["task_id"])
+            third = send(client, "duplicate-corrected-fact", case_id=case).json()
+            duplicate = settled(client, third["task_id"])
+            assert accounts == [original_text, corrected_text, corrected_text]
+            assert fresh["task"]["code"] == duplicate["task"]["code"] == "validated"
+            revised, = fresh["consultations"]
+            assert revised["task"]["evidence_scope"]["version"] != original["task"]["evidence_scope"]["version"]
+            assert duplicate["consultations"] == []
+            assert duplicate["runtime_observed"]["tools"][0]["evidence"]["task_id"] == revised["task"]["id"]
+            assert summaries == [original_text, corrected_text]
+            assert specialist_facts == [first_fact["shared_fact"]["id"], corrected["shared_fact"]["id"]]
+            assert clock(client)["tick"] == tick
+            exhausted = send(client, "fact-does-not-renew-budget", case_id=case).json()
+            assert settled(client, exhausted["task_id"])["task"]["code"] == "case_limit"
+        finally:
+            release.set()
+
+
+@pytest.mark.parametrize("outcome", ["invalid_output", "timeout", "validated"])
+def test_dm_duplicate_reflects_actual_completed_group_outcome(tmp_path, monkeypatch, outcome):
+    scope_proxy(monkeypatch)
+    child_calls = 0
+    result_receipts = []
+
+    async def proxy(request):
+        nonlocal child_calls
+        body = json.loads(request.content)
+        if "Read-only specialist consultation." in body["instructions"]:
+            child_calls += 1
+            if outcome == "timeout":
+                await asyncio.sleep(3)
+            if outcome == "validated":
+                return finding(2)
+            return answer(2, "An unvalidated specialist claim.")
+        if not any(item.get("type") == "function_call_output" for item in body["input"]):
+            return consult(1, evidence_ids=("field_method:drone_rgb",))
+        result_receipts.append(result_from(body))
+        return answer(3, "Acknowledged the available consultation status.")
+
+    app = create_app(tmp_path / "farm.sqlite3", operations_transport=httpx.MockTransport(proxy),
+                     platform_limits=PlatformLimits(inactivity_seconds=0.6, request_seconds=0.6))
+    with TestClient(app) as client:
+        original = settled(client, send(client, "original-group-result").json()["task_id"])
+        child, = original["consultations"]
+        assert child["task"]["code"] == outcome
+        thread = dm(client, "alice", "field_ops_manager")
+        duplicate = send_dm(client, "alice", thread, "dm-duplicate", "Check the same evidence.").json()
+        turn = wait_dm(client, thread, duplicate)
+        tool, = turn["runtime_observed"]["tools"]
+        assert tool["status"] == ("ok" if outcome == "validated" else "failed")
+        assert tool["evidence_id"] is None
+        assert tool["evidence"]["task_id"] == child["task"]["id"]
+        assert tool["evidence"]["status"] == ("done" if outcome == "validated" else "blocked")
+        assert "assignee_account" not in result_receipts[-1]["data"]
+        assert "evidence_id" not in result_receipts[-1]
+        assert turn["reply"]["actor_id"] == "field_ops_manager"
+        assert child_calls == 1 and turn["consultations"] == []
+
+
+def test_pending_reference_follows_origin_grants_in_exact_transcript_and_sse(tmp_path, monkeypatch):
+    scope_proxy(monkeypatch)
+    database = tmp_path / "farm.sqlite3"
+    entered, release = Event(), Event()
+    child_calls = 0
+    independent = "Unrelated public status."
+
+    async def proxy(request):
+        nonlocal child_calls
+        body = json.loads(request.content)
+        if "Read-only specialist consultation." in body["instructions"]:
+            child_calls += 1
+            entered.set()
+            while not release.is_set():
+                await asyncio.sleep(0.01)
+            return finding(2)
+        text = decode_prompt(body)["Current attributed request and protected context"]["request"]["text"]
+        if text in (independent, "Unrelated activity after revocation."):
+            return answer(3, "Unrelated activity is visible.")
+        return consult(1, evidence_ids=("case_evidence",))
+
+    def set_bob_telemetry(enabled):
+        # The demo has no grant administration endpoint. Simulate a source
+        # grant change at the access configuration boundary.
+        with connect(database) as db, db:
+            grant = db.execute("SELECT workspace_id, role FROM demo_personas WHERE id = 'bob'").fetchone()
+            values = (*grant, "farm-inspection", "synthetic-telemetry")
+            if enabled:
+                db.execute("INSERT INTO demo_grants VALUES (?, ?, ?, ?)", values)
+            else:
+                db.execute("DELETE FROM demo_grants WHERE workspace_id = ? AND role = ? AND task_id = ? AND source_id = ?",
+                           values)
+
+    def exact(client, conversation_url, receipt):
+        response = client.get(conversation_url, params={"message_ids": receipt["message_id"]})
+        assert response.status_code == 200
+        return response.json()["turns"]
+
+    app = create_app(database, operations_transport=httpx.MockTransport(proxy), platform_enabled=False)
+    with serve(app) as port, httpx.Client(base_url=f"http://127.0.0.1:{port}") as client:
+        group_url = "/api/conversations/solar-operations/messages"
+        harmless = send(client, "unrelated-before", independent).json()
+        assert settled(client, harmless["task_id"])["reply"]
+        case_id = send(client, "case-for-reference", intent="investigate", asset_id="B03").json()["case_id"]
+        before = replay(port)[-1]["id"]
+        original = send(client, "bob-group-request", persona="bob", case_id=case_id).json()
+        try:
+            assert entered.wait(4)
+            original_turn, = exact(client, group_url, original)
+            peer, = original_turn["consultations"]
+            peer_id = peer["task"]["id"]
+            thread = dm(client, "alice", "field_ops_manager")
+            derived = send_dm(client, "alice", thread, "alice-duplicates", "Ask Platform for the same scope.",
+                              case_id=case_id).json()
+            assert wait_dm(client, thread, derived)["task"]["code"] == "pending_peer"
+            assert peer_id in json.dumps(exact(client, path(thread), derived))
+            authorized = replay(port, last_id=before)
+            assert {e["entity_id"] for e in authorized if peer_id in json.dumps(e)} == {
+                original["message_id"], derived["message_id"],
+            }
+            with closing(HTTPConnection("127.0.0.1", port, timeout=5)) as stream:
+                stream.request("GET", "/api/events?demo_persona_id=alice",
+                               headers={"Last-Event-ID": str(authorized[-1]["id"])})
+                with stream.getresponse() as response:
+                    assert response.status == 200
+                    while (line := response.readline()).strip() != b": caught up":
+                        assert line
+                    set_bob_telemetry(False)
+                    live = []
+                    while (line := response.readline()).strip() != b"event: conversation.scope_changed":
+                        assert line
+                        live.append(line)
+                    visible = send_dm(client, "alice", thread, "unrelated-after",
+                                      "Unrelated activity after revocation.").json()
+                    assert wait_dm(client, thread, visible)["reply"]
+                    while visible["message_id"].encode() not in (line := response.readline()):
+                        assert line
+                        live.append(line)
+                    assert peer_id.encode() not in b"".join(live)
+            assert exact(client, group_url, original) == []
+            assert exact(client, path(thread), derived) == []
+            assert exact(client, group_url, harmless)
+            revoked = replay(port, last_id=before)
+            assert peer_id not in json.dumps(revoked)
+            assert {e["entity_id"] for e in revoked}.isdisjoint({original["message_id"], derived["message_id"]})
+
+            set_bob_telemetry(True)
+            assert peer_id in json.dumps(exact(client, group_url, original))
+            assert peer_id in json.dumps(exact(client, path(thread), derived))
+            restored = replay(port, last_id=before)
+            assert {e["entity_id"] for e in restored if peer_id in json.dumps(e)} == {
+                original["message_id"], derived["message_id"],
+            }
+            assert child_calls == 1
+        finally:
+            release.set()
+
+
+def test_restart_preserves_linked_work_charged_under_legacy_case_id(tmp_path, monkeypatch):
+    scope_proxy(monkeypatch)
+    database = tmp_path / "farm.sqlite3"
+    requests = []
+
+    async def proxy(request):
+        requests.append(request)
+        if len(requests) == 1:
+            return consult(1, evidence_ids=("case_evidence",))
+        return finding(2)
+
+    def app():
+        return create_app(database, operations_transport=httpx.MockTransport(proxy), platform_enabled=False,
+                          platform_limits=PlatformLimits(case_turns=2))
+
+    with TestClient(app()) as client:
+        case_id = send(client, "legacy-case", intent="investigate", asset_id="B03").json()["case_id"]
+        first = send(client, "legacy-operations", case_id=case_id).json()
+        turn = settled(client, first["task_id"])
+        assert turn["task"]["code"] == "case_limit"
+        assert [len(observed["requests"]) for observed in (
+            turn["runtime_observed"], turn["consultations"][0]["runtime_observed"],
+        )] == [1, 1]
+
+    # Emulate the previous stored format. The provider receipts stay intact.
+    with connect(database) as db, db:
+        db.execute("UPDATE platform_roots SET budget_id = ?", (case_id,))
+
+    with TestClient(app()) as client:
+        current = clock(client)
+        if current["state"] == "paused":
+            assert command(client, "resume", current).status_code == 200
+        repeated = send(client, "modern-operations", case_id=case_id).json()
+        blocked = settled(client, repeated["task_id"])
+        assert blocked["task"]["code"] == "case_limit" and blocked["runtime_observed"] is None
+        original = settled(client, first["task_id"])
+        assert original["runtime_observed"] == turn["runtime_observed"]
+        assert original["consultations"] == turn["consultations"]
         assert len(requests) == 2

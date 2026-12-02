@@ -14,13 +14,16 @@ from openai import APITimeoutError
 from pydantic import ValidationError
 
 from .inspection_jobs_catalog import CATALOG
-from .operations_access import PRIVATE_EVIDENCE_SOURCES, permitted_sources_sql, record_sources, source_uses, tool_sources
+from .operations_access import (
+    PRIVATE_EVIDENCE_SOURCES, origin_caller_sql, permitted_sources_sql, record_peer_origin, record_sources, tool_sources,
+)
 from .operations_contracts import ChatTask
+from .operations_facts import bound_fact, expired_checkpoint_fact, invalidated_by
 from .operations_store import CHAT_SOURCE, private_artifact, publish
 from .operations_tasks import ROLE_SOURCES, SOULS, ChatRun, require_active
 from .operations_tools import FieldMethod
 from .peer_contracts import AssigneeAccount, ConsultPeer, EvidenceScope, PeerTask, SpecialistFinding
-from .peer_store import SELECT, finish_peer, insert_peer, peer_task, result
+from .peer_store import SELECT, finish_peer, insert_peer, peer_task, require_peer_active, result
 from .platform_config import DiagnosisHalt
 from .platform_ledger import balances, check_start
 from .platform_runtime import ToolGateway, tool_problem
@@ -111,19 +114,19 @@ def lineage(db, parent_scope, recipient_id):
     return depth
 
 
-def find_prior(db, key, turn, scope):
+def find_prior(db, key, scope):
     # Private origins can match their own work. Public tasks can be recognized
     # by a DM with the same evidence, without moving its account into that DM.
     return db.execute(SELECT + """
         JOIN conversation_turns c ON c.id = p.origin_message_id
-        WHERE p.logical_key = ? AND c.workspace_id = ? AND c.context_epoch = ?
+        WHERE p.logical_key = ? AND c.workspace_id = ? AND c.run_id = ? AND c.context_epoch = ?
           AND (c.conversation_id = ? OR (c.audience = 'workspace' AND EXISTS (
             SELECT 1 FROM conversation_members member WHERE member.workspace_id = c.workspace_id
               AND member.conversation_id = c.conversation_id AND member.member_id = ? AND member.kind = 'human'
           )))
-          AND """ + permitted_sources_sql("c.id", "c.workspace_id", "c.conversation_id") + """
+          AND """ + origin_caller_sql("c") + " AND " + permitted_sources_sql("c.id", "c.workspace_id", "c.conversation_id") + """
         ORDER BY (t.state = 'running') DESC, p.rowid DESC LIMIT 1
-    """, (key, scope.workspace_id, turn["context_epoch"], scope.conversation_id, scope.caller_id)).fetchone()
+    """, (key, scope.workspace_id, scope.run_id, scope.context_epoch, scope.conversation_id, scope.caller_id)).fetchone()
 
 
 def reference(task, state=None):
@@ -175,18 +178,28 @@ class PeerConsultations:
             if not case:
                 raise DiagnosisHalt("superseded", "The linked case is unavailable.")
             case_revision = case[0]
+        fact = bound_fact(db, origin.task_id)
+        fact_context = {"operational_fact": fact.model_dump(mode="json")} if fact else {}
         version = digest({
             "run": scope.run_id, "epoch": scope.context_epoch, "tick": clock.tick, "case_revision": case_revision,
             "selected": {key: {name: val for name, val in item[2].items() if name != "workspace_revision"}
                          for key, item in selected.items()},
+            **fact_context,
         })
         evidence = EvidenceScope(asset_id=scope.asset_id, run_id=scope.run_id, context_epoch=scope.context_epoch,
                                  tick=clock.tick, case_revision=case_revision, evidence_ids=list(selected), version=version)
         key = digest([scope.case_id or scope.run_id, command.purpose, command.recipient_id, scope.asset_id, clock.tick,
                       version, command.result_contract])
-        prior = find_prior(db, key, row, scope)
+        prior = find_prior(db, key, scope)
+        if prior and (invalidated_by(db, prior["root_task_id"])
+                      or expired_checkpoint_fact(db, prior["root_task_id"], clock.farm_time)):
+            return tool_problem("failed", "superseded", "The earlier specialist's crew report is no longer current.")
         if prior and prior["state"] == "running":
             previous = peer_task(prior)
+            require_peer_active(db, previous)
+            if datetime.now(UTC) >= previous.deadline:
+                return tool_problem("failed", "superseded", "The earlier specialist deadline has elapsed.")
+            record_peer_origin(db, row["id"], prior["origin_message_id"])
             if previous.root_task_id != origin.task_id:
                 return {"status": "ok", "code": "pending_peer", "data": reference(previous, "pending")}
             return {"status": "ok", "data": reference(previous, "pending")}
@@ -198,14 +211,18 @@ class PeerConsultations:
             previous = peer_task(prior)
         elif prior:
             previous = peer_task(prior)
+            validated = previous.state == "done" and previous.code == "validated" and bool(prior["account"])
+            status = "ok" if validated else "failed"
+            record_peer_origin(db, row["id"], prior["origin_message_id"])
             if previous.origin_conversation_id != scope.conversation_id:
-                return {"status": "ok", "data": reference(previous)}
-            # A reused account inherits all sources used by the previous exchange.
-            record_sources(db, row["id"], source_uses(db, prior["origin_message_id"]))
-            return {
-                "status": "ok" if previous.code == "validated" else "failed",
-                "data": tool_account(db, prior),
-            }
+                data = reference(previous)
+                if not validated:
+                    data["code"] = previous.code if previous.code != "validated" else "invalid_output"
+                return {"status": status, "data": data}
+            data = tool_account(db, prior)
+            if not validated:
+                data["assignee_account"] = None
+            return {"status": status, "data": data}
         started = datetime.now(UTC)
         if db.execute("SELECT count(*) FROM peer_consultations WHERE root_task_id = ?", (origin.task_id,)).fetchone()[0] >= MAX_CONSULTATIONS:
             raise DiagnosisHalt("consultation_limit", "The original root already started six consultations.")
@@ -255,7 +272,7 @@ class PeerConsultations:
             "your own findings and disagreements. You cannot approve, schedule, publish, or perform any changes. "
             "For claims use exact evidence IDs from completed tools. Use an empty claims list when evidence is missing."
         )
-        return ChatRun(child_scope, instructions, hard_deadline), limits, selected
+        return ChatRun(child_scope, instructions, hard_deadline), limits, selected, fact_context
 
     async def consult(self, parent, trace, reads, arguments, gateway):
         try:
@@ -270,16 +287,17 @@ class PeerConsultations:
             return problem(exc.code, str(exc))
         if isinstance(prepared, dict):
             return prepared
-        child, limits, selected = prepared
-        return await self.execute(child, limits, selected, gateway)
+        child, limits, selected, fact_context = prepared
+        return await self.execute(child, limits, selected, fact_context, gateway)
 
-    async def execute(self, child, limits, selected, parent_gateway):
+    async def execute(self, child, limits, selected, fact_context, parent_gateway):
         scope, task = child.scope, child.scope.peer
         trace = self.runtime.new_trace(child, limits=limits)
         brief = json.dumps({
             "requester": task.requester_id, "purpose": task.purpose, "brief": task.brief, "case_id": task.case_id,
             "selected_evidence": task.evidence_scope.model_dump(), "result_contract": task.result_contract,
             "rework_reason": task.rework.reason if task.rework else None,
+            **fact_context,
         }, ensure_ascii=False)
         account, code, detail = None, "interrupted", "The original conversation interrupted this specialist."
         try:

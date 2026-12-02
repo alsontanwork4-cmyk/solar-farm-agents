@@ -81,6 +81,25 @@ def initialize(path):
     with connect(path) as db:
         db.executescript(SCHEMA + FACT_SCHEMA + ACCESS_SCHEMA + PEER_SCHEMA)
         with db:
+            # Retain all request and tool receipts while moving older linked
+            # conversation trees to the case's original episode allowance.
+            db.execute("""
+                WITH linked AS (
+                    SELECT turn.task_id, turn.workspace_id, json_extract(c.record, '$.budget_id') AS budget_id
+                    FROM conversation_turns turn
+                    JOIN case_tasks task ON task.id = turn.task_id AND task.kind = 'group_chat'
+                    JOIN operational_cases c ON c.id = json_extract(turn.accepted, '$.case_id')
+                      AND c.workspace_id = turn.workspace_id AND c.run_id = turn.run_id
+                ), owners AS (
+                    SELECT task_id, workspace_id, budget_id FROM linked
+                    UNION ALL
+                    SELECT peer.task_id, linked.workspace_id, linked.budget_id FROM linked
+                    JOIN peer_consultations peer ON peer.root_task_id = linked.task_id
+                )
+                UPDATE platform_roots AS root SET budget_id = owners.budget_id FROM owners
+                WHERE root.task_id = owners.task_id AND root.workspace_id = owners.workspace_id
+                  AND owners.budget_id IS NOT NULL AND root.budget_id <> owners.budget_id
+            """)
             db.execute("INSERT OR IGNORE INTO conversations VALUES (?, ?, 'Solar Operations', 'workspace')",
                        (WORKSPACE_ID, GROUP_ID))
             db.execute("""

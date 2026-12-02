@@ -45,7 +45,7 @@ def require_peer_active(db, task):
     row = db.execute(SELECT + " WHERE p.task_id = ? AND t.state = 'running'", (task.id,)).fetchone()
     if row is None:
         raise DiagnosisHalt("superseded", "The specialist task is no longer active.")
-    if task.parent_task_id != task.root_task_id and not db.execute(
+    if not db.execute(
         "SELECT 1 FROM case_tasks WHERE id = ? AND state = 'running'", (task.parent_task_id,),
     ).fetchone():
         raise DiagnosisHalt("superseded", "The specialist's parent task has ended.")
