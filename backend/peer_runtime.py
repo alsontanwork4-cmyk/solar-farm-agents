@@ -15,6 +15,7 @@ from pydantic import ValidationError
 
 from .connector_reads import consultation_snapshot, inherited_snapshot_versions, pin_consultation_snapshots
 from .connector_store import ConnectorError
+from .custom_mcp_reads import EVIDENCE_PREFIX, READ_CUSTOM, READ_PINNED_CUSTOM, commit_evidence, consultation_evidence
 from .inspection_jobs_catalog import CATALOG
 from .operations_access import (
     PRIVATE_EVIDENCE_SOURCES, origin_caller_sql, permitted_sources_sql, record_peer_origin, record_sources, tool_sources,
@@ -39,7 +40,7 @@ DESCRIPTION = (
     "Ask a specialist for a read-only finding using fresh context. Use a stable purpose and a short scoped brief. "
     "Select only relevant evidence IDs: farm_context (when available), case_evidence (linked case only), "
     "field_method:drone_rgb, field_method:drone_thermal, field_method:ground_visual, "
-    "field_method:string_current_clamp, an exact snapshot evidence ID, or the exact artifact ID from this DM. "
+    "field_method:string_current_clamp, an exact snapshot or custom meter evidence ID, or the exact artifact ID from this DM. "
     "Stay on the assigned asset and current time window. The result contract is specialist_finding_v1. "
     "Set rework to null unless revisiting an ended consultation in this root; then specify its task ID and why."
 )
@@ -57,6 +58,14 @@ def relevant_evidence(db, row, parent, reads, command, sources):
     selected = {}
     dependencies = {CHAT_SOURCE}
     for key in sorted(set(command.evidence_ids)):
+        if key.startswith(EVIDENCE_PREFIX):
+            if parent.peer and key not in reads.selected:
+                raise DiagnosisHalt("evidence_scope", "A specialist can pass only its pinned evidence.")
+            data, parent_source, recipient_source, origin = consultation_evidence(db, parent, command.recipient_id, key)
+            record_peer_origin(db, row["id"], origin)
+            selected[key] = (READ_PINNED_CUSTOM, {"evidence_id": key}, data, {recipient_source})
+            dependencies.update((parent_source, recipient_source))
+            continue
         if key.startswith("snapshot-"):
             if parent.peer and key not in reads.selected:
                 raise DiagnosisHalt("evidence_scope", "A specialist can pass only its pinned evidence.")
@@ -270,7 +279,8 @@ class PeerConsultations:
                     balances(db, scope.workspace_id, scope.budget_id, limits, started), limits, started, resuming=True)
         soul = (SOULS / command.recipient_id / "soul.md").read_text()
         task_id = f"peer_{uuid4().hex}"
-        child_snapshot_sources = set().union(*(item[3] for item in selected.values() if item[0] == "get_snapshot_evidence"))
+        child_snapshot_sources = set().union(*(item[3] for item in selected.values()
+                                               if item[0] in ("get_snapshot_evidence", READ_PINNED_CUSTOM)))
         task = PeerTask(
             id=task_id, parent_task_id=scope.task_id, root_task_id=origin.task_id, requester_id=scope.agent_id,
             recipient_id=command.recipient_id, origin_conversation_id=scope.conversation_id, audience=scope.audience,
@@ -403,12 +413,23 @@ class ConsultationGateway(ToolGateway):
     def is_evidence(self, attempt, data):
         return attempt.status == "ok" and (attempt.operation != CONSULT or bool(data.get("assignee_account")))
 
+    def evidence_id(self, attempt, data):
+        if attempt.operation in (READ_CUSTOM, READ_PINNED_CUSTOM):
+            return data["id"]
+        return super().evidence_id(attempt, data)
+
+    def record_evidence(self, db, attempt, data):
+        if attempt.operation == READ_CUSTOM:
+            commit_evidence(db, self.scope, data)
+
     def complete(self, attempt, arguments, result):
         if attempt.operation == CONSULT:
             data = result.get("data", {})
             # Brief paraphrasing and volatile provider fields do not reset the guard.
             arguments = [arguments.get("recipient_id"), arguments.get("purpose")] if arguments else None
         reply = super().complete(attempt, arguments, result)
+        if attempt.operation == READ_CUSTOM and result.get("code") == "source_revoked":
+            raise self.trace.fail("source_revoked", result["detail"])
         if result.get("code") == "pending_peer":
             raise self.trace.fail("pending_peer", f"Consultation {data['task_id']} is pending in another conversation turn.")
         return reply

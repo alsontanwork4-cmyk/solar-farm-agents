@@ -128,7 +128,7 @@ def snapshot_run_grants(db, root_id, workspace, role, identities, asset_id):
 
 
 def run_has_snapshots(db, root_id, role):
-    return db.execute("SELECT 1 FROM snapshot_run_receipts WHERE root_id = ? AND role = ? LIMIT 1",
+    return db.execute("SELECT 1 FROM snapshot_run_receipts WHERE root_id = ? AND role = ? AND source_id GLOB 'snapshot-*' LIMIT 1",
                       (root_id, role)).fetchone() is not None
 
 
@@ -146,7 +146,8 @@ def receipt_is_current(db, workspace, receipt):
 def run_evidence(db, workspace, root_id, role, request):
     if request.source_id is None:
         receipts = db.execute("""
-            SELECT * FROM snapshot_run_receipts WHERE root_id = ? AND role = ? AND asset_id = ? ORDER BY source_id
+            SELECT * FROM snapshot_run_receipts WHERE root_id = ? AND role = ? AND asset_id = ?
+                AND source_id GLOB 'snapshot-*' ORDER BY source_id
         """, (root_id, role, request.asset_id))
         available = []
         for receipt in receipts:
@@ -218,7 +219,7 @@ def pin_consultation_snapshots(db, child_id, origin_id, role, sources):
 
 def used_snapshots_current(db, workspace, root_id, sources):
     for source in sources:
-        if source.startswith("snapshot-"):
+        if source.startswith(("snapshot-", "mcp-")):
             receipt = db.execute("SELECT * FROM snapshot_run_receipts WHERE root_id = ? AND source_key = ?",
                                  (root_id, source)).fetchone()
             if receipt is None or not receipt_is_current(db, workspace, receipt):

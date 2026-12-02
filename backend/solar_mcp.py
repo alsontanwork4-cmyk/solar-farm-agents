@@ -15,6 +15,7 @@ from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.routing import Mount
 
+from .custom_mcp_reads import READ_CUSTOM
 from .field_ops_media import FIELD_OPS, FIXTURES, FixtureID, MissingFrame, frame_bytes
 from .inspection_capture import CaptureFrame, CaptureMissing, InspectionCaptureService
 from .inspection_contracts import INSPECTION_SOURCE
@@ -108,6 +109,8 @@ class SolarMCP:
             request = server.request_context.request
             chat = request.scope.get("solar_chat_reads") if isinstance(request, Request) else None
             if isinstance(chat, ChatReads):
+                if name == READ_CUSTOM:
+                    return await chat.call_mcp(arguments)
                 return await to_thread.run_sync(chat.call, name, arguments, abandon_on_cancel=True)
             inspection = request.scope.get('solar_inspection_tools') if isinstance(request, Request) else None
             if isinstance(inspection, InspectionTools):

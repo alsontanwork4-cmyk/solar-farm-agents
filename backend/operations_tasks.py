@@ -119,7 +119,7 @@ def require_active(db, scope):
     if CHAT_SOURCE not in scope.source_ids or not scope.source_ids <= shared_role_sources(db, row):
         raise DiagnosisHalt("out_of_scope", "The audience no longer shares this role's source grants.")
     if not used_snapshots_current(db, scope.workspace_id, scope.root_id, source_uses(db, scope.message_id)):
-        raise DiagnosisHalt("source_revoked", "The current task lost access to snapshot evidence it used.")
+        raise DiagnosisHalt("source_revoked", "The current task lost access to connector evidence it used.")
     if not db.execute(
         "SELECT 1 FROM conversation_turns c WHERE c.id = ? AND "
         + permitted_sources_sql("c.id", "c.workspace_id", "c.conversation_id"),
