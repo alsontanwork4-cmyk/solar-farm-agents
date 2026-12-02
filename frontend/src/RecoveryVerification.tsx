@@ -17,6 +17,7 @@ const pending = {
   superseded: 'Superseded before observation',
   ready: 'Evidence ready',
   expired: 'Window expired',
+  scenario_ended: 'Scenario ended',
 } as const;
 
 const measures = {
@@ -96,6 +97,7 @@ export function RecoveryVerification({ records, caseAsset }: { records: Recovery
       </header>
       <p className="recovery-status">{window ? verdicts[window.status] : pending[record.state]}
         {record.state === 'expired' && <small> · Window expired</small>}
+        {record.state === 'scenario_ended' && <small> · Scenario ended before the contract deadline</small>}
       </p>
       {record.state === 'waiting' && <p>{post.filter((item) => item.pi != null).length} of {criteria.post_samples} eligible samples.
         {' '}The window uses comparable irradiance and operating conditions at {draft.asset_id}.</p>}
@@ -144,7 +146,7 @@ export function RecoveryVerification({ records, caseAsset }: { records: Recovery
       <details className="case-hypothesis">
         <summary>Frozen contract · version {contract.version}</summary>
         <p>{draft.expected_effect}</p>
-        <p>Registered <FarmTime time={contract.registered_at} />{record.expires_at && <> · Expires <FarmTime time={record.expires_at} /></>}</p>
+        <p>Registered <FarmTime time={contract.registered_at} />{record.expires_at && <> · Contract deadline <FarmTime time={record.expires_at} /></>}</p>
         <p>Reference <FarmTime time={draft.reference_from} /> to <FarmTime time={draft.reference_until} />
           {' · '}{draft.reference_kind === 'healthy_history' ? 'Healthy history' : 'Calibrated unaffected peers'}</p>
         {contract.episode_onset_at && <p>Observed episode onset <FarmTime time={contract.episode_onset_at} /></p>}

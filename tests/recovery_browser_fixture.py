@@ -12,7 +12,7 @@ from tests.test_recovery_workflow import prepare, receipt
 from tests.test_replay import SCENARIO, SNAPSHOT
 
 
-def with_recovery_evidence(app, wall):
+def with_recovery_evidence(app, wall, *, scenario_end=False):
     original = app.router.lifespan_context
 
     @asynccontextmanager
@@ -34,14 +34,18 @@ def with_recovery_evidence(app, wall):
                             return datetime.fromisoformat(current["farm_time"])
                         await sleep(.03)
 
-            now = await tick(545)
+            now = await tick(3430 if scenario_end else 545)
             case, = (await client.get(QUEUE)).json()["cases"]
             recovery = app.state.recovery
             registered, post = await to_thread.run_sync(prepare, recovery, case, now)
             contract = registered.contract
             returned = receipt(now)
-            await tick(548)
+            await tick(3433 if scenario_end else 548)
             await to_thread.run_sync(recovery.record_return, case["run_id"], contract.id, returned)
+            if scenario_end:
+                await tick(4320)
+                yield
+                return
             await tick(570)
             observations = samples(post, [.96] * 16, returned.returned_to_service_at + timedelta(minutes=5))
             observations = (observations[0].model_copy(update={"clipped": True}), *observations[1:])

@@ -1,5 +1,12 @@
-from backend.api import create_app
+import asyncio
+import json
+from threading import Event
+from time import monotonic, sleep
+
+import httpx
 from fastapi.testclient import TestClient
+
+from backend.api import create_app
 
 from tests.test_operations import MESSAGES
 from tests.test_replay import clock, command
@@ -51,7 +58,6 @@ def test_private_case_artifact_retrieval_and_sse(tmp_path):
     marker = "PRIVATE-CREW-ROTA-EXCERPT"
     with serve(create_app(tmp_path / "farm.sqlite3")) as port:
         # Both server-side permissions and the live SSE stream use normal HTTP.
-        import httpx
         with httpx.Client(base_url=f"http://127.0.0.1:{port}") as client:
             alice = dm(client, "alice", "field_ops_manager")
             bob = dm(client, "bob", "field_ops_manager")
@@ -97,11 +103,6 @@ def test_private_case_artifact_retrieval_and_sse(tmp_path):
 
 
 def test_typed_crew_report_corrects_shared_context_without_republishing_the_dm(tmp_path, monkeypatch):
-    import asyncio
-    from threading import Event
-    from time import monotonic, sleep
-
-    import httpx
 
     from tests.test_events import replay, serve
     from tests.test_operations import answer, decode_prompt
@@ -113,8 +114,6 @@ def test_typed_crew_report_corrects_shared_context_without_republishing_the_dm(t
     release = Event()
 
     async def proxy(request):
-        import json
-
         prompt = decode_prompt(json.loads(request.content))
         requests.append(prompt)
         protected = prompt["Current attributed request and protected context"]
@@ -196,15 +195,13 @@ def test_typed_crew_report_corrects_shared_context_without_republishing_the_dm(t
 
 
 def test_corrected_fact_fences_a_manager_case_checkpoint(tmp_path, monkeypatch):
-    import json
-
-    from fastapi.testclient import TestClient
 
     from tests.test_case_queue import replay_to
     from tests.test_inspection_jobs import eventually
     from tests.test_manager_decisions import decision_reply
-    from tests.test_manager_review_runtime import case_url, held_manager, manager_app, review_request
-    from tests.test_platform_diagnosis import scope_proxy
+    from tests.test_manager_review_runtime import case_url, held_manager, review_request
+    from tests.test_operations import answer
+    from tests.test_platform_diagnosis import FIXTURE, scope_proxy
     from tests.test_replay import WallClock
 
     scope_proxy(monkeypatch)
@@ -219,7 +216,13 @@ def test_corrected_fact_fences_a_manager_case_checkpoint(tmp_path, monkeypatch):
         return True
 
     proxy, entered, release, late = held_manager(decision_reply, capture_checkpoint)
-    with TestClient(manager_app(tmp_path / "manager.sqlite3", wall, proxy)) as client:
+    async def operations_proxy(_request):
+        return answer(1, "Controlled report acknowledgment.")
+
+    with TestClient(create_app(
+        tmp_path / "manager.sqlite3", monotonic=wall, replay_fixture=FIXTURE, manager_enabled=True,
+        platform_transport=httpx.MockTransport(proxy), operations_transport=httpx.MockTransport(operations_proxy),
+    )) as client:
         alice = dm(client, "alice", "farm_manager")
 
         def report(key, available, revision=None):
@@ -229,6 +232,7 @@ def test_corrected_fact_fences_a_manager_case_checkpoint(tmp_path, monkeypatch):
             }).json()["shared_fact"]
 
         initial = report("manager-initial", False)
+        eventually(lambda: client.get(path(alice)).json()["turns"], lambda turns: turns[0]["task"]["state"] == "done")
         replay_to(client, wall, 514)
         assert entered.wait(8)
         try:
@@ -264,10 +268,6 @@ def test_corrected_fact_fences_a_manager_case_checkpoint(tmp_path, monkeypatch):
 
 
 def test_sdk_history_and_evidence_stay_in_the_dm_and_case(tmp_path, monkeypatch):
-    import json
-    from time import monotonic, sleep
-
-    import httpx
 
     from tests.test_operations import answer, decode_prompt
     from tests.test_platform_diagnosis import result_from, scope_proxy, tool_response
@@ -348,10 +348,6 @@ def test_sdk_history_and_evidence_stay_in_the_dm_and_case(tmp_path, monkeypatch)
 
 
 def test_correction_fences_a_report_answer_in_the_platform_dm(tmp_path, monkeypatch):
-    import asyncio
-    from threading import Event
-
-    import httpx
 
     from tests.test_inspection_jobs import eventually
     from tests.test_operations import answer
@@ -396,10 +392,6 @@ def test_correction_fences_a_report_answer_in_the_platform_dm(tmp_path, monkeypa
 
 
 def test_expired_crew_report_leaves_future_dm_context(tmp_path, monkeypatch):
-    import json
-    from time import monotonic, sleep
-
-    import httpx
 
     from tests.test_inspection_jobs import eventually
     from tests.test_operations import answer, decode_prompt
@@ -437,3 +429,51 @@ def test_expired_crew_report_leaves_future_dm_context(tmp_path, monkeypatch):
         assert "operational_facts" not in prompts[-1]["Current attributed request and protected context"]
         assert "Cleaning crew unavailable today." not in json.dumps(prompts[-1])
         assert client.get(MESSAGES).json()["shared_facts"] == [initial["shared_fact"]]
+
+
+def test_dm_stop_shares_the_clock_barrier_without_exposing_its_task(tmp_path, monkeypatch):
+
+    from tests.test_events import replay, serve
+    from tests.test_inspection_jobs import eventually
+    from tests.test_platform_diagnosis import scope_proxy
+    from tests.test_replay import WallClock
+
+    scope_proxy(monkeypatch)
+    wall = WallClock()
+    entered = Event()
+    cancelled = Event()
+
+    async def proxy(_request):
+        entered.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled.set()
+
+    app = create_app(tmp_path / "farm.sqlite3", monotonic=wall, replay_mode="adaptive",
+                     operations_transport=httpx.MockTransport(proxy))
+    with serve(app) as port, httpx.Client(base_url=f"http://127.0.0.1:{port}") as client:
+        assert command(client, "start", clock(client)).status_code == 200
+        alice = dm(client, "alice", "field_ops_manager")
+        receipt = send(client, "alice", alice, "private-hold", "Private barrier request 18-SOL11.").json()
+        assert entered.wait(8)
+        bob_clock = client.get("/api/farm/snapshot", params={"demo_persona_id": "bob"}).json()["replay"]
+        assert bob_clock["conversation_inference_held"] is True
+        assert "diagnostic_hold_task_id" not in bob_clock
+        assert receipt["task_id"] not in json.dumps(bob_clock)
+        assert receipt["task_id"] not in json.dumps(replay(port, "bob"))
+        assert command(client, "skip", bob_clock).status_code == 409
+        wall.seconds += 120
+        stop_url = path(alice).removesuffix("/messages") + f"/tasks/{receipt['task_id']}/stop"
+        assert client.post(stop_url, params={"demo_persona_id": "bob"}).status_code == 404
+        assert clock(client)["tick"] == 510
+        stopped = client.post(stop_url).json()
+        assert stopped["state"] == "cancelled" and stopped["code"] == "stopped"
+        assert cancelled.wait(8)
+        released = clock(client)
+        assert not released.get("conversation_inference_held") and released["tick"] == 510
+        turn, = client.get(path(alice)).json()["turns"]
+        assert len(turn["runtime_observed"]["requests"]) == 1
+        assert turn["reply"] is None
+        wall.seconds += 1
+        eventually(lambda: clock(client), lambda value: value["tick"] == 511)

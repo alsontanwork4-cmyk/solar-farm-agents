@@ -4,7 +4,7 @@
 
 **GitHub:** https://github.com/alsontanwork4-cmyk/solar-farm-agents/issues/11
 
-**Status:** open
+**Status:** verified implementation in the worker checkout
 
 **Blocking issue numbers:** 10
 
@@ -17,16 +17,18 @@ Complete a multi-hour cleaning or overnight verification wait quickly while visi
 
 ## Acceptance criteria
 
-- [ ] Add default adaptive idle mode and Skip to next event using the same clock service. Advance in small cancellable one-minute batches only after active model steps yield.
-- [ ] Stop at the first actionable job/resource event, new detector case, due decision, sunrise/eligible verification window, deadline or scenario end; do not jump over a fault on the way to tomorrow.
-- [ ] Execute physics, interval energy, sensor/media conditions, reservations, costs and gates on every tick. Publish skipped farm-time start/end/reason separately from real API latency.
-- [ ] Respect the existing inference barrier and human decisions; neither AI latency nor human response time is accelerated. Every task exit/timeout/Stop releases its barrier.
-- [ ] Pause interrupts a model run and leaves a resumable checkpoint; Stop adds an independent hold. Resume observes other holds and remaining budgets; held/offline wall time is discarded.
-- [ ] An unavailable verification window ends with a visible deadline/inconclusive result rather than an endless wait.
+- [x] Add default adaptive idle mode and Skip to next event using the same clock service. Advance in small cancellable one-minute batches only after active model steps yield.
+- [x] Stop at the first actionable job/resource event, new detector case, due decision, sunrise/eligible verification window, deadline or scenario end; do not jump over a fault on the way to tomorrow.
+- [x] Execute physics, interval energy, sensor/media conditions, reservations, costs and gates on every tick. Publish skipped farm-time start/end/reason separately from real API latency.
+- [x] Respect the existing inference barrier and human decisions; neither AI latency nor human response time is accelerated. Every task exit/timeout/Stop releases its barrier.
+- [x] Pause interrupts a model run and leaves a resumable checkpoint; Stop adds an independent hold. Resume observes other holds and remaining budgets; held/offline wall time is discarded.
+- [x] An unavailable verification window ends with a visible deadline/inconclusive result rather than an endless wait.
 
 ## Verification
 
 Compare fixed-rate and skipped runs for identical seeded state/energy; inject a fault mid-skip, a Stop mid-batch, a night wait and a stalled model. Confirm the earliest event and barrier cleanup.
+
+[SOL-11 implementation evidence](../../evidence/sol11/README.md) records the fixed-rate equivalence, default 24-hour deadline runs, and verified backend and browser commands.
 
 ## Blocked by
 

@@ -4,7 +4,8 @@ from zoneinfo import ZoneInfo
 from .contracts import Site
 
 START_TICK = 8 * 60 + 30
-END_TICK = 24 * 60
+MINUTES_PER_DAY = 24 * 60
+END_TICK = 3 * MINUTES_PER_DAY
 TICK_SECONDS = 60
 SOLAR_MIDNIGHT = datetime(2026, 12, 2, tzinfo=UTC)
 CALIBRATION_MIDNIGHT = SOLAR_MIDNIGHT - timedelta(days=1)
@@ -20,5 +21,13 @@ def civil_time(site: Site, tick: int, midnight: datetime = SOLAR_MIDNIGHT) -> da
 
 
 def solar_time(tick: int) -> str:
-    hours, minutes = divmod(tick % END_TICK, 60)
+    hours, minutes = divmod(minute_of_day(tick), 60)
     return f"{hours:02}:{minutes:02}"
+
+
+def minute_of_day(tick: int) -> int:
+    return tick % MINUTES_PER_DAY
+
+
+def solar_date(tick: int, midnight: datetime = SOLAR_MIDNIGHT):
+    return (midnight + timedelta(days=tick // MINUTES_PER_DAY)).date()

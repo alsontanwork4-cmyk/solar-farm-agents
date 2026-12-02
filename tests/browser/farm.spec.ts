@@ -158,3 +158,46 @@ test('reset the replay during a standalone Field Ops stream and stop only that i
   expect(reset.run_id).not.toBe(initial.run_id);
   expect(reset.context_epoch).toBe(initial.context_epoch + 1);
 });
+
+test('skip stops at an observable event and reconnect restores the skipped range', async ({ page, context }) => {
+  await page.goto('/');
+  const farm = page.getByRole('region', { name: 'Healthy day replay' });
+  const mode = farm.getByRole('combobox', { name: 'Clock mode' });
+  await expect(mode).toHaveValue('adaptive');
+  await mode.selectOption('interactive');
+  await expect(mode).toHaveValue('interactive');
+  const skip = farm.getByRole('button', { name: 'Skip to next event' });
+  await expect(skip).toBeDisabled();
+  await farm.getByRole('button', { name: 'Start', exact: true }).click();
+  await skip.click();
+  const range = farm.getByRole('status', { name: 'Last skipped farm time' });
+  await expect(range).toContainText('New detector case');
+  await expect(range).toContainText('2026-12-02');
+  const read = async () => (await (await context.request.get('/api/farm/snapshot')).json()).replay;
+  const first = await read();
+  expect(first.last_skip.reasons).toEqual(['detector_case']);
+
+  const accepted = page.waitForResponse((response) => response.url().includes('/skip') && response.ok());
+  await skip.click();
+  await accepted;
+  await context.setOffline(true);
+  try {
+    await expect(skip).toBeDisabled();
+    await expect.poll(async () => (await read()).last_skip.reasons).toEqual(['sunrise']);
+  } finally {
+    await context.setOffline(false);
+  }
+  await expect(range).toContainText('Sunrise');
+  await expect(range).toContainText('2026-12-03');
+  await expect(mode).toHaveValue('interactive');
+  expect((await read()).run_id).toBe(first.run_id);
+  await farm.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(skip).toBeDisabled();
+  await page.reload();
+  await expect(farm.getByRole('status', { name: 'Replay state' })).toHaveText('Paused');
+  await expect(range).toContainText('Sunrise');
+  const skips = page.getByRole('region', { name: 'Case timeline' }).getByRole('listitem').filter({ hasText: 'Farm time skipped' });
+  await expect(skips).toHaveCount(2);
+  await expect(skips.first()).toContainText('New detector case');
+  await expect(skips.last()).toContainText('Sunrise');
+});

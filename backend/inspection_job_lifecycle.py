@@ -147,7 +147,7 @@ def process_minute(db, site, clock, captures, arrived_at):
         SELECT j.* FROM inspection_reservations r JOIN inspection_jobs j ON j.id = r.job_id
         WHERE r.workspace_id = ? AND r.run_id = ? AND (j.starts_tick = ? OR j.due_tick = ?) ORDER BY j.id
     ''', (WORKSPACE_ID, clock.run_id, clock.tick, clock.tick)).fetchall()
-    completed = False
+    transitioned = False
     for row in rows:
         job = read_record(InspectionJob, row)
         case = load_case(db, clock, job.case_id)
@@ -157,13 +157,14 @@ def process_minute(db, site, clock, captures, arrived_at):
                     cleaning_contract(db, clock, case, job.recovery_contract_id, job.target_id)
                 except InspectionRefusal as exc:
                     cancel_scheduled_cleaning(db, clock, case, job, str(exc), arrived_at)
-                    completed = True
+                    transitioned = True
                     continue
             attend(db, clock, row, job, case, arrived_at)
+            transitioned = True
         elif job.status == 'attending' and row['due_tick'] == clock.tick:
             complete_job(db, site, clock, captures, job, case, arrived_at)
-            completed = True
-    return completed
+            transitioned = True
+    return transitioned
 
 
 def cancel_scheduled_cleaning(db, clock, case, job, reason, arrived_at):
