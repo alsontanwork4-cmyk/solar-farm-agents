@@ -15,6 +15,7 @@ InspectionOutcomeCode = Literal[
     'assignment_expired', 'failed_prerequisite', 'resource_busy', 'action_conflict', 'logical_action_conflict',
     'case_hold', 'case_closed', 'replay_not_running', 'replay_ending', 'quote_invalid', 'physical_budget',
     'invalid_arguments', 'assignment_missing', 'invalid_read', 'read_result_limit', 'transient_read',
+    'recovery_contract_required', 'restoration_unavailable', 'closure_held',
 ]
 
 
@@ -47,7 +48,7 @@ class DemoInspectionRequest(BaseModel):
 class InspectionAssignment(BaseModel):
     id: Identity
     version: Literal[1] = 1
-    origin: Literal['controlled_demo'] = 'controlled_demo'
+    origin: Literal['controlled_demo', 'farm_manager'] = 'controlled_demo'
     authorized_by: Identity
     case_id: Identity
     run_id: Identity
@@ -58,6 +59,11 @@ class InspectionAssignment(BaseModel):
     cost_cap_usd: int
     expires_at_farm: datetime
     objective: str
+    case_revision: int | None = None
+    replay_version: int | None = None
+    quote_version: int | None = None
+    evidence_condition: str | None = None
+    completion_condition: str | None = None
 
 
 class InspectionOption(BaseModel):

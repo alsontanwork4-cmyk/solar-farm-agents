@@ -135,6 +135,7 @@ export async function loadReplayHistory(
 export type CaseQueueData = components['schemas']['CaseQueue'];
 export type CaseSummary = components['schemas']['CaseSummary'];
 export type CaseDetail = components['schemas']['CaseDetail'];
+export type ManagerDecision = components['schemas']['ManagerDecision'];
 export type CaseEvidence = components['schemas']['CaseEvidence'];
 export type CaseTask = components['schemas']['CaseTask'];
 export type InspectionCase = components['schemas']['InspectionCaseView'];
@@ -192,6 +193,22 @@ export async function stopDiagnosis(persona: string, task: CaseTask) {
   });
   if (!data) throw new Error(typeof error?.detail === 'string' ? error.detail : 'Could not stop Platform diagnosis.');
   return data;
+}
+
+export async function stopManagerDecision(persona: string, task: CaseTask) {
+  const { data, error } = await api.POST('/api/cases/{case_id}/decisions/stop', {
+    params: { path: { case_id: task.case_id }, query: { demo_persona_id: persona } },
+    body: { run_id: task.run_id, task_id: task.id },
+  });
+  if (!data) throw new Error(typeof error?.detail === 'string' ? error.detail : 'Could not stop the Manager decision.');
+}
+
+export async function requestManagerDecision(persona: string, detail: CaseDetail, replay: ReplayClock, commandId: string) {
+  const { data, error } = await api.POST('/api/cases/{case_id}/decisions', {
+    params: { path: { case_id: detail.id }, query: { demo_persona_id: persona } },
+    body: { command_id: commandId, run_id: replay.run_id, replay_version: replay.version, case_revision: detail.revision ?? 1 },
+  });
+  if (!data) throw new Error(typeof error?.detail === 'string' ? error.detail : 'Could not request a Manager decision.');
 }
 
 export async function investigateProductionDrop(

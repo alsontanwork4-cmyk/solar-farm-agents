@@ -124,6 +124,25 @@ def get_available(db, clock, resource):
                                 scheduled_job_id=job.id if job else None)
 
 
+def physical_balances(db, clock, case, *, except_assignment=None):
+    total, same_case, incurred = db.execute('''
+        WITH costs AS (
+            SELECT case_id, json_extract(record, '$.reserved_usd') + json_extract(record, '$.charged_usd') AS usd,
+                   json_extract(record, '$.charged_usd') AS incurred
+            FROM inspection_jobs WHERE workspace_id = ? AND run_id = ?
+            UNION ALL
+            SELECT a.case_id, json_extract(a.record, '$.cost_cap_usd'), 0 FROM inspection_assignments a
+            JOIN inspection_steps s ON s.assignment_id = a.id JOIN case_tasks t ON t.id = s.task_id
+            WHERE a.workspace_id = ? AND a.run_id = ? AND a.id IS NOT ?
+              AND json_extract(a.record, '$.origin') = 'farm_manager' AND t.state IN ('ready', 'running')
+              AND json_extract(t.record, '$.kind') = 'inspection_order'
+              AND NOT EXISTS (SELECT 1 FROM inspection_jobs WHERE assignment_id = a.id)
+        ) SELECT coalesce(sum(usd), 0), coalesce(sum(CASE WHEN case_id = ? THEN usd END), 0),
+                 coalesce(sum(CASE WHEN case_id = ? THEN incurred END), 0) FROM costs
+    ''', (WORKSPACE_ID, clock.run_id, WORKSPACE_ID, clock.run_id, except_assignment, case.id, case.id)).fetchone()
+    return CASE_PHYSICAL_CAP_USD - same_case, WORKSPACE_PHYSICAL_CAP_USD - total, incurred
+
+
 def project(db, clock, case):
     def records(table, model):
         rows = db.execute(f'SELECT record FROM {table} WHERE case_id = ? AND run_id = ? ORDER BY rowid',
@@ -172,8 +191,58 @@ def create_demo_assignment(db, clock, case_id, actor, request):
         quantity_cap=1, cost_cap_usd=quote.cost_usd, expires_at_farm=clock.farm_time + timedelta(minutes=request.expires_in_farm_minutes),
         objective=f'Submit one {quote.label.lower()} for {request.target_id}, then interpret the scoped evidence and hand it to Platform.',
     )
+    return persist_assignment(db, clock, case, request.command_id, payload, assignment, predecessor)
+
+
+def authorize_manager_inspection(db, clock, case, decision_task, option, grant):
+    if (decision_task.recipient != 'farm_manager' or decision_task.case_id != case.id
+            or not validated(db, decision_task.id) or grant.case_revision != case.revision):
+        raise InspectionRefusal('superseded', 'The objective needs the current validated Manager decision.')
+    if clock.state != 'running':
+        raise InspectionRefusal('replay_not_running', 'The replay must be running to authorize field work.')
+    require_field_work(db, case)
+    if (not option.implemented or (option.action, grant.target_id) not in set(options_for(db, case))
+            or grant.target_id != option.target_id or grant.recovery_contract_id is not None):
+        raise InspectionRefusal('out_of_scope', 'The inspection requires an exact catalog evidence objective.')
+    quote = CATALOG[option.action]
+    if grant.quantity != 1 or quote.version != grant.quote_version or quote.cost_usd != grant.cost_cap_usd:
+        raise InspectionRefusal('quote_invalid', 'The objective must match the exact catalog unit and price.')
+    if min(physical_balances(db, clock, case)[:2]) < quote.cost_usd:
+        raise InspectionRefusal('physical_budget', 'The simulated physical allowance would be exceeded.')
+    if get_available(db, clock, quote.resource).scheduled_job_id:
+        raise InspectionRefusal('resource_busy', 'The resource is already reserved. Reconsider when it is available.')
+    pending_order = db.execute('''
+        SELECT 1 FROM inspection_steps s JOIN case_tasks t ON t.id = s.task_id
+        JOIN inspection_assignments a ON a.id = s.assignment_id
+        WHERE a.run_id = ? AND t.state IN ('ready', 'running')
+          AND json_extract(t.record, '$.kind') = 'inspection_order'
+          AND json_extract(a.record, '$.allowed_types[0]') IN ({})
+        LIMIT 1
+    '''.format(','.join('?' for item in CATALOG.values() if item.resource == quote.resource)),
+        (clock.run_id, *(item.inspection_type for item in CATALOG.values() if item.resource == quote.resource)),
+    ).fetchone()
+    if pending_order:
+        raise InspectionRefusal('resource_busy', 'A field objective is already waiting to book this resource.')
+    if grant.expires_in_farm_minutes < 1 + quote.farm_minutes:
+        raise InspectionRefusal('assignment_expired', 'This unit cannot complete within the authorized expiry.')
+    if clock.tick + 1 + quote.farm_minutes > END_TICK:
+        raise InspectionRefusal('replay_ending', 'This unit cannot complete within the current replay.')
+    assignment = InspectionAssignment(
+        id=f'asg_{uuid4().hex}', origin='farm_manager', authorized_by='farm_manager', case_id=case.id, run_id=clock.run_id,
+        context_epoch=clock.context_epoch, target_ids=(grant.target_id,), allowed_types=(quote.inspection_type,),
+        quantity_cap=grant.quantity, cost_cap_usd=grant.cost_cap_usd, case_revision=case.revision + 1,
+        replay_version=clock.version, quote_version=quote.version,
+        expires_at_farm=clock.farm_time + timedelta(minutes=grant.expires_in_farm_minutes),
+        objective=f'Submit one {quote.label.lower()} for {grant.target_id}.',
+        evidence_condition=quote.observes,
+        completion_condition='Commit the scoped evidence, validate Field Ops interpretation, and hand it to Platform.',
+    )
+    return persist_assignment(db, clock, case, decision_task.id, grant.model_dump_json(), assignment, decision_task.id)
+
+
+def persist_assignment(db, clock, case, command_id, payload, assignment, predecessor):
     db.execute('INSERT INTO inspection_assignments VALUES (?, ?, ?, ?, ?, ?, ?)',
-               (assignment.id, WORKSPACE_ID, clock.run_id, case.id, request.command_id, payload, assignment.model_dump_json()))
+               (assignment.id, WORKSPACE_ID, clock.run_id, case.id, command_id, payload, assignment.model_dump_json()))
     now = datetime.now(UTC)
     parent = predecessor
     for kind, recipient, state, brief in (
@@ -210,6 +279,8 @@ def reserve_job(db, clock, case, assignment, order):
     if assignment_job(db, assignment.id):
         raise InspectionRefusal('logical_action_conflict', 'This assignment already ordered its authorized unit.')
     require_field_work(db, case)
+    if assignment.origin == 'farm_manager' and (assignment.case_revision != case.revision or assignment.replay_version != clock.version):
+        raise InspectionRefusal('superseded', 'The case changed before the authorized inspection was booked.')
     if clock.state != 'running':
         raise InspectionRefusal('replay_not_running', 'The replay must be running to reserve work.')
     if order.inspection_type not in assignment.allowed_types or order.target_id not in assignment.target_ids:
@@ -217,7 +288,8 @@ def reserve_job(db, clock, case, assignment, order):
     if (order.inspection_type, order.target_id) not in set(options_for(db, case)):
         raise InspectionRefusal('out_of_scope', 'The requested unit does not match the topology.', status=403)
     quote = CATALOG[order.inspection_type]
-    if quote.version != order.quote_version or order.quantity > assignment.quantity_cap or quote.cost_usd > assignment.cost_cap_usd:
+    if (quote.version != order.quote_version or assignment.quote_version not in (None, quote.version)
+            or order.quantity > assignment.quantity_cap or quote.cost_usd > assignment.cost_cap_usd):
         raise InspectionRefusal('quote_invalid', 'The quoted unit exceeds the authorized allowance.')
     starts = clock.tick + 1
     due = starts + quote.farm_minutes
@@ -230,13 +302,7 @@ def reserve_job(db, clock, case, assignment, order):
     if calendar.scheduled_job_id:
         raise InspectionRefusal('resource_busy', f'The shared {quote.resource} is reserved until {calendar.next_available_at_farm.isoformat()}.',
                                 next_available=calendar.next_available_at_farm)
-    total, same_case = db.execute('''
-        WITH costs AS (
-            SELECT case_id, json_extract(record, '$.reserved_usd') + json_extract(record, '$.charged_usd') AS usd
-            FROM inspection_jobs WHERE workspace_id = ? AND run_id = ?
-        ) SELECT coalesce(sum(usd), 0), coalesce(sum(CASE WHEN case_id = ? THEN usd ELSE 0 END), 0) FROM costs
-    ''', (WORKSPACE_ID, clock.run_id, case.id)).fetchone()
-    if total + quote.cost_usd > WORKSPACE_PHYSICAL_CAP_USD or same_case + quote.cost_usd > CASE_PHYSICAL_CAP_USD:
+    if min(physical_balances(db, clock, case, except_assignment=assignment.id)[:2]) < quote.cost_usd:
         raise InspectionRefusal('physical_budget', 'The simulated physical allowance would be exceeded.')
     job = InspectionJob(
         id=f'job_{uuid4().hex}', case_id=case.id, run_id=clock.run_id, assignment_id=assignment.id,

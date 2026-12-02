@@ -90,6 +90,7 @@ def case_summary(row: sqlite3.Row) -> CaseSummary:
 
 
 def case_detail(db: sqlite3.Connection, row: sqlite3.Row) -> CaseDetail:
+    from .manager_store import decisions
     from .recovery_store import records as recovery_records
 
     case = case_summary(row)
@@ -106,6 +107,7 @@ def case_detail(db: sqlite3.Connection, row: sqlite3.Row) -> CaseDetail:
         holds=[CaseHold.model_validate_json(row["record"]) for row in holds],
         evidence=[CaseEvidence.model_validate_json(item["record"]) for item in evidence],
         tasks=[task_for_read(db, task) for task in tasks],
+        decisions=decisions(db, case.id),
     )
 
 
@@ -139,7 +141,9 @@ def publish_case_event(db, kind, case, farm_time, wall_time, **event_details):
             workspace_id, kind, audience, source_id, entity_id, entity_revision,
             workspace_revision, farm_time, wall_time, payload
         ) VALUES (?, ?, 'workspace', 'synthetic-telemetry', ?, ?, ?, ?, ?, ?)
-    """, (WORKSPACE_ID, kind, case.id, revision if kind in ("case.diagnostic_activity", "case.inspection_changed") else case.revision,
+    """, (WORKSPACE_ID, kind, case.id, revision if kind in (
+        "case.diagnostic_activity", "case.inspection_changed", "case.manager_decision",
+    ) else case.revision,
               revision, farm_time.isoformat(), wall_time.isoformat(), payload))
 
 

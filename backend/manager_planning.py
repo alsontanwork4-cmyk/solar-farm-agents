@@ -1,0 +1,254 @@
+"""Build planning inputs from case evidence and committed public farm observations."""
+
+from math import ceil, pi, sin
+from statistics import median
+
+from .detector import number
+from .detector_quality import COLLECTION_RATIO, STATION_LOAD_KW
+from .inspection_jobs import get_available, physical_balances
+from .inspection_jobs_catalog import CATALOG, options_for
+from .manager_contracts import DecisionEstimate, PlanningOption
+from .manager_economics import (
+    Action, CLEANING_HOURS, EFFECT_SENSITIVITY, EXPORT_VALUE_USD, Hour, Rain, SERVICE_HOURS, compare,
+)
+from .platform_ledger import balances, observed
+from .platform_reads import by_asset, inverter_ratings
+from .platform_store import evidence_window
+from .recovery_store import has_hold, records
+from .replay_history import read_history
+from .seed import CONTROLLER_ID, METER_ID, WORKSPACE_ID
+from .solar_day import END_TICK, SUNRISE, SUNSET
+
+PAGE_SIZE = 5
+# Architecture D.1. These quotes carry no dispatch capability.
+SERVICE_QUOTES = {
+    "cleaning_test_section": ("mppt", 45, 120),
+    "cleaning_block": ("block", 240, 1_000),
+    "connector_repair": ("string", 60, 180),
+    "module_replace": ("module", 90, 280),
+    "inverter_reset": ("inverter", 15, 50),
+    "inverter_cooling_service": ("inverter", 90, 250),
+    "inverter_component_repair": ("inverter", 180, 900),
+    "sensor_recalibrate": ("weather_station", 45, 120),
+}
+SERVICE_BENEFITS = {
+    "inverter_reset": (48, 0.25),
+    "inverter_cooling_service": (45 * 24, 0.75),
+    "sensor_recalibrate": (0, 1),
+}
+
+
+def catalog_page(db, clock, case, page):
+    calendar = {resource: get_available(db, clock, resource) for resource in ("crew", "drone")}
+    remaining_case, remaining_workspace, _ = physical_balances(db, clock, case)
+    scope = sorted(options_for(db, case), key=lambda pair: (pair[1] != case.asset_id, pair[1], pair[0]))
+    field_work_held = has_hold(db, case.id, "field_work")
+    offset = page * PAGE_SIZE
+    items = []
+    for action, target in scope[offset:offset + PAGE_SIZE]:
+        quote = CATALOG[action]
+        delay = max(1, ceil((calendar[quote.resource].next_available_at_farm - clock.farm_time).total_seconds() / 60))
+        reason = None
+        if clock.state != "running" or clock.tick + delay + quote.farm_minutes > END_TICK:
+            reason = "Outside the current replay's field-work window."
+        elif field_work_held:
+            reason = "Field work is held."
+        elif quote.cost_usd > min(remaining_case, remaining_workspace):
+            reason = "Insufficient simulated physical allowance."
+        elif calendar[quote.resource].scheduled_job_id:
+            reason = "The resource has a pending job."
+        items.append(PlanningOption(
+            id=f"{action}:{target}", label=quote.label, kind="inspection", target_id=target, action=action,
+            quote_version=quote.version, quote_usd=quote.cost_usd, duration_minutes=quote.farm_minutes,
+            resource_delay_minutes=delay, unavailable_reason=reason, evidence_condition=quote.observes,
+        ))
+    return items, len(scope), calendar
+
+
+def qualified_loss(db, case, tick):
+    # Prefer aligned Platform AC estimates. Use a qualified exact-scope case
+    # observation when Platform only had peer/DC evidence. Never search other cases.
+    if case.category != "equipment":
+        return None, tick, None, None
+    runtime = observed(db, f"{case.id}:diagnostic")
+    for receipt in reversed(runtime.tools if runtime else ()):
+        if receipt.status != "ok" or receipt.operation != "estimate_expected_output":
+            continue
+        rows = [
+            row for row in receipt.evidence.get("minutes", ())
+            if row["eligibility"] == "eligible" and row.get("has_minute_interval") and row["tick"] == tick
+        ]
+        if rows:
+            row = rows[-1]
+            return max(0, row["expected_kw"] - row["actual_kw"]), row["tick"], receipt.evidence_id, "AC"
+    eligible = [
+        item for item in evidence_window(db, case.id, 30)
+        if item.asset_id == case.asset_id and item.rule == "loss" and item.quality == "usable"
+        and item.trusted_reference and item.tick == tick
+        and {"expected_kw", "measured_kw"} <= item.metrics.keys()
+    ]
+    if not eligible:
+        return None, tick, None, None
+    item = eligible[0]
+    dc = any(link.sample_id.endswith(":dc_power") for link in item.samples)
+    deficit = item.metrics["expected_kw"] - item.metrics["measured_kw"]
+    return max(0, deficit), item.tick, item.id, "DC" if dc else "AC"
+
+
+def scope_inverters(db, asset_id, fleet):
+    ids = {row[0] for row in db.execute("""
+        WITH RECURSIVE parents(id, parent_id) AS (
+            SELECT id, parent_id FROM assets WHERE id = ?
+            UNION ALL SELECT a.id, a.parent_id FROM assets a JOIN parents p ON a.id = p.parent_id
+        ) SELECT id FROM parents
+    """, (asset_id,))}
+    return [rating for rating in fleet if rating.asset_id in ids or asset_id == rating.block_id]
+
+
+def power_profile(path, db, clock, case, inspections, fleet):
+    loss, anchor_tick, loss_id, basis = qualified_loss(db, case, clock.tick)
+    scoped = scope_inverters(db, case.asset_id, fleet)
+    isolation_ids = {item.target_id for item in inspections if CATALOG[item.action].isolation}
+    ids = [METER_ID, CONTROLLER_ID, *(rating.asset_id for rating in fleet), *sorted(isolation_ids)]
+    frame, = read_history(path, "run", ids, clock.run_id, anchor_tick, anchor_tick, 1).frames
+    values = by_asset(frame)
+    ac = {rating.asset_id: number(values[rating.asset_id]["ac_power"]) for rating in fleet}
+    limit = number(values[CONTROLLER_ID]["export_limit"])
+    metered = number(values[METER_ID]["grid_export"])
+    target_ac = [ac[rating.asset_id] for rating in scoped]
+    nominal = clock.tick % END_TICK
+    daylight = lambda minute: max(0, sin(pi * (minute - SUNRISE) / (SUNSET - SUNRISE))) if SUNRISE < minute < SUNSET else 0
+    strength = daylight(anchor_tick)
+    missing = [name for name, unavailable in (
+        ("qualified_daylight_reference", not strength),
+        ("aligned_farm_inverter_ac", any(value is None for value in ac.values())),
+        ("target_inverter_ac", not target_ac or None in target_ac),
+        ("metered_export_kw", metered is None),
+        ("controller_export_limit_kw", limit is None),
+    ) if unavailable]
+    if missing:
+        return [], {}, loss_id, ("Aligned export boundary or target AC readings unavailable.",), tuple(missing)
+    target = sum(target_ac)
+    others = sum(ac.values()) - target
+    rating_kw = sum(rating.ac_kw for rating in scoped)
+    dc_factor = 0.9 if basis == "DC" else 1.0
+    # The monitoring boundary is trusted. The repeat daylight shape and DC
+    # conversion are planning assumptions rather than simulated hidden inputs.
+    profile = []
+    for hour in range(24):
+        scale = daylight((nominal + 60 * hour + 30) % END_TICK) / strength
+        other_export = min(others * scale, sum(ac_rating.ac_kw for ac_rating in fleet) - rating_kw)
+        available = max(0, (other_export + target * scale) * COLLECTION_RATIO - STATION_LOAD_KW)
+        inverter_limit = max(0, (other_export + rating_kw) * COLLECTION_RATIO - STATION_LOAD_KW)
+        profile.append(Hour(
+            available_kw=available, recoverable_kw=None if loss is None else loss * dc_factor * scale * COLLECTION_RATIO,
+            inverter_kw=inverter_limit, export_kw=limit, curtailment_kw=limit,
+        ))
+    total_ac = sum(ac.values())
+    fractions = {case.asset_id: target / total_ac if total_ac else 0}
+    for asset_id in isolation_ids:
+        channel = values.get(asset_id, {}).get("dc_power")
+        kw = number(channel) if channel else None
+        if kw is not None and total_ac:
+            fractions[asset_id] = min(1, kw * 0.9 / total_ac)
+    assumptions = (
+        f"Anchor {frame.farm_time.isoformat()}: metered {metered:.2f} kW, controller cap {limit:.2f} kW, "
+        f"target inverter boundary {target:.2f}/{rating_kw:.2f} kW.",
+        f"Qualified {basis or 'missing'} loss anchor: {loss if loss is not None else 'unknown'} kW. "
+        "Projected incremental DC gain uses a simulated 0.90 DC-to-AC factor.",
+    )
+    return profile, fractions, loss_id, assumptions, ()
+
+
+def estimate(path, db, clock, case, estimate_id, page, policy, limits, now, contextual_ids):
+    inspections, _, calendar = catalog_page(db, clock, case, page)
+    fleet = inverter_ratings(db)
+    profile, fractions, loss_id, assumptions, missing_boundary = power_profile(path, db, clock, case, inspections, fleet)
+    physical_case, physical_workspace, incurred = physical_balances(db, clock, case)
+    forecast = policy.forecast
+    if forecast and not forecast.issued_at <= clock.farm_time < forecast.valid_through:
+        forecast = None
+    rain = tuple(Rain(hour=(item.at_farm - clock.farm_time).total_seconds() / 3600,
+                      cleaning_fraction=item.partial_cleaning)
+                 for item in (forecast.rain if forecast else ()) if item.at_farm >= clock.farm_time)
+    if forecast is None:
+        rain = (Rain(hour=48, cleaning_fraction=(0, 0, 0.45)),)
+    options = [
+        PlanningOption(id=name, label=label, kind=name)
+        for name, label in (("wait", "Wait"), ("request_evidence", "Request more evidence"), ("escalate", "Escalate"))
+    ]
+    verifications = records(db, case.id)
+    latest = verifications[-1] if verifications else None
+    if latest and latest.verdict and latest.interpretation:
+        options.append(PlanningOption(id="close", label="Request case closure", kind="close"))
+    actions = []
+    for item in inspections:
+        quote = CATALOG[item.action]
+        offline = fractions.get(item.target_id)
+        actions.append(Action(
+            id=item.id, kind="inspection", delay_hours=item.resource_delay_minutes / 60, benefit_hours=0,
+            work_hours=quote.farm_minutes / 60,
+            downtime_hours=quote.farm_minutes / 60 if quote.isolation else 0,
+            offline_fraction=offline or 0, intervention_usd=quote.cost_usd, setup_usd=0, travel_usd=0,
+            missing_inputs=(*missing_boundary, *(("target_isolation_power_kw",) if offline is None else ()))
+            if quote.isolation else (),
+        ))
+    options.extend(inspections)
+    kind = db.execute("SELECT kind FROM assets WHERE id = ?", (case.asset_id,)).fetchone()[0]
+    delay = max(1, ceil((calendar["crew"].next_available_at_farm - clock.farm_time).total_seconds() / 60))
+    block = next((rating.block_id for rating in scope_inverters(db, case.asset_id, fleet)), None)
+    for action, (unit, duration, quote) in SERVICE_QUOTES.items():
+        if unit == kind:
+            target = case.asset_id
+        elif action == "cleaning_block" and block:
+            target = block
+        else:
+            continue
+        cleaning = action.startswith("cleaning_")
+        lifetime, decay = (CLEANING_HOURS, 0) if cleaning else SERVICE_BENEFITS.get(action, (SERVICE_HOURS, 0.75))
+        for postponed in (False, True):
+            wait = 24 * 60 if postponed else 0
+            item = PlanningOption(
+                id=f"{action}:{target}{':delay24h' if postponed else ''}",
+                label=action.replace("_", " ").capitalize() + (" after 24h" if postponed else ""),
+                kind="restoration", action=action, target_id=target,
+                quote_version=1, quote_usd=quote, duration_minutes=duration, resource_delay_minutes=max(delay, wait),
+                benefit_hours=lifetime, implemented=False, unavailable_reason="Planning only. Service capability is unavailable.",
+            )
+            options.append(item)
+            actions.append(Action(
+                id=item.id, kind="cleaning" if cleaning else "service",
+                delay_hours=item.resource_delay_minutes / 60, benefit_hours=lifetime,
+                work_hours=duration / 60,
+                downtime_hours=duration / 60 if lifetime and not cleaning else 0,
+                offline_fraction=fractions.get(target, 0), intervention_usd=quote,
+                setup_usd=0, travel_usd=0, decay_to=decay,
+                effect=(0, *EFFECT_SENSITIVITY[1:]),
+                missing_inputs=(
+                    *missing_boundary,
+                    *(("qualified_loss_for_exact_target",) if target != case.asset_id else ()),
+                    *(("qualified_loss_at_committed_tick",) if loss_id is None else ()),
+                    *(("inverter_level_loss_allocation",) if kind == "block" else ()),
+                ) if lifetime else (),
+            ))
+    comparison = compare(profile=profile, actions=actions, horizon_hours=SERVICE_HOURS,
+                         price_usd_per_kwh=EXPORT_VALUE_USD, incurred_usd=incurred, rain=rain)
+    return DecisionEstimate(
+        id=estimate_id, issued_at_farm=clock.farm_time, case_revision=case.revision, comparison=comparison,
+        options=tuple(options), evidence_ids=tuple(dict.fromkeys((*contextual_ids, *((loss_id,) if loss_id else ())))),
+        forecast=forecast, export_value_usd_per_kwh=EXPORT_VALUE_USD, repeating_profile=tuple(profile),
+        action_inputs=tuple(actions), modeled_rain=rain, assumptions=(*assumptions,
+            "Illustrative USD 0.10/kWh. Quotes are all-in; no extra travel/setup charge is assumed. "
+            "Only simulated physical charges are sunk here.",
+            "Daily daylight/operation repeats on the common 90-day planning timeline. "
+            "Cleaning re-soils to zero over 30 days. Reset decays to 25% over 2 days, cooling service to 75% "
+            "over 45 days, and component service to 75% over 90 days.",
+            "Sensitivity spans no recovery, the anchored shortfall, and 1.25× the shortfall, subject to export caps. "
+            "Inspection buys information with no production benefit credited.",
+            "Forecast rain is bounded to the published horizon. The longer benefit model is extrapolation."
+            if forecast else "Public forecast unavailable. At 48h the downside sensitivity allows 45% partial rain cleaning; "
+            "central case assumes no rain. All future conditions are extrapolated.",
+        ),
+        remaining_simulated_case_usd=physical_case, remaining_simulated_workspace_usd=physical_workspace,
+        remaining_ai=balances(db, WORKSPACE_ID, case.budget_id, limits, now),
+    )

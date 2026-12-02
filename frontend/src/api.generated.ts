@@ -86,6 +86,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cases/{case_id}/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue Decision */
+        post: operations["queue_decision_api_cases__case_id__decisions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cases/{case_id}/decisions/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop Decision */
+        post: operations["stop_decision_api_cases__case_id__decisions_stop_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cases/weather/{episode_id}/investigations": {
         parameters: {
             query?: never;
@@ -363,6 +397,64 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** Action */
+        Action: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "inspection" | "cleaning" | "service";
+            /**
+             * Delay Hours
+             * @default 0
+             */
+            delay_hours: number | null;
+            /**
+             * Work Hours
+             * @default 0
+             */
+            work_hours: number;
+            /** Benefit Hours */
+            benefit_hours: number;
+            /** Downtime Hours */
+            downtime_hours: number | null;
+            /**
+             * Offline Fraction
+             * @default 1
+             */
+            offline_fraction: number;
+            /** Intervention Usd */
+            intervention_usd: number | null;
+            /** Setup Usd */
+            setup_usd: number | null;
+            /** Travel Usd */
+            travel_usd: number | null;
+            /**
+             * Decay To
+             * @default 1
+             */
+            decay_to: number;
+            /**
+             * Effect
+             * @default [
+             *       1,
+             *       1,
+             *       1
+             *     ]
+             */
+            effect: [
+                number,
+                number,
+                number
+            ];
+            /**
+             * Missing Inputs
+             * @default []
+             */
+            missing_inputs: string[];
+        };
         /** ApiError */
         ApiError: {
             /** Detail */
@@ -666,6 +758,13 @@ export interface components {
             hypotheses?: components["schemas"]["Hypothesis"][];
             /** Holds */
             holds?: components["schemas"]["CaseHold"][];
+            /** Decisions */
+            decisions?: components["schemas"]["ManagerDecision"][];
+            /**
+             * Manager Available
+             * @default false
+             */
+            manager_available: boolean;
         };
         /** CaseEvidence */
         CaseEvidence: {
@@ -852,12 +951,78 @@ export interface components {
             last_outcome?: components["schemas"]["TaskOutcome"] | null;
             assignee_account?: components["schemas"]["PlatformAssessment"] | null;
             inspection_account?: components["schemas"]["InspectionReport"] | null;
+            /** Manager Trigger */
+            manager_trigger?: ("reconsideration" | "operator_request" | "escalation" | "inspection_synthesis") | null;
             runtime_observed?: components["schemas"]["PlatformObserved"] | null;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+        };
+        /** Comparison */
+        Comparison: {
+            /**
+             * Version
+             * @default export-counterfactual-v1
+             */
+            version: string;
+            /** Horizon Hours */
+            horizon_hours: number;
+            /** Incurred Usd */
+            incurred_usd: number;
+            /** Options */
+            options: components["schemas"]["OptionEstimate"][];
+        };
+        /** DecisionEstimate */
+        DecisionEstimate: {
+            /** Id */
+            id: string;
+            /**
+             * Issued At Farm
+             * Format: date-time
+             */
+            issued_at_farm: string;
+            /** Case Revision */
+            case_revision: number;
+            comparison: components["schemas"]["Comparison"];
+            /** Options */
+            options: components["schemas"]["PlanningOption"][];
+            /** Evidence Ids */
+            evidence_ids: string[];
+            forecast: components["schemas"]["PlanningForecast"] | null;
+            /** Assumptions */
+            assumptions: string[];
+            /** Export Value Usd Per Kwh */
+            export_value_usd_per_kwh: number;
+            /** Repeating Profile */
+            repeating_profile: components["schemas"]["Hour"][];
+            /** Action Inputs */
+            action_inputs: components["schemas"]["Action"][];
+            /** Modeled Rain */
+            modeled_rain: components["schemas"]["Rain"][];
+            /** Remaining Simulated Case Usd */
+            remaining_simulated_case_usd: number;
+            /** Remaining Simulated Workspace Usd */
+            remaining_simulated_workspace_usd: number;
+            /** Remaining Ai */
+            remaining_ai: {
+                [key: string]: number;
+            };
+        };
+        /** DecisionTrigger */
+        DecisionTrigger: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "reconsideration" | "inspection_result" | "closed";
+            /** Due At Farm */
+            due_at_farm: string | null;
+            /** Cadence Version */
+            cadence_version: string;
+            /** Reconsider Minutes */
+            reconsider_minutes: number;
         };
         /** DemoInspectionRequest */
         DemoInspectionRequest: {
@@ -913,6 +1078,10 @@ export interface components {
             inspection_job_id?: string | null;
             /** Inspection Assignment Id */
             inspection_assignment_id?: string | null;
+            /** Manager Task Id */
+            manager_task_id?: string | null;
+            /** Manager Decision Id */
+            manager_decision_id?: string | null;
         };
         /** FarmEvent */
         FarmEvent: {
@@ -924,7 +1093,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "farm.seeded" | "resources.seeded" | "scenario.state_changed" | "farm.observed" | "field_ops.run" | "case.opened" | "case.evidence_added" | "case.diagnostic_activity" | "case.inspection_changed" | "case.verification_registered" | "case.verification_started" | "case.verification_evidence" | "case.verification_window_ready" | "case.verification_window_expired";
+            kind: "farm.seeded" | "resources.seeded" | "scenario.state_changed" | "farm.observed" | "field_ops.run" | "case.opened" | "case.evidence_added" | "case.diagnostic_activity" | "case.inspection_changed" | "case.manager_decision" | "case.verification_registered" | "case.verification_started" | "case.verification_evidence" | "case.verification_window_ready" | "case.verification_window_expired";
             /**
              * Audience
              * @enum {string}
@@ -1207,6 +1376,19 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** Hour */
+        Hour: {
+            /** Available Kw */
+            available_kw: number | null;
+            /** Recoverable Kw */
+            recoverable_kw: number | null;
+            /** Inverter Kw */
+            inverter_kw: number | null;
+            /** Export Kw */
+            export_kw: number | null;
+            /** Curtailment Kw */
+            curtailment_kw: number | null;
+        };
         /** Hypothesis */
         Hypothesis: {
             /** Id */
@@ -1260,9 +1442,9 @@ export interface components {
             /**
              * Origin
              * @default controlled_demo
-             * @constant
+             * @enum {string}
              */
-            origin: "controlled_demo";
+            origin: "controlled_demo" | "farm_manager";
             /** Authorized By */
             authorized_by: string;
             /** Case Id */
@@ -1286,6 +1468,16 @@ export interface components {
             expires_at_farm: string;
             /** Objective */
             objective: string;
+            /** Case Revision */
+            case_revision?: number | null;
+            /** Replay Version */
+            replay_version?: number | null;
+            /** Quote Version */
+            quote_version?: number | null;
+            /** Evidence Condition */
+            evidence_condition?: string | null;
+            /** Completion Condition */
+            completion_condition?: string | null;
         };
         /** InspectionCaseView */
         InspectionCaseView: {
@@ -1472,6 +1664,68 @@ export interface components {
             /** Claims */
             claims?: components["schemas"]["InspectionClaim"][] | null;
         };
+        /** ManagerAuthorization */
+        ManagerAuthorization: {
+            /** Target Id */
+            target_id: string;
+            /** Quantity */
+            quantity: number;
+            /** Quote Version */
+            quote_version: number;
+            /** Cost Cap Usd */
+            cost_cap_usd: number;
+            /** Expires In Farm Minutes */
+            expires_in_farm_minutes: number;
+            /** Case Revision */
+            case_revision: number;
+            /** Recovery Contract Id */
+            recovery_contract_id: string | null;
+        };
+        /** ManagerDecision */
+        ManagerDecision: {
+            /** Option Id */
+            option_id: string;
+            /** Estimate Id */
+            estimate_id: string;
+            /** Evidence Ids */
+            evidence_ids: string[];
+            /** Rationale */
+            rationale: string;
+            /** Unresolved Questions */
+            unresolved_questions: string[];
+            authorization: components["schemas"]["ManagerAuthorization"] | null;
+            /** Id */
+            id: string;
+            /**
+             * Author Id
+             * @default farm_manager
+             * @constant
+             */
+            author_id: "farm_manager";
+            /** Task Id */
+            task_id: string;
+            /**
+             * Decided At Farm
+             * Format: date-time
+             */
+            decided_at_farm: string;
+            estimate: components["schemas"]["DecisionEstimate"];
+            chosen: components["schemas"]["PlanningOption"];
+            next_trigger: components["schemas"]["DecisionTrigger"];
+            /** Assignment Id */
+            assignment_id: string | null;
+        };
+        /** ManagerRequest */
+        ManagerRequest: {
+            /** Command Id */
+            command_id: string;
+            /** Run Id */
+            run_id: string;
+            /** Replay Version */
+            replay_version: number;
+            /** Case Revision */
+            case_revision: number;
+        };
         /** MeterReconciliation */
         MeterReconciliation: {
             /** Tick */
@@ -1612,6 +1866,42 @@ export interface components {
             /** Observations */
             observations: components["schemas"]["Observation"][];
         };
+        /** OptionEstimate */
+        OptionEstimate: {
+            /** Id */
+            id: string;
+            /**
+             * Missing Fields
+             * @default []
+             */
+            missing_fields: string[];
+            /** Physical Recovery Kwh */
+            physical_recovery_kwh?: number | null;
+            /** Recoverable Export Kwh */
+            recoverable_export_kwh?: number | null;
+            /** Downtime Export Kwh */
+            downtime_export_kwh?: number | null;
+            /** Downtime Cost Usd */
+            downtime_cost_usd?: number | null;
+            /** Export Value Usd */
+            export_value_usd?: number | null;
+            /** Future Cost Usd */
+            future_cost_usd?: number | null;
+            /** Net Usd */
+            net_usd?: number | null;
+            /** Net Range Usd */
+            net_range_usd?: [
+                number,
+                number
+            ] | null;
+            /** Rain Sensitivity Usd */
+            rain_sensitivity_usd?: [
+                number,
+                number
+            ] | null;
+            /** Break Even Hour */
+            break_even_hour?: number | null;
+        };
         /** Persona */
         Persona: {
             /** Id */
@@ -1623,6 +1913,66 @@ export interface components {
              * @enum {string}
              */
             role: "operator" | "engineer";
+        };
+        /** PlanningForecast */
+        PlanningForecast: {
+            /** Source Id */
+            source_id: string;
+            /**
+             * Issued At
+             * Format: date-time
+             */
+            issued_at: string;
+            /**
+             * Valid Through
+             * Format: date-time
+             */
+            valid_through: string;
+            /**
+             * Quality
+             * @enum {string}
+             */
+            quality: "usable" | "uncertain";
+            /**
+             * Rain
+             * @default []
+             */
+            rain: components["schemas"]["PublishedRain"][];
+        };
+        /** PlanningOption */
+        PlanningOption: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "wait" | "request_evidence" | "escalate" | "close" | "inspection" | "restoration";
+            /** Target Id */
+            target_id?: string | null;
+            /** Action */
+            action?: string | null;
+            /** Quote Version */
+            quote_version?: number | null;
+            /** Quote Usd */
+            quote_usd?: number | null;
+            /** Duration Minutes */
+            duration_minutes?: number | null;
+            /** Resource Delay Minutes */
+            resource_delay_minutes?: number | null;
+            /**
+             * Implemented
+             * @default true
+             */
+            implemented: boolean;
+            /** Unavailable Reason */
+            unavailable_reason?: string | null;
+            /** Benefit Hours */
+            benefit_hours?: number | null;
+            /** Evidence Condition */
+            evidence_condition?: string | null;
         };
         /** PlatformAssessment */
         PlatformAssessment: {
@@ -1768,6 +2118,31 @@ export interface components {
             height: number;
             /** Row Id */
             row_id: string | null;
+        };
+        /** PublishedRain */
+        PublishedRain: {
+            /**
+             * At Farm
+             * Format: date-time
+             */
+            at_farm: string;
+            /** Partial Cleaning */
+            partial_cleaning: [
+                number,
+                number,
+                number
+            ];
+        };
+        /** Rain */
+        Rain: {
+            /** Hour */
+            hour: number;
+            /** Cleaning Fraction */
+            cleaning_fraction: [
+                number,
+                number,
+                number
+            ];
         };
         /** RecoveryCalculation */
         RecoveryCalculation: {
@@ -2077,6 +2452,10 @@ export interface components {
             inspection_job_id?: string | null;
             /** Inspection Assignment Id */
             inspection_assignment_id?: string | null;
+            /** Manager Task Id */
+            manager_task_id?: string | null;
+            /** Manager Decision Id */
+            manager_decision_id?: string | null;
             /** Recovery Contract Id */
             recovery_contract_id: string;
             /** Recovery Verdict Id */
@@ -2472,7 +2851,7 @@ export interface components {
              */
             recorded_at: string;
             /** Code */
-            code?: ("validated" | "missing_input" | "invalid_output" | "provider_refusal" | "provider_unavailable" | "context_limit" | "output_limit" | "timeout" | "root_limit" | "tool_limit" | "case_limit" | "workspace_limit" | "failure_breaker" | "repeat_limit" | "out_of_scope" | "stopped" | "superseded" | "interrupted" | "provider_error" | "usage_over_reserve") | ("assignment_expired" | "failed_prerequisite" | "resource_busy" | "action_conflict" | "logical_action_conflict" | "case_hold" | "case_closed" | "replay_not_running" | "replay_ending" | "quote_invalid" | "physical_budget" | "invalid_arguments" | "assignment_missing" | "invalid_read" | "read_result_limit" | "transient_read") | null;
+            code?: ("validated" | "missing_input" | "invalid_output" | "provider_refusal" | "provider_unavailable" | "context_limit" | "output_limit" | "timeout" | "root_limit" | "tool_limit" | "case_limit" | "workspace_limit" | "failure_breaker" | "repeat_limit" | "out_of_scope" | "stopped" | "superseded" | "interrupted" | "provider_error" | "usage_over_reserve") | ("assignment_expired" | "failed_prerequisite" | "resource_busy" | "action_conflict" | "logical_action_conflict" | "case_hold" | "case_closed" | "replay_not_running" | "replay_ending" | "quote_invalid" | "physical_budget" | "invalid_arguments" | "assignment_missing" | "invalid_read" | "read_result_limit" | "transient_read" | "recovery_contract_required" | "restoration_unavailable" | "closure_held") | null;
         };
         /** ThermalOperatingPoint */
         ThermalOperatingPoint: {
@@ -2789,6 +3168,134 @@ export interface operations {
         };
     };
     stop_diagnostic_api_cases__case_id__diagnostic_stop_post: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiagnosisStop"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseTask"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    queue_decision_api_cases__case_id__decisions_post: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManagerRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseTask"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_decision_api_cases__case_id__decisions_stop_post: {
         parameters: {
             query?: {
                 demo_persona_id?: string;

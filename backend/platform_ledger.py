@@ -131,7 +131,7 @@ def check_start(db, workspace_id, budget_id, remaining, limits, now):
             'validated', 'missing_input', 'invalid_output', 'provider_refusal', 'provider_unavailable',
             'context_limit', 'output_limit', 'timeout', 'root_limit', 'tool_limit', 'repeat_limit',
             'out_of_scope', 'interrupted', 'provider_error'
-        ) OR (playbook IN ('inspection_order', 'inspection_interpretation', 'inspection_synthesis')
+        ) OR (playbook IN ('manager_decision', 'inspection_order', 'inspection_interpretation', 'inspection_synthesis')
               AND outcome NOT IN ('validated', 'stopped', 'superseded'))
         ORDER BY replace(rtrim(occurred_at, 'Z'), '+00:00', '') DESC, sequence DESC LIMIT ?
     """, (workspace_id, budget_id, limits.consecutive_failures)).fetchall()

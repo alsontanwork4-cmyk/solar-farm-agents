@@ -25,6 +25,9 @@ from .inspection_capture import InspectionCaptureService
 from .inspection_jobs import initialize as initialize_inspection_jobs
 from .inspection_jobs_api import inspection_jobs_router
 from .inspection_runtime import InspectionRuntime
+from .manager_contracts import PlanningPolicy
+from .manager_runtime import ManagerRuntime
+from .manager_store import SCHEMA as MANAGER_SCHEMA
 from .platform_config import PlatformLimits
 from .platform_runtime import PlatformRuntime
 from .recovery_contracts import RecoveryCriteria
@@ -45,6 +48,8 @@ def create_app(
     platform_limits: PlatformLimits | None = None,
     platform_enabled: bool | None = None,
     recovery_criteria: RecoveryCriteria | None = None,
+    manager_enabled: bool | None = None,
+    manager_policy: PlanningPolicy | None = None,
 ) -> FastAPI:
     if db_path is None:
         db_path = Path(os.environ.get("SOLAR_DB_PATH", "data/workspaces/solar-demo/farm.sqlite3"))
@@ -60,6 +65,14 @@ def create_app(
         platform_enabled = platform_transport is not None or os.environ.get("SOLAR_PLATFORM_AUTODISPATCH") != "0"
     platform = PlatformRuntime(replay, solar_mcp, platform_transport, limits, recovery.criteria) if platform_enabled else None
     inspections = InspectionRuntime(replay, solar_mcp, platform_transport, limits)
+    if manager_enabled is None:
+        manager_enabled = platform_enabled and os.environ.get("SOLAR_MANAGER_AUTODISPATCH") != "0"
+    manager = ManagerRuntime(replay, solar_mcp, platform_transport, limits, manager_policy) if manager_enabled else None
+    replay.manager_enabled = manager is not None
+
+    def initialize_manager():
+        with connect(db_path) as db:
+            db.executescript(MANAGER_SCHEMA)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -68,10 +81,13 @@ def create_app(
         await run_in_threadpool(initialize_inspection_access, db_path)
         await run_in_threadpool(captures.initialize)
         await run_in_threadpool(initialize_inspection_jobs, db_path)
+        await run_in_threadpool(initialize_manager)
         await run_in_threadpool(captures.restrict_legacy_rgb_jobs)
         await run_in_threadpool(replay.recover)
         if platform:
             await run_in_threadpool(platform.recover)
+        if manager:
+            await run_in_threadpool(manager.recover)
         await run_in_threadpool(inspections.recover)
         async with solar_mcp.lifespan():
             field_ops.initialize(WORKSPACE_ID)
@@ -80,6 +96,8 @@ def create_app(
                     tasks.start_soon(replay.run)
                     if platform:
                         tasks.start_soon(platform.run)
+                    if manager:
+                        tasks.start_soon(manager.run)
                     tasks.start_soon(inspections.run)
                     try:
                         yield
@@ -102,9 +120,11 @@ def create_app(
         inspections.cancel_stale()
         if platform:
             platform.cancel_stale()
+        if manager:
+            manager.cancel_stale()
 
     app.include_router(scenario_router(replay, inspection_scope, cancel_stale_runs))
-    app.include_router(case_router(replay, inspection_scope, platform))
+    app.include_router(case_router(replay, inspection_scope, platform, manager))
     app.include_router(inspection_jobs_router(replay, inspection_scope, inspections))
 
     @app.get("/api/bootstrap", responses={403: {"model": ApiError}})

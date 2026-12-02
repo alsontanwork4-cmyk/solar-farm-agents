@@ -1,0 +1,108 @@
+import json
+import sqlite3
+from datetime import UTC, datetime
+
+from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
+from pydantic import Field, ValidationError
+
+from .inspection_jobs_catalog import CATALOG
+from .manager_contracts import ManagerRecord
+from .manager_planning import PAGE_SIZE, SERVICE_QUOTES, catalog_page, estimate
+from .manager_store import require_active
+from .platform_config import DiagnosisHalt
+from .replay import read_clock, site_for_replay
+from .storage import connect
+
+OPERATIONS = {
+    "compare_action_options": "Compare exact target quotes, wait, evidence and planning-only service on this case. "
+    "Pass page=0 for the first page. Use the resulting estimate and exact evidence IDs in your decision.",
+    "get_inspection_catalog": "Read the implemented inspection units for this case, resource calendar and "
+    "the finite list of unavailable service types. Pass a page number for scoped target quotes.",
+}
+
+
+class CatalogPage(ManagerRecord):
+    page: int = Field(default=0, ge=0, le=200)
+
+
+def tool_result(**payload):
+    return CallToolResult(isError=payload["status"] != "ok", content=[
+        TextContent(type="text", text=json.dumps(payload, ensure_ascii=False, separators=(",", ":"))),
+    ])
+
+
+class ManagerTools:
+    operations = OPERATIONS
+
+    def __init__(self, path, run, limits, policy, check_time):
+        self.path = path
+        self.run = run
+        self.scope = run.scope
+        self.limits = limits
+        self.policy = policy
+        self.check_time = check_time
+        self.estimates = {}
+
+    def list(self):
+        return [Tool(name=name, description=description, inputSchema=CatalogPage.model_json_schema(),
+                     annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+                for name, description in self.operations.items()]
+
+    def call(self, name, raw):
+        if name not in self.operations:
+            return tool_result(status="refused", code="out_of_scope", detail="The Manager has no grant for this operation.")
+        try:
+            args = CatalogPage.model_validate(raw)
+            self.check_time()
+            with connect(self.path) as db:
+                db.execute("BEGIN")
+                case = require_active(db, self.scope)
+                clock = read_clock(db, site_for_replay(db))
+                if name == "get_inspection_catalog":
+                    options, total, calendar = catalog_page(db, clock, case, args.page)
+                    data = {
+                        "page": args.page, "page_size": PAGE_SIZE, "target_option_count": total,
+                        "targets": [item.model_dump(mode="json", exclude_none=True) for item in options],
+                        "calendar": {key: item.model_dump(mode="json") for key, item in calendar.items()},
+                        "inspection_types": {name: quote.target_unit for name, quote in CATALOG.items()},
+                        "unavailable_service_types": {
+                            action: {"target_kind": unit, "simulated_usd": cost, "farm_minutes": duration}
+                            for action, (unit, duration, cost) in SERVICE_QUOTES.items()
+                        },
+                    }
+                else:
+                    estimate_id = f"{self.scope.root_id}:estimate:{args.page}"
+                    result = self.estimates.get(estimate_id)
+                    if result is None:
+                        result = estimate(self.path, db, clock, case, estimate_id, args.page, self.policy, self.limits,
+                                          datetime.now(UTC), self.run.evidence_ids)
+                        self.check_time()
+                        self.estimates[estimate_id] = result
+                    data = result.model_dump(mode="json", exclude_none=True,
+                                             exclude={"repeating_profile": True, "action_inputs": True,
+                                                      "modeled_rain": True, "forecast": {"rain"}})
+                    if result.forecast:
+                        data["forecast"]["rain_event_count"] = len(result.forecast.rain)
+                    for item in data["options"]:
+                        if not item["implemented"]:
+                            item.pop("unavailable_reason", None)
+                    # Keep only the option/projected decision values in the
+                    # prompt. The complete frozen estimate is persisted.
+                    data["comparison"]["options"] = [
+                        {key: round(value, 3) if isinstance(value, float) else
+                         [round(item, 3) for item in value] if key == "net_range_usd" else value
+                         for key, value in option.items()
+                         if key in ("id", "future_cost_usd", "net_usd", "net_range_usd",
+                                    "recoverable_export_kwh", "missing_fields", "break_even_hour") and value != []}
+                        for option in data["comparison"]["options"]
+                    ]
+            return tool_result(status="ok", data=data)
+        except ValidationError:
+            return tool_result(status="refused", code="invalid_arguments", detail="Use a bounded catalog page number.")
+        except DiagnosisHalt as exc:
+            return tool_result(status="refused", code=exc.code, detail=str(exc))
+        except sqlite3.OperationalError as exc:
+            if getattr(exc, "sqlite_errorcode", 0) & 0xff not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                raise
+            return tool_result(status="failed", code="transient_read", detail="The planning snapshot was temporarily busy.",
+                               retryable=True)

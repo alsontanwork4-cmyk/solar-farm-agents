@@ -39,6 +39,12 @@ async def diagnosis_proxy(request):
     from tests.test_inspection_jobs import workflow_proxy
 
     body = json.loads(request.content)
+    if body["instructions"].startswith("FARM MANAGER DECISION"):
+        from tests.test_manager_decisions import decision_reply, field_reply, use_manager
+
+        reply = decision_reply if os.environ.get("SOLAR_MANAGER_FIXTURE") == "wait" else (
+            lambda body: field_reply(body, "string_current_clamp"))
+        return await use_manager(reply)(request)
     if body["instructions"].startswith("INSPECTION "):
         return await workflow_proxy(request)
     inputs = body["input"]
@@ -53,7 +59,10 @@ if __name__ == "__main__":
     with TemporaryDirectory() as directory:
         transport = None
         platform_enabled = os.environ.get("SOLAR_E2E_PLATFORM") == "1"
-        live_platform = platform_enabled and os.environ.get("SOLAR_LIVE_PLATFORM") == "1"
+        manager_enabled = os.environ.get("SOLAR_E2E_MANAGER") == "1"
+        live_platform = platform_enabled and (
+            os.environ.get("SOLAR_LIVE_MANAGER" if manager_enabled else "SOLAR_LIVE_PLATFORM") == "1"
+        )
         if os.environ.get("SOLAR_LIVE_VISION") != "1":
             from tests.test_field_ops import held_proxy
 
@@ -72,6 +81,10 @@ if __name__ == "__main__":
             from tests.test_platform_diagnosis import FIXTURE, GAP_FIXTURE
 
             fixture = GAP_FIXTURE if os.environ.get("SOLAR_PLATFORM_FIXTURE") == "data-gap" else FIXTURE
+            if manager_enabled:
+                from tests.test_manager_decisions import STRING_FIXTURE
+
+                fixture = GAP_FIXTURE if os.environ.get("SOLAR_MANAGER_FIXTURE") == "wait" else STRING_FIXTURE
             if os.environ.get("SOLAR_E2E_INSPECTIONS") == "1":
                 fixture = FIXTURE.model_copy(update={"string_windows": (StringWindow(
                     asset_id="B02-I03-M04-S01", start_tick=512, end_tick=900, transmission=0.79,
@@ -86,6 +99,7 @@ if __name__ == "__main__":
         path = Path(directory) / "farm.sqlite3"
         app = create_app(
             path, vision_transport=transport, replay_fixture=fixture, platform_enabled=platform_enabled,
+            manager_enabled=manager_enabled,
             platform_transport=httpx.MockTransport(diagnosis_proxy) if platform_enabled and not live_platform else None,
             **({"monotonic": wall} if recovery_browser else {}),
         )

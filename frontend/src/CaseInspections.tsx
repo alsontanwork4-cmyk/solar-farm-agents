@@ -120,7 +120,8 @@ export function CaseInspections({ detail, persona, clock, activity, canBrowse, r
     </dl>}
     {view?.assignments.map((assignment) => {
       const job = view.jobs.find((item) => item.assignment_id === assignment.id);
-      return <article className="inspection-assignment" aria-label={`Assignment for ${assignment.target_ids.join(', ')}`} key={assignment.id}>
+      return <article className="inspection-assignment" aria-label={`Assignment for ${assignment.target_ids.join(', ')}`}
+        id={assignment.id} key={assignment.id}>
         <header><strong>{assignment.target_ids.join(', ')}</strong><span>Demo assignment v{assignment.version}</span></header>
         <p>{assignment.objective}</p>
         <p className="case-rule-note">Authorized by {assignment.authorized_by} · {assignment.quantity_cap} unit · ${assignment.cost_cap_usd} cap

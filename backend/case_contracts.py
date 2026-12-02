@@ -4,6 +4,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from .inspection_jobs_contracts import InspectionOutcomeCode, InspectionReport
+from .manager_contracts import ManagerDecision
 from .platform_contracts import DiagnosisCode, PlatformAssessment, PlatformObserved
 from .recovery_contracts import RecoveryRecord
 
@@ -107,6 +108,7 @@ class CaseTask(BaseModel):
     last_outcome: TaskOutcome | None = None
     assignee_account: PlatformAssessment | None = None
     inspection_account: InspectionReport | None = None
+    manager_trigger: Literal["reconsideration", "operator_request", "escalation", "inspection_synthesis"] | None = None
     runtime_observed: PlatformObserved | None = None
     created_at: datetime
 
@@ -142,6 +144,8 @@ class CaseDetail(CaseSummary):
     tasks: list[CaseTask]
     hypotheses: list[Hypothesis] = Field(default_factory=list)
     holds: list[CaseHold] = Field(default_factory=list)
+    decisions: list[ManagerDecision] = Field(default_factory=list)
+    manager_available: bool = False
 
 
 class WeatherEpisode(BaseModel):

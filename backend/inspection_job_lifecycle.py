@@ -52,12 +52,32 @@ def update_milestones(db, case, changes):
     return case
 
 
+def advance_manager_case(db, case, assignment_id, before, after):
+    from .inspection_jobs import load_assignment
+    from .recovery_store import update_case
+
+    if case.stage == before and load_assignment(db, assignment_id).origin == 'farm_manager':
+        return update_case(db, case, after, case.milestones)
+    return case
+
+
+def escalate_manager_case(db, clock, case, task, assignment_id, detail):
+    from .inspection_jobs import load_assignment
+    from .manager_store import queue_escalation
+
+    if load_assignment(db, assignment_id).origin == 'farm_manager':
+        case = advance_manager_case(db, case, assignment_id, 'awaiting_work', 'investigating')
+        queue_escalation(db, clock, case, task.id, detail)
+    return case
+
+
 def attend(db, clock, row, job, case, arrived_at):
     if job.quote.isolation:
         db.execute('INSERT INTO inspection_isolation VALUES (?, ?, ?, ?, ?)',
                    (job.id, clock.run_id, job.target_id, clock.tick, row['due_tick']))
     update_job(db, job.model_copy(update={'status': 'attending', 'attended_at_farm': clock.farm_time}))
     case = update_milestones(db, case, {'attended_at': case.milestones.attended_at or clock.farm_time})
+    case = advance_manager_case(db, case, job.assignment_id, 'awaiting_work', 'work_in_progress')
     publish_inspection(db, clock, case, job.assignment_id, 'attending', job_id=job.id, at=arrived_at)
 
 
@@ -74,11 +94,13 @@ def complete_job(db, site, clock, captures, job, case, arrived_at):
     if job.quote.isolation:
         milestones['returned_to_service_at'] = clock.farm_time
     case = update_milestones(db, case, milestones)
+    case = advance_manager_case(db, case, job.assignment_id, 'work_in_progress', 'investigating')
     order = step(db, job.assignment_id, 'inspection_order')
     if order.state == 'waiting':
         if problem:
             task_outcome(db, order, 'blocked', 'missing_input', f'{problem} Farm Manager review required.')
             block_dependents(db, job.assignment_id, order.kind, problem)
+            escalate_manager_case(db, clock, case, order, job.assignment_id, problem)
         else:
             task_outcome(db, order, 'done', 'validated', 'Simulated inspection completed. Field Ops interpretation is ready.')
             advance_step(db, order, job.assignment_id, 'inspection_interpretation')
@@ -136,6 +158,8 @@ def stop_assignment(db, clock, case, assignment, actor):
             update_job(db, job.model_copy(update={'status': 'cancelled', 'reserved_usd': 0,
                                                  'problem': 'Stopped before attendance.'}))
             release(db, job)
+        if job is None or job.status == 'scheduled':
+            case = advance_manager_case(db, case, assignment_id, 'awaiting_work', 'investigating')
         for kind in WORK_KINDS:
             task = step(db, assignment_id, kind)
             if task.state in ('ready', 'running', 'waiting'):

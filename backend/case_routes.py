@@ -7,7 +7,9 @@ from .case_contracts import CaseDetail, CaseQueue, CaseSummary, CaseTask, Weathe
 from .case_store import case_detail, case_summary, load_memory, save_memory
 from .contracts import ApiError
 from .demo import FarmReadScope
-from .inspection_jobs import WORK_KINDS
+from .inspection_jobs import WORK_KINDS, InspectionRefusal, load_case
+from .manager_contracts import ManagerRequest
+from .manager_store import request_decision, stop as stop_manager
 from .platform_config import DiagnosisHalt
 from .platform_contracts import DiagnosisStop
 from .platform_runtime import PlatformRuntime
@@ -17,7 +19,8 @@ from .storage import connect
 from .weather_store import WeatherEpisodeNotFound, WeatherRequestConflict, request_investigation, weather_episodes
 
 
-def case_router(replay: Replay, inspection_scope: Callable[..., FarmReadScope], platform: PlatformRuntime | None) -> APIRouter:
+def case_router(replay: Replay, inspection_scope: Callable[..., FarmReadScope], platform: PlatformRuntime | None,
+                manager=None) -> APIRouter:
     router = APIRouter(prefix="/api/cases")
     path = replay.path
 
@@ -55,7 +58,7 @@ def case_router(replay: Replay, inspection_scope: Callable[..., FarmReadScope], 
             """, (case_id, scope.workspace_id)).fetchone()
             if row is None:
                 raise HTTPException(404, "Case not found in this replay")
-            detail = case_detail(db, row)
+            detail = case_detail(db, row).model_copy(update={"manager_available": manager is not None})
             if not scope.allows(WORKSPACE_ID, 'inspection-media'):
                 tasks = [task.model_copy(update={'checkpoint': None, 'inspection_account': None, 'runtime_observed': None})
                          if task.kind in WORK_KINDS else task for task in detail.tasks]
@@ -74,6 +77,39 @@ def case_router(replay: Replay, inspection_scope: Callable[..., FarmReadScope], 
             raise HTTPException(409, str(exc)) from exc
         if task is None:
             raise HTTPException(404, "Diagnostic not found in this replay")
+        return task
+
+    @router.post("/{case_id}/decisions", status_code=202, responses={code: {"model": ApiError} for code in (403, 404, 409)})
+    def queue_decision(case_id: str, request: ManagerRequest, scope: Annotated[FarmReadScope, Depends(case_scope)]) -> CaseTask:
+        if scope.persona.role != "operator":
+            raise HTTPException(403, "Only the demo operator may request a Manager decision.")
+        if manager is None:
+            raise HTTPException(404, "Manager decisions are unavailable.")
+        try:
+            return replay.case_transaction(lambda db, clock: request_decision(
+                db, clock, load_case(db, clock, case_id), request, scope.persona.id,
+            ))
+        except InspectionRefusal as exc:
+            raise HTTPException(exc.status, str(exc)) from exc
+        except DiagnosisHalt as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @router.post("/{case_id}/decisions/stop", responses={code: {"model": ApiError} for code in (403, 404, 409)})
+    async def stop_decision(case_id: str, request: DiagnosisStop,
+                            scope: Annotated[FarmReadScope, Depends(case_scope)]) -> CaseTask:
+        if scope.persona.role != "operator":
+            raise HTTPException(403, "Only the demo operator may stop a Manager decision.")
+        if manager is None:
+            raise HTTPException(404, "Manager decisions are unavailable.")
+        try:
+            task = replay.case_transaction(lambda db, clock: stop_manager(db, clock, load_case(db, clock, case_id), request))
+        except InspectionRefusal as exc:
+            raise HTTPException(exc.status, str(exc)) from exc
+        except DiagnosisHalt as exc:
+            raise HTTPException(409, str(exc)) from exc
+        if task is None:
+            raise HTTPException(404, "Manager decision not found in this replay.")
+        manager.cancel_stale()
         return task
 
     @router.post(

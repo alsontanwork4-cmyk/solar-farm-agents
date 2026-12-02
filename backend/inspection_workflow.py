@@ -5,7 +5,7 @@ from time import monotonic
 from uuid import uuid4
 
 from .case_contracts import CaseTask
-from .inspection_job_lifecycle import advance_step, block_dependents, step, task_outcome
+from .inspection_job_lifecycle import advance_manager_case, advance_step, block_dependents, escalate_manager_case, step, task_outcome
 from .inspection_jobs import InspectionRefusal, assignment_job, load_assignment, load_case, publish_inspection, require_field_work, validated
 from .inspection_jobs_catalog import CATALOG
 from .inspection_jobs_contracts import InspectionJob, InspectionReport
@@ -99,6 +99,10 @@ def ready_step(db, clock, limits):
             raise InspectionRefusal('failed_prerequisite', 'Synthesis requires a structured, validated Field Ops report.')
         if task.kind == 'inspection_order':
             require_field_work(db, case)
+            if assignment.origin == 'farm_manager' and (
+                assignment.case_revision != case.revision or assignment.replay_version != clock.version
+            ):
+                raise InspectionRefusal('superseded', 'The case changed before booking the Manager objective.')
             if clock.state != 'running' or clock.farm_time >= assignment.expires_at_farm:
                 raise InspectionRefusal('assignment_expired', 'The assignment expired before ordering.')
         remaining = balances(db, WORKSPACE_ID, case.budget_id, limits, now)
@@ -133,6 +137,10 @@ def ready_step(db, clock, limits):
 def block_step(db, clock, case, task, assignment_id, code, detail):
     task_outcome(db, task, 'blocked', code, f'{detail} Farm Manager review required.')
     block_dependents(db, assignment_id, task.kind, detail)
+    if code not in ('superseded', 'interrupted', 'stopped'):
+        case = escalate_manager_case(db, clock, case, task, assignment_id, detail)
+    else:
+        case = advance_manager_case(db, case, assignment_id, 'awaiting_work', 'investigating')
     publish_inspection(db, clock, case, assignment_id, 'reasoning')
 
 
@@ -204,6 +212,18 @@ def settle(db, clock, run, trace, code, detail, report):
         task_outcome(db, task, 'done', 'validated', detail, report)
         if scope.kind == 'inspection_interpretation':
             advance_step(db, task, scope.assignment_id, 'inspection_synthesis')
+        elif scope.kind == 'inspection_synthesis':
+            case = advance_manager_case(db, case, scope.assignment_id, 'investigating', 'decision_ready')
+            material = {
+                'current_difference', 'reference_difference', 'surface_deposit_like',
+                'surface_shadow_like', 'surface_damage_like', 'thermal_pattern', 'thermal_readings',
+            }
+            if (case.stage == 'decision_ready' and report.disposition == 'scoped_observation'
+                    and load_assignment(db, scope.assignment_id).origin == 'farm_manager'
+                    and any(claim.kind in material for claim in report.claims or ())):
+                from .manager_store import enqueue
+                enqueue(db, clock, case, 'inspection_synthesis', report.evidence_id,
+                        'Platform validated specific new field evidence that can change the next decision.', parent=task.id)
     publish_inspection(db, clock, case, scope.assignment_id, 'reasoning')
 
 

@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { stopDiagnosis } from './api';
+import { stopDiagnosis, stopManagerDecision } from './api';
 import type { CaseDetail, CaseEvidence, CaseTask, ReplayClock } from './api';
 import { caseStages, evidenceQuality } from './caseLabels';
 import { CaseInspections } from './CaseInspections';
 import { RecoveryVerification } from './RecoveryVerification';
+import { ManagerDecisions } from './ManagerDecisions';
 
 const milestoneLabels: Record<keyof CaseDetail['milestones'], string> = {
   detected_at: 'Detected',
@@ -50,6 +51,7 @@ export function CaseDetails({ detail, persona, refresh, clock, canBrowse, inspec
         })}
       </dl>
       <RecoveryVerification records={detail.recovery ?? []} caseAsset={detail.asset_id} />
+      <ManagerDecisions detail={detail} persona={persona} clock={clock} refresh={refresh} />
       {detail.tasks.filter((task) => !task.kind.startsWith('inspection_'))
         .map((task) => <TaskActivity task={task} persona={persona} refresh={refresh} key={task.id} />)}
       {detail.holds?.filter((hold) => !hold.released_at).map((hold) => <p key={hold.id} className="case-problem">
@@ -87,6 +89,8 @@ const readLabels: Record<string, string> = {
   estimate_loss: 'Eligible interval shortfall',
   reconcile_meter: 'Grid meter and inverter coverage',
   get_evidence: 'Diagnostic playbook read',
+  compare_action_options: 'Economic alternatives',
+  get_inspection_catalog: 'Field quotes and resources',
 };
 
 function TaskActivity({ task, persona, refresh }: { task: CaseTask; persona: string; refresh: () => void }) {
@@ -95,7 +99,8 @@ function TaskActivity({ task, persona, refresh }: { task: CaseTask; persona: str
   const diagnostic = task.kind === 'diagnostic';
   const interpretation = task.kind === 'recovery_interpretation';
   const platform = diagnostic || interpretation;
-  const hasActiveRun = platform && task.state === 'running';
+  const manager = task.kind === 'decision' && persona === 'alice';
+  const hasActiveRun = (platform || manager) && task.state === 'running';
   const taskLabel = diagnostic ? 'Diagnostic assessment' : interpretation ? 'Recovery interpretation'
     : task.kind === 'verification_wait' ? 'Verification window' : 'Case decision';
   const taskName = diagnostic ? 'Platform Engineer diagnosis' : interpretation ? 'Platform Engineer interpretation'
@@ -108,21 +113,22 @@ function TaskActivity({ task, persona, refresh }: { task: CaseTask; persona: str
     setStopping(true);
     setStopError(undefined);
     try {
-      await stopDiagnosis(persona, task);
+      if (manager) await stopManagerDecision(persona, task);
+      else await stopDiagnosis(persona, task);
       refresh();
     } catch (error) {
-      setStopError(error instanceof Error ? error.message : 'Could not stop the Platform task.');
+      setStopError(error instanceof Error ? error.message : 'Could not stop this task.');
     } finally {
       setStopping(false);
     }
   }
   return (
-    <article className="case-task" aria-label={taskName}>
+    <article className="case-task" aria-label={taskName} id={task.id}>
       <div><strong>{platform ? 'Platform Engineer' : task.kind === 'verification_wait' ? 'Recovery service' : 'Farm Manager'}</strong>
         <span>{taskStates[task.state]} · {taskLabel}</span></div>
       <p>{task.brief}</p>
       {hasActiveRun && <button className="case-stop" type="button" onClick={() => void stop()} disabled={stopping}>
-        {stopping ? 'Stopping…' : diagnostic ? 'Stop Platform diagnosis' : 'Stop Platform interpretation'}
+        {stopping ? 'Stopping…' : manager ? 'Stop Manager decision' : diagnostic ? 'Stop Platform diagnosis' : 'Stop Platform interpretation'}
       </button>}
       {stopError && <p role="alert" className="case-problem">{stopError}</p>}
       {task.last_outcome && <p role="status" className={task.last_outcome.status === 'validated_success' ? undefined : 'case-problem'}>
