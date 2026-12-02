@@ -2,6 +2,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .observation_contracts import IrradiancePlane
 from .replay_contracts import ScenarioId
 from .solar_day import END_TICK
 
@@ -33,6 +34,10 @@ class WeatherGap(MinuteWindow):
     quality: Literal["missing", "stale"]
 
 
+class PortableReferenceWindow(MinuteWindow):
+    condition: Literal["unavailable", "contaminated", "unaligned", "shared_calibration"]
+
+
 class ExportWindow(MinuteWindow):
     limit_kw: float = Field(ge=0)
 
@@ -56,7 +61,7 @@ class InverterFault(MinuteWindow):
 
 class InverterGap(MinuteWindow):
     asset_id: str
-    channel: Literal["ac_power"]
+    channel: Literal["ac_power", "telemetry"]
     quality: Literal["missing", "stale"]
 
 
@@ -107,6 +112,12 @@ class ReplayFixture(BaseModel):
     power_noise: float = Field(default=0.005, ge=0)
     poa_east: IrradianceReference = IrradianceReference(bias=0.008)
     poa_west: IrradianceReference = IrradianceReference(bias=-0.006)
+    ghi: IrradianceReference = IrradianceReference()
+    poa_east_plane: IrradiancePlane | None = None
+    poa_west_plane: IrradiancePlane | None = None
+    shared_installed_calibration: bool = False
+    portable_reference_windows: tuple[PortableReferenceWindow, ...] = ()
+    sensor_recalibration_effective: bool = True
     weather_gaps: tuple[WeatherGap, ...] = (
         WeatherGap(channel="wind", start_tick=514, end_tick=516, quality="missing"),
         WeatherGap(channel="poa_west", start_tick=516, end_tick=518, quality="stale"),

@@ -3,9 +3,11 @@ from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
+from .inspection_jobs_contracts import ReferencePair
+
 Identifier = Annotated[str, Field(min_length=1, max_length=200)]
-Measure = Literal["ac_pi", "dc_pi", "reference_consistency", "weather_consistency"]
-ReferenceKind = Literal["healthy_history", "unaffected_peer"]
+Measure = Literal["ac_pi", "dc_pi", "reference_consistency", "weather_consistency", "irradiance_channel_agreement"]
+ReferenceKind = Literal["healthy_history", "unaffected_peer", "portable_transfer"]
 SourceKind = Literal["healthy_history", "unaffected_peer", "faulted_baseline", "follow_up", "component_test"]
 VerdictStatus = Literal["recovered", "not_recovered", "inconclusive", "consistent"]
 
@@ -42,6 +44,7 @@ class RecoveryCriteria(FrozenRecord):
 class RecoveryServiceTarget(FrozenRecord):
     action: Literal[
         "connector_repair", "module_replace", "inverter_reset", "inverter_cooling_service", "inverter_component_repair",
+        "sensor_recalibrate",
     ]
     target_id: Identifier
     evidence_ids: tuple[Identifier, ...] = Field(min_length=1, max_length=4)
@@ -173,6 +176,7 @@ class RecoveryObservation(FrozenRecord):
     correlation_group: Identifier
     clipped: bool
     curtailed: bool
+    reference_pair: ReferencePair | None = Field(default=None, exclude_if=lambda value: value is None)
     weather: WeatherObservation | None = Field(default=None, exclude_if=lambda value: value is None)
 
 

@@ -195,6 +195,15 @@ if __name__ == "__main__":
             with open_xz(archive) as snapshot, path.open("wb") as destination:
                 copyfileobj(snapshot, destination)
         fixture_transport = diagnosis_proxy
+        sensor_comms = os.environ.get('SOLAR_E2E_SENSOR_COMMS') == '1'
+        if sensor_comms:
+            from backend.replay_fixture import InverterGap
+            from tests.test_sensor_comms import biased_fixture, sensor_policy
+
+            fixture = biased_fixture(inverter_gaps=(
+                InverterGap(asset_id='B02-I03', channel='ac_power', start_tick=615, end_tick=690, quality='stale'),
+            ))
+            fixture_transport = sensor_policy()
         if soiling:
             from backend.replay_fixture import soiling_demo
             from tests.test_soiling_loop import soiling_proxy
@@ -232,8 +241,8 @@ if __name__ == "__main__":
             platform_transport=httpx.MockTransport(fixture_transport) if platform_enabled and not live_platform else None,
             operations_transport=None if live_operations else httpx.MockTransport(operations_proxy),
             platform_limits=PlatformLimits(case_starts=22) if string_fault else None,
-            **({"monotonic": wall} if recovery_browser else
-               {"monotonic": lambda: 8 * monotonic()} if soiling or string_fault or inverter or weather else {}),
+            **({"monotonic": wall} if recovery_browser else {"monotonic": lambda: 8 * monotonic()}
+               if soiling or string_fault or inverter or sensor_comms or weather else {}),
         )
         if inverter_stop:
             @app.post("/__test__/inverter/release-order")

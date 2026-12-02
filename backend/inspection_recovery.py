@@ -9,7 +9,7 @@ from .inspection_job_lifecycle import (
     block_dependents, consume_terminal, step, task_outcome, update_job,
 )
 from .inspection_jobs import load_case, publish_inspection
-from .inspection_jobs_catalog import INVERTER_UNITS, REPAIR_UNITS
+from .inspection_jobs_catalog import INVERTER_UNITS, REPAIR_UNITS, SENSOR_RECALIBRATE
 from .inspection_jobs_contracts import InspectionAssignment, InspectionJob, InspectionOrder
 from .platform_store import read_record, save_task
 from .recovery_contracts import RecoveryServiceReceipt
@@ -49,10 +49,12 @@ def validate_commit(db, clock, row, job, order):
 
     reservation = db.execute('SELECT * FROM inspection_reservations WHERE job_id = ?', (job.id,)).fetchone()
     electrical = job.quote.inspection_type in REPAIR_UNITS
+    sensor = job.quote.inspection_type == SENSOR_RECALIBRATE
     effects = db.execute('''
         SELECT run_id, effective_tick, 'cleaning' AS kind FROM cleaning_effects WHERE job_id = ?
         UNION ALL SELECT run_id, effective_tick, 'electrical' FROM electrical_repair_effects WHERE job_id = ?
-    ''', (job.id, job.id)).fetchall()
+        UNION ALL SELECT run_id, effective_tick, 'sensor' FROM sensor_recalibration_effects WHERE job_id = ?
+    ''', (job.id, job.id, job.id)).fetchall()
     service = db.execute('SELECT * FROM recovery_windows WHERE service_id = ?', (job.id,)).fetchone()
     isolation = db.execute('SELECT * FROM inspection_isolation WHERE job_id = ?', (job.id,)).fetchone()
     if (bool(isolation) != (job.quote.isolation and job.attended_at_farm is not None)
@@ -94,9 +96,9 @@ def validate_commit(db, clock, row, job, order):
         if not set(frames) <= available:
             raise ValueError('The retained job is missing its recorded inspection pixels.')
     if job.recovery_contract_id:
-        expected_effect = (clock.run_id, row['due_tick'], 'electrical' if electrical else 'cleaning')
+        expected_effect = (clock.run_id, row['due_tick'], 'sensor' if sensor else 'electrical' if electrical else 'cleaning')
         if (job.status != 'completed' or [tuple(item) for item in effects] != [expected_effect]
-                or (job.quote.inspection_type not in INVERTER_UNITS and not job.service_comparison)
+                or (not sensor and job.quote.inspection_type not in INVERTER_UNITS and not job.service_comparison)
                 or not service or service['contract_id'] != job.recovery_contract_id
                 or job.returned_at_farm != job.completed_at_farm):
             raise ValueError('The restorative job is missing its exact local effect or verification receipt.')
@@ -104,10 +106,17 @@ def validate_commit(db, clock, row, job, order):
         if (returned.id, returned.asset_id, returned.attended_at, returned.work_completed_at, returned.returned_to_service_at) != (
                 job.id, job.target_id, job.attended_at_farm, job.completed_at_farm, job.returned_at_farm):
             raise ValueError('The local effect and verification receipt disagree.')
+        if sensor:
+            from .recovery_store import get_contract
+            from .sensor_recovery import returned_sensor_job
+
+            _, record, _ = get_contract(db, clock, clock.run_id, job.recovery_contract_id, include_post=False)
+            if not returned_sensor_job(db, record.contract, returned):
+                raise ValueError('The retained sensor effect does not match the exact calibrated channel and return.')
     elif effects or service:
         raise ValueError('A diagnostic job has an unexpected restorative effect.')
 
-    return terminal_event(db, clock, job, order, 'returned' if electrical else job.status)
+    return terminal_event(db, clock, job, order, 'returned' if electrical or sensor else job.status)
 
 
 def terminal_event(db, clock, job, order, transition):

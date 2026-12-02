@@ -8,7 +8,7 @@ from .contracts import Observation, Site
 from .observations import TELEMETRY_SOURCE
 from .replay_contracts import ReplayClock
 from .replay_fixture import IrradianceReference, ReplayFixture
-from .replay_physics import CleaningEffect, HealthyReplay, Inverter, RepairEffect, StringInput
+from .replay_physics import CleaningEffect, HealthyReplay, Inverter, RepairEffect, SensorCalibration, StringInput
 from .seed import CONTROLLER_ID, FARM_ID, METER_ID, WEATHER_ID, WORKSPACE_ID
 from .solar_day import CALIBRATION_MIDNIGHT, SUNRISE, SUNSET, civil_time
 
@@ -25,9 +25,9 @@ CALIBRATION_ID = "healthy-calibration-2026-12-01"
 
 
 @lru_cache(maxsize=8)
-def _model(site_json: str, inverters: tuple[Inverter, ...], fixture, changed, isolations, cleaning, repairs) -> HealthyReplay:
+def _model(site_json: str, inverters: tuple[Inverter, ...], fixture, changed, isolations, cleaning, repairs, calibrations) -> HealthyReplay:
     return HealthyReplay(Site.model_validate_json(site_json), inverters, fixture, changed_strings=changed,
-                         isolations=isolations, cleaning=cleaning, repairs=repairs)
+                         isolations=isolations, cleaning=cleaning, repairs=repairs, sensor_calibrations=calibrations)
 
 
 @lru_cache(maxsize=8)
@@ -77,6 +77,10 @@ def replay_model(db: sqlite3.Connection, site: Site, *, without_cleaning_job=Non
         FROM electrical_repair_effects e JOIN inspection_jobs j ON j.id = e.job_id
         JOIN replay_clock c ON c.run_id = e.run_id ORDER BY e.effective_tick, j.id
     """))
+    calibrations = tuple(SensorCalibration(target.partition(':')[2], tick, bool(corrected)) for target, tick, corrected in db.execute("""
+        SELECT e.target_id, e.effective_tick, e.corrected FROM sensor_recalibration_effects e
+        JOIN replay_clock c ON c.run_id = e.run_id ORDER BY e.effective_tick, e.job_id
+    """))
     names = sorted({window.asset_id for window in fixture.string_windows} | {item[0] for item in isolations}
                    | {effect.asset_id for effect in cleaning})
     changed = tuple(StringInput(**dict(row)) for row in db.execute("""
@@ -84,7 +88,7 @@ def replay_model(db: sqlite3.Connection, site: Site, *, without_cleaning_job=Non
         FROM assets s JOIN assets m ON m.id = s.parent_id
         WHERE s.kind = 'string' AND s.id IN (SELECT value FROM json_each(?)) ORDER BY s.id
     """, (json.dumps(names),))) if names else ()
-    return _model(site.model_dump_json(), inverters, fixture, changed, isolations, cleaning, repairs)
+    return _model(site.model_dump_json(), inverters, fixture, changed, isolations, cleaning, repairs, calibrations)
 
 
 def mppt_strings(db, mppt_id):
@@ -129,12 +133,16 @@ class MinuteSamples:
     def _farm_time(self, tick: int) -> datetime:
         return civil_time(self.model.site, tick, self.model.midnight)
 
+    @property
+    def arrived_at(self) -> datetime | str:
+        return self._arrival_at(self.tick)
+
     def _observation(self, asset_id, channel, label, unit, value, *, quality="good", origin=None):
         if quality == "good":
             origin = self.tick
         interval_start = None
-        if channel == "interval_energy" and self.tick > self.model.start_tick:
-            interval_start = self.farm_time - timedelta(minutes=1)
+        if channel in ("ac_power", "grid_export", "interval_energy") and origin is not None and origin > self.model.start_tick:
+            interval_start = self._farm_time(origin) - timedelta(minutes=1)
         return Observation(
             id=f"{asset_id}:{channel}", asset_id=asset_id, channel=channel, label=label, unit=unit,
             value=round(value, 6) if isinstance(value, float) else value,
@@ -142,6 +150,9 @@ class MinuteSamples:
             observed_at_farm=self._farm_time(origin) if origin is not None else None,
             arrived_at=self._arrival_at(origin) if origin is not None else None,
             interval_start_farm=interval_start, scheduled_at_farm=self.farm_time,
+            irradiance_plane=getattr(self.model.fixture, f'{channel}_plane', None) if asset_id == WEATHER_ID else None,
+            calibration_group=('station-shared' if self.model.fixture.shared_installed_calibration else channel)
+            if asset_id == WEATHER_ID and channel in ('poa_east', 'poa_west', 'ghi') else None,
         )
 
     def _sample_with_gaps(self, asset_id, channel, label, unit, read_value, gaps) -> Observation:
@@ -163,10 +174,17 @@ class MinuteSamples:
         return self._observation(asset_id, channel, label, unit, value, quality=quality, origin=origin)
 
     def _inverter_ac(self, asset_id: str) -> Observation:
+        return self._inverter_sample(asset_id, "ac_power", "Delivered AC power", "kW", "ac_kw")
+
+    def _inverter_sample(self, asset_id, channel, label, unit, attribute):
+        if not self.model.fixture.inverter_gaps:
+            return self._observation(asset_id, channel, label, unit, getattr(self.minute.inverters[asset_id], attribute))
+        ac_channels = ('ac_power', 'energy', 'interval_energy')
         return self._sample_with_gaps(
-            asset_id, "ac_power", "Delivered AC power", "kW",
-            lambda origin: self.model.minute(origin).inverters[asset_id].ac_kw,
-            [gap for gap in self.model.fixture.inverter_gaps if gap.asset_id == asset_id],
+            asset_id, channel, label, unit,
+            lambda origin: getattr(self.model.minute(origin).inverters[asset_id], attribute),
+            [gap for gap in self.model.fixture.inverter_gaps if gap.asset_id == asset_id
+             and (gap.channel == 'telemetry' or channel in ac_channels)],
         )
 
     def read(self, asset_id: str) -> list[Observation]:
@@ -201,14 +219,19 @@ class MinuteSamples:
 
         inverter = minute.inverters.get(asset_id)
         if inverter is not None:
-            return with_interval([
-                sample("dc_power", "Delivered DC power", "kW", inverter.dc_kw),
+            readings = [
+                self._inverter_sample(asset_id, "dc_power", "Delivered DC power", "kW", "dc_kw"),
                 self._inverter_ac(asset_id),
-                sample("energy", "Inverter energy since start", "kWh", inverter.energy_kwh),
-                sample("temperature", "Inverter temperature", "°C", inverter.temperature_c),
-                sample("state", "Operating state", "state", inverter.state),
-                sample("alarm", "Active alarm", "state", inverter.alarm),
-            ], "Inverter interval energy", inverter.interval_kwh)
+                self._inverter_sample(asset_id, "energy", "Inverter energy since start", "kWh", "energy_kwh"),
+                self._inverter_sample(asset_id, "temperature", "Inverter temperature", "°C", "temperature_c"),
+                self._inverter_sample(asset_id, "state", "Operating state", "state", "state"),
+                self._inverter_sample(asset_id, "alarm", "Active alarm", "state", "alarm"),
+            ]
+            if self.tick > self.model.start_tick:
+                readings.append(self._inverter_sample(
+                    asset_id, "interval_energy", "Inverter interval energy", "kWh", "interval_kwh",
+                ))
+            return readings
 
         inverter_ids = [i.asset_id for i in self.model.inverters if asset_id in (i.block_id, FARM_ID)]
         if inverter_ids:

@@ -2,6 +2,7 @@
 
 from .recovery_contracts import RecoveryInterpretation
 from .recovery_numerics import eligible
+from .sensor_observations import SENSOR_MEASUREMENT
 
 
 def pre_effect_context(record):
@@ -29,7 +30,9 @@ def checkpoint_for(record, case_asset):
     if rebound and window.status == "inconclusive":
         expected = "pre_effect_rebound"
     tests = []
-    if record.service and record.service.asset_id != contract.draft.asset_id:
+    sensor = contract.draft.measurement == SENSOR_MEASUREMENT
+    boundary = contract.draft.service_target.target_id if sensor else contract.draft.asset_id
+    if record.service and record.service.asset_id != boundary:
         tests.append("verify_footprint")
     if window.status in ("not_recovered", "inconclusive"):
         if failures:
@@ -42,7 +45,8 @@ def checkpoint_for(record, case_asset):
             tests.append("repeat_component_checks")
         if rebound or window.weather_counterevidence or any("quality_contradictory" in row.reasons for row in window.post_evidence):
             tests.append("review_contradictory_evidence")
-        tests.append("check_electrical_boundary")
+        tests.append("obtain_trusted_reference" if sensor else "check_electrical_boundary")
+        tests = list(dict.fromkeys(tests))
     evidence_ids = tuple(dict.fromkeys((
         verdict.id, window.calculation.id, *(check.evidence_id for check in window.checks),
         *((window.weather_counterevidence.id,) if window.weather_counterevidence else ()),
@@ -52,7 +56,7 @@ def checkpoint_for(record, case_asset):
     )))[:18]
     return {
         "contract_id": contract.id, "verdict_id": verdict.id, "status": window.status,
-        "trigger": verdict.trigger, "verification_footprint": contract.draft.asset_id, "case_footprint": case_asset,
+        "trigger": verdict.trigger, "verification_footprint": boundary, "case_footprint": case_asset,
         "measurement": contract.draft.measurement, "window_start": record.window_start.isoformat(),
         "expires_at": record.expires_at.isoformat(), "calculation": window.calculation.model_dump(mode="json"),
         "limitations": window.limitations, "allowed_evidence_ids": evidence_ids,

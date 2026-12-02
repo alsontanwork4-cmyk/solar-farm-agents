@@ -34,3 +34,20 @@ def test_export_reconciliation_distinguishes_a_mismatched_meter_from_an_unaligne
     covered_zero = reconcile_meter_vs_inverters(649, meter, [first, measured_zero], limit)
     assert covered_zero.covered_inverters == 2
     assert covered_zero.state == "discrepant"
+
+
+def test_same_end_time_does_not_align_different_measurement_intervals():
+    end = datetime(2026, 12, 2, 4, tzinfo=UTC)
+    start = end - timedelta(minutes=1)
+    meter = reading("GRID-01", "grid_export", 180, end).model_copy(update={"interval_start_farm": start})
+    inverter = reading("B02-I03", "ac_power", 195, end).model_copy(
+        update={"interval_start_farm": end - timedelta(minutes=5)},
+    )
+    limit = reading("CTRL-01", "export_limit", 300, end)
+
+    report = reconcile_meter_vs_inverters(649, meter, [inverter], limit)
+    assert report.state == "incomplete"
+    assert report.covered_inverters == 0
+    assert report.interval_start_farm == start
+    assert report.measured_export_kw == 180
+    assert report.residual_fraction is None

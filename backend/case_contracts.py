@@ -28,6 +28,10 @@ class SampleLink(BaseModel):
     dataset_id: str | None = None
     observed_at: datetime | None
     scheduled_at: datetime | None
+    interval_start: datetime | None = Field(default=None, exclude_if=lambda value: value is None)
+    source_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    source_quality: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    arrived_at: datetime | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class CaseEvidence(BaseModel):
@@ -204,6 +208,9 @@ class MeterReconciliation(BaseModel):
     measured_export_kw: float | None
     expected_export_kw: float | None
     residual_fraction: float | None
+    interval_start_farm: datetime | None = None
+    meter_quality: str | None = None
+    inverter_exclusions: dict[str, str] = Field(default_factory=dict)
 
 
 class CaseQueue(BaseModel):

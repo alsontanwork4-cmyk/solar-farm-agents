@@ -45,7 +45,7 @@ def detect_minutes(db, model, clock, ticks, wall_time, *, batch_memory=None):
         candidates.extend(telemetry_gap(memory, tick, sample) for sample in (
             weather["poa_east"], weather["poa_west"], weather["ghi"], meter, limit,
         ))
-        candidates.extend(telemetry_gap(memory, tick, sample, meter) for sample in ac_samples)
+        candidates.extend(telemetry_gap(memory, tick, sample, meter, memory.meter) for sample in ac_samples)
         candidates.extend(mppt_concerns(memory, samples, inputs, targets_by_id, readings, references, controller))
 
         block_peers = defaultdict(list)

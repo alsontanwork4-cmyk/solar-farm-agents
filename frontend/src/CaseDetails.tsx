@@ -30,6 +30,9 @@ const metrics: Record<string, string> = {
   drop_fraction: 'Raw drop',
   residual_fraction: 'Meter residual',
   irradiance_match_difference: 'Power and irradiance difference',
+  measured_export_kw: 'Measured grid export',
+  covered_inverters: 'Aligned inverters',
+  total_inverters: 'Installed inverters',
 };
 
 export function CaseDetails({ detail, persona, refresh, clock, canBrowse, operator, inspectionActivity }: {
@@ -39,6 +42,8 @@ export function CaseDetails({ detail, persona, refresh, clock, canBrowse, operat
   const loss = latest.find((item) => item.asset_id === detail.asset_id && (item.rule === 'loss' || item.rule === 'unexpected_zero')
     && item.metrics?.measured_kw != null && item.metrics.expected_kw != null);
   const retrip = latest.find((item) => item.rule === 'alarm' && item.summary.startsWith('Trip recurred after simulated reset.'));
+  const coverage = latest.find((item) => item.rule === 'meter_coverage' && item.metrics?.total_inverters != null);
+  const meter = coverage?.samples?.find((item) => item.sample_id === 'GRID-01:grid_export');
   const inverterRecovery = detail.recovery?.some((record) => record.contract.draft.service_target?.action.startsWith('inverter_'));
   const weather = detail.category === 'weather';
   const managerCanStop = !!detail.manager_available &&
@@ -60,6 +65,18 @@ export function CaseDetails({ detail, persona, refresh, clock, canBrowse, operat
       {retrip && <p className="case-rule-note">
         {retrip.summary} <time dateTime={retrip.farm_time}>{retrip.farm_time.slice(11, 16)} civil</time>
       </p>}
+      {coverage && <>
+        <dl className="case-milestones" aria-label="Inverter and export coverage">
+          <div><dt>Measured grid export</dt><dd>{coverage.metrics?.measured_export_kw == null
+            ? 'Unavailable' : `${coverage.metrics.measured_export_kw.toFixed(1)} kW`}</dd></div>
+          <div><dt>Incomplete coverage</dt><dd>{coverage.metrics?.covered_inverters} of {coverage.metrics?.total_inverters} aligned inverters</dd></div>
+          {meter?.interval_start && <div><dt>Measurement interval</dt><dd>
+            <time dateTime={meter.interval_start}>{meter.interval_start.slice(11, 16)}</time>–
+            <time dateTime={coverage.farm_time}>{coverage.farm_time.slice(11, 16)} farm</time>
+          </dd></div>}
+        </dl>
+        <p>Farm export measures output at the grid meter. Individual inverter output remains unknown during the coverage gap.</p>
+      </>}
       {loss && !detail.recovery?.length && <dl className="case-milestones" aria-label={`Production at ${detail.asset_id}`}>
         <div><dt>Actual power</dt><dd>{loss.metrics?.measured_kw?.toFixed(1)} kW</dd></div>
         <div><dt>Expected power</dt><dd>{loss.metrics?.expected_kw?.toFixed(1)} kW</dd></div>
@@ -222,15 +239,18 @@ function Evidence({ item }: { item: CaseEvidence }) {
         <dl className="evidence-metrics">
           {Object.entries(item.metrics ?? {}).map(([key, value]) => {
             const percent = key.endsWith('_fraction') || key === 'irradiance_match_difference';
+            const units = key.endsWith('_wm2') ? ' W/m²' : key.endsWith('_kw') ? ' kW' : '';
             return <div key={key}><dt>{metrics[key] ?? key.replaceAll('_', ' ')}</dt>
-              <dd>{percent ? `${(value * 100).toFixed(1)}%` : `${value.toFixed(1)} ${key.endsWith('_wm2') ? 'W/m²' : 'kW'}`}</dd>
+              <dd>{percent ? `${(value * 100).toFixed(1)}%` : `${units ? value.toFixed(1) : value}${units}`}</dd>
             </div>;
           })}
         </dl>
-        {item.trusted_reference && <p>Trusted reference <code>{item.trusted_reference}</code></p>}
+        {item.trusted_reference && <p>{item.rule === 'reference_disagreement' ? 'Provisional reference' : 'Trusted reference'} <code>{item.trusted_reference}</code></p>}
         {item.samples?.map((sample, index) => <p className="evidence-sample" key={index}>
-          <code>{sample.sample_id}</code> · {sample.dataset_id ?? 'Replay observation'}
+          <code>{sample.sample_id}</code> · {sample.dataset_id ?? sample.source_id ?? 'Replay observation'}
+          {sample.source_quality && ` · ${sample.source_quality}`}
           {sample.observed_at && <> · <time dateTime={sample.observed_at}>{sample.observed_at.slice(11, 16)} civil</time></>}
+          {sample.source_quality === 'stale' && sample.scheduled_at && <> · expected <time dateTime={sample.scheduled_at}>{sample.scheduled_at.slice(11, 16)} civil</time></>}
         </p>)}
       </details>
     </li>

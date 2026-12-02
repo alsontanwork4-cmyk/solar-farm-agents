@@ -74,10 +74,9 @@ def claim_scopes(job):
         if abs(first - second) >= max(0.2, 0.05 * max(first, second)):
             scopes['current_difference'] = covered
     if action == 'sensor_check':
-        different = {
-            a.asset_id for a, b in zip(evidence.readings[::2], evidence.readings[1::2], strict=True)
-            if a.quality == b.quality == 'usable' and abs(a.value - b.value) >= max(10, 0.05 * b.value)
-        }
+        from .sensor_recovery import targets_supported
+
+        different = set(targets_supported(job))
         if different:
             scopes['reference_difference'] = different
     return scopes

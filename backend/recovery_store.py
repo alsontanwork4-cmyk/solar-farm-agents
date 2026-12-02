@@ -149,10 +149,12 @@ def source_by_id(db, run_id, source_id):
 
 
 def validate_measurement(db, case, draft, sources):
+    from .sensor_observations import SENSOR_MEASUREMENT
+
     kind = db.execute("SELECT kind FROM assets WHERE id = ?", (draft.asset_id,)).fetchone()[0]
     if draft.measurement == "weather_consistency":
         allowed = case.category == "weather" and draft.asset_id == case.asset_id
-    elif draft.measurement == "reference_consistency":
+    elif draft.measurement in ("reference_consistency", SENSOR_MEASUREMENT):
         allowed = case.category == "reference" and draft.asset_id == case.asset_id
     elif draft.measurement == "ac_pi":
         allowed = case.category == "equipment" and kind in ("inverter", "block")
@@ -192,6 +194,11 @@ def validate_episode_windows(clock, case, draft, onset):
 
 
 def register(db, clock, case, draft, criteria, *, registration_task_id=None, weather_model=None):
+    from .sensor_observations import SENSOR_MEASUREMENT, contract_criteria
+
+    sensor = draft.measurement == SENSOR_MEASUREMENT
+    if sensor:
+        criteria = contract_criteria(criteria)
     if draft.weather_scope:
         from .weather_replay import CALIBRATION, CRITERIA
 
@@ -222,13 +229,20 @@ def register(db, clock, case, draft, criteria, *, registration_task_id=None, wea
         raise RecoveryConflict("The visit already started before this proposal.")
     if not in_scope(db, case.asset_id, draft.asset_id):
         raise RecoveryConflict("Verification footprint is outside the affected case.")
-    if draft.service_target:
+    inverter = False
+    if sensor:
+        from .sensor_recovery import validate_draft
+
+        if not after_inspection or not validate_draft(db, clock, case, draft, criteria, registration_task_id):
+            raise RecoveryConflict("Use the exact independent reference draft from this case's completed sensor check.")
+    elif draft.service_target:
         from .inverter_protocol import INVERTER_UNITS
         from .recovery_checks import REPAIR_CALIBRATIONS, REPAIR_PROTOCOLS
 
         service = draft.service_target
         inverter = service.action in INVERTER_UNITS
-        if (not after_inspection or draft.calibration != REPAIR_CALIBRATIONS[service.action] or draft.measurement != "dc_pi"
+        if (service.action not in REPAIR_CALIBRATIONS or not after_inspection
+                or draft.calibration != REPAIR_CALIBRATIONS[service.action] or draft.measurement != "dc_pi"
                 or draft.asset_id != case.asset_id or not in_scope(db, draft.asset_id, service.target_id)
                 or inverter and service.target_id != case.asset_id
                 or draft.required_checks != (REPAIR_PROTOCOLS[service.action].check,)):
@@ -379,6 +393,9 @@ def create_task(db, clock, case, contract, kind, state, *, brief, wait_condition
 
 
 def record_return(db, clock, run_id, contract_id, service, *, pre_effect=None):
+    from .sensor_observations import SENSOR_MEASUREMENT
+    from .sensor_recovery import returned_sensor_job
+
     case, record, latest = get_contract(db, clock, run_id, contract_id)
     if record.service == service:
         if pre_effect is not None and record.pre_effect != pre_effect:
@@ -390,10 +407,13 @@ def record_return(db, clock, run_id, contract_id, service, *, pre_effect=None):
     if (not record.contract.registered_at <= service.attended_at
             or service.returned_to_service_at > clock.farm_time):
         raise RecoveryConflict("Service must start after registration and return by the committed farm minute.")
-    if not in_scope(db, FARM_ID, service.asset_id):
+    sensor = record.contract.draft.measurement == SENSOR_MEASUREMENT
+    if not sensor and not in_scope(db, FARM_ID, service.asset_id):
         raise RecoveryConflict("Service receipt footprint is outside the farm.")
-    if record.contract.draft.service_target and not returned_electrical_job(db, record.contract, service):
-        raise RecoveryConflict("Return must match the exact completed repair and preregistered contract.")
+    if record.contract.draft.service_target:
+        returned_job = returned_sensor_job if sensor else returned_electrical_job
+        if not returned_job(db, record.contract, service):
+            raise RecoveryConflict("Return must match the exact completed service and preregistered contract.")
     if db.execute("SELECT 1 FROM recovery_windows WHERE service_id = ?", (service.id,)).fetchone():
         raise RecoveryConflict("This service receipt already belongs to another contract.")
     activated = start_window(db, clock, case, record.contract, service.returned_to_service_at, service,
@@ -548,6 +568,8 @@ def task_record(db, id):
 
 
 def evaluate(db, clock, case, record, *, expires=False, evidence_changed=False, scenario_ended=False):
+    from .sensor_observations import SENSOR_MEASUREMENT
+
     if record.state != "waiting":
         return
     if record.service and db.execute('''SELECT 1 FROM inspection_jobs WHERE id = ?
@@ -575,6 +597,10 @@ def evaluate(db, clock, case, record, *, expires=False, evidence_changed=False, 
         serviced_asset=record.service.asset_id if record.service else None, expired=expires,
         case_contradiction=bool(related or onset or native_contradiction or contrary) or (
             contract.draft.measurement == "weather_consistency" and has_counterevidence(db, case.id)
+        ) or (
+            contract.draft.measurement == SENSOR_MEASUREMENT and sensor_counterevidence(
+                db, case.id, record.window_start + timedelta(minutes=contract.criteria.settling_minutes - 1),
+            )
         ),
     )
     if related:
@@ -713,6 +739,8 @@ def closure_gate(db, clock, decision):
     contract, verdict = record.contract, record.verdict
     from .cleaning_replay import LEGACY_CALIBRATION, legacy_pre_effect
     from .inverter_replay import post_return_trip
+    from .sensor_observations import SENSOR_MEASUREMENT
+    from .sensor_recovery import original_check
 
     if trip := post_return_trip(db, clock, record):
         reasons.append(f"An unresolved inverter trip after return prevents closure ({trip.id}).")
@@ -756,7 +784,13 @@ def closure_gate(db, clock, decision):
     if contract.draft.service_target:
         credited_checks = {item.receipt.check for item in checks if item.receipt in verdict.window.checks}
         if set(contract.component_checks) != credited_checks:
-            reasons.append("The electrical verdict needs its exact committed repair check.")
+            reasons.append("The verdict needs its exact committed service checks.")
+    if contract.draft.measurement == SENSOR_MEASUREMENT:
+        credited = {row.sample.id for row in verdict.window.post_evidence if row.pi is not None}
+        if not original_check(db, contract) or not credited <= {row.sample.id for row in qualified if row.pi is not None}:
+            reasons.append("The channel verdict needs its original independent check and verified follow-up minutes.")
+        if sensor_counterevidence(db, case.id, evidence_cutoff):
+            reasons.append("Later observations still show an unresolved reference disagreement.")
     if contract.draft.calibration == LEGACY_CALIBRATION:
         credited = {row.sample.id for row in verdict.window.post_evidence if row.pi is not None}
         if not credited <= {row.sample.id for row in qualified if row.pi is not None}:
@@ -776,3 +810,9 @@ def closure_gate(db, clock, decision):
     ) or any(item.receipt.outcome == "fail" for item in checks):
         reasons.append("Contradictory evidence remains in the case or verification window.")
     return ClosureGate(allowed=not reasons, reasons=tuple(reasons))
+
+
+def sensor_counterevidence(db, case_id, after):
+    return any(item.farm_time > after and item.rule in ('reference_disagreement', 'reference_inconclusive')
+               for row in db.execute('SELECT record FROM case_evidence WHERE case_id = ?', (case_id,))
+               if (item := read_model(CaseEvidence, row['record'])))
