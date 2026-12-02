@@ -130,6 +130,7 @@ export function AgentProfilePanel({ role, label, persona, conversationId, caseId
           <p>Historical outcome · {fact.verified_at} · cause {fact.cause_status} · revision {fact.revision}</p>
           <p><code>{fact.id}</code></p>
           <p>Footprint · {fact.affected_footprint.join(', ')}</p>
+          {fact.service_target_id && <p>Service target · {fact.service_target_id}</p>}
           <p>Comparable post samples · {fact.calculation.n_eff_post}
             {fact.calculation.pi_after != null && <> · post-service performance index {fact.calculation.pi_after.toFixed(3)}</>}
           </p>
@@ -143,6 +144,7 @@ export function AgentProfilePanel({ role, label, persona, conversationId, caseId
           <details>
             <summary>Evidence and configuration</summary>
             <ul>{fact.evidence_ids.map((id) => <li key={id}><code>{id}</code></li>)}</ul>
+            {fact.observation_source_ids?.length ? <p>Observation sources · {fact.observation_source_ids.join(', ')}</p> : null}
             <dl>{Object.entries(fact.configuration).map(([key, value]) =>
               <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
           </details>

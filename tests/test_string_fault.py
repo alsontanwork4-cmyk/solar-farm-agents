@@ -198,6 +198,18 @@ def test_connector_repair_uses_ambiguous_pixels_and_exact_affected_scope(tmp_pat
         assert record["interpretation"]["finding"] is not None
         order = next(task for task in closed["tasks"] if task["causation_id"] == job["assignment_id"])
         assert {call["evidence_id"] for call in order["runtime_observed"]["tools"]} == {job["id"]}
+        for role in ("farm_manager", "platform_engineer", "field_ops_manager"):
+            profile = client.get(f"/api/agents/{role}/profile", params={"case_id": case["id"]}).json()
+            assert profile["learning_outcome"] == "learned"
+            fact, = profile["memory"]["facts"]
+            assert (fact["action"], fact["service_target_id"], fact["affected_footprint"], fact["cause_status"]) == (
+                "connector_repair", CIRCUIT, [MPPT], "inconclusive",
+            )
+            assert {
+                job["id"], returned_check["id"], returned_check["evidence_id"], record["verdict"]["id"],
+                f"{record['contract']['id']}:recovery_interpretation",
+            } <= set(fact["evidence_ids"])
+            assert set(record["contract"]["draft"]["component_source_ids"]) <= set(fact["observation_source_ids"])
         assert command(client, "reset", clock(client)).status_code == 200
         replay_to(client, wall, 514)
         replayed, = client.get("/api/cases").json()["cases"]
@@ -286,6 +298,14 @@ def test_authorized_service_does_not_clear_a_different_fault(tmp_path, monkeypat
         assert state["recovery"][-1]["verdict"]["window"]["status"] == verdict
         assert (state["stage"] == "resolved") == (verdict == "recovered")
         assert state["decisions"][-1]["chosen"]["kind"] == ("close" if verdict == "recovered" else "request_evidence")
+        profile = client.get("/api/agents/platform_engineer/profile", params={"case_id": state["id"]}).json()
+        facts = profile["memory"]["facts"]
+        if verdict == "recovered":
+            fact, = facts
+            assert fact["service_target_id"] == service["target_id"]
+            assert fact["cause_status"] == "inconclusive"
+        else:
+            assert facts == []
 
 
 def test_ambiguous_overview_and_aggregate_iv_do_not_authorize_a_component(tmp_path, monkeypatch):

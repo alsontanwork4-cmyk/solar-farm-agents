@@ -2,7 +2,8 @@
 
 from .case_contracts import CaseEvidence
 from .inspection_jobs_contracts import InspectionJob
-from .recovery_store import weather_episode
+from .recovery_checks import electrical_return_evidence
+from .recovery_store import INTERPRETATION, task_id, weather_episode
 from .role_memory import ROLE_IDS, TEMPLATE_VERSION, OutcomePayload, append_outcome
 
 
@@ -22,33 +23,44 @@ def closed_outcome(db, case, record):
             or verdict.trigger != "ready" or not record.interpretation
             or window.status not in ("recovered", "consistent")):
         return None
-    start = next((item for row in db.execute("""
+    origin = [item for row in db.execute("""
         SELECT record FROM case_evidence WHERE case_id = ? AND tick = ? ORDER BY asset_id, rule
     """, (case.id, case.onset_tick))
-        if (item := CaseEvidence.model_validate_json(row["record"])).samples and item.quality == "usable"), None)
+        if (item := CaseEvidence.model_validate_json(row["record"])).samples and item.quality == "usable"]
     pre = [row.sample for row in contract.pre_evidence if row.pi is not None]
     post = [row.sample for row in window.post_evidence if row.pi is not None]
-    if not start or not post or (is_recovery and not pre):
+    if not origin or not post or (is_recovery and not pre):
         return None
-    evidence_ids = [start.id, contract.id, verdict.id, window.calculation.id, *record.interpretation.evidence_ids]
+    evidence_ids = [*(item.id for item in origin), contract.id, verdict.id, window.calculation.id,
+                    task_id(contract.id, INTERPRETATION), *record.interpretation.evidence_ids]
+    evidence_ids += [link.sample_id for item in origin for link in item.samples]
     # The immutable contract and verdict retain the full qualification records.
     # Refer to all credited samples and the sources behind them by ID.
     evidence_ids += [sample.id for sample in (*pre, *post)]
-    evidence_ids += [check.evidence_id for check in window.checks]
+    evidence_ids += [identifier for check in window.checks for identifier in (check.id, check.evidence_id)]
     if record.pre_effect:
         evidence_ids.append(record.pre_effect.id)
     footprint = [case.asset_id]
     action = "no_repair"
+    service_target_id = None
     if record.service:
         row = db.execute("SELECT record FROM inspection_jobs WHERE id = ? AND case_id = ? AND run_id = ?",
                          (record.service.id, case.id, case.run_id)).fetchone()
         if row is None:
             return None
         job = InspectionJob.model_validate_json(row["record"])
-        if (not is_recovery or job.status != "completed" or job.target_id != case.asset_id
+        if (not is_recovery or job.status != "completed" or job.target_id != record.service.asset_id
                 or job.recovery_contract_id != contract.id or job.returned_at_farm != record.service.returned_to_service_at):
             return None
+        if contract.draft.service_target:
+            returned = electrical_return_evidence(db, contract, record.service)
+            if not returned or returned[1] not in window.checks:
+                return None
+            evidence_ids.append(job.evidence.id)
+        elif job.target_id != case.asset_id:
+            return None
         action = job.quote.inspection_type
+        service_target_id = job.target_id
         evidence_ids.append(job.id)
     elif is_recovery:
         return None
@@ -61,8 +73,10 @@ def closed_outcome(db, case, record):
     return OutcomePayload(
         case_id=case.id, run_id=case.run_id, asset_id=case.asset_id, affected_footprint=footprint,
         contract_id=contract.id, verdict_id=verdict.id,
-        action=action, result=window.status, cause_status="inconclusive" if is_recovery else "supported",
+        action=action, service_target_id=service_target_id, result=window.status,
+        cause_status="inconclusive" if is_recovery else "supported",
         verified_at=verdict.verified_at.isoformat(), evidence_ids=list(dict.fromkeys(evidence_ids)),
+        observation_source_ids=list(dict.fromkeys(source.id for source in contract.sources)),
         source_ids=["synthetic-telemetry"], configuration={
             "template": TEMPLATE_VERSION, "detector": case.rules_version, "reference": case.reference_version,
             "calculation": contract.calculation_version, "calibration": contract.draft.calibration,

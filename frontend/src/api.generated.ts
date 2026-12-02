@@ -3067,6 +3067,8 @@ export interface components {
             affected_footprint: string[];
             /** Action */
             action: string;
+            /** Service Target Id */
+            service_target_id?: string | null;
             /** Contract Id */
             contract_id: string;
             /** Verdict Id */
@@ -3087,6 +3089,11 @@ export interface components {
             evidence_ids: string[];
             /** Source Ids */
             source_ids: string[];
+            /**
+             * Observation Source Ids
+             * @default []
+             */
+            observation_source_ids: string[];
             /** Configuration */
             configuration: {
                 [key: string]: string;

@@ -24,6 +24,7 @@ def fact_excerpt(fact):
     # The profile and the canonical source case retain the unabridged provenance.
     return fact.model_dump(mode="json", include={
         "id", "revision", "role_id", "case_id", "run_id", "asset_id", "affected_footprint", "action", "result",
+        "service_target_id",
         "cause_status", "verified_at", "validity", "status", "configuration", "verdict_id", "contract_id",
     }) | {"calculation_id": fact.calculation.id}
 

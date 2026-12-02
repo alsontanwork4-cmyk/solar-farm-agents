@@ -81,6 +81,7 @@ class OutcomePayload(BaseModel):
     asset_id: str
     affected_footprint: list[str]
     action: str
+    service_target_id: str | None = None
     contract_id: str
     verdict_id: str
     result: Literal["recovered", "consistent"]
@@ -88,6 +89,7 @@ class OutcomePayload(BaseModel):
     verified_at: str
     evidence_ids: list[str]
     source_ids: list[str]
+    observation_source_ids: list[str] = []
     configuration: dict[str, str]
     calculation: RecoveryCalculation
     limitations: list[str]
