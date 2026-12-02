@@ -8,6 +8,9 @@ from time import monotonic
 from uuid import uuid4
 
 from .case_contracts import CaseHold, CaseTask, TaskOutcome
+from .case_control import settle_at_boundary
+from .case_holds import execution_held, limit_hold, no_hold, user_stopped
+from .case_steering import require_boundary
 from .case_store import case_summary, publish_case_event
 from .inspection_jobs import InspectionRefusal, assignment_job, authorize_manager_inspection, restoration_contract, validated
 from .inspection_jobs_catalog import INVERTER_UNITS, RESTORATION_UNITS, SENSOR_RECALIBRATE
@@ -25,12 +28,13 @@ from .seed import WORKSPACE_ID
 MANAGER = "farm_manager"
 MANAGER_EVENT = "case.manager_decision"
 OPEN_STAGES = ("investigating", "decision_ready", "awaiting_work", "work_in_progress", "awaiting_verification")
-READY_DECISION = """
+READY_DECISION = f"""
     SELECT c.*, t.record AS task_record FROM case_tasks t JOIN operational_cases c ON c.id = t.case_id
     WHERE c.workspace_id = ? AND c.run_id = ? AND t.state = 'ready'
       AND (t.kind = 'decision' OR t.kind GLOB 'decision:*')
       AND NOT EXISTS (SELECT 1 FROM case_holds h WHERE h.id = c.id || ':manager-stop'
                       AND json_extract(h.record, '$.released_at') IS NULL)
+      AND {no_hold("c.id", "user_stop", "instruction_conflict")}
     ORDER BY t.rowid LIMIT 1
 """
 SCHEMA = """
@@ -173,8 +177,10 @@ def request_decision(db, clock, case, request, actor):
         return task_record(db, prior["task_id"])
     if request.replay_version != clock.version or request.case_revision != case.revision:
         raise DiagnosisHalt("superseded", "Refresh the current case and replay revisions.")
-    if manager_stopped(db, case):
+    if manager_stopped(db, case) or user_stopped(db, case.id):
         raise DiagnosisHalt("stopped", "Explicit operator Resume is required for the stopped case.")
+    if execution_held(db, case.id):
+        raise DiagnosisHalt("missing_input", "Operator Alice must resolve the pending human instruction conflict.")
     legacy_row = db.execute("""
         SELECT record FROM case_tasks WHERE case_id = ? AND state = 'waiting'
           AND json_extract(record, '$.manager_trigger') = 'operator_review'
@@ -225,7 +231,8 @@ def advance_due(db, clock, *, case_id=None):
             _complete(db, clock, case, task, "superseded", "The decision is no longer open.")
         elif (not reconcile_legacy_timer(db, clock, case, task)
               and case.stage not in ("awaiting_work", "work_in_progress", "awaiting_verification")
-              and not manager_stopped(db, case) and not _pending(db, case) and not open_manager_inspection(db, case.id)):
+              and not manager_stopped(db, case) and not execution_held(db, case.id)
+              and not _pending(db, case) and not open_manager_inspection(db, case.id)):
             save_task(db, task.model_copy(update={"state": "ready", "wait_condition": None}))
             publish(db, clock, case, task.id)
             promoted = True
@@ -236,7 +243,7 @@ def next_decision_tick(db, clock, end_tick):
     if db.execute(READY_DECISION, (WORKSPACE_ID, clock.run_id)).fetchone():
         # Let Manager claim or settle the endpoint of the last batch first.
         return clock.tick
-    candidates = db.execute("""
+    candidates = db.execute(f"""
         SELECT c.id, json_extract(t.record, '$.deadline') AS deadline
         FROM case_tasks t JOIN operational_cases c ON c.id = t.case_id
         WHERE c.workspace_id = ? AND c.run_id = ? AND t.state = 'waiting' AND t.kind GLOB 'decision:*'
@@ -245,6 +252,7 @@ def next_decision_tick(db, clock, end_tick):
           AND json_extract(t.record, '$.manager_resume_pending') IS NOT 1
           AND NOT EXISTS (SELECT 1 FROM case_holds h WHERE h.id = c.id || ':manager-stop'
                           AND json_extract(h.record, '$.released_at') IS NULL)
+          AND {no_hold("c.id", "user_stop", "instruction_conflict")}
         ORDER BY deadline
     """, (WORKSPACE_ID, clock.run_id)).fetchall()
     deadline = next((row["deadline"] for row in candidates if row["deadline"] and not open_manager_inspection(db, row["id"])), None)
@@ -282,7 +290,7 @@ def claim(db, clock, limits):
         limits, resuming = remaining_attempt_limits(db, task, limits, now)
         check_start(db, WORKSPACE_ID, case.budget_id, remaining, limits, now, resuming=resuming)
     except DiagnosisHalt as exc:
-        _complete(db, clock, case, task, exc.code, str(exc))
+        _complete(db, clock, case, task, exc.code, str(exc), required=getattr(exc, "required_microusd", None))
         return None
     root = uuid4().hex
     controls = json.dumps({"root_model_limit": limits.root_turns, "root_tool_limit": limits.root_tools,
@@ -314,6 +322,8 @@ def claim(db, clock, limits):
     ids = [source.id if source else diagnostic.id] if source or diagnostic else []
     facts = {
         "case_id": case.id, "case_revision": case.revision, "run_id": clock.run_id, "replay_version": clock.version,
+        "assignment_revision": case.assignment_revision, "operator_direction": case.operator_direction,
+        "operator_direction_id": case.operator_direction_id,
         "context_epoch": clock.context_epoch, "case_stage": case.stage, "asset_id": case.asset_id,
         "farm_time": clock.farm_time.isoformat(), "task_id": task.id, "trigger": task.manager_trigger or "validated Platform",
         "brief": task.brief, "remaining_ai": remaining, "assessment": assessment.findings if assessment else None,
@@ -399,7 +409,7 @@ def claim(db, clock, limits):
                       task.manager_repeat_assignment_id, limits)
 
 
-def require_active(db, scope):
+def require_active(db, scope, *, check_steering=True):
     if scope.agent_id != MANAGER or scope.workspace_id != WORKSPACE_ID:
         raise DiagnosisHalt("out_of_scope", "The credential has no Manager decision grant.")
     row = db.execute("""
@@ -422,10 +432,13 @@ def require_active(db, scope):
     from .memory_context import require_operational_dependencies
 
     require_operational_dependencies(db, scope)
+    if check_steering:
+        require_boundary(db, scope.case_id)
     return case_summary(row)
 
 
-def _complete(db, clock, case, task, code, detail):
+def _complete(db, clock, case, task, code, detail, *, required=None):
+    limit_hold(db, clock, case, task, code, detail, required)
     status, state = {
         "validated": ("validated_success", "done"), "timeout": ("timed_out", "blocked"),
         "invalid_output": ("unvalidated", "blocked"), "stopped": ("cancelled", "cancelled"),
@@ -691,6 +704,8 @@ def commit(db, clock, case, task, result, policy, limits):
 
 def settle(db, clock, run, trace, code, detail, result, policy):
     scope = run.scope
+    if settle_at_boundary(db, clock, scope):
+        return
     try:
         case = require_active(db, scope)
     except DiagnosisHalt as exc:

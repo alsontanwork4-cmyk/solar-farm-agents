@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from .case_contracts import CaseHold, CaseTask, TaskOutcome
+from .case_holds import validated_committed_job
 from .inspection_job_evidence import test_evidence
 from .inspection_jobs import (
     WORK_KINDS, InspectionRefusal, assignment_job, change_calendar, physical_balances, restoration_contract,
@@ -171,6 +172,8 @@ def consume_terminal(db, clock, case, job, event_id):
     order = step(db, job.assignment_id, 'inspection_order')
     if order is None or order.state != 'waiting':
         return
+    if job.status == 'completed':
+        validated_committed_job(db, clock, case.id)
     if job.status == 'failed':
         task_outcome(db, order, 'blocked', 'missing_input', f'{job.problem} Farm Manager review required.')
         block_dependents(db, job.assignment_id, order.kind, job.problem)
@@ -202,8 +205,8 @@ def process_minute(db, site, clock, captures, arrived_at):
         case = load_case(db, clock, job.case_id)
         if job.status == 'scheduled' and row['starts_tick'] == clock.tick:
             try:
+                require_field_work(db, case, job.quote.inspection_type, committed=True)
                 assignment = load_assignment(db, job.assignment_id)
-                require_field_work(db, case, job.quote.inspection_type)
                 require_current_objective(db, assignment)
                 if (assignment.run_id != clock.run_id or assignment.context_epoch != clock.context_epoch
                         or assignment.version != job.assignment_version or assignment.case_id != case.id):
@@ -213,7 +216,8 @@ def process_minute(db, site, clock, captures, arrived_at):
                 if min(physical_balances(db, clock, case)[:2]) < 0:
                     raise InspectionRefusal('physical_budget', 'The retained reservation exceeds the current simulated cap.')
                 if job.recovery_contract_id:
-                    contract = restoration_contract(db, clock, case, job.recovery_contract_id, job.target_id, job.quote.inspection_type)
+                    contract = restoration_contract(db, clock, case, job.recovery_contract_id, job.target_id,
+                                                    job.quote.inspection_type, committed=True)
                     if contract.version != job.recovery_contract_version:
                         raise InspectionRefusal('recovery_contract_required', 'The original recovery authorization changed.')
             except InspectionRefusal as exc:

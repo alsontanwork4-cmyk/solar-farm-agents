@@ -26,7 +26,9 @@ test('an inherited inspection Stop requires an explicit operator Resume with no 
   await page.getByRole('link', { name: /Production concern.*B02-I01/ }).first().click();
   await expect.poll(async () => (await work(original.id)).assignments.length, { timeout: 25_000 }).toBe(2);
   expect((await work(original.id)).jobs).toHaveLength(1);
-  await page.getByRole('button', { name: 'Stop case inspections', exact: true }).click();
+  const cooling = page.getByRole('article', { name: 'Assignment for B02-I01', exact: true })
+    .filter({ hasText: 'Submit one inverter cooling service' });
+  await cooling.getByRole('button', { name: 'Stop case inspections', exact: true }).click();
   await expect.poll(async () => Boolean(stopHold(await details(original.id))?.stop_generation)).toBeTruthy();
   const late = await page.request.post('/__test__/inverter/release-order');
   expect(await late.json()).toEqual({ returned: true });

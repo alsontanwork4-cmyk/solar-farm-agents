@@ -1,12 +1,13 @@
 import { expect, test } from '@playwright/test';
 
-const url = 'http://127.0.0.1:' + (Number(process.env.SOLAR_E2E_PORT ?? '5187') + 11);
+const url = 'http://127.0.0.1:' + (Number(process.env.SOLAR_E2E_PORT ?? '5187') + 12);
 
 test.skip(process.env.SOLAR_TEST_SENSOR_COMMS !== '1', 'Requires the sensor and communications perturbation fixture');
 
 test('shows the instrument work, measurement verdict and separate inverter coverage gap', async ({ page }) => {
   test.setTimeout(90_000);
   await page.goto(url);
+  await expect(page.getByRole('status', { name: 'Event connection' })).toHaveText('Connected');
   await page.getByRole('button', { name: 'Start', exact: true }).click();
   const queue = page.getByRole('region', { name: 'Case queue' });
   const timeline = page.getByRole('region', { name: 'Case timeline' });
@@ -25,6 +26,21 @@ test('shows the instrument work, measurement verdict and separate inverter cover
   await expect(verification).toContainText('Channel agreement confirmed', { timeout: 35_000 });
   await expect(verification).toContainText('Generated energy and grid export are unchanged');
   await expect(verification.getByText('Restored fraction')).toHaveCount(0);
+  const stream = await fetch(`${url}/api/events?after=0`);
+  expect(stream.ok).toBe(true);
+  const reader = stream.body!.getReader();
+  const decoder = new TextDecoder();
+  let events = '';
+  try {
+    while (!events.includes(': caught up')) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      events += decoder.decode(chunk.value, { stream: true });
+    }
+  } finally {
+    await reader.cancel();
+  }
+  expect(events.match(/^event: case\.verification_window_ready$/gm)).toHaveLength(1);
 
   await queue.getByRole('link', { name: /Telemetry.*B02-I03/ }).click({ timeout: 40_000 });
   await expect(timeline).toContainText('Measured grid export');

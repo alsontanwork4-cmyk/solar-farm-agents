@@ -188,6 +188,8 @@ class ChatReads:
         case = case_summary(row)
         return {
             "case_id": case.id, "case_revision": case.revision, "asset_id": case.asset_id,
+            "assignment_revision": case.assignment_revision, "operator_direction": case.operator_direction,
+            "operator_direction_id": case.operator_direction_id,
             "stage": case.stage, "owner_id": case.owner_id,
             "milestones": case.milestones.model_dump(mode="json"),
             "observations": compact_evidence(evidence_window(db, case.id, 4)),

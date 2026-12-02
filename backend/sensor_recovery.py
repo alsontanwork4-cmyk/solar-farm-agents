@@ -242,8 +242,8 @@ def verification_checks(contract, service, qualified):
     )) for name in contract.component_checks)
 
 
-def release_supported_hold(db, clock, case, job, task_id):
-    from .case_contracts import CaseHold
+def release_supported_hold(db, clock, case, task_id):
+    from .case_holds import active_holds, release_hold
     from .recovery_store import records
 
     latest = records(db, case.id, include_post=False)
@@ -251,14 +251,9 @@ def release_supported_hold(db, clock, case, job, task_id):
             or latest[-1].contract.draft.measurement != SENSOR_MEASUREMENT
             or latest[-1].contract.pi_ref is None or not original_check(db, latest[-1].contract)):
         return
-    hold_id = f'{case.id}:trusted-evidence'
-    row = db.execute('SELECT record FROM case_holds WHERE id = ? AND case_id = ?', (hold_id, job.case_id)).fetchone()
-    if row:
-        hold = CaseHold.model_validate_json(row[0])
-        if hold.released_at is None and hold.actor_id == 'detector':
-            db.execute('UPDATE case_holds SET record = ? WHERE id = ?', (
-                hold.model_copy(update={'released_at': clock.farm_time}).model_dump_json(), hold_id,
-            ))
+    for hold in active_holds(db, case.id):
+        if hold.id == f'{case.id}:trusted-evidence' and hold.actor_id == 'detector':
+            release_hold(db, hold, clock)
 
 
 def collect_samples(db, clock, model):

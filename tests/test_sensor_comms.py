@@ -364,6 +364,7 @@ def test_restarted_sensor_window_retains_receipt_and_waits_for_explicit_alice_re
 @pytest.mark.parametrize('transition', ['stop', 'revoke'])
 def test_sensor_order_and_follow_up_obey_current_scope(tmp_path, monkeypatch, transition):
     from backend.storage import connect
+    from tests.test_case_steering import versions
 
     scope_proxy(monkeypatch)
     wall = WallClock()
@@ -374,14 +375,10 @@ def test_sensor_order_and_follow_up_obey_current_scope(tmp_path, monkeypatch, tr
     with TestClient(app) as client:
         case, path, service = book_service(client, wall)
         if transition == 'stop':
-            def stop(status):
-                response = client.post(f"{path}/inspections/{service['assignment_id']}/stop", json={
-                    'run_id': case['run_id'], 'replay_version': clock(client)['version'],
-                })
-                assert response.status_code == status, response.text
-
-            stop(204)
-            stop(204)
+            payload = {'command_id': 'stop-before-sensor-attendance', **versions(client, case['id'])}
+            stopped = client.post(path + '/stop', json=payload)
+            assert stopped.status_code == 200, stopped.text
+            assert client.post(path + '/stop', json=payload).json() == stopped.json()
             replay_to(client, wall, 589)
             terminal = client.get(path + '/inspections').json()
             last = terminal['jobs'][-1]
@@ -389,11 +386,12 @@ def test_sensor_order_and_follow_up_obey_current_scope(tmp_path, monkeypatch, tr
             assert terminal['incurred_case_usd'] == 80
             assert observations(client, 'WX-01')['poa_east']['value'] < .75 * observations(client, 'WX-01')['poa_west']['value']
             assert command(client, 'reset', clock(client)).status_code == 200
-            stop(404)
+            assert client.post(path + '/stop', json=payload).status_code in (404, 409)
             replay_to(client, wall, 512)
             current, = client.get('/api/cases').json()['cases']
             assert current['budget_id'] == case['budget_id']
-            assert any(not hold['released_at'] for hold in client.get(f"/api/cases/{current['id']}").json()['holds'])
+            assert any(hold['kind'] == 'user_stop' and not hold['released_at']
+                       for hold in client.get(f"/api/cases/{current['id']}").json()['holds'])
         else:
             replay_to(client, wall, 589)
             assert client.get(path + '/inspections').json()['incurred_case_usd'] == 200

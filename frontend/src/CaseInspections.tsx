@@ -36,7 +36,7 @@ export function CaseInspections({ detail, persona, clock, activity, canBrowse, o
   const stopGeneration = detail.holds?.find((hold) => hold.id === `${detail.id}:inspection-stop` && !hold.released_at)?.stop_generation;
   const ready = detail.tasks.some((task) => task.kind === 'diagnostic' && task.last_outcome?.status === 'validated_success');
   const option = view?.options.find((item) => optionKey(item) === selected);
-  const holds = detail.holds?.some((hold) => !hold.released_at && hold.affects?.includes('field_work') &&
+  const holds = detail.operator_direction === 'wait' || detail.holds?.some((hold) => !hold.released_at && hold.affects?.includes('field_work') &&
     !(detail.category === 'reference' && option?.quote.inspection_type === 'sensor_check' && hold.id.endsWith(':trusted-evidence')));
   const demoOptions = view?.options.filter((item) => !item.quote.inspection_type.startsWith('cleaning_')
     && item.quote.inspection_type !== 'sensor_recalibrate') ?? [];

@@ -169,18 +169,18 @@ def load_case(db, clock, case_id):
     return case_summary(row)
 
 
-def require_field_work(db, case, action=None):
+def require_field_work(db, case, action=None, *, committed=False):
+    from .case_holds import blocking_holds
+
     if case.stage in ('resolved', 'closed_unresolved'):
         raise InspectionRefusal('case_closed', 'The case is closed.')
-    hold = db.execute('''
-        SELECT json_extract(record, '$.reason') FROM case_holds WHERE case_id = ?
-        AND json_extract(record, '$.released_at') IS NULL
-        AND EXISTS (SELECT 1 FROM json_each(record, '$.affects') WHERE value = 'field_work')
-        AND id IS NOT ?
-        ORDER BY rowid LIMIT 1
-    ''', (case.id, f'{case.id}:trusted-evidence' if action == 'sensor_check' and case.category == 'reference' else None)).fetchone()
-    if hold:
-        raise InspectionRefusal('case_hold', hold[0])
+    holds = blocking_holds(db, case.id, "field_work", committed=committed)
+    if action == 'sensor_check' and case.category == 'reference':
+        holds = [hold for hold in holds if hold.id != f'{case.id}:trusted-evidence']
+    if holds:
+        raise InspectionRefusal('case_hold', holds[0].reason)
+    if case.operator_direction == 'wait':
+        raise InspectionRefusal('case_hold', 'Operator Alice directed the case to wait.')
 
 
 def validated(db, task_id):
@@ -469,7 +469,7 @@ def restorative_options(db, case):
     yield from ((choice.action, choice.target_id) for choice in sensor_choices(db, case))
 
 
-def restoration_contract(db, clock, case, contract_id, target, action):
+def restoration_contract(db, clock, case, contract_id, target, action, *, committed=False):
     if action == SENSOR_RECALIBRATE:
         from .recovery_store import RecoveryConflict, authorize_restoration
         from .sensor_recovery import original_check, sensor_choices
@@ -477,7 +477,7 @@ def restoration_contract(db, clock, case, contract_id, target, action):
         try:
             if not contract_id:
                 raise RecoveryConflict('Recalibration requires a preregistered channel agreement contract.')
-            contract = authorize_restoration(db, clock, clock.run_id, contract_id, target, action=action)
+            contract = authorize_restoration(db, clock, clock.run_id, contract_id, target, action=action, committed=committed)
             if (contract.case_id != case.id or not validated(db, contract.registration_task_id)
                     or contract.draft.service_target not in sensor_choices(db, case) or not original_check(db, contract)):
                 raise RecoveryConflict('The authorized channel requires its validated independent field check.')
@@ -485,19 +485,19 @@ def restoration_contract(db, clock, case, contract_id, target, action):
         except RecoveryConflict as exc:
             raise InspectionRefusal('recovery_contract_required', str(exc)) from exc
     if action not in REPAIR_UNITS:
-        return cleaning_contract(db, clock, case, contract_id, target)
+        return cleaning_contract(db, clock, case, contract_id, target, committed=committed)
     from .recovery_store import RecoveryConflict, authorize_restoration
     from .inverter_replay import inverter_case, service_choices
     from .string_fault_replay import repair_choices
 
     if action in INVERTER_UNITS and not inverter_case(db, case):
-        cleaning_contract(db, clock, case, contract_id, target)
+        cleaning_contract(db, clock, case, contract_id, target, committed=committed)
         raise InspectionRefusal('restoration_unavailable', 'Restorative execution is unavailable for this action.')
     choices = service_choices if action in INVERTER_UNITS else repair_choices
     try:
         if not contract_id:
             raise RecoveryConflict('Electrical work requires an exact preregistered repair target.')
-        contract = authorize_restoration(db, clock, clock.run_id, contract_id, target, action=action)
+        contract = authorize_restoration(db, clock, clock.run_id, contract_id, target, action=action, committed=committed)
         if (contract.case_id != case.id or not contract.registration_task_id
                 or not validated(db, contract.registration_task_id)
                 or contract.draft.service_target not in tuple(choices(db, case))):
@@ -507,13 +507,13 @@ def restoration_contract(db, clock, case, contract_id, target, action):
         raise InspectionRefusal('recovery_contract_required', str(exc)) from exc
 
 
-def cleaning_contract(db, clock, case, contract_id, target):
+def cleaning_contract(db, clock, case, contract_id, target, *, committed=False):
     from .recovery_store import RecoveryConflict, authorize_restoration
 
     if not contract_id:
         raise InspectionRefusal('recovery_contract_required', 'Cleaning requires a validated preregistered recovery contract.')
     try:
-        contract = authorize_restoration(db, clock, clock.run_id, contract_id, target)
+        contract = authorize_restoration(db, clock, clock.run_id, contract_id, target, committed=committed)
         if (contract.case_id != case.id or contract.draft.measurement not in ('ac_pi', 'dc_pi')
                 or (contract.registration_task_id and not validated(db, contract.registration_task_id))):
             raise RecoveryConflict('Cleaning needs verified preregistration for this case and exact electrical footprint.')

@@ -53,6 +53,12 @@ export default defineConfig({
     env: { SOLAR_E2E_PORT: String(port + 7), SOLAR_LIVE_VISION: '0' },
     reuseExistingServer: false,
     gracefulShutdown: { signal: 'SIGTERM', timeout: 2_000 },
+  }, {
+    command: 'uv run --locked python -m tests.serve_browser',
+    url: `http://127.0.0.1:${port + 11}`,
+    env: { SOLAR_E2E_PORT: String(port + 11), SOLAR_LIVE_VISION: '0' },
+    reuseExistingServer: false,
+    gracefulShutdown: { signal: 'SIGTERM', timeout: 2_000 },
   }, ...(process.env.SOLAR_TEST_STRING_FAULT === '1' ? [{
     command: 'uv run --locked python -m tests.serve_browser',
     url: `http://127.0.0.1:${port + 8}`,
@@ -71,8 +77,8 @@ export default defineConfig({
     reuseExistingServer: false,
   }] : []), ...(process.env.SOLAR_TEST_SENSOR_COMMS === '1' ? [{
     command: 'uv run --locked python -m tests.serve_browser',
-    url: `http://127.0.0.1:${port + 11}`,
-    env: { SOLAR_E2E_PORT: String(port + 11), SOLAR_E2E_PLATFORM: '1', SOLAR_E2E_MANAGER: '1', SOLAR_E2E_SENSOR_COMMS: '1' },
+    url: `http://127.0.0.1:${port + 12}`,
+    env: { SOLAR_E2E_PORT: String(port + 12), SOLAR_E2E_PLATFORM: '1', SOLAR_E2E_MANAGER: '1', SOLAR_E2E_SENSOR_COMMS: '1' },
     reuseExistingServer: false,
   }] : [])],
 });

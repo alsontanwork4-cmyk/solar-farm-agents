@@ -15,6 +15,8 @@ export const eventLabels: Record<FarmEvent['kind'], string> = {
   'case.diagnostic_activity': 'Platform task updated',
   'case.inspection_changed': 'Assigned inspection updated',
   'case.manager_decision': 'Farm Manager decision recorded',
+  'case.steering_changed': 'Case control updated',
+  'case.operator_request': 'Operator Alice decision requested',
   'portfolio.changed': 'Farm portfolio updated',
   'conversation.activity': 'Solar Operations activity',
   'farm.operational_fact': 'Operator-reported fact shared',
