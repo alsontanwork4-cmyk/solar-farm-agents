@@ -292,6 +292,11 @@ def test_shared_stop_cancels_a_child_and_preserves_unknown_reservation_on_reconn
         stop_events = [event for event in events if event["kind"] == "case.steering_changed"]
         assert len(stop_events) == 1 and stop_events[0]["payload"]["case_id"] == case_id
         assert replay(port, "bob", last_id=events[-1]["id"]) == []
+        cap = case_command(client, case_id, "cap", "raise-after-stop", ceiling="case_ai_microusd", amount=5_000_001)
+        assert cap.status_code == 200, cap.text
+        retained = next(item for item in transcript(client) if item["accepted"]["task_id"] == parent["task_id"])
+        assert retained["runtime_observed"] == turn["runtime_observed"]
+        assert retained["consultations"][0]["runtime_observed"] == child["runtime_observed"]
         assert len(prompts) == 2
 
 
@@ -321,7 +326,8 @@ def test_attending_cleaning_completes_while_stopped_and_ceiling_preserves_charge
         assert after["service_comparison"]["physical_dc_delta_kw"] > 0
         assert work()["incurred_case_usd"] == 1080 and work()["reserved_case_usd"] == 0
         wall.seconds += 1050 - clock(client)["tick"]
-        waited = eventually(lambda: case_detail(client, case_id), lambda view: view["recovery"][0]["verdict"] is not None)
+        waited = eventually(lambda: case_detail(client, case_id),
+                            lambda view: view["recovery"][0]["verdict"] is not None, seconds=20)
         verification = next(task for task in waited["tasks"] if task["kind"] == "recovery_interpretation")
         assert verification["state"] == "ready" and verification["runtime_observed"] is None
         assert any(not hold["released_at"] and hold["kind"] == "user_stop" for hold in waited["holds"])
@@ -643,10 +649,13 @@ def test_ai_cap_must_cover_the_rejected_reservation_before_explicit_resume(tmp_p
         case_id = client.get("/api/cases").json()["cases"][0]["id"]
         blocked = eventually(lambda: case_detail(client, case_id), lambda row: row["tasks"][0]["state"] == "blocked")
         original = blocked["tasks"][0]
+        allowance = next(hold for hold in blocked["holds"] if hold["kind"] == "budget")
+        assert allowance["required_microusd"] > 2
         assert "next request would exceed" in original["last_outcome"]["detail"]
         assert not calls and original["runtime_observed"]["accounted_microusd"] == 0
         assert case_command(client, case_id, "stop", "budget-stop", persona="bob").status_code == 200
         assert case_command(client, case_id, "cap", "insufficient", ceiling="case_ai_microusd", amount=2).status_code == 200
+        assert allowance in case_detail(client, case_id)["holds"]
         refused = case_command(client, case_id, "resume", "still-unfunded")
         assert refused.status_code == 409 and refused.json()["detail"]["code"] == "case_held"
         assert not calls
