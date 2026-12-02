@@ -116,10 +116,14 @@ def resolve_window_evidence(db, clock, contract, window_start, post, receipts, s
 
     start, deadline = observation_interval(contract, window_start)
 
-    @lru_cache(maxsize=None)
-    def committed_minute(farm_time):
+    @lru_cache(maxsize=1)
+    def model():
         from .replay import site_for_replay
 
+        return replay_model(db, site_for_replay(db))
+
+    @lru_cache(maxsize=None)
+    def committed_minute(farm_time):
         minutes = (clock.farm_time - farm_time) / timedelta(minutes=1)
         if minutes < 0 or not minutes.is_integer():
             return None
@@ -132,9 +136,19 @@ def resolve_window_evidence(db, clock, contract, window_start, post, receipts, s
 
         if arrival_at(tick) is None:
             return None
-        return MinuteSamples(db, replay_model(db, site_for_replay(db)), tick, arrival_at)
+        return MinuteSamples(db, model(), tick, arrival_at)
 
     def weather_rejection(sample):
+        if contract.draft.weather_scope:
+            from .weather_replay import observation
+
+            if sample.farm_time <= window_start:
+                return "before_weather_follow_up"
+            frame = committed_minute(sample.farm_time)
+            source = next((item for item in contract.sources if item.id == sample.source_id), None)
+            if frame is None or source is None or observation(frame, source, contract.draft.weather_scope) != sample:
+                return "weather_committed_observation_mismatch"
+            return None
         return weather_observation_rejection(sample, committed_minute(sample.farm_time))
 
     reject_observation = weather_rejection if contract.draft.measurement == "weather_consistency" else None
@@ -151,6 +165,10 @@ def resolve_window_evidence(db, clock, contract, window_start, post, receipts, s
             if frame is None or source is None or observation(frame, source) != sample:
                 return "inverter_committed_observation_mismatch"
     qualified = post_eligibility(contract, window_start, post, observation_rejection=reject_observation)
+    if contract.draft.weather_scope:
+        from .weather_replay import native_checks
+
+        return qualified, native_checks(contract, qualified)
     samples = {row.sample.id: row.sample for row in eligible(qualified)}
     sources = {source.id: source for source in contract.sources}
     allowed = set(contract.component_checks)

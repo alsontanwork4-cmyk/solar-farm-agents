@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-const url = 'http://127.0.0.1:' + (Number(process.env.SOLAR_E2E_PORT ?? '5187') + 12);
+const url = 'http://127.0.0.1:' + (Number(process.env.SOLAR_E2E_PORT ?? '5187') + 13);
 
 test.skip(process.env.SOLAR_TEST_SENSOR_COMMS !== '1', 'Requires the sensor and communications perturbation fixture');
 

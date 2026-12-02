@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { components } from './api.generated';
+import { GateWeatherSeries } from './WeatherEvidence';
 
 type RecoveryRecord = components['schemas']['RecoveryRecord'];
 export type RecoveryView = Omit<RecoveryRecord, 'service'> & {
@@ -55,6 +56,7 @@ const rejectionLabels: Record<string, string> = {
   outside_selected_poa_support: 'Outside the selected comparable set',
   incomparable_operating_regime: 'Incomparable operating regime',
   missing_measurement: 'Missing measurement',
+  before_weather_follow_up: 'Before the weather follow-up',
   ac_clipping: 'AC clipping',
   ac_curtailment: 'AC curtailment',
   duplicate_observation_time: 'Duplicate observation time',
@@ -95,14 +97,21 @@ export function RecoveryVerification({ records, caseAsset }: { records: Recovery
   const limitations = window?.limitations ?? contract.limitations;
   const production = draft.measurement === 'ac_pi' || draft.measurement === 'dc_pi';
   const sensor = draft.measurement === 'irradiance_channel_agreement';
-  const target = sensor ? draft.service_target?.target_id : draft.asset_id;
+  const weather = draft.measurement === 'weather_consistency';
+  const target = sensor ? draft.service_target?.target_id : draft.weather_scope?.join(' · ') || draft.asset_id;
+  const title = sensor ? 'Reference verification' : weather ? 'Weather non-fault gate' : 'Recovery verification';
+  let status: string = window ? verdicts[window.status] : pending[record.state];
+  if (sensor && window?.status === 'consistent') status = 'Channel agreement confirmed';
+  if (sensor && record.state === 'waiting') status = 'Waiting for independent follow-up';
+  if (weather && window) status = `Code result · ${window.status === 'consistent' ? 'Normalized performance consistent' : status}`;
+  if (weather && record.state === 'waiting') status = 'Waiting for comparable weather follow-up';
   const baseline = contract.pre_evidence.filter((item) => item.phase === 'baseline' && item.pi != null).at(-1);
   const followUp = post.filter((item) => item.pi != null).at(-1);
   return (
     <section className="recovery-verification" aria-labelledby="recovery-title">
       <header className="recovery-heading">
         <div>
-          <h3 id="recovery-title">{sensor ? 'Reference verification' : 'Recovery verification'}</h3>
+          <h3 id="recovery-title">{title}</h3>
           <p>{measures[draft.measurement]} · <strong>{target}</strong></p>
         </div>
         {records.length > 1 && <label className="recovery-version">Contract version
@@ -111,8 +120,7 @@ export function RecoveryVerification({ records, caseAsset }: { records: Recovery
           </select>
         </label>}
       </header>
-      <p className="recovery-status">{window ? sensor && window.status === 'consistent' ? 'Channel agreement confirmed' : verdicts[window.status]
-        : sensor && record.state === 'waiting' ? 'Waiting for independent follow-up' : pending[record.state]}
+      <p className="recovery-status">{status}
         {record.state === 'expired' && <small> · Window expired</small>}
         {record.state === 'scenario_ended' && <small> · Scenario ended before the contract deadline</small>}
       </p>
@@ -125,10 +133,14 @@ export function RecoveryVerification({ records, caseAsset }: { records: Recovery
         {' · '}{draft.service_target.target_id}</p>
         : service && service.asset_id !== draft.asset_id && <p className="case-problem">Service receipt footprint {service.asset_id}</p>}
       <dl className="recovery-values">
-        <Ratio label={sensor ? 'Agreement target' : 'Healthy reference PI'} value={contract.pi_ref} />
-        <Ratio label={sensor ? 'Installed / portable before' : 'Before PI'} value={contract.pi_before} />
-        <Ratio label={sensor ? 'Installed / portable after' : 'After PI'} value={calculation?.pi_after} />
+        <Ratio label={sensor ? 'Agreement target' : weather ? 'Pre-drop normalized reference' : 'Healthy reference PI'} value={contract.pi_ref} />
+        {!weather && <Ratio label={sensor ? 'Installed / portable before' : 'Before PI'} value={contract.pi_before} />}
+        <Ratio label={sensor ? 'Installed / portable after' : weather ? 'Normalized follow-up' : 'After PI'} value={calculation?.pi_after} />
       </dl>
+      {weather && <>
+        <p>Weather-driven production changes carry no maintenance recovery credit.</p>
+        <GateWeatherSeries samples={allSamples} />
+      </>}
       {preEffect && <details className="case-hypothesis">
         <summary>Production before the {contract.draft.service_target ? 'repair' : 'cleaning'} effect</summary>
         {preEffect.material_rebound && <p className="case-problem">
@@ -152,10 +164,10 @@ export function RecoveryVerification({ records, caseAsset }: { records: Recovery
         </tbody>
       </table>}
       <dl className="case-milestones" aria-label="Contract milestones">
-        <Milestone label="Attended" time={service?.attended_at} />
-        <Milestone label="Work completed" time={service?.work_completed_at} />
-        <Milestone label="Returned to service" time={service?.returned_to_service_at} />
-        <Milestone label={contract.draft.service_target?.action.startsWith('inverter_') ? 'Verification result' : 'Verified outcome'}
+        {!weather && <><Milestone label="Attended" time={service?.attended_at} />
+          <Milestone label="Work completed" time={service?.work_completed_at} />
+          <Milestone label="Returned to service" time={service?.returned_to_service_at} /></>}
+        <Milestone label={weather || contract.draft.service_target?.action.startsWith('inverter_') ? 'Verification result' : 'Verified outcome'}
           time={verdict?.verified_at} />
       </dl>
       {limitations.length > 0 && <ul className="recovery-limitations">{limitations.map((item) => <li key={item}>{item}</li>)}</ul>}
@@ -174,7 +186,8 @@ export function RecoveryVerification({ records, caseAsset }: { records: Recovery
           {' · '}{sensor ? 'Co-located portable reference' : draft.reference_kind === 'healthy_history' ? 'Healthy history' : 'Calibrated unaffected peers'}</p>
         {contract.episode_onset_at && <p>Observed episode onset <FarmTime time={contract.episode_onset_at} /></p>}
         {draft.baseline_source_ids.length > 0 && <p>Faulted baseline <FarmTime time={draft.baseline_from} /> to <FarmTime time={draft.baseline_until} /></p>}
-        <p>{criteria.pre_samples} pre samples · {criteria.post_samples} post samples · {criteria.settling_minutes} farm minutes settling
+        <p>{weather ? `${criteria.reference_samples} reference minutes · ${criteria.post_samples} follow-up minutes`
+          : `${criteria.pre_samples} pre samples · ${criteria.post_samples} post samples · ${criteria.settling_minutes} farm minutes settling`}
           {' · '}{criteria.expiry_minutes} farm minutes to expiry</p>
         <p>POA {criteria.minimum_poa}–{draft.max_poa} W/m² · within {draft.max_poa_difference} W/m² of matched observations · {draft.regime} operating regime</p>
         {contract.poa_anchor_wm2 != null && <p>Matched POA anchor {contract.poa_anchor_wm2.toFixed(0)} W/m²</p>}
@@ -189,14 +202,15 @@ export function RecoveryVerification({ records, caseAsset }: { records: Recovery
             : <> · POA <code>{source.poa_reference_id}</code></>}
         </li>)}</ul>
         <p>Proposed synthetic tolerances · {criteria.version}</p>
-        {sensor ? <p>Installed to portable agreement within {(criteria.consistency_tolerance * 100).toFixed(1)}% of the reference.</p> : <>
-        <p>{(100 * criteria.minimum_restored).toFixed(0)}% deficit restoration · {(100 * criteria.reference_residual_fraction).toFixed(0)}% reference
-          or {(100 * criteria.deficit_residual_fraction).toFixed(0)}% deficit residual allowance, whichever is larger</p>
-        <p>Residual noise floor {criteria.residual_noise_floor} · Gain floor {criteria.minimum_gain_floor} · Scatter multiplier {criteria.scatter_multiplier}</p>
+        {sensor ? <p>Installed to portable agreement within {(criteria.consistency_tolerance * 100).toFixed(1)}% of the reference.</p>
+          : weather ? <p>Normalized consistency tolerance ±{criteria.consistency_tolerance.toFixed(2)}.</p> : <>
+          <p>{(100 * criteria.minimum_restored).toFixed(0)}% deficit restoration · {(100 * criteria.reference_residual_fraction).toFixed(0)}% reference
+            or {(100 * criteria.deficit_residual_fraction).toFixed(0)}% deficit residual allowance, whichever is larger</p>
+          <p>Residual noise floor {criteria.residual_noise_floor} · Gain floor {criteria.minimum_gain_floor} · Scatter multiplier {criteria.scatter_multiplier}</p>
         </>}
       </details>
       {calculation && <details className="case-hypothesis">
-        <summary>{sensor ? 'Independent reference and data-quality checks' : 'Calculation and component checks'}</summary>
+        <summary>{sensor ? 'Independent reference and data-quality checks' : weather ? 'Calculation and weather evidence checks' : 'Calculation and component checks'}</summary>
         {!sensor && <dl className="recovery-values">
           <Ratio label="Frozen deficit" value={calculation.deficit} />
           <Ratio label="Gain" value={calculation.gain} />

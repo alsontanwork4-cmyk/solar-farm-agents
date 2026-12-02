@@ -174,3 +174,16 @@ def inverter_trip_demo(**overrides) -> ReplayFixture:
         ),
     }
     return ReplayFixture(**(settings | overrides))
+
+
+def weather_drop_demo(**overrides) -> ReplayFixture:
+    settings = {
+        "scenario_id": "weather-drop",
+        "clouds": False,
+        "weather_gaps": (),
+        "monitor_mppt": True,
+        "poa_east": IrradianceReference(bias=.008, noise=.008),
+        "poa_west": IrradianceReference(bias=-.006, noise=.008),
+        "cloud_windows": (CloudWindow(start_tick=526, end_tick=550, poa_fraction=.66),),
+    }
+    return ReplayFixture(**(settings | overrides))

@@ -124,6 +124,7 @@ if __name__ == "__main__":
         soiling = os.environ.get("SOLAR_E2E_SOILING") == "1"
         inverter = os.environ.get("SOLAR_E2E_INVERTER") == "1"
         inverter_stop = os.environ.get("SOLAR_E2E_INVERTER_STOP") == "1"
+        weather = os.environ.get("SOLAR_E2E_WEATHER") == "1"
         string_fault = os.environ.get("SOLAR_E2E_STRING_FAULT") == "1"
         live_platform = platform_enabled and (
             os.environ.get("SOLAR_LIVE_SOILING" if soiling else "SOLAR_LIVE_MANAGER" if manager_enabled else "SOLAR_LIVE_PLATFORM") == "1"
@@ -212,6 +213,12 @@ if __name__ == "__main__":
 
                 order_entered, release_order, order_returned = Event(), Event(), Event()
                 fixture_transport = delayed_service_order(order_entered, release_order, order_returned)
+        if weather:
+            from backend.replay_fixture import weather_drop_demo
+            from tests.test_weather_scenario import weather_policy
+
+            fixture = weather_drop_demo()
+            fixture_transport = weather_policy([])
         app = create_app(
             path, vision_transport=transport, replay_fixture=fixture, platform_enabled=platform_enabled,
             manager_enabled=manager_enabled,
@@ -220,7 +227,7 @@ if __name__ == "__main__":
             operations_transport=None if live_operations else httpx.MockTransport(operations_proxy),
             platform_limits=PlatformLimits(case_starts=22) if string_fault else None,
             **({"monotonic": wall} if recovery_browser else {"monotonic": lambda: 8 * monotonic()}
-               if soiling or string_fault or inverter or sensor_comms else {}),
+               if soiling or string_fault or inverter or sensor_comms or weather else {}),
         )
         if inverter_stop:
             @app.post("/__test__/inverter/release-order")

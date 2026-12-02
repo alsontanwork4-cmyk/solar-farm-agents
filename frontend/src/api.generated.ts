@@ -4665,6 +4665,11 @@ export interface components {
             /** Supersedes Id */
             supersedes_id?: string | null;
             service_target?: components["schemas"]["RecoveryServiceTarget"] | null;
+            /**
+             * Weather Scope
+             * @default []
+             */
+            weather_scope: string[];
         };
         /** RecoveryEventPayload */
         RecoveryEventPayload: {
@@ -4778,6 +4783,7 @@ export interface components {
             /** Curtailed */
             curtailed: boolean;
             reference_pair?: components["schemas"]["ReferencePair"] | null;
+            weather?: components["schemas"]["WeatherObservation"] | null;
         };
         /** RecoveryPreEffect */
         RecoveryPreEffect: {
@@ -4930,6 +4936,7 @@ export interface components {
             post_evidence: components["schemas"]["SampleEligibility"][];
             /** Checks */
             checks: components["schemas"]["RecoveryCheck"][];
+            weather_counterevidence?: components["schemas"]["WeatherCounterevidence"] | null;
         };
         /** ReferencePair */
         ReferencePair: {
@@ -4956,7 +4963,7 @@ export interface components {
              * @default healthy-day
              * @enum {string}
              */
-            scenario_id: "healthy-day" | "soiling-recovery" | "string-fault" | "inverter-trip";
+            scenario_id: "healthy-day" | "soiling-recovery" | "string-fault" | "inverter-trip" | "weather-drop";
             /** Run Id */
             run_id: string;
             /** Context Epoch */
@@ -5794,6 +5801,58 @@ export interface components {
             /** Ir Detail */
             ir_detail?: string | null;
         };
+        /** WeatherBlockPerformance */
+        WeatherBlockPerformance: {
+            /** Asset Id */
+            asset_id: string;
+            /** Actual Kw */
+            actual_kw: number | null;
+            /** Expected Kw */
+            expected_kw: number | null;
+            /** Normalized */
+            normalized: number | null;
+        };
+        /** WeatherChannelObservation */
+        WeatherChannelObservation: {
+            /** Id */
+            id: string;
+            /** Channel */
+            channel: string;
+            /** Unit */
+            unit: string;
+            /** Value */
+            value: number | string | null;
+            /**
+             * Quality
+             * @enum {string}
+             */
+            quality: "fixture" | "good" | "missing" | "stale" | "not_instrumented";
+            /** Observed At Farm */
+            observed_at_farm: string | null;
+            /**
+             * Scheduled At Farm
+             * Format: date-time
+             */
+            scheduled_at_farm: string;
+            /** Arrived At */
+            arrived_at: string | null;
+            /** Source Id */
+            source_id: string;
+        };
+        /** WeatherCounterevidence */
+        WeatherCounterevidence: {
+            /** Id */
+            id: string;
+            /** Tick */
+            tick: number;
+            /**
+             * Farm Time
+             * Format: date-time
+             */
+            farm_time: string;
+            /** Observation Ids */
+            observation_ids: string[];
+        };
         /** WeatherEpisode */
         WeatherEpisode: {
             /** Id */
@@ -5829,6 +5888,29 @@ export interface components {
             version: number;
             /** Command Id */
             command_id: string;
+        };
+        /** WeatherObservation */
+        WeatherObservation: {
+            /** Tick */
+            tick: number;
+            /** References */
+            references: components["schemas"]["WeatherChannelObservation"][];
+            /** Projected Ghi Wm2 */
+            projected_ghi_wm2: number | null;
+            controller: components["schemas"]["WeatherChannelObservation"];
+            export_limit: components["schemas"]["WeatherChannelObservation"];
+            grid_export: components["schemas"]["WeatherChannelObservation"];
+            /**
+             * Export Quality
+             * @enum {string}
+             */
+            export_quality: "consistent" | "incomplete" | "discrepant";
+            /** Blocks */
+            blocks: components["schemas"]["WeatherBlockPerformance"][];
+            /** Contradictions */
+            contradictions: string[];
+            /** Reasons */
+            reasons: string[];
         };
         /** WorkCharge */
         WorkCharge: {

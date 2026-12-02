@@ -370,6 +370,7 @@ class Replay:
         from .manager_store import advance_due
         from .electrical_recovery import collect_repair_samples
         from .sensor_recovery import collect_samples as collect_sensor_samples
+        from .weather_replay import collect_weather_samples
 
         model = replay_model(db, site)
         memory = load_memory(db, current.run_id)
@@ -388,6 +389,7 @@ class Replay:
                 if process_minute(db, site, clock, self.inspection_captures, arrived_at):
                     model = replay_model(db, site)
             detect_minutes(db, model, clock, range(tick, tick + 1), arrived_at, batch_memory=memory)
+            collect_weather_samples(db, clock, model)
             eligible = False
             if self.inspection_captures:
                 eligible = collect_cleaning_samples(db, clock, model)

@@ -114,6 +114,13 @@ class PlatformFarmReads:
                 return read_inputs(db, self.scope, self.recovery_criteria)
             if name == "get_evidence":
                 return {"playbook": args.id, "procedure": playbook_text(args.id)}
+            if case.category == "weather" and name == "reconcile_irradiance":
+                from .recovery_store import weather_episode
+                from .replay_measurements import replay_model
+                from .weather_replay import read_drop
+
+                if episode := weather_episode(db, case):
+                    return read_drop(db, replay_model(db, site_for_replay(db)), case, self.scope.tick, episode)
             kind = db.execute("SELECT kind FROM assets WHERE id = ?", (case.asset_id,)).fetchone()[0]
             if kind == "mppt" and name in ("compare_peers", "estimate_expected_output", "estimate_loss"):
                 from .platform_store import compact_evidence, evidence_window

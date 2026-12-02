@@ -181,6 +181,8 @@ def request_decision(db, clock, case, request, actor):
         raise DiagnosisHalt("stopped", "Explicit operator Resume is required for the stopped case.")
     if execution_held(db, case.id):
         raise DiagnosisHalt("missing_input", "Operator Alice must resolve the pending human instruction conflict.")
+    if case.category == "weather" and case.stage == "awaiting_verification":
+        raise DiagnosisHalt("missing_input", "The weather follow-up and Platform interpretation must finish first.")
     legacy_row = db.execute("""
         SELECT record FROM case_tasks WHERE case_id = ? AND state = 'waiting'
           AND json_extract(record, '$.manager_trigger') = 'operator_review'
@@ -336,6 +338,15 @@ def claim(db, clock, limits):
         )) if hold.released_at is None],
         "prior_decision": prior_decision,
     }
+    if case.category == "weather":
+        from .weather_replay import CRITERIA
+
+        facts["weather_follow_up"] = {
+            "required_minutes": CRITERIA.post_samples, "expires_in_farm_minutes": CRITERIA.expiry_minutes,
+            "instruction": "Choose wait to start bounded observation of this drop. After interpretation use close only "
+                           "for a consistent weather verdict in its observed footprint. Otherwise request evidence or "
+                           "record a wait for operator review. Weather-driven output carries no recovery claim.",
+        }
     if source and source.last_outcome:
         facts["source_outcome"] = source.last_outcome.model_dump(mode="json")
     recent_synthesis = db.execute("""
@@ -368,6 +379,9 @@ def claim(db, clock, limits):
         if verification.contract.draft.service_target and verification.contract.draft.service_target.action == SENSOR_RECALIBRATE:
             facts["verification"].update(footprint=verification.contract.draft.service_target.target_id,
                                          meaning="The verdict covers irradiance channel agreement only. No generated energy effect.")
+        if verification.contract.draft.weather_scope:
+            facts["verification"]["affected_blocks"] = verification.contract.draft.weather_scope
+            facts["verification"]["limitations"] = verification.verdict.window.limitations
         if pre_effect := pre_effect_context(verification):
             facts["verification"]["pre_effect"] = pre_effect
         ids.extend([verification.verdict.id, *verification.interpretation.evidence_ids])
@@ -661,6 +675,7 @@ def commit(db, clock, case, task, result, policy, limits):
         validate_restoration(db, clock, case, choice, proposal.authorization)
     assignment = None
     closure = None
+    weather_window = None
     due = clock.farm_time + timedelta(minutes=policy.reconsider_minutes)
     trigger_kind = "reconsideration"
     if failed_source:
@@ -671,6 +686,20 @@ def commit(db, clock, case, task, result, policy, limits):
         due = None
         trigger_kind = "closed"
     _complete(db, clock, case, task, "validated", "Farm Manager's scoped decision was committed.")
+    if case.category == "weather" and choice.kind in ("wait", "request_evidence"):
+        from .weather_replay import start_follow_up
+
+        weather_window = start_follow_up(db, clock, case) if choice.kind == "wait" and not failed_source else None
+        if weather_window:
+            due = weather_window.expires_at
+            trigger_kind = "verification_result"
+            case = case_summary(db.execute("SELECT * FROM operational_cases WHERE id = ?", (case.id,)).fetchone())
+        else:
+            due = None
+            trigger_kind = "operator_review"
+    elif case.category == "weather" and choice.kind == "escalate":
+        due = None
+        trigger_kind = "operator_review"
     if choice.kind in ("inspection", "restoration"):
         remaining = balances(db, WORKSPACE_ID, case.budget_id, limits, datetime.now(UTC))
         if min(remaining[key] for key in ("case_starts_remaining", "case_requests_remaining", "case_tools_remaining")) < 3:
@@ -685,8 +714,10 @@ def commit(db, clock, case, task, result, policy, limits):
     decision = ManagerDecision(
         **proposal.model_dump(), id=f"{task.id}:result", task_id=task.id, decided_at_farm=clock.farm_time,
         estimate=estimate, chosen=choice, assignment_id=assignment.id if assignment else None,
-        next_trigger=DecisionTrigger(kind=trigger_kind, due_at_farm=due, cadence_version=policy.version,
-                                     reconsider_minutes=policy.reconsider_minutes, source_task_id=failed_source),
+        next_trigger=DecisionTrigger(kind=trigger_kind, due_at_farm=due,
+                                     cadence_version=weather_window.contract.criteria.version if weather_window else policy.version,
+                                     reconsider_minutes=weather_window.contract.criteria.expiry_minutes if weather_window
+                                     else policy.reconsider_minutes, source_task_id=failed_source),
     )
     db.execute("INSERT INTO manager_decisions VALUES (?, ?, ?, ?)",
                (decision.id, case.id, task.id, decision.model_dump_json()))
@@ -695,7 +726,7 @@ def commit(db, clock, case, task, result, policy, limits):
 
         learn_closed_case(db, WORKSPACE_ID, case, closure, decision)
     cancel_reconsiderations(db, clock, case, "Replaced by the latest decision.")
-    if due and case.stage != "triage":
+    if due and case.stage != "triage" and (case.category != "weather" or trigger_kind != "verification_result"):
         enqueue(db, clock, case, "reconsideration", decision.id,
                 "Reconsider the economic decision using committed evidence and current resource availability.",
                 parent=task.id, due=due)
