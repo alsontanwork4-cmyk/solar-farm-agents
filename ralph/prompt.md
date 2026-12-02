@@ -61,9 +61,9 @@ If the repo uses different commands, infer them from package scripts, docs, or C
 After completing, append to `progress.txt`:
 
 - Task completed and PRD reference
+- The failing test, passing commands and acceptance coverage
 - Key decisions made
-- Files changed
-- Blockers or notes for next iteration
+- Commit, and remaining limits or blockers for the next iteration
 - Ensure you commit `progress.txt` with the changed code
 
 # COMMIT

@@ -1,6 +1,6 @@
 # Autonomous v1 execution
 
-The user authorized an orchestrator to complete the GitHub v1 backlog, dispatch unblocked work in parallel, use Ralph iterations and TDD, and use GPT-6.2 Sol / high / fast for workers. Each issue is an AFK implementation task unless an actual human-only requirement is discovered. A missing prerequisite is a blocker, not permission to weaken acceptance criteria.
+The user authorized an orchestrator to complete the GitHub v1 backlog, dispatch unblocked work in parallel, use Ralph iterations and TDD, and use GPT-6.2 Sol / high / fast for workers. Workers report any of these settings that were unavailable. Each issue is an AFK implementation task unless an actual human-only requirement is discovered. A missing prerequisite is a blocker, not permission to weaken acceptance criteria.
 
 ## Test boundaries
 
