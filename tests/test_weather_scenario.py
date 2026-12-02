@@ -324,3 +324,46 @@ def test_weather_gate_cannot_authorize_a_late_manager_close(tmp_path, monkeypatc
         assert "equipment evidence contradicts" in closure_task["last_outcome"]["detail"]
         assert settled["stage"] != "resolved" and len(settled["decisions"]) == 1
         assert not memory_outcome(client, case["id"])
+
+
+def test_pending_weather_gate_survives_restart_with_same_scope_and_requires_resume(tmp_path, monkeypatch):
+    scope_proxy(monkeypatch)
+    requests = []
+    database = tmp_path / "farm.sqlite3"
+    fixture = weather_drop_demo()
+
+    def open_app(wall):
+        return TestClient(create_app(database, monotonic=wall, replay_fixture=fixture,
+                                     platform_transport=httpx.MockTransport(weather_policy(requests)), manager_enabled=True))
+
+    wall = WallClock()
+    with open_app(wall) as client:
+        state = replay_to(client, wall, 526)
+        episode, = client.get("/api/cases").json()["weather_episodes"]
+        case = request_drop(client, state, episode)
+        path = f"/api/cases/{case['id']}"
+        detail = lambda: client.get(path).raise_for_status().json()
+        eventually(detail, lambda row: row["stage"] == "awaiting_verification")
+        replay_to(client, wall, 534)
+        pending, = detail()["recovery"]
+        assert len(pending["post_evidence"]) == 8
+        prior_requests = len(requests)
+
+    wall = WallClock()
+    with open_app(wall) as client:
+        paused = clock(client)
+        assert paused["state"] == "paused" and paused["tick"] == 534
+        assert paused["run_id"] == state["run_id"] and paused["version"] > state["version"]
+        wall.seconds += 40
+        sleep(.18)
+        assert len(requests) == prior_requests and clock(client)["tick"] == 534
+        assert detail()["recovery"] == [pending]
+        assert command(client, "resume", paused, persona="bob").status_code == 403
+        command(client, "resume", paused).raise_for_status()
+        replay_to(client, wall, 541)
+        closed = eventually(detail, lambda row: row["stage"] == "resolved")
+        renewed, = closed["recovery"]
+        assert renewed["contract"] == pending["contract"] and renewed["window_start"] == pending["window_start"]
+        assert renewed["expires_at"] == pending["expires_at"] and closed["budget_id"] == case["budget_id"]
+        assert renewed["verdict"]["window"]["calculation"]["n_eff_post"] == 15
+        assert client.get(path + "/inspections").json()["jobs"] == []
