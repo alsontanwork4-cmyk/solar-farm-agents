@@ -12,7 +12,7 @@ from tests.test_recovery_numerics import ASSET, draft, samples, source
 from tests.test_replay import WallClock
 
 
-def prepare(recovery, case, now, *, poa_reference_id="independent-poa", **updates):
+def prepare(recovery, case, now, *, poa_reference_id="independent-poa", history_from=None, **updates):
     run_id = case["run_id"]
     asset = updates.get("asset_id", ASSET)
     measurement = updates.get("measurement", "ac_pi")
@@ -26,11 +26,10 @@ def prepare(recovery, case, now, *, poa_reference_id="independent-poa", **update
     baseline_end = now - timedelta(minutes=4)
     baseline_start = baseline_end - timedelta(minutes=9)
     readings = samples(faulted, [.70] * 10, baseline_start) if performance else ()
-    recovery.ingest(run_id, sources=(history, faulted, post), observations=(
-        *samples(history, [.96] * 12, now - timedelta(hours=2)), *readings,
-    ))
+    reference = history_from(history) if history_from else samples(history, [.96] * 12, now - timedelta(hours=2))
+    recovery.ingest(run_id, sources=(history, faulted, post), observations=(*reference, *readings))
     proposal = draft(
-        reference_from=now - timedelta(days=1), reference_until=now - timedelta(hours=1),
+        reference_from=reference[0].farm_time, reference_until=reference[-1].farm_time,
         baseline_from=baseline_start, baseline_until=baseline_end,
         baseline_source_ids=["faulted"] if performance else [], **updates,
     )
@@ -96,6 +95,7 @@ def test_committed_window_queues_one_interpretation_and_preserves_old_verdict(tm
 
 @pytest.mark.parametrize("mode", [
     "valid", "partial", "component_unsupported", "component_out_of_range", "component_wrong_type",
+    "component_valid", "component_conflict", "component_failed", "component_late_adverse",
     "held", "invalid", "cancelled", "budget",
 ])
 def test_platform_interpretation_and_manager_dependency(tmp_path, monkeypatch, mode):
@@ -131,9 +131,9 @@ def test_platform_interpretation_and_manager_dependency(tmp_path, monkeypatch, m
                 await asyncio.sleep(5)
             return answer_response(len(requests), {
                 "contract_id": result["contract_id"], "verdict_id": result["verdict_id"],
-                "calculation_id": result["calculation"]["id"], "finding": "thresholds_met",
+                "calculation_id": result["calculation"]["id"], "finding": result["allowed_finding"],
                 "evidence_ids": [result["verdict_id"]] if mode != "invalid" else ["unknown-evidence"],
-                "next_test": None,
+                "next_test": next(iter(result["allowed_next_tests"]), None),
             })
         if len(requests) == 1:
             return tool_response(1, "check_data_quality")
@@ -158,7 +158,7 @@ def test_platform_interpretation_and_manager_dependency(tmp_path, monkeypatch, m
                 record_candidate(db, clock, Candidate(ASSET, "equipment", [item]), clock.farm_time, datetime.now(UTC))
             recovery.replay.case_transaction(apply_existing_hold)
         component_check = mode == "partial" or mode.startswith("component_")
-        asset = f"{ASSET}-M01" if component_check else ASSET
+        asset = f"{ASSET}-M01" if mode == "partial" else ASSET
         config = {"asset_id": asset, "measurement": "dc_pi", "required_checks": ["string-current"]} if component_check else {}
         if component_check:
             check_source = source(
@@ -175,20 +175,36 @@ def test_platform_interpretation_and_manager_dependency(tmp_path, monkeypatch, m
         replay_to(client, wall, 548)
         recovery.record_return(case["run_id"], contract.id, returned)
         replay_to(client, wall, 568)
-        checks = (RecoveryCheck(
-            id="scoped-current", check="string-current", run_id=case["run_id"], asset_id=asset,
-            farm_time=returned.returned_to_service_at + timedelta(minutes=5), outcome="pass",
-            evidence_id="measured-current-at-mppt",
-        ),) if component_check else ()
-        observed = samples(post, [.96] * 15, returned.returned_to_service_at + timedelta(minutes=5))
-        if mode in ("partial", "component_out_of_range", "component_wrong_type"):
-            feed = post if mode == "component_wrong_type" else check_source
-            value = .08 if mode == "component_out_of_range" else .05
-            item, = samples(feed, [value], checks[0].farm_time)
-            observed += (item.model_copy(update={"id": checks[0].evidence_id}),)
+        def current_receipt(label, time, measured, claimed="pass", *, feed=None):
+            feed = check_source if feed is None else feed
+            check = RecoveryCheck(
+                id=f"current-{label}", check="string-current", run_id=case["run_id"], asset_id=asset,
+                farm_time=time, outcome=claimed, evidence_id=f"test-current-{label}",
+            )
+            item, = samples(feed, [measured / 100], time)
+            return check, item.model_copy(update={"id": check.evidence_id})
+
+        start = returned.returned_to_service_at + timedelta(minutes=5)
+        observed = samples(post, [.96] * 15, start)
+        checks = ()
+        if component_check:
+            first, sample = current_receipt(
+                "first", start, 8 if mode == "component_out_of_range" else 5,
+                feed=post if mode == "component_wrong_type" else None,
+            )
+            checks = (first,)
+            if mode != "component_unsupported":
+                observed += (sample,)
+            if mode in ("component_conflict", "component_failed"):
+                adverse, sample = current_receipt(
+                    "second", start + timedelta(minutes=1), 8,
+                    "pass" if mode == "component_conflict" else "fail",
+                )
+                checks += (adverse,)
+                observed += (sample,)
         recovery.ingest(case["run_id"], contract_id=contract.id, observations=observed, checks=checks)
         path = f"{QUEUE}/{case['id']}"
-        if mode.startswith("component_"):
+        if mode in ("component_unsupported", "component_wrong_type"):
             pending, = client.get(path).json()["recovery"]
             assert pending["state"] == "waiting" and pending["verdict"] is None
             return
@@ -207,7 +223,14 @@ def test_platform_interpretation_and_manager_dependency(tmp_path, monkeypatch, m
             sleep(.025)
         successor, = [t for t in detail["tasks"] if t["dependency_ids"] == [parent["id"]]]
         result, = detail["recovery"]
-        assert result["verdict"]["window"]["status"] == "recovered"
+        window = result["verdict"]["window"]
+        adverse_result = mode in ("component_out_of_range", "component_conflict", "component_failed")
+        assert window["status"] == ("not_recovered" if adverse_result else "recovered")
+        if adverse_result:
+            binding = "test-current-first" if mode == "component_out_of_range" else "test-current-second"
+            assert any(check["outcome"] == "fail" and check["evidence_id"] == binding for check in window["checks"])
+            if mode != "component_failed":
+                assert any("measured fail" in note and "reported pass" in note for note in window["limitations"])
         failure = {"invalid": "invalid_output", "cancelled": "stopped", "budget": "case_limit"}.get(mode)
         if failure:
             assert parent["state"] == ("cancelled" if mode == "cancelled" else "blocked"), parent["last_outcome"]
@@ -230,7 +253,14 @@ def test_platform_interpretation_and_manager_dependency(tmp_path, monkeypatch, m
             evidence_ids=(result["verdict"]["id"],), rationale="The registered affected inverter recovered.",
         )
         gate = recovery.closure_gate(decision)
-        assert gate.allowed == (mode == "valid")
+        assert gate.allowed == (mode in ("valid", "component_valid", "component_late_adverse"))
+        if mode == "component_late_adverse":
+            clock_now = datetime.fromisoformat(replay_to(client, wall, 569)["farm_time"])
+            adverse, observed = current_receipt("late", clock_now, 8)
+            recovery.ingest(case["run_id"], contract_id=contract.id, observations=(observed,), checks=(adverse,))
+            recovery.ingest(case["run_id"], contract_id=contract.id, observations=(observed,), checks=(adverse,))
+            assert not recovery.closure_gate(decision).allowed
+            assert client.get(path).json()["recovery"][0]["verdict"] == result["verdict"]
         if mode == "partial":
             assert any("part of the affected case" in reason for reason in gate.reasons)
         if mode == "held":
@@ -367,23 +397,31 @@ def test_expiry_is_a_single_replayed_inconclusive_verdict(tmp_path):
         assert not any(event["kind"].startswith("case.verification_") for event in replay(port, "bob"))
 
 
-def observed_poa_window(client, run_id, feed, start, *, start_tick):
+def observed_poa_window(client, run_id, feed, start, *, start_tick, count=15):
+    weather_calculation = feed.measurement == "weather_consistency"
     response = client.get("/api/scenarios/healthy-day/history", params={
-        "run_id": run_id, "asset_ids": "WX-01", "from_tick": start_tick, "through_tick": start_tick + 14,
+        "run_id": run_id, "asset_ids": ["WX-01", "FARM-01"] if weather_calculation else ["WX-01"],
+        "from_tick": start_tick, "through_tick": start_tick + count - 1,
     })
     assert response.status_code == 200
     frames = response.json()["frames"]
-    assert len(frames) == 15
-    return tuple(
-        item.model_copy(update={
-            "poa_wm2": next(reading["value"] for reading in frame["observations"] if reading["channel"] == "poa_east"),
-        })
-        for item, frame in zip(samples(feed, [.96] * 15, start), frames)
-    )
+    assert len(frames) == count
+    recorded = []
+    for item, frame in zip(samples(feed, [.96] * count, start), frames):
+        readings = {reading["channel"]: reading["value"] for reading in frame["observations"]}
+        values = {"poa_wm2": readings["poa_east"]}
+        if weather_calculation:
+            # Each side has two installed 2,496 kW DC blocks. The detector's
+            # proposed nameplate normalization uses a 0.91 AC factor.
+            values.update(measured=readings["inverter_ac_total"],
+                          expected=4992 * .91 * (readings["poa_east"] + readings["poa_west"]) / 1000)
+        recorded.append(item.model_copy(update=values))
+    return tuple(recorded)
 
 
 @pytest.mark.parametrize(("proof", "equipment"), [
     ("missing", None), ("wrong_scope", None), ("unsupported", None), ("valid", None),
+    ("off_grid", None), ("altered_poa", None), ("altered_power", None), ("altered_expectation", None),
     ("valid", "overlap_loss"), ("valid", "overlap_alarm"), ("valid", "late_overlap"),
     ("valid", "unrelated"), ("valid", "resolved"),
 ])
@@ -397,8 +435,8 @@ def test_weather_consistency_requires_committed_independent_proof(tmp_path, monk
     from backend.case_store import record_candidate
     from backend.detector import Candidate
     from backend.recovery_store import update_case
-    from backend.recovery_contracts import RecoveryCheck, SupportedManagerDecision
-    from backend.replay_fixture import CloudWindow, ReplayFixture
+    from backend.recovery_contracts import RecoveryCheck, RecoveryCriteria, SupportedManagerDecision
+    from backend.replay_fixture import CloudWindow, IrradianceReference, ReplayFixture
     from tests.test_platform_diagnosis import answer_response, assessment, result_from, scope_proxy, settled, tool_response
 
     scope_proxy(monkeypatch)
@@ -424,9 +462,11 @@ def test_weather_consistency_requires_committed_independent_proof(tmp_path, monk
     wall = WallClock()
     app = create_app(
         tmp_path / "farm.sqlite3", monotonic=wall, platform_transport=httpx.MockTransport(proxy),
-        replay_fixture=ReplayFixture(clouds=False, weather_gaps=(), cloud_windows=(
-            CloudWindow(start_tick=520, end_tick=540, poa_fraction=.66),
-        )),
+        recovery_criteria=RecoveryCriteria(version="fixture-weather-24-minutes", expiry_minutes=24),
+        replay_fixture=ReplayFixture(
+            clouds=False, weather_gaps=(), cloud_windows=(CloudWindow(start_tick=520, end_tick=540, poa_fraction=.66),),
+            poa_east=IrradianceReference(noise=0), poa_west=IrradianceReference(noise=0),
+        ),
     )
     with TestClient(app) as client:
         current = replay_to(client, wall, 529)
@@ -442,6 +482,9 @@ def test_weather_consistency_requires_committed_independent_proof(tmp_path, monk
         registered, post = prepare(
             recovery, case, now, asset_id=case["asset_id"], measurement="weather_consistency",
             poa_reference_id="alias-for-one-probe" if proof == "unsupported" else "poa_east",
+            history_from=lambda history: observed_poa_window(
+                client, case["run_id"], history, now - timedelta(minutes=35), start_tick=510, count=10,
+            ),
         )
         run_id, contract = case["run_id"], registered.contract
         reading = recovery.begin_non_fault(run_id, contract.id)
@@ -469,26 +512,68 @@ def test_weather_consistency_requires_committed_independent_proof(tmp_path, monk
 
         observations = observed_poa_window(client, run_id, post, now, start_tick=545)
         evidence_id = observations[-1].id
+        alterations = {
+            "off_grid": ("farm_time", lambda item: item.farm_time + timedelta(seconds=30)),
+            "altered_poa": ("poa_wm2", lambda item: 395.0),
+            "altered_power": ("measured", lambda item: item.measured * 1.001),
+            "altered_expectation": ("expected", lambda item: item.expected * 1.001),
+        }
+        if proof in alterations:
+            field, alter = alterations[proof]
+            observations = tuple(item.model_copy(update={field: alter(item)}) for item in observations[:-1]) + observations[-1:]
+        if proof == "valid":
+            first = observations[0]
+            observations += (
+                first.model_copy(update={"id": "repeat-first-minute"}),
+                first.model_copy(update={"id": "altered-first-minute", "poa_wm2": first.poa_wm2 + 5}),
+            )
         if proof == "missing":
             evidence_id = "never-committed"
         elif proof == "wrong_scope":
             evidence_id = "wrong-scope-observation"
             observations += (observations[-1].model_copy(update={"id": evidence_id, "asset_id": ASSET}),)
-        recovery.ingest(
-            run_id, contract_id=contract.id, observations=observations,
-            checks=tuple(
-                RecoveryCheck(id=f"weather-{name}", check=name, run_id=run_id, asset_id=case["asset_id"],
-                              farm_time=now + timedelta(minutes=14), outcome="pass", evidence_id=evidence_id)
-                for name in ("independent_reference", "fault_absence", "follow_up")
-            ),
+        checks = tuple(
+            RecoveryCheck(id=f"weather-{name}", check=name, run_id=run_id, asset_id=case["asset_id"],
+                          farm_time=now + timedelta(minutes=14), outcome="pass", evidence_id=evidence_id)
+            for name in ("independent_reference", "fault_absence", "follow_up")
         )
+        path = f"{QUEUE}/{case['id']}"
+        recovery.ingest(run_id, contract_id=contract.id, observations=observations, checks=checks)
+        recovery.ingest(run_id, contract_id=contract.id, observations=observations, checks=checks)
         if proof != "valid":
-            waiting, = client.get(f"{QUEUE}/{case['id']}").json()["recovery"]
+            waiting, = client.get(path).json()["recovery"]
             assert waiting["state"] == "waiting" and waiting["verdict"] is None
+            if proof in alterations:
+                qualified = [row for row in waiting["post_evidence"] if row["pi"] is not None]
+                rejected = [row for row in waiting["post_evidence"] if row["reasons"]]
+                assert [row["sample"]["id"] for row in qualified] == [evidence_id]
+                reason = {
+                    "off_grid": "no_committed_replay_minute",
+                    "altered_poa": "replay_poa_value_mismatch",
+                    "altered_power": "replay_production_value_mismatch",
+                    "altered_expectation": "replay_production_value_mismatch",
+                }[proof]
+                assert len(rejected) == 14 and all(row["reasons"] == [reason] for row in rejected)
+                # Additional receipts for the same real minute still count
+                # as one observation.
+                recovery.ingest(run_id, contract_id=contract.id, checks=tuple(
+                    check.model_copy(update={"id": f"repeat-{check.id}"}) for check in checks
+                ))
+                replay_to(client, wall, 569)
+                expired, = client.get(path).json()["recovery"]
+                assert expired["state"] == "expired"
+                window = expired["verdict"]["window"]
+                assert window["status"] == "inconclusive" and window["calculation"]["n_eff_post"] == 1
+                assert window["calculation"]["pi_after"] == pytest.approx(observations[-1].measured / observations[-1].expected)
+                assert "follow_up" not in {item["check"] for item in window["checks"]}
             return
+        committed, = client.get(path).json()["recovery"]
+        assert committed["verdict"] is not None, [
+            (row["sample"]["id"], row["reasons"]) for row in committed["post_evidence"] if row["reasons"]
+        ]
         end = monotonic() + 8
         while monotonic() < end:
-            detail = client.get(f"{QUEUE}/{case['id']}").json()
+            detail = client.get(path).json()
             interpreted, = detail["recovery"]
             if interpreted["interpretation"]:
                 break
@@ -498,7 +583,14 @@ def test_weather_consistency_requires_committed_independent_proof(tmp_path, monk
         assert interpreted["verdict"]["window"]["status"] == expected_status
         expected_finding = "insufficient_evidence" if blocked else "normalized_consistency"
         assert interpreted["interpretation"]["finding"] == expected_finding
-        assert interpreted["verdict"]["window"]["calculation"]["gain"] is None
+        window = interpreted["verdict"]["window"]
+        assert window["calculation"]["gain"] is None and window["calculation"]["n_eff_post"] == 15
+        assert len(window["checks"]) == 3
+        rejected = {row["sample"]["id"]: row["reasons"] for row in window["post_evidence"] if row["reasons"]}
+        assert rejected == {
+            "altered-first-minute": ["replay_poa_value_mismatch"],
+            "repeat-first-minute": ["duplicate_observation_time"],
+        }
         assert detail["milestones"]["returned_to_service_at"] is None
         verdict_id = interpreted["verdict"]["id"]
         decision = SupportedManagerDecision(

@@ -7,13 +7,13 @@ from pydantic import TypeAdapter
 from .case_contracts import CaseEvidence, CaseHold, CaseTask, TaskOutcome, WeatherEpisode
 from .case_store import case_summary, publish_case_event
 from .contracts import RecoveryEventPayload
-from .recovery_checks import supported_checks
+from .recovery_checks import resolve_window_evidence
 from .recovery_contracts import (
     ClosureGate, RecoveryCheck, RecoveryContract, RecoveryInterpretation, RecoveryObservation,
     RecoveryRecord, RecoveryServiceReceipt, RecoverySource, RecoveryVerdict, SampleEligibility,
 )
 from .recovery_numerics import (
-    BUILTIN_CHECKS, CONSISTENCY_CHECKS, assess_window, freeze_contract, source_roles, strictly_greater,
+    BUILTIN_CHECKS, CONSISTENCY_CHECKS, assess_qualified_window, freeze_contract, source_roles, strictly_greater,
 )
 from .seed import FARM_ID, WORKSPACE_ID
 
@@ -430,7 +430,7 @@ def related_weather_faults(db, clock, case, record):
     return tuple(sorted(related))
 
 
-def resolved_checks(db, clock, case, record, post):
+def resolved_window_evidence(db, clock, case, record, post):
     contract = record.contract
     episode = weather_episode(db, case) if contract.draft.measurement == "weather_consistency" else None
 
@@ -439,7 +439,7 @@ def resolved_checks(db, clock, case, record, post):
                          (contract.run_id, sample_id)).fetchone()
         return read_model(RecoveryObservation, row["record"]) if row else None
 
-    return supported_checks(
+    return resolve_window_evidence(
         db, clock, contract, record.window_start, post, checks_for_window(db, contract.id), sample_by_id,
         affected_blocks=episode.affected_blocks if episode else (),
     )
@@ -464,8 +464,9 @@ def evaluate(db, clock, case, record, *, expires=False, evidence_changed=False):
     contract = record.contract
     post = samples_for_window(db, contract.id)
     related = related_weather_faults(db, clock, case, record)
-    window = assess_window(
-        contract, record.window_start, post, resolved_checks(db, clock, case, record, post),
+    qualified, checks = resolved_window_evidence(db, clock, case, record, post)
+    window = assess_qualified_window(
+        contract, record.window_start, qualified, checks,
         serviced_asset=record.service.asset_id if record.service else None, expired=expires,
         case_contradiction=bool(related) or (
             contract.draft.measurement == "weather_consistency" and has_counterevidence(db, case.id)
@@ -600,11 +601,17 @@ def closure_gate(db, clock, decision):
         (row.sample.farm_time for row in verdict.window.post_evidence if row.pi is not None), default=verdict.verified_at,
     )
     post = samples_for_window(db, contract.id)
+    _, checks = resolved_window_evidence(db, clock, case, record, post)
+    if contract.draft.measurement == "weather_consistency" and verdict.window.status == "consistent":
+        saved_post = tuple(row.sample for row in verdict.window.post_evidence if row.pi is not None)
+        qualified, _ = resolved_window_evidence(db, clock, case, record, saved_post)
+        if sum(row.pi is not None for row in qualified) < contract.criteria.post_samples:
+            reasons.append("The weather verdict needs a full window of verified replay observations.")
     if has_counterevidence(db, case.id, evidence_cutoff) or any(
         row.source_id in contract.draft.post_source_ids and row.run_id == contract.run_id
         and row.asset_id == contract.draft.asset_id and row.farm_time >= record.window_start
         and row.quality == "contradictory"
         for row in post
-    ) or any(item.receipt.outcome == "fail" for item in resolved_checks(db, clock, case, record, post)):
+    ) or any(item.receipt.outcome == "fail" for item in checks):
         reasons.append("Contradictory evidence remains in the case or verification window.")
     return ClosureGate(allowed=not reasons, reasons=tuple(reasons))

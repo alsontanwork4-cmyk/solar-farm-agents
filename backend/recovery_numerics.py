@@ -18,9 +18,10 @@ BUILTIN_CHECKS = frozenset(name for checks in CONSISTENCY_CHECKS.values() for na
 
 @dataclass(frozen=True)
 class SupportedCheck:
-    """A receipt whose claimed outcome was checked against its committed observations."""
+    """A check resolved from its committed observations."""
 
     receipt: RecoveryCheck
+    conflicting_claim: str | None = None
 
 
 def required_checks(draft):
@@ -36,7 +37,7 @@ def source_roles(draft):
     }
 
 
-def eligibility(samples, sources, run_id, draft, criteria, phase, start, end, matched_poa=None):
+def eligibility(samples, sources, run_id, draft, criteria, phase, start, end, matched_poa=None, *, observation_rejection=None):
     results = []
     used_times = set()
     for sample in sorted(samples, key=lambda row: (row.farm_time, row.id)):
@@ -69,6 +70,9 @@ def eligibility(samples, sources, run_id, draft, criteria, phase, start, end, ma
                 reasons.append("ac_clipping")
             if sample.curtailed:
                 reasons.append("ac_curtailment")
+        if observation_rejection and (not reasons or reasons == ["quality_contradictory"]):
+            if rejection := observation_rejection(sample):
+                reasons.append(rejection)
         if not reasons and sample.farm_time in used_times:
             reasons.append("duplicate_observation_time")
         ratio = None if reasons else sample.measured / sample.expected
@@ -207,7 +211,7 @@ def observation_interval(contract, window_start):
     return window_start + timedelta(minutes=settling), window_start + timedelta(minutes=contract.criteria.expiry_minutes)
 
 
-def post_eligibility(contract, window_start, samples):
+def post_eligibility(contract, window_start, samples, *, observation_rejection=None):
     draft, criteria = contract.draft, contract.criteria
     start, deadline = observation_interval(contract, window_start)
     anchor = contract.poa_anchor_wm2
@@ -219,7 +223,7 @@ def post_eligibility(contract, window_start, samples):
         anchor = median(support) if support else None
     post = eligibility(
         samples, {s.id: s for s in contract.sources if s.kind == "follow_up"}, contract.run_id,
-        draft, criteria, "post", start, deadline, anchor,
+        draft, criteria, "post", start, deadline, anchor, observation_rejection=observation_rejection,
     )
     return mark_extras(post, eligible(post)[:criteria.post_samples])
 
@@ -227,16 +231,24 @@ def post_eligibility(contract, window_start, samples):
 def assess_window(
     contract, window_start, samples, checks, *, serviced_asset=None, expired=False, case_contradiction=False,
 ):
+    return assess_qualified_window(
+        contract, window_start, post_eligibility(contract, window_start, samples), checks,
+        serviced_asset=serviced_asset, expired=expired, case_contradiction=case_contradiction,
+    )
+
+
+def assess_qualified_window(
+    contract, window_start, post, checks, *, serviced_asset=None, expired=False, case_contradiction=False,
+):
     draft, criteria = contract.draft, contract.criteria
     start, deadline = observation_interval(contract, window_start)
-    post = post_eligibility(contract, window_start, samples)
     chosen = eligible(post)
     required = set(contract.component_checks)
-    receipts = (item.receipt for item in checks if isinstance(item, SupportedCheck))
-    accepted_checks = tuple(check for check in receipts if (
-        check.check in required and check.run_id == contract.run_id and check.asset_id == draft.asset_id
-        and start <= check.farm_time <= deadline
+    accepted = tuple(item for item in checks if isinstance(item, SupportedCheck) and (
+        item.receipt.check in required and item.receipt.run_id == contract.run_id
+        and item.receipt.asset_id == draft.asset_id and start <= item.receipt.farm_time <= deadline
     ))
+    accepted_checks = tuple(item.receipt for item in accepted)
     failed = {check.check for check in accepted_checks if check.outcome == "fail"}
     missing = required - {check.check for check in accepted_checks}
     ready = len(chosen) >= criteria.post_samples and not missing
@@ -247,6 +259,13 @@ def assess_window(
         limitations.append(f"Required checks missing: {', '.join(sorted(missing))}.")
     if failed:
         limitations.append(f"Required checks failed: {', '.join(sorted(failed))}.")
+    for item in accepted:
+        if item.conflicting_claim:
+            check = item.receipt
+            limitations.append(
+                f"Component check {check.check} ({check.evidence_id}) measured {check.outcome} "
+                f"while receipt {check.id} reported {item.conflicting_claim}."
+            )
     wrong_service = serviced_asset is not None and serviced_asset != draft.asset_id
     if wrong_service:
         limitations.append("Actual service footprint differs from the preregistered footprint.")
