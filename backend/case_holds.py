@@ -18,7 +18,7 @@ def limit_hold(db, clock, case, task, code, detail):
     apply_hold(db, case.id, CaseHold(
         id=f"{task.id}:hold:{code}:{case.steering_revision}", kind="repeated_failure" if failure else "budget",
         actor_id=task.recipient, causation_id=task.id, reason=detail, applied_at=clock.farm_time,
-        clearing_condition=("An operator must review the unsuccessful case steps." if failure else
+        clearing_condition=("A previously authorized step must validate, or the failed steps need operator review." if failure else
                             "The relevant original allowance must have capacity for the next action."),
         limit_code=code,
     ))
@@ -31,6 +31,11 @@ def active_holds(db, case_id):
     """, (case_id,))]
 
 
+def blocking_holds(db, case_id, action, *, committed=False):
+    return [hold for hold in active_holds(db, case_id)
+            if action in hold.affects and (not committed or hold.kind not in ("budget", "repeated_failure"))]
+
+
 def apply_hold(db, case_id, hold):
     db.execute("INSERT OR IGNORE INTO case_holds VALUES (?, ?, ?)",
                (hold.id, case_id, hold.model_dump_json()))
@@ -40,6 +45,12 @@ def release_hold(db, hold, clock):
     db.execute("UPDATE case_holds SET record = ? WHERE id = ?", (
         hold.model_copy(update={"released_at": clock.farm_time}).model_dump_json(), hold.id,
     ))
+
+
+def validated_committed_job(db, clock, case_id):
+    for hold in active_holds(db, case_id):
+        if hold.kind == "repeated_failure":
+            release_hold(db, hold, clock)
 
 
 def user_stopped(db, case_id):

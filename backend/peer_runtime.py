@@ -206,8 +206,6 @@ class PeerConsultations:
             case_revision = case[0]
         fact = bound_fact(db, origin.task_id)
         fact_context = {"operational_fact": fact.model_dump(mode="json")} if fact else {}
-        if scope.case_id and {"synthetic-telemetry", "farm-topology"} <= origin.source_ids:
-            fact_context["case_assignment"] = committed_direction(db, scope.case_id)
         memory = select_facts(db, scope.workspace_id, command.recipient_id, scope.asset_id, sources, scope.run_id)
         snapshot_versions = inherited_snapshot_versions(db, origin.root_id, used)
         version = digest({
@@ -317,6 +315,9 @@ class PeerConsultations:
             "For claims use exact evidence IDs from completed tools. Use an empty claims list when evidence is missing. "
             + FACT_POLICY
         )
+        if scope.case_id and {"synthetic-telemetry", "farm-topology"} <= origin.source_ids:
+            # The pinned case revision already represents assignment changes in the reuse key.
+            fact_context["case_assignment"] = committed_direction(db, scope.case_id)
         return ChatRun(child_scope, instructions, hard_deadline), limits, selected, fact_context, prompt_data(memory)
 
     async def consult(self, parent, trace, reads, arguments, gateway):

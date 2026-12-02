@@ -371,7 +371,7 @@ def record_return(db, clock, run_id, contract_id, service, *, pre_effect=None):
     return activated
 
 
-def authorize_restoration(db, clock, run_id, contract_id, asset_id, *, action=None):
+def authorize_restoration(db, clock, run_id, contract_id, asset_id, *, action=None, committed=False):
     case, record, latest = get_contract(db, clock, run_id, contract_id)
     contract = record.contract
     target = contract.draft.service_target
@@ -391,7 +391,7 @@ def authorize_restoration(db, clock, run_id, contract_id, asset_id, *, action=No
     supported = {source.component_protocol.check for source in contract.sources if source.component_protocol}
     if set(contract.component_checks) - BUILTIN_CHECKS - supported:
         raise RecoveryConflict("Required electrical tests need preregistered component evidence sources.")
-    if has_hold(db, case.id, "field_work") or case.operator_direction == "wait":
+    if has_hold(db, case.id, "field_work", committed=committed) or case.operator_direction == "wait":
         raise RecoveryConflict("Field work is held for this case.")
     return contract
 
@@ -614,11 +614,10 @@ def finish_interpretation(db, clock, case, task, outcome, state, interpretation,
     return case
 
 
-def has_hold(db, case_id, action):
-    holds = (read_model(CaseHold, row["record"]) for row in db.execute(
-        "SELECT record FROM case_holds WHERE case_id = ?", (case_id,),
-    ))
-    return any(hold.released_at is None and action in hold.affects for hold in holds)
+def has_hold(db, case_id, action, *, committed=False):
+    from .case_holds import blocking_holds
+
+    return bool(blocking_holds(db, case_id, action, committed=committed))
 
 
 def has_counterevidence(db, case_id, after=None):

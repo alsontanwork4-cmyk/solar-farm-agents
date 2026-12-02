@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from .case_contracts import CaseHold, CaseTask, TaskOutcome
+from .case_holds import validated_committed_job
 from .inspection_job_evidence import test_evidence
 from .inspection_jobs import (
     WORK_KINDS, InspectionRefusal, assignment_job, change_calendar, restoration_contract, load_assignment, load_case,
@@ -116,6 +117,7 @@ def complete_job(db, site, clock, captures, job, case, arrived_at):
             escalate_manager_case(db, clock, case, order, job.assignment_id, problem)
         else:
             task_outcome(db, order, 'done', 'validated', 'Simulated inspection completed. Field Ops interpretation is ready.')
+            validated_committed_job(db, clock, case.id)
             advance_step(db, order, job.assignment_id, 'inspection_interpretation')
     publish_inspection(db, clock, case, job.assignment_id, 'failed' if problem else 'completed', job_id=job.id, at=arrived_at)
 
@@ -143,6 +145,7 @@ def complete_restoration(db, site, clock, captures, job, case, arrived_at):
     order = step(db, job.assignment_id, 'inspection_order')
     if order.state == 'waiting':
         task_outcome(db, order, 'done', 'validated', 'Simulated service completed. Code is collecting verification.')
+        validated_committed_job(db, clock, case.id)
     if electrical:
         publish_inspection(db, clock, case, job.assignment_id, 'completed', job_id=job.id, at=arrived_at)
     returned = record_return(db, clock, clock.run_id, job.recovery_contract_id, RecoveryServiceReceipt(
@@ -171,12 +174,13 @@ def process_minute(db, site, clock, captures, arrived_at):
         case = load_case(db, clock, job.case_id)
         if job.status == 'scheduled' and row['starts_tick'] == clock.tick:
             try:
-                require_field_work(db, case)
+                require_field_work(db, case, committed=True)
                 assignment = load_assignment(db, job.assignment_id)
                 if job.due_at_farm > assignment.expires_at_farm:
                     raise InspectionRefusal("assignment_expired", "Original authorization expires before completion.")
                 if job.recovery_contract_id:
-                    restoration_contract(db, clock, case, job.recovery_contract_id, job.target_id, job.quote.inspection_type)
+                    restoration_contract(db, clock, case, job.recovery_contract_id, job.target_id,
+                                         job.quote.inspection_type, committed=True)
             except InspectionRefusal as exc:
                 cancel_scheduled_work(db, clock, case, job, exc, arrived_at)
                 transitioned = True
