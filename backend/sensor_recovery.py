@@ -6,7 +6,7 @@ from .cleaning_replay import committed_readings
 from .inspection_jobs_contracts import InspectionAssignment, InspectionEvidence, InspectionJob
 from .recovery_contracts import RecoveryCheck, RecoveryDraft, RecoveryObservation, RecoveryServiceTarget, RecoverySource
 from .sensor_observations import (
-    MAX_REFERENCE_W_M2, PORTABLE_CALIBRATION, REFERENCE_REGIME, SENSOR_MEASUREMENT, TARGETS,
+    MAX_REFERENCE_W_M2, MIN_REFERENCE_W_M2, PORTABLE_CALIBRATION, REFERENCE_REGIME, SENSOR_MEASUREMENT, TARGETS,
     contract_criteria, reference_pair, relative_difference,
 )
 from .seed import WEATHER_ID, WORKSPACE_ID
@@ -20,7 +20,8 @@ def targets_supported(job):
     supported = []
     for target in job.evidence.covered_asset_ids:
         differences = {pair.installed.observed_at_farm: delta for pair in job.evidence.reference_pairs
-                       if pair.target_id == target and (delta := relative_difference(pair)) is not None}
+                       if pair.target_id == target and (delta := relative_difference(pair)) is not None
+                       and pair.reference.value >= MIN_REFERENCE_W_M2}
         if max(sum(value > .10 for value in differences.values()), sum(value < -.10 for value in differences.values())) >= 10:
             supported.append(target)
     return tuple(supported)

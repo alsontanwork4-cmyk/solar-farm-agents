@@ -177,6 +177,8 @@ class MinuteSamples:
         return self._inverter_sample(asset_id, "ac_power", "Delivered AC power", "kW", "ac_kw")
 
     def _inverter_sample(self, asset_id, channel, label, unit, attribute):
+        if not self.model.fixture.inverter_gaps:
+            return self._observation(asset_id, channel, label, unit, getattr(self.minute.inverters[asset_id], attribute))
         ac_channels = ('ac_power', 'energy', 'interval_energy')
         return self._sample_with_gaps(
             asset_id, channel, label, unit,
