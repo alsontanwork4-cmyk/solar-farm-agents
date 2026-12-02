@@ -1,6 +1,40 @@
 // Generated from FastAPI OpenAPI by npm run api:generate.
 
 export interface paths {
+    "/api/scenarios/{scenario_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get History */
+        get: operations["get_history_api_scenarios__scenario_id__history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/scenarios/{scenario_id}/{action}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Change State */
+        post: operations["change_state_api_scenarios__scenario_id___action__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/bootstrap": {
         parameters: {
             query?: never;
@@ -117,6 +151,7 @@ export interface components {
         EventPayload: {
             /** Farm Id */
             farm_id: string;
+            replay?: components["schemas"]["ReplayClock"] | null;
         };
         /** FarmEvent */
         FarmEvent: {
@@ -128,7 +163,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "farm.seeded" | "resources.seeded";
+            kind: "farm.seeded" | "resources.seeded" | "scenario.state_changed" | "farm.observed";
             /**
              * Audience
              * @enum {string}
@@ -180,6 +215,7 @@ export interface components {
             resources: components["schemas"]["Resource"][];
             /** Observations */
             observations: components["schemas"]["Observation"][];
+            replay?: components["schemas"]["ReplayClock"] | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -217,11 +253,29 @@ export interface components {
              * Quality
              * @enum {string}
              */
-            quality: "fixture" | "missing" | "not_instrumented";
+            quality: "fixture" | "good" | "missing" | "stale" | "not_instrumented";
             /** Observed At Farm */
             observed_at_farm: string | null;
             /** Arrived At */
             arrived_at: string | null;
+            /** Interval Start Farm */
+            interval_start_farm?: string | null;
+            /** Scheduled At Farm */
+            scheduled_at_farm?: string | null;
+        };
+        /** ObservationFrame */
+        ObservationFrame: {
+            /** Tick */
+            tick: number;
+            /**
+             * Farm Time
+             * Format: date-time
+             */
+            farm_time: string;
+            /** Solar Time */
+            solar_time: string;
+            /** Observations */
+            observations: components["schemas"]["Observation"][];
         };
         /** Persona */
         Persona: {
@@ -247,6 +301,60 @@ export interface components {
             height: number;
             /** Row Id */
             row_id: string | null;
+        };
+        /** ReplayClock */
+        ReplayClock: {
+            /**
+             * Scenario Id
+             * @default healthy-day
+             * @constant
+             */
+            scenario_id: "healthy-day";
+            /** Run Id */
+            run_id: string;
+            /** Context Epoch */
+            context_epoch: number;
+            /** Version */
+            version: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ready" | "running" | "paused" | "finished";
+            /** Tick */
+            tick: number;
+            /**
+             * Farm Time
+             * Format: date-time
+             */
+            farm_time: string;
+            /** Solar Time */
+            solar_time: string;
+            /**
+             * Farm Seconds Per Wall Second
+             * @default 60
+             * @constant
+             */
+            farm_seconds_per_wall_second: 60;
+        };
+        /** ReplayCommand */
+        ReplayCommand: {
+            /** Run Id */
+            run_id: string;
+            /** Version */
+            version: number;
+        };
+        /** ReplayHistory */
+        ReplayHistory: {
+            /**
+             * Dataset
+             * @enum {string}
+             */
+            dataset: "run" | "calibration";
+            /** Dataset Id */
+            dataset_id: string;
+            /** Frames */
+            frames: components["schemas"]["ObservationFrame"][];
         };
         /** Resource */
         Resource: {
@@ -321,6 +429,137 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    get_history_api_scenarios__scenario_id__history_get: {
+        parameters: {
+            query?: {
+                dataset?: "run" | "calibration";
+                run_id?: string | null;
+                asset_ids?: string[] | null;
+                from_tick?: number | null;
+                through_tick?: number | null;
+                limit?: number;
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                scenario_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplayHistory"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_state_api_scenarios__scenario_id___action__post: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                scenario_id: string;
+                action: "start" | "pause" | "resume" | "reset";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplayCommand"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplayClock"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_bootstrap_api_bootstrap_get: {
         parameters: {
             query?: {

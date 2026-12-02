@@ -1,0 +1,212 @@
+from dataclasses import dataclass
+from datetime import datetime
+from hashlib import blake2b
+from math import cos, exp, log, pi, radians, sin, sqrt
+from threading import Lock
+
+from .contracts import Site
+from .replay_fixture import ReplayFixture
+from .solar_day import SOLAR_MIDNIGHT, START_TICK, SUNRISE, SUNSET, TICK_SECONDS
+CLEAR_POA = 900
+COLLECTION_EFFICIENCY = 0.98
+AUXILIARY_KW = 12
+HOURS_PER_TICK = TICK_SECONDS / 3600
+
+
+@dataclass(frozen=True)
+class Inverter:
+    asset_id: str
+    block_id: str
+    side: str
+    dc_kw: float
+    ac_kw: float
+
+
+@dataclass(frozen=True)
+class Weather:
+    poa: float
+    ambient: float
+    module: float
+    wind: float
+
+
+@dataclass(frozen=True)
+class ElectricalReading:
+    dc_kw: float
+    operating_dc_kw: float
+    module_c: float
+    ac_kw: float
+    interval_kwh: float
+    energy_kwh: float
+    temperature_c: float
+    state: str
+
+
+@dataclass(frozen=True)
+class Minute:
+    inverters: dict[str, ElectricalReading]
+    grid_kw: float
+    grid_interval_kwh: float
+    grid_energy_kwh: float
+    export_limit_kw: float
+    curtailed: bool
+    weather: dict[str, Weather]
+
+
+def normal(seed: int, tick: int, channel: str) -> float:
+    """A stable Gaussian draw keyed by device/channel and minute."""
+    key = f"{seed}:{tick}:{channel}".encode()
+    draw = blake2b(key, digest_size=16).digest()
+    u = (int.from_bytes(draw[:7]) + 0.5) / 2**56
+    v = (int.from_bytes(draw[8:15]) + 0.5) / 2**56
+    return sqrt(-2 * log(u)) * cos(2 * pi * v)
+
+
+def daylight(tick: int) -> float:
+    if SUNRISE < tick < SUNSET:
+        return sin(pi * (tick - SUNRISE) / (SUNSET - SUNRISE))
+    return 0.0
+
+
+
+def horizontal_irradiance(site: Site, tick: int, poa: float, midnight: datetime) -> float:
+    if poa == 0:
+        return 0.0
+    day = midnight.timetuple().tm_yday
+    declination = 23.44 * sin(2 * pi * (284 + day) / 365)
+    sin_elevation = cos(radians(site.latitude_deg - declination)) * daylight(tick)
+    cos_elevation = sqrt(1 - sin_elevation**2)
+    azimuth = 90 + 180 * (tick - SUNRISE) / (SUNSET - SUNRISE)
+    tilt = radians(site.tilt_deg)
+    incidence = sin_elevation * cos(tilt) + (
+        cos_elevation * sin(tilt) * cos(radians(azimuth - site.azimuth_deg))
+    )
+    # Transpose a fixed 75% beam fraction by incidence and isotropic diffuse by sky view.
+    beam = 0.75 * poa * sin_elevation / max(0.12, incidence)
+    diffuse = 0.25 * poa / ((1 + cos(tilt)) / 2)
+    return beam + diffuse
+
+
+class HealthyReplay:
+    """Computes sequential physics privately from immutable fixture inputs."""
+
+    def __init__(
+        self, site: Site, inverters: tuple[Inverter, ...], fixture: ReplayFixture,
+        start_tick: int = START_TICK, midnight: datetime = SOLAR_MIDNIGHT,
+    ):
+        self.site = site
+        self.inverters = inverters
+        self.fixture = fixture
+        self.start_tick = start_tick
+        self.midnight = midnight
+        self._export_capacity = sum(inverter.ac_kw for inverter in inverters)
+        self._lock = Lock()
+        self._minutes: list[Minute] = []
+
+    def minute(self, tick: int) -> Minute:
+        with self._lock:
+            while self.start_tick + len(self._minutes) <= tick:
+                previous = self._minutes[-1] if self._minutes else None
+                self._minutes.append(self._generate(self.start_tick + len(self._minutes), previous))
+            return self._minutes[tick - self.start_tick]
+
+    def _weather(self, tick: int, side: str) -> Weather:
+        sun = daylight(tick)
+        offset = -5 if side == "west" else 5
+        cloud = 1.0
+        if self.fixture.clouds:
+            for center, width, depth in ((615, 17, 0.35), (674, 12, 0.17), (920, 25, 0.4)):
+                intensity = depth * (1 + 0.12 * normal(self.fixture.seed, center, side))
+                cloud -= intensity * exp(-0.5 * ((tick - center - offset) / width)**2)
+        poa = CLEAR_POA * sun * max(0.15, min(1, cloud))
+        ambient = 24 + 8 * sun
+        wind = 2.0 + 0.45 * cos(2 * pi * tick / 720) + 0.15 * normal(self.fixture.seed, tick, f"{side}:wind")
+        module = ambient + 18 * poa / CLEAR_POA / (1 + 0.12 * wind)
+        return Weather(poa=poa, ambient=ambient, module=module, wind=wind)
+
+    def weather_readings(self, tick: int) -> dict[str, float]:
+        minute = self.minute(tick)
+        east, west = minute.weather["east"], minute.weather["west"]
+
+        def reference(poa, sensor, channel):
+            draw = normal(self.fixture.seed, tick, channel)
+            return max(0, poa * (1 + sensor.bias + sensor.noise * draw))
+
+        poa_mean = (east.poa + west.poa) / 2
+        ghi = horizontal_irradiance(self.site, tick, poa_mean, self.midnight)
+        rain = max(0.0, 0.14 * (1 - abs(tick - 920) / 16)) if self.fixture.clouds else 0.0
+        return {
+            "poa_east": reference(east.poa, self.fixture.poa_east, "poa_east"),
+            "poa_west": reference(west.poa, self.fixture.poa_west, "poa_west"),
+            "ghi": max(0, ghi * (1 + 0.02 * normal(self.fixture.seed, tick, "ghi"))),
+            "ambient_temperature": east.ambient,
+            "module_temperature": (east.module + west.module) / 2,
+            "wind": (east.wind + west.wind) / 2,
+            "rain": rain,
+        }
+
+    def mppt_readings(self, tick: int, asset_id: str, inverter: ElectricalReading, share: float):
+        voltage = 676 * (1 - 0.0025 * (inverter.module_c - 25)) if inverter.operating_dc_kw else 0.0
+        amps = 1000 * inverter.operating_dc_kw * share / voltage if voltage else 0.0
+        return voltage, self._power_reading(tick, f"{asset_id}:current", amps)
+
+    def _power_reading(self, tick: int, channel: str, value: float) -> float:
+        return max(0.0, value * (1 + self.fixture.power_noise * normal(self.fixture.seed, tick, channel)))
+
+    def _generate(self, tick: int, previous: Minute | None) -> Minute:
+        weather = {side: self._weather(tick, side) for side in ("east", "west")}
+        temperature = {side: 1 - 0.0035 * (w.module - 25) for side, w in weather.items()}
+        available = {
+            i.asset_id: i.dc_kw * weather[i.side].poa / 1000 * temperature[i.side] * self.fixture.transmission * self.fixture.health
+            for i in self.inverters
+        }
+        efficiency = {id: 0.96 + 0.02 * min(1, dc / 150) for id, dc in available.items()}
+        unconstrained = {id: dc * efficiency[id] for id, dc in available.items()}
+        inverter_capped = {i.asset_id: min(i.ac_kw, unconstrained[i.asset_id]) for i in self.inverters}
+        plant_ac = sum(inverter_capped.values())
+        limit = min(
+            (window.limit_kw for window in self.fixture.export_limits if window.start_tick <= tick < window.end_tick),
+            default=self._export_capacity,
+        )
+        limit = min(limit, self._export_capacity)
+        capped_ac = min(plant_ac, (limit + AUXILIARY_KW) / COLLECTION_EFFICIENCY)
+        curtailed = capped_ac < plant_ac
+        dispatch = capped_ac / plant_ac if plant_ac else 1.0
+
+        inverters = {}
+        for i in self.inverters:
+            id = i.asset_id
+            ac = inverter_capped[id] * dispatch
+            dc = ac / efficiency[id]
+            metered_ac = self._power_reading(tick, f"{id}:ac", ac)
+            interval = metered_ac * HOURS_PER_TICK if previous else 0.0
+            state = "Operating"
+            if ac == 0:
+                state = "Standby"
+            elif curtailed:
+                state = "Curtailed"
+            elif unconstrained[id] > i.ac_kw:
+                state = "Clipping"
+            inverters[id] = ElectricalReading(
+                dc_kw=self._power_reading(tick, f"{id}:dc", dc),
+                operating_dc_kw=dc,
+                module_c=weather[i.side].module,
+                ac_kw=metered_ac,
+                interval_kwh=interval,
+                energy_kwh=interval + (previous.inverters[id].energy_kwh if previous else 0.0),
+                temperature_c=weather[i.side].ambient + 12 * ac / i.ac_kw,
+                state=state,
+            )
+
+        net = max(0.0, capped_ac * COLLECTION_EFFICIENCY - AUXILIARY_KW)
+        grid_kw = self._power_reading(tick, "grid-meter:export", net)
+        grid_interval = grid_kw * HOURS_PER_TICK if previous else 0.0
+        return Minute(
+            inverters=inverters,
+            grid_kw=grid_kw,
+            grid_interval_kwh=grid_interval,
+            grid_energy_kwh=grid_interval + (previous.grid_energy_kwh if previous else 0.0),
+            export_limit_kw=limit,
+            curtailed=curtailed,
+            weather=weather,
+        )

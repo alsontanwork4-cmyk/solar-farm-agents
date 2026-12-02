@@ -31,3 +31,36 @@ export function openEvents(persona: string, after: number) {
   const params = new URLSearchParams({ demo_persona_id: query.demo_persona_id, after: String(query.after) });
   return new EventSource(`${path}?${params}`);
 }
+
+export type ReplayClock = components['schemas']['ReplayClock'];
+export type ReplayAction = paths['/api/scenarios/{scenario_id}/{action}']['post']['parameters']['path']['action'];
+export type ObservationFrame = components['schemas']['ObservationFrame'];
+
+export async function commandReplay(persona: string, clock: ReplayClock, action: ReplayAction) {
+  const { data, response } = await api.POST('/api/scenarios/{scenario_id}/{action}', {
+    params: { path: { scenario_id: clock.scenario_id, action }, query: { demo_persona_id: persona } },
+    body: { run_id: clock.run_id, version: clock.version },
+  });
+  if (!data) throw new Error(response.status === 409
+    ? 'The replay changed. Review the current state before trying again.'
+    : 'Could not change the replay state.');
+  return data;
+}
+
+export async function loadReplayHistory(
+  persona: string, scenario: ReplayClock['scenario_id'], runId: string, tick: number,
+  fromTick: number, signal: AbortSignal,
+) {
+  const { data } = await api.GET('/api/scenarios/{scenario_id}/history', {
+    params: {
+      path: { scenario_id: scenario },
+      query: {
+        demo_persona_id: persona, run_id: runId, from_tick: fromTick,
+        through_tick: tick, limit: 60,
+      },
+    },
+    cache: 'no-store', signal,
+  });
+  if (!data) throw new Error('Could not load replay measurements.');
+  return data;
+}

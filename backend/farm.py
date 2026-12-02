@@ -4,6 +4,8 @@ from pathlib import Path
 from .contracts import Asset, Capacity, FarmSnapshot, Position, Resource, Site
 from .demo import FarmReadScope
 from .observations import TELEMETRY_SOURCE, read_observations
+from .replay import read_clock
+from .replay_measurements import replay_samples
 from .seed import FARM_ID, METER_ID, WORKSPACE_ID
 from .storage import connect
 
@@ -39,6 +41,7 @@ def read_snapshot(db_path: Path, scope: FarmReadScope, asset_id: str) -> FarmSna
         """)
         root = db.execute("SELECT dc_kw, ac_kw FROM assets WHERE id = ?", (FARM_ID,)).fetchone()
         site = db.execute("SELECT * FROM farm_site WHERE asset_id = ?", (FARM_ID,)).fetchone()
+        site_info = Site(**dict(site))
         selected = asset_from_row(asset)
         ancestry.reverse()
         revision = db.execute(
@@ -48,8 +51,11 @@ def read_snapshot(db_path: Path, scope: FarmReadScope, asset_id: str) -> FarmSna
         if scope.allows(WORKSPACE_ID, "field-resources"):
             resources = [Resource(**dict(row)) for row in db.execute("SELECT * FROM resources ORDER BY rowid")]
         observations = []
+        replay = None
         if scope.allows(WORKSPACE_ID, TELEMETRY_SOURCE):
-            observations = read_observations(db, selected, ancestry)
+            replay = read_clock(db, site_info)
+            reader = None if replay is None else lambda id: replay_samples(db, site_info, replay, id)
+            observations = read_observations(db, selected, ancestry, reader)
         return FarmSnapshot(
             revision=revision,
             asset=selected,
@@ -58,10 +64,11 @@ def read_snapshot(db_path: Path, scope: FarmReadScope, asset_id: str) -> FarmSna
             map_peers=map_peers,
             counts={row["kind"]: row["count"] for row in counts},
             capacity=Capacity(**dict(root), mount=site["mount"]),
-            site=Site(**dict(site)),
+            site=site_info,
             export_meter_id=METER_ID,
             resources=resources,
             observations=observations,
+            replay=replay,
         )
 
 

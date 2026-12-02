@@ -1,0 +1,172 @@
+import sqlite3
+from asyncio import sleep
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
+from threading import Lock
+from time import monotonic
+from uuid import uuid4
+
+from fastapi.concurrency import run_in_threadpool
+
+from .contracts import EventPayload, Site
+from .replay_contracts import ReplayAction, ReplayClock, ReplayCommand
+from .replay_fixture import ReplayFixture
+from .replay_measurements import calibration_model, replay_model
+from .seed import FARM_ID, WORKSPACE_ID
+from .solar_day import END_TICK, START_TICK, civil_time, solar_time
+from .storage import connect
+
+SCENARIO_ID = "healthy-day"
+TICKS_PER_BATCH = 30
+WALL_SECONDS_PER_TICK = 1
+
+
+
+class ReplayConflict(Exception):
+    pass
+
+
+def site_for_replay(db: sqlite3.Connection) -> Site:
+    return Site(**dict(db.execute("SELECT * FROM farm_site WHERE asset_id = ?", (FARM_ID,)).fetchone()))
+
+
+def read_clock(db: sqlite3.Connection, site: Site) -> ReplayClock | None:
+    row = db.execute("SELECT * FROM replay_clock WHERE workspace_id = ?", (WORKSPACE_ID,)).fetchone()
+    if row is None:
+        return None
+    return ReplayClock(**dict(row), farm_time=civil_time(site, row["tick"]), solar_time=solar_time(row["tick"]))
+
+
+class Replay:
+    """Single backend owner of the replay clock and committed minute ticks."""
+
+    def __init__(self, path: Path, wall_clock: Callable[[], float] = monotonic, fixture: ReplayFixture | None = None):
+        self.path = path
+        self._fixture = fixture
+        self.wall_clock = wall_clock
+        self._lock = Lock()
+        self._next_tick_at: float | None = None
+
+    def recover(self) -> None:
+        with self._lock, connect(self.path) as db:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                site = site_for_replay(db)
+                db.execute(
+                    "INSERT OR IGNORE INTO replay_config VALUES (?, ?)",
+                    (WORKSPACE_ID, (self._fixture or ReplayFixture()).model_dump_json()),
+                )
+                model = replay_model(db, site)
+                calibration_model(model)
+                current = read_clock(db, site)
+                now = datetime.now(UTC)
+                if current is None:
+                    run_id = uuid4().hex
+                    db.execute(
+                        "INSERT INTO replay_clock VALUES (?, ?, 1, 1, 'ready', ?)",
+                        (WORKSPACE_ID, run_id, START_TICK),
+                    )
+                    model.minute(START_TICK)
+                    self._record_ticks(db, run_id, range(START_TICK, START_TICK + 1), now)
+                else:
+                    model.minute(current.tick)
+                    if current.state == "running":
+                        db.execute(
+                            "UPDATE replay_clock SET state = 'paused', version = version + 1 WHERE workspace_id = ?",
+                            (WORKSPACE_ID,),
+                        )
+                        self._publish(db, read_clock(db, site), "scenario.state_changed", now)
+            self._next_tick_at = None
+
+    def command(self, action: ReplayAction, request: ReplayCommand) -> ReplayClock:
+        transitions = {
+            ("ready", "start"): "running",
+            ("running", "pause"): "paused",
+            ("paused", "resume"): "running",
+        }
+        with self._lock, connect(self.path) as db:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                site = site_for_replay(db)
+                current = read_clock(db, site)
+                if current.run_id != request.run_id or current.version != request.version:
+                    raise ReplayConflict("The replay changed. Refresh its clock and try again.")
+
+                now = datetime.now(UTC)
+                if action == "reset":
+                    run_id = uuid4().hex
+                    db.execute("""
+                        UPDATE replay_clock
+                        SET run_id = ?, context_epoch = context_epoch + 1, version = version + 1, state = 'ready', tick = ?
+                        WHERE workspace_id = ?
+                    """, (run_id, START_TICK, WORKSPACE_ID))
+                    self._record_ticks(db, run_id, range(START_TICK, START_TICK + 1), now)
+                else:
+                    state = transitions.get((current.state, action))
+                    if state is None:
+                        raise ReplayConflict(f"Cannot {action} a {current.state} replay.")
+                    db.execute("""
+                        UPDATE replay_clock SET state = ?, version = version + 1 WHERE workspace_id = ?
+                    """, (state, WORKSPACE_ID))
+
+                updated = read_clock(db, site)
+                self._publish(db, updated, "scenario.state_changed", now)
+            self._next_tick_at = self.wall_clock() + WALL_SECONDS_PER_TICK if updated.state == "running" else None
+            return updated
+
+    async def run(self) -> None:
+        while True:
+            await sleep(0.1)
+            await run_in_threadpool(self._advance_due_ticks)
+
+    def _advance_due_ticks(self) -> None:
+        with self._lock:
+            due = self._next_tick_at
+            now = self.wall_clock()
+            if due is None or now < due:
+                return
+            count = min(TICKS_PER_BATCH, int((now - due) / WALL_SECONDS_PER_TICK) + 1)
+            with connect(self.path) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                site = site_for_replay(db)
+                current = read_clock(db, site)
+                if current.state != "running":
+                    self._next_tick_at = None
+                    return
+                end_tick = min(current.tick + count, END_TICK)
+                updated = self._commit_minutes(db, site, current, end_tick, datetime.now(UTC))
+            self._next_tick_at = due + count * WALL_SECONDS_PER_TICK if updated.state == "running" else None
+
+    def _commit_minutes(self, db, site, current, end_tick, arrived_at) -> ReplayClock:
+        # Clock drivers share this sequential transaction boundary for farm minutes.
+        replay_model(db, site).minute(end_tick)
+        self._record_ticks(db, current.run_id, range(current.tick + 1, end_tick + 1), arrived_at)
+        finished = end_tick == END_TICK
+        db.execute("""
+            UPDATE replay_clock SET tick = ?, state = ?, version = version + ? WHERE workspace_id = ?
+        """, (end_tick, "finished" if finished else "running", int(finished), WORKSPACE_ID))
+        updated = read_clock(db, site)
+        self._publish(db, updated, "scenario.state_changed" if finished else "farm.observed", arrived_at)
+        return updated
+
+    @staticmethod
+    def _record_ticks(db, run_id, ticks, arrived_at):
+        db.executemany(
+            "INSERT INTO replay_ticks VALUES (?, ?, ?)",
+            ((run_id, tick, arrived_at.isoformat()) for tick in ticks),
+        )
+
+    @staticmethod
+    def _publish(db, clock, kind, wall_time):
+        revision = db.execute("""
+            UPDATE farm_state SET revision = revision + 1 WHERE workspace_id = ? RETURNING revision
+        """, (WORKSPACE_ID,)).fetchone()[0]
+        payload = EventPayload(farm_id=FARM_ID, replay=clock).model_dump_json(exclude_none=True)
+        db.execute("""
+            INSERT INTO farm_events (
+                workspace_id, kind, audience, source_id, entity_id, entity_revision,
+                workspace_revision, farm_time, wall_time, payload
+            ) VALUES (?, ?, 'workspace', 'synthetic-telemetry', ?, ?, ?, ?, ?, ?)
+        """, (WORKSPACE_ID, kind, clock.run_id, revision, revision, clock.farm_time.isoformat(),
+              wall_time.isoformat(), payload))

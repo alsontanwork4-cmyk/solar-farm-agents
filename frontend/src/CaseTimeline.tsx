@@ -20,11 +20,11 @@ export function CaseTimeline({ events, revision }: { events: FarmEvent[]; revisi
                 <li key={event.id}>
                   <GitCommitHorizontal className="activity-icon" size={18} aria-hidden="true" />
                   <div>
-                    <span>{eventLabels[event.kind]}</span>
+                    <span>{event.payload.replay ? `Replay ${event.payload.replay.state}` : eventLabels[event.kind]}</span>
                     <a href={assetHref(event.payload.farm_id)}>{event.payload.farm_id}</a>
                   </div>
                   <time dateTime={event.farm_time} title={`Farm ${event.farm_time} · Committed ${event.wall_time}`}>
-                    {event.farm_time.slice(11, 16)} farm time
+                    {event.payload.replay ? `${event.payload.replay.solar_time} solar` : `${event.farm_time.slice(11, 16)} civil`}
                   </time>
                 </li>
               ))}
