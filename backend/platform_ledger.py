@@ -74,6 +74,8 @@ def observed(db, task_id: str) -> PlatformObserved | None:
 
 
 def balances(db, workspace_id, budget_id, limits: PlatformLimits, now: datetime) -> dict[str, int]:
+    from .case_steering import policy_cap
+
     args = (workspace_id, budget_id)
     requests, spent = db.execute("""
         SELECT count(*), coalesce(sum(accounted), 0)
@@ -88,11 +90,12 @@ def balances(db, workspace_id, budget_id, limits: PlatformLimits, now: datetime)
         SELECT count(*) FROM platform_tool_attempts t JOIN platform_roots p ON p.id = t.root_id
         WHERE p.workspace_id = ? AND p.budget_id = ?
     """, args).fetchone()[0]
+    cap = policy_cap(db, budget_id, "case_ai_microusd")
     return {
         "case_starts_remaining": limits.case_starts - starts,
         "case_requests_remaining": limits.case_turns - requests,
         "case_tools_remaining": limits.case_tools - tools,
-        "case_ai_microusd_remaining": limits.case_microusd - spent,
+        "case_ai_microusd_remaining": (limits.case_microusd if cap is None else cap) - spent,
         "workspace_today_ai_microusd_remaining": limits.workspace_microusd - workspace_spent(
             db, workspace_id, now.date().isoformat(),
         ),

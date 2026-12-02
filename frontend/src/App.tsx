@@ -131,7 +131,8 @@ function Workspace({ persona, asset, caseId, changePersona }: {
   const selectedRevision = selectedCase?.revision;
   const caseActivity = stream.events.reduce((last, { id, kind, payload }) =>
     (kind === 'case.diagnostic_activity' || kind === 'case.inspection_changed'
-      || kind === 'case.manager_decision' || kind.startsWith('case.verification_'))
+      || kind === 'case.manager_decision' || kind === 'case.steering_changed' || kind === 'case.operator_request'
+      || kind.startsWith('case.verification_'))
       && 'farm_id' in payload && payload.run_id === runId && payload.case_id === caseId
       ? id : last, 0);
   const affectedBlocks = selectedCase?.category === 'weather'
@@ -306,7 +307,8 @@ function Workspace({ persona, asset, caseId, changePersona }: {
                       portfolio={item.id === group.id ? <Portfolio key={persona} {...portfolio} mode="group"
                         persona={persona} clock={replay} connected={connected} /> : undefined}
                       farmTime={replay.farm_time} factRevision={stream.factRevision} caseProgressRevision={stream.caseProgressRevision}
-                      subscribeConversation={stream.subscribeConversation} reconnects={reconnects} selectedCase={selectedCase}
+                      subscribeConversation={stream.subscribeConversation} reconnects={reconnects}
+                      selectedCase={detail ?? selectedCase} replay={replay}
                       assetId={snapshot.asset.id} canStartCase={bootstrap?.selected.role === 'operator'
                         && ['block', 'inverter', 'mppt'].includes(snapshot.asset.kind)}
                       openCase={(id, assetId) => {

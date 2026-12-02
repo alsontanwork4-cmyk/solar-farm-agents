@@ -50,6 +50,7 @@ from .scenarios import scenario_router
 from .seed import FARM_ID, WORKSPACE_ID
 from .solar_mcp import SolarMCP
 from .storage import connect, initialize
+from .steering_api import steering_router
 
 
 def create_app(
@@ -159,6 +160,7 @@ def create_app(
     app.include_router(recording_router(inspection_scope))
     app.include_router(scenario_router(replay, inspection_scope, cancel_stale_runs))
     app.include_router(case_router(replay, inspection_scope, platform, manager))
+    app.include_router(steering_router(replay, inspection_scope, limits, cancel_stale_runs))
     app.include_router(operations_router(
         replay, inspection_scope, lambda *args, **kwargs: link_case(
             *args, **kwargs, manager_enabled=manager is not None,

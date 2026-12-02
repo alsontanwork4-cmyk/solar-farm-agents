@@ -166,6 +166,8 @@ def require_field_work(db, case):
     ''', (case.id,)).fetchone()
     if hold:
         raise InspectionRefusal('case_hold', hold[0])
+    if case.operator_direction == 'wait':
+        raise InspectionRefusal('case_hold', 'Operator Alice directed the case to wait.')
 
 
 def validated(db, task_id):

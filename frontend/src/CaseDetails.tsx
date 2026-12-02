@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { stopDiagnosis, stopManagerDecision } from './api';
 import type { CaseDetail, CaseEvidence, CaseTask, ReplayClock } from './api';
+import { CaseControls } from './CaseControls';
 import { caseStages, evidenceQuality } from './caseLabels';
 import { CaseInspections } from './CaseInspections';
 import { RecoveryVerification } from './RecoveryVerification';
@@ -46,6 +47,7 @@ export function CaseDetails({ detail, persona, refresh, clock, canBrowse, inspec
         </div>
         <span className="case-stage">{caseStages[detail.stage]}</span>
       </div>
+      {clock?.run_id === detail.run_id && <CaseControls detail={detail} persona={persona} clock={clock} refresh={refresh} />}
       {loss && !detail.recovery?.length && <dl className="case-milestones" aria-label={`Production at ${detail.asset_id}`}>
         <div><dt>Actual power</dt><dd>{loss.metrics?.measured_kw?.toFixed(1)} kW</dd></div>
         <div><dt>Expected power</dt><dd>{loss.metrics?.expected_kw?.toFixed(1)} kW</dd></div>

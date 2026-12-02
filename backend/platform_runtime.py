@@ -23,7 +23,9 @@ from .platform_contracts import PlatformAssessment
 from .platform_ledger import begin_tool, update_tool
 from .platform_model import OPTIONAL_PREFIX, TIMEOUT_DETAIL, PlatformResponses, PlatformTrace
 from .platform_reads import PlatformFarmReads, playbook_text
-from .platform_store import claim, finish, recover_interrupted, require_active, stop
+from .platform_store import READY_PLATFORM, claim, finish, recover_interrupted, require_active, stop
+from .case_control import settle_at_boundary
+from .seed import WORKSPACE_ID
 from .recovery_contracts import RecoveryInterpretation
 from .recovery_interpretation import validate_interpretation
 from .recovery_platform import RECOVERY_OPERATIONS, REGISTER_RECOVERY
@@ -307,20 +309,17 @@ class PlatformRuntime:
     def claim_ready(self):
         # An idle queue performs no write transaction and no provider request.
         with connect(self.path) as db:
-            ready = db.execute("""
-                SELECT 1 FROM case_tasks t JOIN operational_cases c ON c.id = t.case_id
-                JOIN replay_clock r ON r.run_id = c.run_id AND r.workspace_id = c.workspace_id
-                WHERE t.state = 'ready' AND r.state IN ('running', 'finished')
-                    AND ((t.kind = 'diagnostic' AND (c.stage = 'triage' OR (c.stage = 'investigating'
-                        AND json_extract(t.record, '$.last_outcome.code') = 'paused')))
-                        OR (t.kind GLOB ? AND c.stage = 'awaiting_verification')) LIMIT 1
-            """, (INTERPRETATION_KIND,)).fetchone()
+            current = db.execute("SELECT run_id FROM replay_clock WHERE workspace_id = ? AND state IN ('running', 'finished')",
+                                 (WORKSPACE_ID,)).fetchone()
+            ready = current and db.execute(
+                READY_PLATFORM, (WORKSPACE_ID, current[0], INTERPRETATION_KIND),
+            ).fetchone()
         return self.replay.case_transaction(lambda db, clock: claim(db, clock, self.limits)) if ready else None
 
     def is_active(self):
         with connect(self.path) as db:
             try:
-                require_active(db, self.assignment.scope)
+                require_active(db, self.assignment.scope, check_steering=False)
                 return True
             except DiagnosisHalt:
                 return False
@@ -370,6 +369,8 @@ class PlatformRuntime:
 
     def settle(self, assignment, trace, code, detail, assessment=None):
         def commit(db, clock):
+            if settle_at_boundary(db, clock, assignment.scope):
+                return
             try:
                 require_active(db, assignment.scope)
             except DiagnosisHalt:

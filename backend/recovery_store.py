@@ -391,7 +391,7 @@ def authorize_restoration(db, clock, run_id, contract_id, asset_id, *, action=No
     supported = {source.component_protocol.check for source in contract.sources if source.component_protocol}
     if set(contract.component_checks) - BUILTIN_CHECKS - supported:
         raise RecoveryConflict("Required electrical tests need preregistered component evidence sources.")
-    if has_hold(db, case.id, "field_work"):
+    if has_hold(db, case.id, "field_work") or case.operator_direction == "wait":
         raise RecoveryConflict("Field work is held for this case.")
     return contract
 
@@ -591,17 +591,20 @@ def verification_context(db, interpretation_task):
 
 
 def finish_interpretation(db, clock, case, task, outcome, state, interpretation, actor_id):
+    from .case_holds import LIMIT_HOLD_CODES
+
     record = verification_context(db, task)
     contract = record.contract
     update_task(db, task.id, state, outcome)
     decision_id = task_id(contract.id, "decision")
     if interpretation is None:
-        hold = CaseHold(
-            id=f"{task.id}:{outcome.code}", reason=outcome.detail, actor_id=actor_id,
-            causation_id=task.id, applied_at=clock.farm_time,
-            clearing_condition="Operator review and a validated interpretation are required.",
-        )
-        db.execute("INSERT OR IGNORE INTO case_holds VALUES (?, ?, ?)", (hold.id, case.id, hold.model_dump_json()))
+        if outcome.code not in LIMIT_HOLD_CODES:
+            hold = CaseHold(
+                id=f"{task.id}:{outcome.code}", reason=outcome.detail, actor_id=actor_id,
+                causation_id=task.id, applied_at=clock.farm_time,
+                clearing_condition="Operator review and a validated interpretation are required.",
+            )
+            db.execute("INSERT OR IGNORE INTO case_holds VALUES (?, ?, ?)", (hold.id, case.id, hold.model_dump_json()))
         update_task(db, decision_id, "blocked", None, f"Platform interpretation prerequisite: {outcome.detail}")
     else:
         db.execute("INSERT INTO recovery_interpretations VALUES (?, ?)", (contract.id, interpretation.model_dump_json()))
@@ -657,7 +660,7 @@ def closure_gate(db, clock, decision):
             or not decision.rationale.strip() or verdict.id not in submitted
             or not submitted <= {verdict.id, *interpretation.evidence_ids}):
         reasons.append("A Manager closure decision must cite the current validated interpretation and verdict.")
-    if has_hold(db, case.id, "closure"):
+    if has_hold(db, case.id, "closure") or case.operator_direction == "wait":
         reasons.append("The case has an active closure hold.")
     if related_weather_faults(db, clock, case, record):
         reasons.append("Unresolved related equipment evidence contradicts weather closure.")

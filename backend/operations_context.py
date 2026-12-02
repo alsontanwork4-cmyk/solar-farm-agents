@@ -84,6 +84,10 @@ def inputs(db, row, scope, budget):
         "asset_id": scope.asset_id, "authority": "conversation_read_only",
         "request": request, "unresolved_corrections": corrections,
     }
+    if scope.case_id and {"synthetic-telemetry", "farm-topology"} <= scope.source_ids:
+        from .case_steering import committed_direction
+
+        protected["case_assignment"] = committed_direction(db, scope.case_id)
     if fact := bound_fact(db, scope.task_id):
         protected["operational_facts"] = [fact.model_dump(mode="json")]
     tail = []

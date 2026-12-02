@@ -13,7 +13,11 @@ from .connector_reads import meter_run_receipts, run_has_snapshots
 from .operations_access import record_sources
 from .operations_context import inputs
 from .operations_store import publish
-from .operations_tasks import MAX_EXECUTING_LEAVES, ROLES, SELECT_TURN, claim, finish, recover, require_active, write_reply
+from .operations_tasks import (
+    MAX_EXECUTING_LEAVES, ROLES, SELECT_TURN, UNSTOPPED_CASE, claim, finish, recover, require_active, write_reply,
+)
+from .case_control import settle_at_boundary
+from .case_steering import acknowledge_idle
 from .operations_tools import ChatReads
 from .portfolio_scope import SHARED_SOURCES
 from .portfolio_store import task_record as portfolio_task_record
@@ -116,11 +120,12 @@ class OperationsRuntime(PlatformRuntime):
 
     def claim_ready(self):
         with connect(self.path) as db:
-            ready = db.execute("""
+            ready = db.execute(f"""
                 SELECT 1 FROM conversation_turns c JOIN case_tasks t ON c.task_id = t.id
                 JOIN replay_clock r ON c.workspace_id = r.workspace_id
                 WHERE t.kind = 'group_chat' AND t.state = 'ready'
                     AND (r.state <> 'paused' OR r.run_id <> c.run_id)
+                    AND {UNSTOPPED_CASE}
                 LIMIT 1
             """).fetchone()
         return self.replay.case_transaction(lambda db, clock: claim(db, clock, self.limits)) if ready else None
@@ -128,7 +133,7 @@ class OperationsRuntime(PlatformRuntime):
     def is_active(self, run):
         with connect(self.path) as db:
             try:
-                require_active(db, run.scope)
+                require_active(db, run.scope, check_steering=False)
                 return True
             except DiagnosisHalt:
                 return False
@@ -146,9 +151,13 @@ class OperationsRuntime(PlatformRuntime):
                        "The replay state changed during this response.")
                 return
             try:
-                require_active(db, run.scope)
+                require_active(db, run.scope, check_steering=False)
             except DiagnosisHalt as exc:
                 finish(db, clock, row, exc.code, str(exc))
+                if run.scope.case_id:
+                    acknowledge_idle(db, clock, run.scope.case_id)
+                return
+            if settle_at_boundary(db, clock, run.scope):
                 return
             if code == "validated" and monotonic() >= run.deadline:
                 code_at_commit, detail_at_commit = "timeout", "The reply exceeded the original deadline."

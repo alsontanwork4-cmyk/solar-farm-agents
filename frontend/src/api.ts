@@ -78,7 +78,7 @@ export async function sendMessage(persona: string, conversation_id: string, body
   const { data, error } = await api.POST('/api/conversations/{conversation_id}/messages', {
     params: { path: { conversation_id }, query: { demo_persona_id: persona } }, body,
   });
-  if (!data) throw new Error(typeof error?.detail === 'string' ? error.detail : 'Could not confirm this message.');
+  if (!data) throw new Error(apiProblem(error?.detail, 'Could not confirm this message.'));
   return data;
 }
 
@@ -217,12 +217,44 @@ export async function loadReplayHistory(
 export type CaseQueueData = components['schemas']['CaseQueue'];
 export type CaseSummary = components['schemas']['CaseSummary'];
 export type CaseDetail = components['schemas']['CaseDetail'];
+export type CaseControl = components['schemas']['CaseControl'];
+type CaseVersion = Omit<CaseControl, 'command_id'>;
+export type OperatorChoice = components['schemas']['OperatorChoice'];
+export type CapIncrease = components['schemas']['CapIncrease'];
 export type ManagerDecision = components['schemas']['ManagerDecision'];
 export type CaseEvidence = components['schemas']['CaseEvidence'];
 export type CaseTask = components['schemas']['CaseTask'];
 export type InspectionCase = components['schemas']['InspectionCaseView'];
 export type InspectionJob = components['schemas']['InspectionJob'];
 export type InspectionDemoRequest = components['schemas']['DemoInspectionRequest'];
+
+function apiProblem(detail: unknown, fallback: string) {
+  if (typeof detail === 'string') return detail;
+  if (detail && typeof detail === 'object' && 'message' in detail && typeof detail.message === 'string') {
+    return detail.message;
+  }
+  return fallback;
+}
+
+export function caseVersion(detail: CaseSummary, clock: ReplayClock): CaseVersion {
+  return { run_id: clock.run_id, replay_version: clock.version, case_revision: detail.revision ?? 1,
+    steering_revision: detail.steering_revision ?? 0 };
+}
+
+export async function changeCaseControl(
+  persona: string, case_id: string, command: CaseControl,
+  operation: 'stop' | 'resume' | { decision: OperatorChoice } | { cap: CapIncrease },
+) {
+  const params = { path: { case_id }, query: { demo_persona_id: persona } };
+  const { data, error } = typeof operation === 'string'
+    ? await api.POST(operation === 'stop' ? '/api/cases/{case_id}/stop' : '/api/cases/{case_id}/resume',
+        { params, body: command })
+    : 'decision' in operation
+      ? await api.POST('/api/cases/{case_id}/operator-decisions', { params, body: operation.decision })
+      : await api.POST('/api/cases/{case_id}/cap', { params, body: operation.cap });
+  if (!data) throw new Error(apiProblem(error?.detail, 'Could not confirm this case control.'));
+  return data;
+}
 
 export async function loadCaseQueue(persona: string, signal: AbortSignal) {
   const { data } = await api.GET('/api/cases', {

@@ -15,11 +15,12 @@ from .inspection_capture import CaptureMissing
 from .inspection_claims import validate_report
 from .inspection_job_tools import InspectionTools
 from .inspection_jobs_contracts import InspectionOrderAck, InspectionReportResult
-from .inspection_workflow import ready_step, recover_interrupted, require_active, settle
+from .inspection_workflow import READY_INSPECTION, ready_step, recover_interrupted, require_active, settle
 from .platform_config import DiagnosisHalt
 from .platform_model import IMAGE_TOKEN_CEILING, PlatformResponses, PlatformTrace, input_ceiling
 from .platform_runtime import PlatformRuntime, ToolGateway, consume, tool_problem
 from .recovery_platform import GET_RECOVERY_INPUTS, REGISTER_RECOVERY
+from .seed import WORKSPACE_ID
 from .storage import connect
 
 POLICY = Path(__file__).parent / 'agents'
@@ -162,17 +163,15 @@ class InspectionRuntime(PlatformRuntime):
 
     def claim_ready(self):
         with connect(self.path) as db:
-            queued = db.execute('''
-                SELECT 1 FROM inspection_steps s JOIN case_tasks t ON t.id = s.task_id
-                JOIN operational_cases c ON c.id = t.case_id JOIN replay_clock r USING (workspace_id, run_id)
-                WHERE t.state = 'ready' AND r.state IN ('running', 'finished') LIMIT 1
-            ''').fetchone()
+            current = db.execute("SELECT run_id FROM replay_clock WHERE workspace_id = ? AND state IN ('running', 'finished')",
+                                 (WORKSPACE_ID,)).fetchone()
+            queued = current and db.execute(READY_INSPECTION, (WORKSPACE_ID, current[0])).fetchone()
         return self.replay.case_transaction(lambda db, clock: ready_step(db, clock, self.limits)) if queued else None
 
     def is_active(self):
         with connect(self.path) as db:
             try:
-                require_active(db, self.assignment.scope)
+                require_active(db, self.assignment.scope, check_steering=False)
                 return True
             except DiagnosisHalt:
                 return False

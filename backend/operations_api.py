@@ -5,6 +5,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, PlainTextResponse
 
 from .connector_contracts import ImportedObservation
+from .case_steering import SteeringRefusal
 from .connector_reads import exact as exact_snapshot_evidence
 from .contracts import ApiError
 from .custom_mcp_contracts import MCPEvidence
@@ -15,6 +16,7 @@ from .operations_store import ChatError, accept, page, private_artifact
 from .operations_tasks import stop
 from .replay import read_clock, site_for_replay
 from .storage import connect
+from .steering_contracts import SteeringError
 
 
 def operations_router(replay, persona_scope, link_case, runtime):
@@ -38,7 +40,8 @@ def operations_router(replay, persona_scope, link_case, runtime):
         except ChatError as exc:
             raise HTTPException(exc.status, str(exc)) from None
 
-    @router.post("/conversations/{conversation_id}/messages", status_code=202)
+    @router.post("/conversations/{conversation_id}/messages", status_code=202,
+                 responses={409: {"model": ApiError | SteeringError}})
     def post_message(conversation_id: str, command: MessageCommand,
                      scope: Annotated[FarmReadScope, Depends(persona_scope)]) -> MessageAccepted:
         if command.client_message_id.startswith("portfolio:"):
@@ -49,6 +52,8 @@ def operations_router(replay, persona_scope, link_case, runtime):
             ))
         except ChatError as exc:
             raise HTTPException(exc.status, str(exc)) from None
+        except SteeringRefusal as exc:
+            raise HTTPException(exc.status, exc.error.model_dump(mode="json", exclude_none=True)) from None
 
     @router.get("/evidence/{artifact_id}/content", responses={200: {
         "model": ImportedObservation | MCPEvidence, "content": {"text/plain": {"schema": {"type": "string"}}},

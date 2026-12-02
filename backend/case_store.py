@@ -97,6 +97,7 @@ def case_summary(row: sqlite3.Row) -> CaseSummary:
 
 
 def case_detail(db: sqlite3.Connection, row: sqlite3.Row) -> CaseDetail:
+    from .case_steering import projection
     from .manager_store import decisions
     from .recovery_store import records as recovery_records
 
@@ -115,6 +116,7 @@ def case_detail(db: sqlite3.Connection, row: sqlite3.Row) -> CaseDetail:
         evidence=[CaseEvidence.model_validate_json(item["record"]) for item in evidence],
         tasks=[task_for_read(db, task) for task in tasks],
         decisions=decisions(db, case.id),
+        **projection(db, case),
     )
 
 
@@ -156,6 +158,7 @@ def publish_case_event(db, kind, case, farm_time, wall_time, **event_details):
         ) VALUES (?, ?, 'workspace', 'synthetic-telemetry', ?, ?, ?, ?, ?, ?)
     """, (WORKSPACE_ID, kind, case.id, revision if kind in (
         "case.diagnostic_activity", "case.inspection_changed", "case.manager_decision",
+        "case.steering_changed", "case.operator_request",
     ) else case.revision,
               revision, farm_time.isoformat(), wall_time.isoformat(), payload))
 
@@ -205,10 +208,12 @@ def record_candidate(
         case_id = uuid4().hex
         budget_id = previous_replay_budget(db, clock, candidate, onset) or budget_id or uuid4().hex
         original_cap = db.execute("""
-            SELECT coalesce(json_extract(record, '$.physical_cap_usd'), 800)
+            SELECT coalesce(
+                (SELECT amount FROM case_policy_caps WHERE budget_id = ? AND ceiling = 'physical_usd'),
+                json_extract(record, '$.physical_cap_usd'), 800)
             FROM operational_cases WHERE workspace_id = ? AND json_extract(record, '$.budget_id') = ?
             ORDER BY rowid LIMIT 1
-        """, (WORKSPACE_ID, budget_id)).fetchone()
+        """, (budget_id, WORKSPACE_ID, budget_id)).fetchone()
         physical_cap = original_cap[0] if original_cap else db.execute("""
             SELECT coalesce(json_extract(fixture, '$.physical_case_cap_usd'), 800)
             FROM replay_config WHERE workspace_id = ?

@@ -106,6 +106,8 @@ class EventPayload(BaseModel):
     inspection_assignment_id: str | None = None
     manager_task_id: str | None = None
     manager_decision_id: str | None = None
+    steering_revision: int | None = None
+    assignment_revision: int | None = None
 
 
 class RecoveryEventPayload(EventPayload):
@@ -119,7 +121,8 @@ class FarmEvent(BaseModel):
     kind: Literal[
         "farm.seeded", "resources.seeded", "scenario.state_changed", "scenario.skipped", "farm.observed",
         "field_ops.run", "case.opened", "case.evidence_added", "case.diagnostic_activity", "case.inspection_changed",
-        "case.manager_decision", "conversation.activity", "farm.operational_fact", "portfolio.changed",
+        "case.manager_decision", "case.steering_changed", "case.operator_request", "conversation.activity",
+        "farm.operational_fact", "portfolio.changed",
         "case.verification_registered", "case.verification_started", "case.verification_evidence",
         "case.verification_window_ready", "case.verification_window_expired", "case.verification_window_scenario_ended",
     ]

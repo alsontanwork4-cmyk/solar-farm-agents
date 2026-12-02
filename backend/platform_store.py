@@ -5,6 +5,8 @@ from time import monotonic
 from uuid import uuid4
 
 from .case_contracts import CaseEvidence, CaseHold, CaseTask, Hypothesis, TaskOutcome
+from .case_holds import LIMIT_HOLD_CODES, active_holds, limit_hold, no_hold, release_hold
+from .case_steering import require_boundary
 from .case_store import case_summary, publish_case_event, task_for_read
 from .platform_config import DiagnosisHalt, PlatformLimits
 from .platform_ledger import balances, check_start, end_open_tools, record_elapsed, remaining_attempt_limits
@@ -13,12 +15,13 @@ from .recovery_store import INTERPRETATION, INTERPRETATION_KIND, finish_interpre
 from .seed import FARM_ID, WORKSPACE_ID
 
 PLATFORM = "platform_engineer"
-READY_PLATFORM = """
+READY_PLATFORM = f"""
     SELECT c.*, t.record AS task_record FROM case_tasks t JOIN operational_cases c ON c.id = t.case_id
     WHERE c.workspace_id = ? AND c.run_id = ? AND t.state = 'ready'
       AND ((t.kind = 'diagnostic' AND (c.stage = 'triage' OR (c.stage = 'investigating'
-            AND json_extract(t.record, '$.last_outcome.code') = 'paused')))
+            AND json_extract(t.record, '$.last_outcome.code') IN ('paused', 'superseded', 'stopped'))))
            OR (t.kind GLOB ? AND c.stage = 'awaiting_verification'))
+      AND {no_hold("c.id", "user_stop")}
     ORDER BY t.rowid LIMIT 1
 """
 
@@ -141,6 +144,8 @@ def claim(db, clock, limits: PlatformLimits) -> Assignment | None:
         "workspace": scope.workspace_id, "farm": FARM_ID, "simulation_run": scope.run_id, "replay_version": scope.replay_version,
         "context_epoch": scope.context_epoch, "committed_tick": scope.tick, "farm_time": clock.farm_time.isoformat(),
         "case": case.id, "case_revision": scope.case_revision, "task": scope.task_id, "asset_scope": case.asset_path,
+        "assignment_revision": case.assignment_revision, "operator_direction": case.operator_direction,
+        "operator_direction_id": case.operator_direction_id,
         "asset_id": case.asset_id, "assignment": task.brief, "last_signal_tick": case.last_tick,
         "category": case.category, "evidence_quality": case.evidence_quality,
         "observations": compact_evidence(evidence[:6]),
@@ -167,7 +172,7 @@ def claim(db, clock, limits: PlatformLimits) -> Assignment | None:
     return Assignment(scope, checkpoint, optional, frozenset(item.id for item in evidence), playbook, deadline, limits, verification)
 
 
-def require_active(db, scope):
+def require_active(db, scope, *, check_steering=True):
     if scope.agent_id != PLATFORM or scope.workspace_id != WORKSPACE_ID:
         raise DiagnosisHalt("out_of_scope", "This credential has no Platform diagnostic grant.")
     row = db.execute("""
@@ -189,6 +194,8 @@ def require_active(db, scope):
           scope.workspace_id, scope.run_id, scope.context_epoch, scope.tick, scope.case_id, scope.asset_id)).fetchone()
     if row is None or case_summary(row).revision != scope.case_revision:
         raise DiagnosisHalt("superseded", "The diagnostic snapshot is no longer active.")
+    if check_steering:
+        require_boundary(db, scope.case_id)
     return case_summary(row)
 
 
@@ -199,6 +206,7 @@ def complete(db, clock, case, task, code, detail, assessment=None, actor_id=PLAT
         "stopped": "cancelled", "superseded": "cancelled", "interrupted": "cancelled",
     }.get(code, "failed")
     outcome = TaskOutcome(status=status, detail=detail, code=code, recorded_at=now)
+    limit_hold(db, clock, case, task, code, detail)
     validated = code == "validated"
     if task.kind == INTERPRETATION:
         state = "done" if validated else "cancelled" if status == "cancelled" else "blocked"
@@ -215,7 +223,11 @@ def complete(db, clock, case, task, code, detail, assessment=None, actor_id=PLAT
                 **hypothesis.model_dump(exclude={"uncertainty"}),
             )
             db.execute("INSERT INTO case_hypotheses VALUES (?, ?, ?)", (item.id, case.id, item.model_dump_json()))
-    else:
+        if assessment.disposition == "assessed" and case.evidence_quality == "usable":
+            for hold in active_holds(db, case.id):
+                if hold.id == f"{case.id}:trusted-evidence":
+                    release_hold(db, hold, clock)
+    elif code not in LIMIT_HOLD_CODES:
         hold = CaseHold(
             id=f"{case.id}:diagnostic:{code}", reason=detail, actor_id=actor_id,
             causation_id=case.causation_id, applied_at=clock.farm_time,

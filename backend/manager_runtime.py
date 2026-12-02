@@ -10,6 +10,7 @@ from openai.types.shared import Reasoning
 
 from .manager_contracts import ManagerProposal, PlanningPolicy
 from .manager_store import MANAGER_EVENT, claim, recover, require_active, select, settle
+from .case_holds import no_hold
 from .manager_tools import ManagerTools
 from .platform_config import DiagnosisHalt
 from .platform_model import PlatformResponses, PlatformTrace, input_ceiling
@@ -63,20 +64,21 @@ class ManagerRuntime(PlatformRuntime):
 
     def claim_ready(self):
         with connect(self.path) as db:
-            ready = db.execute("""
+            ready = db.execute(f"""
                 SELECT 1 FROM case_tasks t JOIN operational_cases c ON c.id = t.case_id
                 JOIN replay_clock r USING (workspace_id, run_id)
                 WHERE t.state = 'ready' AND (t.kind = 'decision' OR t.kind GLOB 'decision:*')
                     AND r.state IN ('running', 'finished')
                     AND NOT EXISTS (SELECT 1 FROM case_holds h WHERE h.id = c.id || ':manager-stop'
-                                    AND json_extract(h.record, '$.released_at') IS NULL) LIMIT 1
+                                    AND json_extract(h.record, '$.released_at') IS NULL)
+                    AND {no_hold("c.id", "user_stop", "instruction_conflict")} LIMIT 1
             """).fetchone()
         return self.replay.case_transaction(lambda db, clock: claim(db, clock, self.limits)) if ready else None
 
     def is_active(self):
         with connect(self.path) as db:
             try:
-                require_active(db, self.assignment.scope)
+                require_active(db, self.assignment.scope, check_steering=False)
                 return True
             except DiagnosisHalt:
                 return False

@@ -8,6 +8,8 @@ from pathlib import Path
 from time import monotonic
 
 from .connector_reads import meter_run_receipts, receipt_is_current, snapshot_run_grants, used_snapshots_current
+from .case_holds import no_hold
+from .case_steering import acknowledge_idle, require_boundary
 from .demo import INSPECTION_TASK
 from .operations_access import conversation_humans, permitted_sources_sql, source_uses
 from .operations_contracts import ChatMessage, ChatTask, MessageAccepted
@@ -39,6 +41,7 @@ SELECT_TURN = """
     FROM conversation_turns c JOIN case_tasks t ON t.id = c.task_id
     WHERE t.kind = 'group_chat'
 """
+UNSTOPPED_CASE = no_hold("json_extract(c.accepted, '$.case_id')", "user_stop")
 
 
 @dataclass(frozen=True)
@@ -90,9 +93,9 @@ def shared_role_sources(db, row):
     return frozenset(item["source_id"] for item in grants) & ROLE_SOURCES[row["recipient_id"]]
 
 
-def require_active(db, scope):
+def require_active(db, scope, *, check_steering=True):
     if scope.peer:
-        row = require_active(db, scope.origin_scope)
+        row = require_active(db, scope.origin_scope, check_steering=check_steering)
         require_peer_active(db, scope.peer)
         return row
     row = db.execute(SELECT_TURN + """
@@ -137,6 +140,8 @@ def require_active(db, scope):
         raise DiagnosisHalt("superseded", "A corrected crew report superseded this conversation checkpoint.")
     if (fact := bound_fact(db, scope.task_id)) and read_clock(db, site_for_replay(db)).farm_time >= fact.valid_until:
         raise DiagnosisHalt("superseded", "The crew report in this conversation checkpoint expired.")
+    if check_steering:
+        require_boundary(db, scope.case_id)
     return row
 
 
@@ -150,8 +155,8 @@ def claim(db, clock, limits):
     ).fetchone()[0]
     if occupied >= MAX_EXECUTING_LEAVES:
         return None
-    row = db.execute(SELECT_TURN + """
-        AND t.state = 'ready' AND NOT EXISTS (
+    row = db.execute(SELECT_TURN + f"""
+        AND t.state = 'ready' AND {UNSTOPPED_CASE} AND NOT EXISTS (
             SELECT 1 FROM conversation_turns running JOIN case_tasks active ON active.id = running.task_id
             WHERE running.workspace_id = c.workspace_id AND running.conversation_id = c.conversation_id
               AND active.kind = 'group_chat' AND active.state = 'running'
@@ -229,7 +234,8 @@ def claim(db, clock, limits):
 
 
 def ready_reply(db, clock):
-    return db.execute(SELECT_TURN + " AND c.run_id = ? AND t.state = 'ready' LIMIT 1", (clock.run_id,)).fetchone() is not None
+    return db.execute(SELECT_TURN + f" AND c.run_id = ? AND t.state = 'ready' AND {UNSTOPPED_CASE} LIMIT 1",
+                      (clock.run_id,)).fetchone() is not None
 
 
 def update_task(db, task, **changes):
@@ -304,4 +310,7 @@ def stop(db, clock, scope, conversation_id, task_id):
         raise ChatError(404, "Conversation task not found in this replay.")
     if row["state"] not in ("ready", "running", "cancelled"):
         raise ChatError(409, "This conversation task already completed.")
-    return finish(db, clock, row, "stopped", "Conversation reply stopped by a demo persona.", actor=scope.persona.id)
+    result = finish(db, clock, row, "stopped", "Conversation reply stopped by a demo persona.", actor=scope.persona.id)
+    if case_id := MessageAccepted.model_validate_json(row["accepted"]).case_id:
+        acknowledge_idle(db, clock, case_id)
+    return result
