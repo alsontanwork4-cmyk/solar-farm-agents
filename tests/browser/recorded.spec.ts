@@ -19,7 +19,12 @@ test('recorded selection, scrub, failures and reconnect leave live execution unt
   await picker.selectOption('sol10-accepted');
   await expect(page.getByRole('heading', { name: 'Recorded execution', exact: true })).toBeVisible();
   recording = true;
-  await expect(page.getByRole('region', { name: 'Farm map' })).toBeVisible();
+  const map = page.getByRole('region', { name: 'Farm map' });
+  await expect(map).toBeVisible();
+  const originalHash = new URL(page.url()).hash;
+  await map.getByRole('link', { name: /B02$/ }).click();
+  await expect(map.getByRole('navigation', { name: 'Electrical path' })).toContainText('Northeast block');
+  expect(new URL(page.url()).hash).toBe(originalHash);
   await expect(page.getByRole('region', { name: 'Case timeline' })).toBeVisible();
   await expect(page.getByRole('button', { name: /^(Start|Resume|Reset|Authorize|Send)\b/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Recorded actions unavailable' })).toBeDisabled();

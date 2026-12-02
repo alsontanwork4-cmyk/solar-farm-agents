@@ -68,6 +68,8 @@ def test_recorded_context_denies_mutations_and_keeps_live_read_only(tmp_path):
         assert client.get(f"/api/recorded-runs/{ID}/artifacts/expectations.v1.json").status_code == 404
         assert client.get("/evaluation/sol12/expectations.v1.json").status_code == 404
         assert client.get(f"/api/recorded-runs/{ID}", params={"demo_persona_id": "unknown"}).status_code == 403
+        assert client.get(f"/api/recorded-runs/{ID}", params={"demo_persona_id": "bob"}).status_code == 403
+        assert client.get(f"/api/recorded-runs/{ID}/events", params={"demo_persona_id": "bob"}).status_code == 403
         assert client.get("/api/farm/snapshot").json() == live
         assert client.get("/api/cases").json()["cases"] == []
         assert client.get("/api/field-ops/runs/latest").json() is None
