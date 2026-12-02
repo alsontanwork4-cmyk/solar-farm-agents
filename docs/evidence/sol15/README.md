@@ -88,3 +88,64 @@ lint_base=/Users/alsontan/Desktop/solar-agents
 ```
 
 The existing complete-cleaning case without restart passed in the original compatibility run.
+
+## Consolidated fixes after the single acceptance review
+
+The review reproduced the four findings on application `5a1fa799ad447e29d7e95e47fac966b20a97933d` and test/evidence head `decdf4b2381880b25970dce14ab6a10b422c85c5`. The focused red at `2b6a445` failed 14 checks. The ordinary delayed-cloud control passed. The follow-up merged accepted main `7bb9ee5114fb27db54dc684b6ed759702fb901c0` once at `dfac83c`, including SOL-20, SOL-25, and the user’s locked lint workflow. The merge retained both the shared instruction-hold gate and the case-specific ban on a duplicate decision during a weather wait.
+
+| Finding | Public red and green |
+| --- | --- |
+| Delayed request | At tick 529, B02-I01 measured 79.314 kW between 98.055 and 100.858 kW, with usable AC, no reported alarm, and no separate equipment case. The old gate passed and learned after Alice requested the drop at 530. Code now checks committed minutes from onset through settlement and again before closure. The same delayed request returns an inconclusive verdict, retains the exact tick, civil time and `B02-I01:ac_power` read for Platform, and records no closure or outcome fact. Ordinary cloud still resolves one case. Both controls credit only future minutes 531–545 |
+| Capture integrity | The old loader accepted a missing `backend/weather_replay.py` binding and a separately re-sealed SSE file. Each original metadata file now has an externally pinned SHA-256, exact source revision and complete source inventory. Both tampered copies fail integrity. Attempt 1 still reports missing original `history.json.gz`, and attempt 2 still earns credit |
+| Scoped chain and frozen proof | The old evaluator credited a foreign wait parent/dependency, foreign estimate case, foreign registration event, year-2000 closure SDK trace, foreign shared citation, zero POA band, wrong follow-up source role, and same-case meter discrepancy. All eight now fail the corresponding proof. The scorer verifies case and predecessor identities, actual event and span order, allowed evidence IDs, frozen roles, actual POA anchor and bounds, and contrary evidence through closure |
+| Work and optional comparison | The old evaluator credited a foreign closure grant, reported zero for an unreconciled USD 80 case charge, and published an edited USD 800 quote. All three now fail. It reconciles the work ledger, original and remaining case and replay balances, calendar, task and run events, and confirms both decisions lack an assignment or authorization. The conditional USD 80 difference requires the station quote, decision-time Manager tool output, costed sensor action and zero-cost wait to agree. Avoided cleaning cost remains unavailable |
+
+This follow-up used controlled Responses through the actual SDK and Solar MCP, public HTTP, offline capture scoring, and Chromium. No paid calls ran. GPT-6.2 Sol, high reasoning and fast were requested for the follow-up. Orca reported GPT-6.2 Sol. The running process and launch receipts did not expose applied effort or effective fast tier. The original real runs requested high and fast, and the proxy reported Sol/default. Their original usage, wall time and unknown billing remain attributed to their respective original source revisions above.
+
+The capture metadata digests are `3d5369a0249e334345776d2e7d1acab84f946ca46abe7addaa6b5b1918d41a10` for attempt 1 and `f02e71a0d54e004232f4aa124ceae0e8bbe77c767250cb219249cfa4ad2f3415` for attempt 2. The offline score and recording inventory regenerate in memory at the original digests `d647a362065914bd50ddba1d19b4beb611d73abc0a48fab0050bf06c3cb99509` and `cd188aeb25a27da0744119b96f706516f27d65e1d35b9b14eea6fe190f05cf6e`. Both attempts, the frozen manifest and earlier archives remain byte-identical.
+
+```sh
+# Red on the reviewed application
+uv run --locked pytest -q tests/test_weather_scenario.py tests/test_weather_scoring.py \
+  -k 'delayed_weather or integrity_mutations or review_mutations' --tb=short
+
+# Targeted and combined proof
+uv run --locked pytest -q tests/test_weather_scenario.py -k 'delayed_weather or late_manager' --tb=short
+uv run --locked pytest -q tests/test_weather_scoring.py -k 'integrity or independently_credited' --tb=short
+uv run --locked pytest -q tests/test_weather_scoring.py --tb=short
+uv run --locked pytest -q tests/test_weather_scenario.py tests/test_weather_scoring.py tests/test_recorded_runs.py \
+  tests/test_recovery_workflow.py tests/test_case_steering.py tests/test_restart_recovery.py \
+  -k 'weather or recorded_runs or case_steering or process_restart_blocks_held_model or replay_resume_keeps_stop or resume_cannot_renew' --tb=short
+uv run --locked pytest -q tests/test_weather_scenario.py -k shared_stop --tb=short
+uv run --locked pytest -q tests/test_weather_scenario.py \
+  -k 'unqualified_observations and (curtailment or incomplete)' --tb=short
+uv run --locked pytest -q \
+  tests/test_case_steering.py::test_attending_cleaning_completes_while_stopped_and_ceiling_preserves_charges \
+  tests/test_case_steering.py::test_crew_correction_fences_scheduled_service_and_preserves_attending_effect \
+  'tests/test_case_steering.py::test_decision_fences_active_roots_after_conflicting_instructions_are_acknowledged[platform]' \
+  tests/test_restart_recovery.py::test_replay_resume_keeps_stop_while_attended_job_finishes_without_a_model_wake --tb=short
+SOLAR_TEST_WEATHER=1 SOLAR_TEST_INVERTER=1 SOLAR_E2E_PORT=9320 SOLAR_LIVE_OPERATIONS=0 SOLAR_LIVE_PLATFORM=0 \
+  SOLAR_LIVE_MANAGER=0 SOLAR_LIVE_SOILING=0 SOLAR_LIVE_VISION=0 npx playwright test \
+  tests/browser/{weather,recorded,case-steering,restart,inverter-stop}.spec.ts --workers=1 \
+  --output=.scratch/sol15-review/browser
+npm ci && npm run api:generate && npm run typecheck && npm run build
+uv lock --check && npm ls --package-lock-only --all --depth=0
+npm run lint
+git diff --check 7bb9ee5
+```
+
+The weather browser fixture uses its own port after the merge with accepted case steering. All seven Chromium checks passed against `abc16accb55cd7952cca004516cace910d397454`. The shared Stop test also passed on that application. Code recorded the consistent result during the hold, the replay's Pause and Resume left the hold in place, and only Alice's explicit case Resume released interpretation, decision, and learning on the unchanged contract and allowance. The weather expiry assertions at `228901693afe5d50615efa5f1c201ac1202bd65a` advance to the persisted deadline and derive qualifying minutes from the persisted window start. Both curtailment and incomplete-window reruns passed.
+
+The combined backend run had 92 passes and seven timeouts or fixture timing misses. Both weather expiry controls and four accepted steering/restart controls passed on focused reruns. The remaining accepted cleaning-under-Stop check had committed the service, preserved Stop, and reached only tick 913 of the requested 1050 when its 20-second observation poll expired on the second run. A direct module patch left pytest's separately collected module unchanged and timed out again. The isolated compatibility invocation below passed after changing only that test poll to 70 seconds on the collected module. The production deadlines, existing assertions, original test file and SOL-20 sources stay unchanged. The combined run and reruns account for all 99 selected cases, and the additional shared weather Stop passed separately.
+
+```sh
+uv run --locked python -c 'import pytest
+class TestPollBudget:
+    def pytest_collection_finish(self, session):
+        item, = session.items
+        original = item.module.eventually
+        item.module.eventually = lambda read, ready, seconds=7: original(read, ready, seconds=70 if seconds == 20 else seconds)
+raise SystemExit(pytest.main(["-q", "tests/test_case_steering.py::test_attending_cleaning_completes_while_stopped_and_ceiling_preserves_charges", "--tb=short"], plugins=[TestPollBudget()]))'
+```
+
+OpenAPI generation and verification, TypeScript, Vite, Python and npm lock checks, protected file comparisons and `npm run lint` passed from the issue checkout. Lint used the accepted main package and lockfile from the merged base.
