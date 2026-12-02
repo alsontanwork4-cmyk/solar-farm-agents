@@ -1,6 +1,8 @@
 from .inspection_jobs_contracts import InspectionQuote
 from .seed import WEATHER_ID
 
+CLEANING_UNITS = {'cleaning_test_section': 'mppt', 'cleaning_block': 'block'}
+
 
 def quote(action, label, unit, minutes, usd, resource, observes, limitations, *, isolation=False):
     return InspectionQuote(
@@ -25,6 +27,10 @@ CATALOG = {item.inspection_type: item for item in (
           'Insulation resistance at a simulated test voltage.', 'The test does not exclude unrelated power-loss causes.', isolation=True),
     quote('sensor_check', 'Sensor check', 'One weather station or reference', 30, 80, 'crew',
           'Station readings compared with an independent portable reference.', 'Reference and spatial differences add uncertainty. This check does not recalibrate.'),
+    quote('cleaning_test_section', 'Cleaning test section', 'One MPPT footprint', 45, 120, 'crew',
+          'Simulated deposit removal on the assigned MPPT.', 'Verification applies only to the tested input.'),
+    quote('cleaning_block', 'Cleaning block', 'One block', 240, 1000, 'crew',
+          'Simulated deposit removal on the assigned block.', 'Cleaning does not repair electrical faults.'),
 )}
 
 
@@ -46,3 +52,16 @@ def options_for(db, case):
     yield from ((action, row['id']) for row in rows for action in by_kind[row['kind']])
     if case.category in ('weather', 'reference') or case.asset_id == WEATHER_ID:
         yield from (('sensor_check', target) for target in (WEATHER_ID, f'{WEATHER_ID}:poa_east', f'{WEATHER_ID}:poa_west', f'{WEATHER_ID}:ghi'))
+
+
+def cleaning_options(db, case):
+    if case.category != 'equipment':
+        return
+    units = db.execute("""
+        WITH RECURSIVE scope(id, kind) AS (
+            SELECT id, kind FROM assets WHERE id = ? AND kind IN ('block', 'inverter', 'mppt')
+            UNION ALL SELECT a.id, a.kind FROM assets a JOIN scope s ON a.parent_id = s.id
+            WHERE a.kind IN ('inverter', 'mppt')
+        ) SELECT id, kind FROM scope WHERE kind IN ('block', 'mppt') ORDER BY id
+    """, (case.asset_id,))
+    yield from (('cleaning_block' if row['kind'] == 'block' else 'cleaning_test_section', row['id']) for row in units)

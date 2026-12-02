@@ -10,6 +10,7 @@ from uuid import uuid4
 from .case_contracts import CaseHold, CaseTask, TaskOutcome
 from .case_store import case_summary, publish_case_event
 from .inspection_jobs import InspectionRefusal, assignment_job, authorize_manager_inspection, validated
+from .inspection_jobs_catalog import CLEANING_UNITS
 from .manager_contracts import DecisionEstimate, DecisionTrigger, ManagerDecision, ManagerProposal
 from .platform_config import DiagnosisHalt, PlatformLimits
 from .platform_ledger import balances, check_start
@@ -352,7 +353,11 @@ def claim(db, clock, limits):
         ids.extend([verification.verdict.id, *verification.interpretation.evidence_ids])
     elif verification:
         facts["recovery_contract"] = {"id": verification.contract.id, "state": verification.state,
-                                      "footprint": verification.contract.draft.asset_id}
+                                      "footprint": verification.contract.draft.asset_id,
+                                      "measurement": verification.contract.draft.measurement,
+                                      "pi_reference": verification.contract.pi_ref, "pi_before": verification.contract.pi_before}
+        if verification.state == "registered":
+            ids.append(verification.contract.id)
     ids.extend(item.id for item in evidence)
     facts["evidence_ids"] = list(dict.fromkeys(ids))
     checkpoint = json.dumps(facts, separators=(",", ":"))
@@ -551,6 +556,12 @@ def select(proposal, estimates):
         raise ValueError("Only a field objective takes an authorization. Use null for other options.")
     if choice.kind == "request_evidence" and not proposal.unresolved_questions:
         raise ValueError("Specify the unresolved evidence question.")
+    if choice.kind == "close":
+        ids = choice.closure_evidence_ids or ()
+        if not ids or ids[0] not in proposal.evidence_ids or not set(proposal.evidence_ids) <= set(ids):
+            raise ValueError(
+                f"Use only the option's closure_evidence_ids and include its first ID (the current verdict). Allowed IDs are {ids}."
+            )
     return proposal, estimate, choice
 
 
@@ -565,7 +576,11 @@ def validate_restoration(db, clock, case, choice, grant):
             raise RecoveryConflict("The recovery contract belongs to a different case.")
     except RecoveryConflict as exc:
         raise InspectionRefusal("recovery_contract_required", str(exc)) from exc
-    raise InspectionRefusal("restoration_unavailable", "Restorative execution is unavailable in this build.")
+    if choice.action not in CLEANING_UNITS:
+        raise InspectionRefusal("restoration_unavailable", "Restorative execution is unavailable for this action.")
+    if choice.recovery_contract_id != contract.id or choice.unavailable_reason:
+        raise InspectionRefusal("restoration_unavailable", choice.unavailable_reason or
+                                "Choose the enabled exact restoration option from the current comparison.")
 
 
 def close_case(db, clock, case, task, proposal):
@@ -613,15 +628,17 @@ def commit(db, clock, case, task, result, policy, limits):
         due = None
         trigger_kind = "closed"
     _complete(db, clock, case, task, "validated", "Farm Manager's scoped decision was committed.")
-    if choice.kind == "inspection":
+    if choice.kind in ("inspection", "restoration"):
         remaining = balances(db, WORKSPACE_ID, case.budget_id, limits, datetime.now(UTC))
         if min(remaining[key] for key in ("case_starts_remaining", "case_requests_remaining", "case_tools_remaining")) < 3:
-            raise InspectionRefusal("case_limit", "The original case allowance cannot complete the three inspection steps.")
+            raise InspectionRefusal("case_limit", "The original case allowance cannot complete the required field and review steps.")
         if case.stage != "decision_ready":
             raise InspectionRefusal("failed_prerequisite", "A decision-ready assessment is required to send Field Ops.")
         assignment = authorize_manager_inspection(db, clock, case, task, choice, proposal.authorization)
         case = update_case(db, case, "awaiting_work", case.milestones)
-        trigger_kind = "inspection_result"
+        trigger_kind = "verification_result" if choice.kind == "restoration" else "inspection_result"
+        if choice.kind == "restoration":
+            due = None
     decision = ManagerDecision(
         **proposal.model_dump(), id=f"{task.id}:result", task_id=task.id, decided_at_farm=clock.farm_time,
         estimate=estimate, chosen=choice, assignment_id=assignment.id if assignment else None,

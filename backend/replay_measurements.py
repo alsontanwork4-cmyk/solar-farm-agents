@@ -8,7 +8,7 @@ from .contracts import Observation, Site
 from .observations import TELEMETRY_SOURCE
 from .replay_contracts import ReplayClock
 from .replay_fixture import IrradianceReference, ReplayFixture
-from .replay_physics import HealthyReplay, Inverter, StringInput
+from .replay_physics import CleaningEffect, HealthyReplay, Inverter, StringInput
 from .seed import CONTROLLER_ID, FARM_ID, METER_ID, WEATHER_ID, WORKSPACE_ID
 from .solar_day import CALIBRATION_MIDNIGHT, SUNRISE, SUNSET, civil_time
 
@@ -25,8 +25,9 @@ CALIBRATION_ID = "healthy-calibration-2026-12-01"
 
 
 @lru_cache(maxsize=8)
-def _model(site_json: str, inverters: tuple[Inverter, ...], fixture, changed, isolations) -> HealthyReplay:
-    return HealthyReplay(Site.model_validate_json(site_json), inverters, fixture, changed_strings=changed, isolations=isolations)
+def _model(site_json: str, inverters: tuple[Inverter, ...], fixture, changed, isolations, cleaning) -> HealthyReplay:
+    return HealthyReplay(Site.model_validate_json(site_json), inverters, fixture, changed_strings=changed,
+                         isolations=isolations, cleaning=cleaning)
 
 
 @lru_cache(maxsize=8)
@@ -45,7 +46,7 @@ def _calibration(site_json: str, inverters: tuple[Inverter, ...]) -> HealthyRepl
     return model
 
 
-def replay_model(db: sqlite3.Connection, site: Site) -> HealthyReplay:
+def replay_model(db: sqlite3.Connection, site: Site, *, without_cleaning_job=None) -> HealthyReplay:
     config = db.execute("SELECT fixture FROM replay_config WHERE workspace_id = ?", (WORKSPACE_ID,)).fetchone()[0]
     inverters = tuple(Inverter(**dict(row)) for row in db.execute("""
         SELECT i.id AS asset_id, b.id AS block_id, i.dc_kw, i.ac_kw,
@@ -58,13 +59,27 @@ def replay_model(db: sqlite3.Connection, site: Site) -> HealthyReplay:
         JOIN replay_clock c ON c.run_id = i.run_id ORDER BY i.starts_tick, i.asset_id
     """))
     fixture = _fixture(config)
-    names = sorted({window.asset_id for window in fixture.string_windows} | {item[0] for item in isolations})
+    cleaning = tuple(CleaningEffect(*row) for row in db.execute("""
+        WITH RECURSIVE footprint(job_id, id, kind, effective_tick, fraction) AS (
+            SELECT j.id, a.id, a.kind, e.effective_tick, e.fraction FROM cleaning_effects e
+            JOIN inspection_jobs j ON j.id = e.job_id JOIN assets a ON a.id = json_extract(j.record, '$.target_id')
+            JOIN replay_clock c ON c.run_id = e.run_id
+            WHERE j.id IS NOT ?
+            UNION ALL
+            SELECT f.job_id, a.id, a.kind, f.effective_tick, f.fraction
+            FROM footprint f JOIN assets a ON a.parent_id = f.id
+            WHERE a.kind IN ('inverter', 'mppt', 'string')
+        ) SELECT id, effective_tick, fraction FROM footprint WHERE kind = 'string'
+        ORDER BY effective_tick, job_id, id
+    """, (without_cleaning_job,)))
+    names = sorted({window.asset_id for window in fixture.string_windows} | {item[0] for item in isolations}
+                   | {effect.asset_id for effect in cleaning})
     changed = tuple(StringInput(**dict(row)) for row in db.execute("""
         SELECT s.id AS asset_id, m.parent_id AS inverter_id, s.dc_kw
         FROM assets s JOIN assets m ON m.id = s.parent_id
         WHERE s.kind = 'string' AND s.id IN (SELECT value FROM json_each(?)) ORDER BY s.id
     """, (json.dumps(names),))) if names else ()
-    return _model(site.model_dump_json(), inverters, fixture, changed, isolations)
+    return _model(site.model_dump_json(), inverters, fixture, changed, isolations, cleaning)
 
 
 def mppt_strings(db, mppt_id):

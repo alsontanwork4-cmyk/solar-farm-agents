@@ -3,7 +3,7 @@ from uuid import uuid4
 
 from .case_contracts import CaseTask
 from .case_store import case_summary, publish_case_event
-from .inspection_jobs_catalog import CATALOG, options_for
+from .inspection_jobs_catalog import CATALOG, CLEANING_UNITS, cleaning_options, options_for
 from .inspection_jobs_contracts import (
     InspectionAssignment, InspectionCaseView, InspectionJob, InspectionOption, InspectionRepeatBasis, ResourceAvailability,
 )
@@ -13,7 +13,6 @@ from .solar_day import END_TICK
 from .storage import connect
 
 FIELD_OPS = 'field_ops_manager'
-CASE_PHYSICAL_CAP_USD = 800
 WORKSPACE_PHYSICAL_CAP_USD = 2400
 WORK_KINDS = ('inspection_order', 'inspection_interpretation', 'inspection_synthesis')
 SCHEMA = '''
@@ -59,6 +58,12 @@ CREATE TABLE IF NOT EXISTS inspection_jobs (
     record TEXT NOT NULL,
     UNIQUE(workspace_id, run_id, action_id),
     UNIQUE(workspace_id, run_id, logical_action)
+);
+CREATE TABLE IF NOT EXISTS cleaning_effects (
+    job_id TEXT PRIMARY KEY REFERENCES inspection_jobs(id),
+    run_id TEXT NOT NULL,
+    effective_tick INTEGER NOT NULL,
+    fraction REAL NOT NULL CHECK(fraction BETWEEN 0 AND 1)
 );
 CREATE TABLE IF NOT EXISTS inspection_reservations (
     workspace_id TEXT NOT NULL,
@@ -208,7 +213,14 @@ def physical_balances(db, clock, case, *, except_assignment=None):
                  coalesce(sum(reserved + charged) FILTER (WHERE budget_id = :budget), 0),
                  coalesce(sum(charged) FILTER (WHERE budget_id = :budget), 0) FROM costs
     ''', {'workspace': WORKSPACE_ID, 'run': clock.run_id, 'budget': case.budget_id, 'excluded': except_assignment}).fetchone()
-    return CASE_PHYSICAL_CAP_USD - same_case, WORKSPACE_PHYSICAL_CAP_USD - total, incurred
+    return case.physical_cap_usd - same_case, replay_physical_cap(db) - total, incurred
+
+
+def replay_physical_cap(db):
+    return db.execute("""
+        SELECT coalesce(json_extract(fixture, '$.physical_replay_cap_usd'), ?)
+        FROM replay_config WHERE workspace_id = ?
+    """, (WORKSPACE_PHYSICAL_CAP_USD, WORKSPACE_ID)).fetchone()[0]
 
 
 def project(db, clock, case):
@@ -217,10 +229,15 @@ def project(db, clock, case):
                           (case.id, clock.run_id))
         return [read_record(model, row) for row in rows]
 
+    remaining_case, remaining_replay, incurred = physical_balances(db, clock, case)
     return InspectionCaseView(
         assignments=records('inspection_assignments', InspectionAssignment), jobs=records('inspection_jobs', InspectionJob),
         calendar=[get_available(db, clock, resource) for resource in ('drone', 'crew')],
-        options=[InspectionOption(target_id=target, quote=CATALOG[action]) for action, target in options_for(db, case)],
+        options=[InspectionOption(target_id=target, quote=CATALOG[action])
+                 for action, target in (*options_for(db, case), *cleaning_options(db, case))],
+        case_cap_usd=case.physical_cap_usd, replay_cap_usd=replay_physical_cap(db),
+        incurred_case_usd=incurred, reserved_case_usd=case.physical_cap_usd - remaining_case - incurred,
+        remaining_case_usd=remaining_case, remaining_replay_usd=remaining_replay,
     )
 
 
@@ -250,6 +267,8 @@ def create_demo_assignment(db, clock, case_id, actor, request):
     if clock.state != 'running':
         raise InspectionRefusal('replay_not_running', 'Run the replay to queue a demo assignment.')
     require_field_work(db, case)
+    if request.inspection_type in CLEANING_UNITS:
+        raise InspectionRefusal('recovery_contract_required', 'Cleaning requires a validated Manager objective and recovery contract.')
     predecessor = f'{case.id}:diagnostic'
     if not validated(db, predecessor):
         raise InspectionRefusal('prerequisite', 'A validated Platform diagnostic is required for this demo assignment.')
@@ -281,15 +300,20 @@ def authorize_manager_inspection(db, clock, case, decision_task, option, grant):
     if clock.state != 'running':
         raise InspectionRefusal('replay_not_running', 'The replay must be running to authorize field work.')
     require_field_work(db, case)
-    if (not option.implemented or (option.action, grant.target_id) not in set(options_for(db, case))
-            or grant.target_id != option.target_id or grant.recovery_contract_id is not None):
+    restorative = option.action in CLEANING_UNITS
+    allowed = cleaning_options(db, case) if restorative else options_for(db, case)
+    if (not option.implemented or (option.action, grant.target_id) not in set(allowed)
+            or grant.target_id != option.target_id):
+        raise InspectionRefusal('out_of_scope', 'The field objective requires an exact catalog unit.')
+    contract = cleaning_contract(db, clock, case, grant.recovery_contract_id, grant.target_id) if restorative else None
+    if not restorative and (grant.recovery_contract_id is not None or grant.expires_in_farm_minutes > 120):
         raise InspectionRefusal('out_of_scope', 'The inspection requires an exact catalog evidence objective.')
     quote = CATALOG[option.action]
     if grant.quantity != 1 or quote.version != grant.quote_version or quote.cost_usd != grant.cost_cap_usd:
         raise InspectionRefusal('quote_invalid', 'The objective must match the exact catalog unit and price.')
     previous, repeat_basis = inspection_repeat(db, clock, case, option.action, grant.target_id,
                                               decision_task.manager_repeat_assignment_id)
-    if previous and not repeat_basis:
+    if previous and (restorative or not repeat_basis):
         raise InspectionRefusal('repeat_without_new_basis',
                                 'Repeating this completed inspection requires changed operating evidence or explicit operator authorization.')
     if min(physical_balances(db, clock, case)[:2]) < quote.cost_usd:
@@ -320,10 +344,28 @@ def authorize_manager_inspection(db, clock, case, decision_task, option, grant):
         expires_at_farm=clock.farm_time + timedelta(minutes=grant.expires_in_farm_minutes),
         objective=f'Submit one {quote.label.lower()} for {grant.target_id}.',
         evidence_condition=option.evidence_condition,
-        completion_condition='Commit the scoped evidence, validate Field Ops interpretation, and hand it to Platform.',
+        completion_condition=('Complete the simulated service, then let code collect verification.'
+                              if restorative else 'Commit the scoped evidence, validate Field Ops interpretation, and hand it to Platform.'),
         repeat_basis=repeat_basis,
+        recovery_contract_id=contract.id if contract else None,
+        recovery_contract_version=contract.version if contract else None,
     )
     return persist_assignment(db, clock, case, decision_task.id, payload, assignment, decision_task.id)
+
+
+def cleaning_contract(db, clock, case, contract_id, target):
+    from .recovery_store import RecoveryConflict, authorize_restoration
+
+    if not contract_id:
+        raise InspectionRefusal('recovery_contract_required', 'Cleaning requires a validated preregistered recovery contract.')
+    try:
+        contract = authorize_restoration(db, clock, clock.run_id, contract_id, target)
+        if (contract.case_id != case.id or contract.draft.measurement not in ('ac_pi', 'dc_pi')
+                or (contract.registration_task_id and not validated(db, contract.registration_task_id))):
+            raise RecoveryConflict('Cleaning needs verified preregistration for this case and exact electrical footprint.')
+        return contract
+    except RecoveryConflict as exc:
+        raise InspectionRefusal('recovery_contract_required', str(exc)) from exc
 
 
 def persist_assignment(db, clock, case, command_id, payload, assignment, predecessor):
@@ -335,11 +377,12 @@ def persist_assignment(db, clock, case, command_id, payload, assignment, predece
                (WORKSPACE_ID, clock.run_id, assignment.origin, command_id, assignment.id))
     now = datetime.now(UTC)
     parent = predecessor
-    for kind, recipient, state, brief in (
+    steps = (
         ('inspection_order', FIELD_OPS, 'ready', assignment.objective),
         ('inspection_interpretation', FIELD_OPS, 'waiting', 'Interpret the committed scope, evidence quality and observations.'),
         ('inspection_synthesis', 'platform_engineer', 'waiting', 'Assess the fresh field evidence alongside the committed case context.'),
-    ):
+    )
+    for kind, recipient, state, brief in steps[:1] if assignment.recovery_contract_id else steps:
         task = CaseTask(
             id=f'{assignment.id}:{kind}', case_id=case.id, run_id=clock.run_id, replay_version=clock.version,
             causation_id=assignment.id, recipient=recipient, kind=kind, state=state, brief=brief,
@@ -375,8 +418,14 @@ def reserve_job(db, clock, case, assignment, order):
         raise InspectionRefusal('replay_not_running', 'The replay must be running to reserve work.')
     if order.inspection_type not in assignment.allowed_types or order.target_id not in assignment.target_ids:
         raise InspectionRefusal('out_of_scope', 'The requested unit is outside this assignment.', status=403)
-    if (order.inspection_type, order.target_id) not in set(options_for(db, case)):
+    restorative = order.inspection_type in CLEANING_UNITS
+    units = cleaning_options(db, case) if restorative else options_for(db, case)
+    if (order.inspection_type, order.target_id) not in set(units):
         raise InspectionRefusal('out_of_scope', 'The requested unit does not match the topology.', status=403)
+    if restorative:
+        contract = cleaning_contract(db, clock, case, assignment.recovery_contract_id, order.target_id)
+        if contract.version != assignment.recovery_contract_version:
+            raise InspectionRefusal('recovery_contract_required', 'The granted recovery contract version changed.')
     quote = CATALOG[order.inspection_type]
     if (quote.version != order.quote_version or assignment.quote_version not in (None, quote.version)
             or order.quantity > assignment.quantity_cap or quote.cost_usd > assignment.cost_cap_usd):
@@ -398,6 +447,9 @@ def reserve_job(db, clock, case, assignment, order):
         id=f'job_{uuid4().hex}', case_id=case.id, run_id=clock.run_id, assignment_id=assignment.id,
         action_id=order.action_id, target_id=order.target_id, quote=quote, reserved_usd=quote.cost_usd,
         starts_at_farm=clock.farm_time + timedelta(minutes=1), due_at_farm=goal_time,
+        recovery_contract_id=assignment.recovery_contract_id, recovery_contract_version=assignment.recovery_contract_version,
+        quantity=order.quantity, assignment_version=order.assignment_version,
+        case_revision=case.revision, replay_version=clock.version,
     )
     logical_action = f'{assignment.id}:{order.inspection_type}:{order.target_id}'
     db.execute('INSERT INTO inspection_jobs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', (

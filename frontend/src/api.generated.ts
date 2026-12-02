@@ -762,6 +762,11 @@ export interface components {
             recurrence_of?: string | null;
             /** Budget Id */
             budget_id: string;
+            /**
+             * Physical Cap Usd
+             * @default 800
+             */
+            physical_cap_usd: number;
             /** Weather Episode Id */
             weather_episode_id?: string | null;
             milestones: components["schemas"]["Milestones"];
@@ -925,6 +930,11 @@ export interface components {
             recurrence_of?: string | null;
             /** Budget Id */
             budget_id: string;
+            /**
+             * Physical Cap Usd
+             * @default 800
+             */
+            physical_cap_usd: number;
             /** Weather Episode Id */
             weather_episode_id?: string | null;
             milestones: components["schemas"]["Milestones"];
@@ -1030,6 +1040,10 @@ export interface components {
             export_value_usd_per_kwh: number;
             /** Repeating Profile */
             repeating_profile: components["schemas"]["Hour"][];
+            /** Action Profiles */
+            action_profiles?: {
+                [key: string]: components["schemas"]["Hour"][];
+            };
             /** Action Inputs */
             action_inputs: components["schemas"]["Action"][];
             /** Modeled Rain */
@@ -1038,6 +1052,16 @@ export interface components {
             remaining_simulated_case_usd: number;
             /** Remaining Simulated Workspace Usd */
             remaining_simulated_workspace_usd: number;
+            /**
+             * Original Simulated Case Cap Usd
+             * @default 800
+             */
+            original_simulated_case_cap_usd: number;
+            /**
+             * Original Simulated Replay Cap Usd
+             * @default 2400
+             */
+            original_simulated_replay_cap_usd: number;
             /** Remaining Ai */
             remaining_ai: {
                 [key: string]: number;
@@ -1049,7 +1073,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "reconsideration" | "inspection_result" | "operator_review" | "closed";
+            kind: "reconsideration" | "inspection_result" | "verification_result" | "operator_review" | "closed";
             /** Due At Farm */
             due_at_farm: string | null;
             /** Cadence Version */
@@ -1073,7 +1097,7 @@ export interface components {
              * Inspection Type
              * @enum {string}
              */
-            inspection_type: "drone_rgb" | "drone_thermal" | "ground_visual" | "string_current_clamp" | "iv_curve_test" | "insulation_test" | "sensor_check";
+            inspection_type: "drone_rgb" | "drone_thermal" | "ground_visual" | "string_current_clamp" | "iv_curve_test" | "insulation_test" | "sensor_check" | "cleaning_test_section" | "cleaning_block";
             /** Target Id */
             target_id: string;
             /**
@@ -1108,7 +1132,7 @@ export interface components {
             /** Asset Id */
             asset_id?: string | null;
             /** Inspection Transition */
-            inspection_transition?: ("assigned" | "scheduled" | "attending" | "completed" | "failed" | "reasoning" | "stopped" | "resumed") | null;
+            inspection_transition?: ("assigned" | "scheduled" | "attending" | "completed" | "cancelled" | "failed" | "reasoning" | "stopped" | "resumed") | null;
             /** Inspection Job Id */
             inspection_job_id?: string | null;
             /** Inspection Assignment Id */
@@ -1425,6 +1449,11 @@ export interface components {
             curtailment_kw: number | null;
             /** Target Export Contribution Kw */
             target_export_contribution_kw?: number | null;
+            /**
+             * Inverter Recovery
+             * @default []
+             */
+            inverter_recovery: components["schemas"]["InverterRecovery"][];
         };
         /** Hypothesis */
         Hypothesis: {
@@ -1493,7 +1522,7 @@ export interface components {
             /** Target Ids */
             target_ids: string[];
             /** Allowed Types */
-            allowed_types: ("drone_rgb" | "drone_thermal" | "ground_visual" | "string_current_clamp" | "iv_curve_test" | "insulation_test" | "sensor_check")[];
+            allowed_types: ("drone_rgb" | "drone_thermal" | "ground_visual" | "string_current_clamp" | "iv_curve_test" | "insulation_test" | "sensor_check" | "cleaning_test_section" | "cleaning_block")[];
             /** Quantity Cap */
             quantity_cap: number;
             /** Cost Cap Usd */
@@ -1516,6 +1545,10 @@ export interface components {
             /** Completion Condition */
             completion_condition?: string | null;
             repeat_basis?: components["schemas"]["InspectionRepeatBasis"] | null;
+            /** Recovery Contract Id */
+            recovery_contract_id?: string | null;
+            /** Recovery Contract Version */
+            recovery_contract_version?: number | null;
         };
         /** InspectionCaseView */
         InspectionCaseView: {
@@ -1527,6 +1560,18 @@ export interface components {
             calendar: components["schemas"]["ResourceAvailability"][];
             /** Options */
             options: components["schemas"]["InspectionOption"][];
+            /** Case Cap Usd */
+            case_cap_usd: number;
+            /** Replay Cap Usd */
+            replay_cap_usd: number;
+            /** Incurred Case Usd */
+            incurred_case_usd: number;
+            /** Reserved Case Usd */
+            reserved_case_usd: number;
+            /** Remaining Case Usd */
+            remaining_case_usd: number;
+            /** Remaining Replay Usd */
+            remaining_replay_usd: number;
         };
         /** InspectionClaim */
         InspectionClaim: {
@@ -1573,6 +1618,8 @@ export interface components {
             /** Limitations */
             limitations: string[];
             capture?: components["schemas"]["SurveyCapture"] | null;
+            /** Comparison Capture Id */
+            comparison_capture_id?: string | null;
         };
         /** InspectionJob */
         InspectionJob: {
@@ -1627,6 +1674,25 @@ export interface components {
             evidence?: components["schemas"]["InspectionEvidence"] | null;
             /** Problem */
             problem?: string | null;
+            /** Recovery Contract Id */
+            recovery_contract_id?: string | null;
+            /** Recovery Contract Version */
+            recovery_contract_version?: number | null;
+            /**
+             * Quantity
+             * @default 1
+             */
+            quantity: number;
+            /**
+             * Assignment Version
+             * @default 1
+             */
+            assignment_version: number;
+            /** Case Revision */
+            case_revision?: number | null;
+            /** Replay Version */
+            replay_version?: number | null;
+            service_comparison?: components["schemas"]["ServiceComparison"] | null;
         };
         /** InspectionOption */
         InspectionOption: {
@@ -1646,7 +1712,7 @@ export interface components {
              * Inspection Type
              * @enum {string}
              */
-            inspection_type: "drone_rgb" | "drone_thermal" | "ground_visual" | "string_current_clamp" | "iv_curve_test" | "insulation_test" | "sensor_check";
+            inspection_type: "drone_rgb" | "drone_thermal" | "ground_visual" | "string_current_clamp" | "iv_curve_test" | "insulation_test" | "sensor_check" | "cleaning_test_section" | "cleaning_block";
             /** Label */
             label: string;
             /** Target Unit */
@@ -1669,6 +1735,8 @@ export interface components {
             observes: string;
             /** Limitations */
             limitations: string;
+            /** Id */
+            readonly id: string;
         };
         /** InspectionReading */
         InspectionReading: {
@@ -1715,6 +1783,15 @@ export interface components {
             disposition?: ("scoped_observation" | "inconclusive") | null;
             /** Claims */
             claims?: components["schemas"]["InspectionClaim"][] | null;
+        };
+        /** InverterRecovery */
+        InverterRecovery: {
+            /** Baseline Kw */
+            baseline_kw: number;
+            /** Cap Kw */
+            cap_kw: number;
+            /** Loss Kw */
+            loss_kw: number;
         };
         /** ManagerAuthorization */
         ManagerAuthorization: {
@@ -2036,6 +2113,10 @@ export interface components {
             benefit_hours?: number | null;
             /** Evidence Condition */
             evidence_condition?: string | null;
+            /** Recovery Contract Id */
+            recovery_contract_id?: string | null;
+            /** Closure Evidence Ids */
+            closure_evidence_ids?: string[] | null;
         };
         /** PlatformAssessment */
         PlatformAssessment: {
@@ -2510,7 +2591,7 @@ export interface components {
             /** Asset Id */
             asset_id?: string | null;
             /** Inspection Transition */
-            inspection_transition?: ("assigned" | "scheduled" | "attending" | "completed" | "failed" | "reasoning" | "stopped" | "resumed") | null;
+            inspection_transition?: ("assigned" | "scheduled" | "attending" | "completed" | "cancelled" | "failed" | "reasoning" | "stopped" | "resumed") | null;
             /** Inspection Job Id */
             inspection_job_id?: string | null;
             /** Inspection Assignment Id */
@@ -2806,6 +2887,26 @@ export interface components {
             task_id: string;
             /** Source Ids */
             source_ids: ("farm-topology" | "synthetic-telemetry" | "field-resources" | "field-ops-fixtures" | "inspection-media")[];
+        };
+        /** ServiceComparison */
+        ServiceComparison: {
+            /**
+             * Version
+             * @default simulated-same-minute-v1
+             * @constant
+             */
+            version: "simulated-same-minute-v1";
+            /**
+             * Measured At Farm
+             * Format: date-time
+             */
+            measured_at_farm: string;
+            /** Footprint Id */
+            footprint_id: string;
+            /** Physical Dc Delta Kw */
+            physical_dc_delta_kw: number;
+            /** Delivered Export Delta Kw */
+            delivered_export_delta_kw: number;
         };
         /** Site */
         Site: {

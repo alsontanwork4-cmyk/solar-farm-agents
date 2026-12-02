@@ -38,6 +38,13 @@ class StringInput:
 
 
 @dataclass(frozen=True)
+class CleaningEffect:
+    asset_id: str
+    tick: int
+    fraction: float
+
+
+@dataclass(frozen=True)
 class ElectricalReading:
     dc_kw: float
     operating_dc_kw: float
@@ -103,6 +110,7 @@ class HealthyReplay:
         self, site: Site, inverters: tuple[Inverter, ...], fixture: ReplayFixture,
         start_tick: int = START_TICK, midnight: datetime = SOLAR_MIDNIGHT,
         *, changed_strings: tuple[StringInput, ...] = (), isolations: tuple[tuple[str, int, int], ...] = (),
+        cleaning: tuple[CleaningEffect, ...] = (),
     ):
         self.site = site
         self.inverters = inverters
@@ -110,7 +118,13 @@ class HealthyReplay:
         self.start_tick = start_tick
         self.midnight = midnight
         self.changed_strings = {item.asset_id: item for item in changed_strings}
+        self.string_windows = {}
+        for window in fixture.string_windows:
+            self.string_windows.setdefault(window.asset_id, []).append(window)
         self.isolations = isolations
+        self.cleaning: dict[str, list[CleaningEffect]] = {}
+        for effect in cleaning:
+            self.cleaning.setdefault(effect.asset_id, []).append(effect)
         self._export_capacity = sum(inverter.ac_kw for inverter in inverters)
         self._lock = Lock()
         self._minutes: list[Minute] = []
@@ -162,13 +176,19 @@ class HealthyReplay:
         }
 
     def string_window(self, tick, asset_id):
-        return next((window for window in self.fixture.string_windows if window.asset_id == asset_id
-                     and window.start_tick <= tick < window.end_tick), None)
+        return max((window for window in self.string_windows.get(asset_id, ())
+                    if window.start_tick <= tick < window.end_tick), key=lambda window: window.start_tick, default=None)
 
     def string_baseline(self, tick, asset_id):
         window = self.string_window(tick, asset_id)
-        return ((window.transmission, window.health, window.insulation_mohm) if window else
-                (self.fixture.transmission, self.fixture.health, 180.0))
+        transmission, health, insulation = (
+            (window.transmission, window.health, window.insulation_mohm) if window
+            else (self.fixture.transmission, self.fixture.health, 180.0)
+        )
+        for effect in self.cleaning.get(asset_id, ()):
+            if effect.tick <= tick and self.string_window(effect.tick, asset_id) == window:
+                transmission += max(0, 0.995 - transmission) * effect.fraction
+        return transmission, health, insulation
 
     def string_operating_point(self, tick, inverter_id, strings):
         minute = self.minute(tick)

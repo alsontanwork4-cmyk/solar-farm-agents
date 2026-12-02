@@ -1,13 +1,14 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from .inspection_contracts import Box, CaptureID, FootprintBounds, FrameGeometry, Identity, ImageID, ThermalOperatingPoint
 
 InspectionType = Literal[
     'drone_rgb', 'drone_thermal', 'ground_visual', 'string_current_clamp',
     'iv_curve_test', 'insulation_test', 'sensor_check',
+    'cleaning_test_section', 'cleaning_block',
 ]
 InspectionResource = Literal['drone', 'crew']
 SingleUnit = Annotated[int, Field(strict=True, ge=1, le=1)]
@@ -31,6 +32,11 @@ class InspectionQuote(BaseModel):
     isolation: bool = False
     observes: str
     limitations: str
+
+    @computed_field
+    @property
+    def id(self) -> str:
+        return f'{self.inspection_type}:quote:v{self.version}'
 
 
 class DemoInspectionRequest(BaseModel):
@@ -73,6 +79,8 @@ class InspectionAssignment(BaseModel):
     evidence_condition: str | None = None
     completion_condition: str | None = None
     repeat_basis: InspectionRepeatBasis | None = None
+    recovery_contract_id: Identity | None = None
+    recovery_contract_version: int | None = None
 
 
 class InspectionOption(BaseModel):
@@ -140,6 +148,15 @@ class InspectionEvidence(BaseModel):
     readings: list[InspectionReading] = Field(default_factory=list)
     limitations: list[str]
     capture: SurveyCapture | None = None
+    comparison_capture_id: CaptureID | None = None
+
+
+class ServiceComparison(BaseModel):
+    version: Literal['simulated-same-minute-v1'] = 'simulated-same-minute-v1'
+    measured_at_farm: datetime
+    footprint_id: Identity
+    physical_dc_delta_kw: float
+    delivered_export_delta_kw: float
 
 
 class InspectionJob(BaseModel):
@@ -161,6 +178,13 @@ class InspectionJob(BaseModel):
     returned_at_farm: datetime | None = None
     evidence: InspectionEvidence | None = None
     problem: str | None = None
+    recovery_contract_id: Identity | None = None
+    recovery_contract_version: int | None = None
+    quantity: SingleUnit = 1
+    assignment_version: SingleUnit = 1
+    case_revision: int | None = None
+    replay_version: int | None = None
+    service_comparison: ServiceComparison | None = None
 
 
 class ResourceAvailability(BaseModel):
@@ -174,6 +198,12 @@ class InspectionCaseView(BaseModel):
     jobs: list[InspectionJob]
     calendar: list[ResourceAvailability]
     options: list[InspectionOption]
+    case_cap_usd: int
+    replay_cap_usd: int
+    incurred_case_usd: int
+    reserved_case_usd: int
+    remaining_case_usd: int
+    remaining_replay_usd: int
 
 
 ClaimKind = Literal[

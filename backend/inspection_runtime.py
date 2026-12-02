@@ -19,6 +19,7 @@ from .inspection_workflow import ready_step, recover_interrupted, require_active
 from .platform_config import DiagnosisHalt
 from .platform_model import IMAGE_TOKEN_CEILING, PlatformResponses, PlatformTrace, input_ceiling
 from .platform_runtime import PlatformRuntime, ToolGateway, consume, tool_problem
+from .recovery_platform import GET_RECOVERY_INPUTS, REGISTER_RECOVERY
 from .storage import connect
 
 POLICY = Path(__file__).parent / 'agents'
@@ -82,10 +83,14 @@ class InspectionGateway(ToolGateway):
         self.delivered = False
 
     def evidence_id(self, attempt, data):
-        return data['evidence']['id'] if attempt.operation == 'read_inspection_evidence' else data['job_id']
+        if attempt.operation == 'read_inspection_evidence':
+            return data['evidence']['id']
+        if attempt.operation == REGISTER_RECOVERY:
+            return data['contract_id']
+        return data.get('job_id')
 
     def can_retry(self, operation):
-        return operation != 'request_inspection'
+        return operation not in ('request_inspection', REGISTER_RECOVERY)
 
     async def read(self, operation, arguments):
         if operation == 'read_inspection_evidence' and self.delivered:
@@ -202,7 +207,10 @@ class InspectionRuntime(PlatformRuntime):
 
     async def run_agent(self, run, trace):
         limits, scope = run.limits, run.scope
-        tools = InspectionTools(self.replay, self.solar.captures, scope, lambda: trace.expires_at)
+        prepare_cleaning = bool(run.prior and run.prior.disposition == 'scoped_observation'
+                                and any(claim.kind == 'surface_deposit_like' for claim in run.prior.claims or ()))
+        tools = InspectionTools(self.replay, self.solar.captures, scope, lambda: trace.expires_at,
+                                criteria=self.recovery_criteria, prepare_cleaning=prepare_cleaning)
         try:
             expected = tools.evidence_payload(run.job, tools.selected_frames(run.job))
         except CaptureMissing as exc:
@@ -216,6 +224,14 @@ class InspectionRuntime(PlatformRuntime):
             role_policy = POLICY / scope.agent_id
             instructions = '\n\n'.join((scope.kind.upper().replace('_', ' '), (role_policy / 'soul.md').read_text(),
                                         (role_policy / 'inspection.md').read_text()))
+            if GET_RECOVERY_INPUTS in tools.operations:
+                instructions += (
+                    '\nIf the surface deposit observation and electrical loss support a cleaning option, call '
+                    'get_recovery_inputs. Its drafts use committed telemetry. Choose an exact serviced scope and '
+                    'copy one unchanged draft to register_recovery_contract. Consider the block AC draft when '
+                    'multiple affected inverters support a block-wide deficit. Otherwise consider the sampled MPPT '
+                    'DC draft. A sample photo by itself gives no whole-block proof. Then return the scoped synthesis.'
+                )
             order = scope.kind == 'inspection_order'
             agent = Agent(
                 name='Platform Engineer' if scope.agent_id == 'platform_engineer' else 'Field Ops Manager',

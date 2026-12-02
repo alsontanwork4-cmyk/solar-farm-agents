@@ -463,3 +463,19 @@ def test_late_provider_order_cannot_book_after_fencing(tmp_path, monkeypatch, in
             new_case, new_base = case_ready(client, wall)
             assert new_case["id"] != case["id"]
             assert not client.get(new_base).json()["jobs"]
+
+
+def test_cleaning_catalog_quotes_require_manager_and_a_recovery_contract(tmp_path, monkeypatch):
+    scope_proxy(monkeypatch)
+    wall = WallClock()
+    with TestClient(app_for(tmp_path, wall, workflow_proxy)) as client:
+        case, base = case_ready(client, wall)
+        options = client.get(base).json()["options"]
+        test = next(item["quote"] for item in options
+                    if item["target_id"] == "B02-I03-M04" and item["quote"]["inspection_type"] == "cleaning_test_section")
+        assert (test["farm_minutes"], test["cost_usd"], test["resource"]) == (45, 120, "crew")
+        response = client.post(base + "/demo-assignments",
+                               json=demo_request(client, case, "cleaning_test_section", "B02-I03-M04"))
+        assert response.status_code == 409
+        assert "recovery contract" in response.text.lower()
+        assert client.get(base).json()["jobs"] == []

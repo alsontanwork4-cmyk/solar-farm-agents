@@ -44,11 +44,11 @@ def representative_string(db, target_id, case_asset):
     return row['id']
 
 
-def visual_evidence(db, clock, captures, case, job, evidence):
+def visual_evidence(db, clock, captures, case, job, evidence, *, comparison=None):
     evidence.source_id = 'inspection-media'
     evidence.limitations.append('Only the mapped string modules and neighboring context are represented. Unsampled surfaces remain unobserved.')
     try:
-        asset = representative_string(db, job.target_id, case.asset_id)
+        asset = comparison.asset_ids[0] if comparison else representative_string(db, job.target_id, case.asset_id)
         capture = captures.capture_at_current_tick(db, WORKSPACE_ID, CaptureRequest(
             asset_id=asset, simulation_run_id=clock.run_id, context_epoch=clock.context_epoch,
         ), infrared=job.quote.inspection_type == 'drone_thermal')
@@ -60,6 +60,7 @@ def visual_evidence(db, clock, captures, case, job, evidence):
     capture_record['frame_geometry'] = {name: geometry for name, geometry in capture_record['frame_geometry'].items()
                                        if geometry is not None}
     evidence.capture = SurveyCapture.model_validate(capture_record)
+    evidence.comparison_capture_id = comparison.capture_id if comparison else None
     evidence.quality = capture.quality
     evidence.covered_asset_ids = list(capture.frame_geometry.rgb_wide.target_module_ids)
     evidence.conditions = [signal(asset, 'Plane-of-array irradiance', 'W/m²', capture.poa_w_m2),

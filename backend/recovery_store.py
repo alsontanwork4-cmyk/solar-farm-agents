@@ -196,7 +196,9 @@ def register(db, clock, case, draft, criteria, *, registration_task_id=None):
         raise RecoveryConflict("A criteria revision must name the current contract.")
     if latest and latest.state == "waiting":
         raise RecoveryConflict("An active observation window retains its preregistered criteria.")
-    if not latest and (case.milestones.attended_at or case.milestones.returned_to_service_at):
+    registering_task = task_record(db, registration_task_id) if registration_task_id else None
+    after_inspection = registering_task and registering_task.kind == "inspection_synthesis"
+    if not latest and (case.milestones.returned_to_service_at or (case.milestones.attended_at and not after_inspection)):
         raise RecoveryConflict("The visit already started before this proposal.")
     if not in_scope(db, case.asset_id, draft.asset_id):
         raise RecoveryConflict("Verification footprint is outside the affected case.")

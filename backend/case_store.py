@@ -190,6 +190,15 @@ def record_candidate(
     else:
         case_id = uuid4().hex
         budget_id = previous_replay_budget(db, clock, candidate, onset) or budget_id or uuid4().hex
+        original_cap = db.execute("""
+            SELECT coalesce(json_extract(record, '$.physical_cap_usd'), 800)
+            FROM operational_cases WHERE workspace_id = ? AND json_extract(record, '$.budget_id') = ?
+            ORDER BY rowid LIMIT 1
+        """, (WORKSPACE_ID, budget_id)).fetchone()
+        physical_cap = original_cap[0] if original_cap else db.execute("""
+            SELECT coalesce(json_extract(fixture, '$.physical_case_cap_usd'), 800)
+            FROM replay_config WHERE workspace_id = ?
+        """, (WORKSPACE_ID,)).fetchone()[0]
         case = CaseSummary(
             id=case_id, run_id=clock.run_id, replay_version=clock.version, asset_id=candidate.asset_id,
             asset_path=asset_path(db, candidate.asset_id), category=candidate.category, stage="triage",
@@ -197,6 +206,7 @@ def record_candidate(
             evidence_quality=quality or "usable", rules_version=RULES_VERSION, reference_version=REFERENCE_VERSION,
             actor_id=actor_id, causation_id=causation_id or f"{clock.run_id}:minute:{latest.tick}",
             recurrence_of=recurrence_id, budget_id=budget_id,
+            physical_cap_usd=physical_cap,
             weather_episode_id=candidate.weather_episode_id, milestones=Milestones(detected_at=detected_at),
             created_at=wall_time,
         )

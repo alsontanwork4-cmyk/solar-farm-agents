@@ -503,6 +503,8 @@ h4 { color: var(--ink); font-size: 14px; }
 .inspection-job-images { display: flex; flex-wrap: wrap; gap: 8px; }
 .inspection-job-images a { flex: 1 1 210px; max-width: 360px; }
 .inspection-job-images img { width: 100%; display: block; border-radius: 5px; }
+.return-comparison figure { flex: 1 1 210px; max-width: 360px; margin: 0; }
+.return-comparison figcaption { margin-top: 4px; font-size: 12px; color: var(--muted); }
 .inspection-readings { display: grid; gap: 4px; }
 .inspection-readings > div { display: flex; gap: 6px 14px; flex-wrap: wrap; justify-content: space-between; }
 .inspection-readings dd { margin: 0; font-weight: 600; }
@@ -533,6 +535,9 @@ h4 { color: var(--ink); font-size: 14px; }
 .recovery-values > div { background: #f5f4f9; padding: 8px; border-radius: 6px; }
 .recovery-values dt { color: var(--muted); font-size: 11px; }
 .recovery-values dd { margin: 4px 0 0; font-size: 16px; font-variant-numeric: tabular-nums; }
+.recovery-production { width: 100%; border-collapse: collapse; font-size: 12px; text-align: left; }
+.recovery-production th, .recovery-production td { padding: 7px; border-bottom: 1px solid #e1e1e2; }
+.recovery-production td { font-variant-numeric: tabular-nums; }
 .recovery-limitations, .recovery-samples { margin: 7px 0; padding-left: 20px; font-size: 12px; }
 .recovery-samples li { margin: 6px 0; }
 .recovery-samples span { display: block; color: #923b36; }

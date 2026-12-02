@@ -139,6 +139,7 @@ class CaseSummary(BaseModel):
     reference_version: str
     recurrence_of: str | None = None
     budget_id: str
+    physical_cap_usd: int = 800
     weather_episode_id: str | None = None
     milestones: Milestones
     created_at: datetime

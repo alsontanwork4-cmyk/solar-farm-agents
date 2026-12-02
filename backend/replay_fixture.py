@@ -70,6 +70,10 @@ class ReplayFixture(BaseModel):
     clouds: bool = True
     transmission: float = Field(default=0.995, ge=0, le=1)
     health: float = Field(default=1, ge=0, le=1)
+    # Persisted on deployment before the first replay. Cases retain their original cap.
+    physical_case_cap_usd: int = Field(default=800, ge=0, le=2000)
+    physical_replay_cap_usd: int = Field(default=2400, ge=0, le=10000)
+    cleaning_effect: Literal["complete", "partial", "ineffective"] = "complete"
     export_limits: tuple[ExportWindow, ...] = (
         ExportWindow(start_tick=795, end_tick=825, limit_kw=5400),
     )
@@ -80,3 +84,20 @@ class ReplayFixture(BaseModel):
         WeatherGap(channel="wind", start_tick=514, end_tick=516, quality="missing"),
         WeatherGap(channel="poa_west", start_tick=516, end_tick=518, quality="stale"),
     )
+
+
+def soiling_demo(**overrides) -> ReplayFixture:
+    """Private seeded deployment. Public diagnostics read committed measurements."""
+    settings = {
+        "clouds": False,
+        "weather_gaps": (),
+        "physical_case_cap_usd": 2000,
+        "physical_replay_cap_usd": 10000,
+    }
+    settings.update(overrides)
+    return ReplayFixture(string_windows=tuple(
+        StringWindow(asset_id=f"B02-I{inverter:02}-M{mppt:02}-S{string:02}",
+                     start_tick=512, end_tick=1100, transmission=.74)
+        for inverter in range(1, 9) for mppt in range(1, 11) for string in (1, 2)
+        if (inverter, mppt, string) != (1, 4, 2)
+    ), **settings)

@@ -2,7 +2,9 @@ from datetime import UTC, datetime
 
 from .case_contracts import CaseHold, CaseTask, TaskOutcome
 from .inspection_job_evidence import test_evidence
-from .inspection_jobs import WORK_KINDS, InspectionRefusal, assignment_job, load_case, publish_inspection, validated
+from .inspection_jobs import (
+    WORK_KINDS, InspectionRefusal, assignment_job, cleaning_contract, load_case, publish_inspection, validated,
+)
 from .inspection_jobs_contracts import InspectionJob
 from .platform_store import read_record, save_task, terminate_root
 from .seed import WORKSPACE_ID
@@ -10,7 +12,7 @@ from .seed import WORKSPACE_ID
 
 def step(db, assignment_id, kind):
     row = db.execute('SELECT record FROM case_tasks WHERE id = ?', (f'{assignment_id}:{kind}',)).fetchone()
-    return read_record(CaseTask, row)
+    return read_record(CaseTask, row) if row else None
 
 
 def task_outcome(db, task, state, code, detail, report=None):
@@ -28,7 +30,7 @@ def task_outcome(db, task, state, code, detail, report=None):
 def block_dependents(db, assignment_id, kind, detail):
     for successor in WORK_KINDS[WORK_KINDS.index(kind) + 1:]:
         task = step(db, assignment_id, successor)
-        if task.state in ('waiting', 'ready'):
+        if task and task.state in ('waiting', 'ready'):
             task_outcome(db, task, 'blocked', 'failed_prerequisite', f'Prerequisite did not validate. {detail}')
 
 
@@ -82,6 +84,9 @@ def attend(db, clock, row, job, case, arrived_at):
 
 
 def complete_job(db, site, clock, captures, job, case, arrived_at):
+    if job.recovery_contract_id:
+        complete_cleaning(db, site, clock, captures, job, case, arrived_at)
+        return
     evidence = test_evidence(db, site, clock, captures, case, job)
     problem = evidence.limitations[-1] if evidence.quality == 'unavailable' else None
     update_job(db, job.model_copy(update={
@@ -107,6 +112,28 @@ def complete_job(db, site, clock, captures, job, case, arrived_at):
     publish_inspection(db, clock, case, job.assignment_id, 'failed' if problem else 'completed', job_id=job.id, at=arrived_at)
 
 
+def complete_cleaning(db, site, clock, captures, job, case, arrived_at):
+    from .cleaning_replay import apply_cleaning
+    from .recovery_contracts import RecoveryServiceReceipt
+    from .recovery_store import record_return, require_case
+
+    evidence, comparison = apply_cleaning(db, site, clock, captures, job, case)
+    update_job(db, job.model_copy(update={
+        'status': 'completed', 'completed_at_farm': clock.farm_time, 'returned_at_farm': clock.farm_time,
+        'reserved_usd': 0, 'charged_usd': job.reserved_usd, 'evidence': evidence, 'service_comparison': comparison,
+    }))
+    release(db, job)
+    order = step(db, job.assignment_id, 'inspection_order')
+    if order.state == 'waiting':
+        task_outcome(db, order, 'done', 'validated', 'Simulated cleaning completed. Code is collecting verification.')
+    record_return(db, clock, clock.run_id, job.recovery_contract_id, RecoveryServiceReceipt(
+        id=job.id, asset_id=job.target_id, attended_at=job.attended_at_farm, work_completed_at=clock.farm_time,
+        returned_to_service_at=clock.farm_time,
+    ))
+    publish_inspection(db, clock, require_case(db, clock, clock.run_id, case.id), job.assignment_id,
+                       'completed', job_id=job.id, at=arrived_at)
+
+
 def pending(db, run_id):
     return db.execute('SELECT 1 FROM inspection_reservations WHERE workspace_id = ? AND run_id = ? LIMIT 1',
                       (WORKSPACE_ID, run_id)).fetchone() is not None
@@ -122,11 +149,27 @@ def process_minute(db, site, clock, captures, arrived_at):
         job = read_record(InspectionJob, row)
         case = load_case(db, clock, job.case_id)
         if job.status == 'scheduled' and row['starts_tick'] == clock.tick:
+            if job.recovery_contract_id:
+                try:
+                    cleaning_contract(db, clock, case, job.recovery_contract_id, job.target_id)
+                except InspectionRefusal as exc:
+                    cancel_scheduled_cleaning(db, clock, case, job, str(exc), arrived_at)
+                    completed = True
+                    continue
             attend(db, clock, row, job, case, arrived_at)
         elif job.status == 'attending' and row['due_tick'] == clock.tick:
             complete_job(db, site, clock, captures, job, case, arrived_at)
             completed = True
     return completed
+
+
+def cancel_scheduled_cleaning(db, clock, case, job, reason, arrived_at):
+    update_job(db, job.model_copy(update={'status': 'cancelled', 'reserved_usd': 0, 'problem': reason}))
+    release(db, job)
+    order = step(db, job.assignment_id, 'inspection_order')
+    task_outcome(db, order, 'blocked', 'case_hold', reason)
+    case = escalate_manager_case(db, clock, case, order, job.assignment_id, reason)
+    publish_inspection(db, clock, case, job.assignment_id, 'cancelled', job_id=job.id, at=arrived_at)
 
 
 def discard_replay_reservations(db, clock):
@@ -162,7 +205,7 @@ def stop_assignment(db, clock, case, assignment, actor):
             case = advance_manager_case(db, case, assignment_id, 'awaiting_work', 'investigating')
         for kind in WORK_KINDS:
             task = step(db, assignment_id, kind)
-            if task.state in ('ready', 'running', 'waiting'):
+            if task and task.state in ('ready', 'running', 'waiting'):
                 task_outcome(db, task, 'cancelled', 'stopped', 'Inspection workflow stopped by operator or engineer.')
         publish_inspection(db, clock, case, assignment_id, 'stopped', job_id=job.id if job else None)
     hold = CaseHold(id=f'{case.id}:inspection-stop', reason='Inspection workflow stopped by user.', actor_id=actor,
