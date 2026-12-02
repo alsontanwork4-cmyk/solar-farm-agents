@@ -283,6 +283,9 @@ class InspectionCaptureService:
         if _appearance(reference, plan.reference_modules) not in {"healthy_control", "clean"}:
             raise MediaUnavailable("No compatible healthy neighboring reference is available.")
         physical = _physical(db, clock, request.asset_id, model.string_baseline(clock.tick, request.asset_id)[0])
+        window = model.string_window(clock.tick, request.asset_id)
+        if window and window.reflected_fraction and not physical.reflected_fraction:
+            physical = physical.model_copy(update={"reflected_fraction": window.reflected_fraction})
         state = _appearance(physical, plan.target_modules)
         try:
             template = next((item for item in catalog()

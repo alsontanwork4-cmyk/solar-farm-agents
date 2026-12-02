@@ -1,4 +1,5 @@
-from .inspection_jobs_contracts import InspectionReport, InspectionReportResult
+from .inspection_job_evidence import COLLAR_GAP, MODULE_CURRENT
+from .inspection_jobs_contracts import MAX_CLAIM_ASSETS, InspectionReport, InspectionReportResult
 
 SURFACE = ('surface_deposit_like', 'surface_shadow_like', 'surface_damage_like', 'surface_no_distinct_pattern')
 VISUAL = ('drone_rgb', 'drone_thermal', 'ground_visual')
@@ -12,6 +13,8 @@ LABELS = {
     'surface_damage_like': 'Visible surface irregularity',
     'surface_no_distinct_pattern': 'No distinct pattern visible in the sampled surface',
     'thermal_pattern': 'Relative pattern in the qualified colorized IR view',
+    'connector_seating': 'Direct connection seating observation',
+    'module_test_readings': 'Independently tested module response',
     'iv_readings': 'Scoped I–V sweep readings',
     'insulation_readings': 'Scoped insulation and leakage readings',
     'reference_readings': 'Installed and portable irradiance readings',
@@ -26,23 +29,41 @@ NEXT_CHECK = {
 }
 
 
+def uncertainty_scope(job, covered):
+    if len(covered) <= MAX_CLAIM_ASSETS:
+        return covered
+    # A mapped overview can include one string plus all 26 modules.
+    # The aggregate uncertainty belongs to the mapped circuit or tested unit.
+    capture = job.evidence.capture
+    return set(capture.asset_ids) if capture else {job.target_id}
+
+
 def claim_scopes(job):
     evidence = job.evidence
     covered = set(evidence.covered_asset_ids)
     action = job.quote.inspection_type
-    scopes = {'uncertain': covered}
+    scopes = {'uncertain': uncertainty_scope(job, covered)}
     if action in VISUAL:
         capture = evidence.capture
-        if not capture or evidence.quality != 'usable':
+        connections = {reading.asset_id for reading in evidence.readings
+                       if reading.channel == COLLAR_GAP and reading.quality == 'usable'}
+        if connections:
+            scopes['connector_seating'] = connections
+            scopes['uncertain'] = uncertainty_scope(job, covered | connections)
+        if not capture or evidence.quality != 'usable' or capture.quality == 'inconclusive':
             return scopes
-        scopes.update(dict.fromkeys(SURFACE, covered))
+        scopes.update(dict.fromkeys(SURFACE, set(capture.frame_geometry['rgb_wide'].target_module_ids)))
         if (action == 'drone_thermal' and capture.views.ir_wide
                 and capture.thermal_operating_point and capture.thermal_operating_point.qualified):
             scopes['thermal_pattern'] = covered
             if capture.radiometry_provenance != 'unavailable' and capture.delta_t_c is not None:
                 scopes['thermal_readings'] = set(capture.radiometry_asset_ids or ())
         return scopes
-    scopes[READ_KIND[action]] = covered
+    scopes[READ_KIND[action]] = covered if action != 'iv_curve_test' else {job.target_id}
+    modules = {reading.asset_id for reading in evidence.readings
+               if reading.channel == MODULE_CURRENT and reading.quality == 'usable'}
+    if modules:
+        scopes['module_test_readings'] = modules
     if action == 'string_current_clamp' and evidence.quality == 'usable':
         first, second = (reading.value for reading in evidence.readings)
         if abs(first - second) >= max(0.2, 0.05 * max(first, second)):
@@ -102,6 +123,17 @@ def describe(claim, job):
         values = ' and '.join(f'{reading.value:.4f} A on {reading.asset_id}' for reading in readings)
         prefix = 'Current differed in the comparable snapshot' if claim.kind == 'current_difference' else 'Recorded current'
         return f'{prefix}. {values}.'
+    if claim.kind in ('iv_readings', 'insulation_readings'):
+        channels = ('Open-circuit voltage', 'Short-circuit current', 'Peak sweep power') if claim.kind == 'iv_readings' else (
+            'Insulation resistance', 'Leakage current',
+        )
+        observations = [f'{reading.channel} {reading.value:g} {reading.unit}' for reading in evidence.readings
+                        if reading.asset_id in assets and reading.channel in channels and reading.value is not None]
+        return f'{LABELS[claim.kind]} for {location}. {", ".join(observations)}.'
+    if claim.kind in ('connector_seating', 'module_test_readings'):
+        channel = COLLAR_GAP if claim.kind == 'connector_seating' else MODULE_CURRENT
+        reading = next(reading for reading in evidence.readings if reading.asset_id in assets and reading.channel == channel)
+        return f'{channel} at {reading.asset_id} measured {reading.value:g} {reading.unit}.'
     if claim.kind == 'thermal_readings':
         return f'Simulated temperature difference of {capture.delta_t_c:g} °C for {location}.'
     return f'{LABELS[claim.kind]} for {location}.'

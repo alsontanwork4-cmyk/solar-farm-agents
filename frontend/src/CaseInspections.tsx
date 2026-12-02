@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { assetHref } from './FarmMap';
 import {
   captureFrameUrl, controlInspection, loadCase, loadInspections, queueInspection,
   type CaseDetail, type CaseTask, type InspectionCase, type InspectionDemoRequest, type InspectionJob, type ReplayClock,
@@ -170,11 +171,13 @@ function JobCard({ job, before, persona }: { job: InspectionJob; before?: Survey
   const evidence = job.evidence;
   const capture = evidence?.capture;
   const service = job.recovery_contract_id;
+  const cleaning = job.quote.inspection_type.startsWith('cleaning_');
   const comparison = job.service_comparison;
   return <section className="inspection-job" aria-label={`${job.quote.label} job`}>
-    <header><strong>{service ? 'Simulated cleaning · ' : ''}{job.quote.label} · {job.target_id}</strong><span role="status">{job.status}</span></header>
+    <header><strong>{cleaning ? 'Simulated cleaning · ' : service ? 'Simulated service · ' : ''}{job.quote.label} · <a href={assetHref(job.target_id, job.case_id)}>{job.target_id}</a></strong><span role="status">{job.status}</span></header>
     <p>Field Ops Manager · {job.quote.resource} · ${job.reserved_usd} reserved · ${job.charged_usd} charged (simulated)</p>
-    {service && <p className="case-rule-note">Quote <code>{job.quote.id}</code> · {job.quantity} unit · Recovery contract v{job.recovery_contract_version}</p>}
+    {service && <p className="case-rule-note">Quote <code>{job.quote.id}</code> · {job.quantity} unit · Recovery contract v{job.recovery_contract_version}
+      {job.quote.isolation && ` · ${job.quote.farm_minutes} farm min of scoped string downtime`}</p>}
     {comparison && <p>At return to service · {comparison.footprint_id} · modeled available DC change {comparison.physical_dc_delta_kw.toFixed(1)} kW
       {' · '}incremental delivered farm export {comparison.delivered_export_delta_kw.toFixed(1)} kW
       {' · '}same-minute simulated comparison</p>}
@@ -187,7 +190,7 @@ function JobCard({ job, before, persona }: { job: InspectionJob; before?: Survey
     </dl>
     {job.problem && <p className="case-problem">{job.problem}</p>}
     {evidence && <div className="inspection-job-evidence">
-      <h4>{service ? 'Mapped surface capture' : 'Inspection evidence'} · {evidence.quality}</h4>
+      <h4>{cleaning ? 'Mapped surface capture' : service ? 'Work and return evidence' : 'Inspection evidence'} · {evidence.quality}</h4>
       {capture && service && <section className="inspection-job-images return-comparison" aria-label="Work return comparison">
         {before && <ComparisonFrame label="Before" capture={before} persona={persona} />}
         <ComparisonFrame label="After" capture={capture} persona={persona} />
@@ -202,6 +205,7 @@ function JobCard({ job, before, persona }: { job: InspectionJob; before?: Survey
         </a>}
       </div><p className="case-rule-note">{capture.media_provenance} · {capture.asset_ids.join(', ')}
         {' · '}{localTime(capture.captured_at_farm)} farm · {evidence.source_id}</p></>}
+      {capture?.quality === 'inconclusive' && <p>Overview image inconclusive. {capture.quality_caveats.join(' ')}</p>}
       {capture && job.quote.inspection_type === 'drone_thermal' && <p>Radiometry {capture.radiometry_provenance}
         {capture.delta_t_c != null ? ` · Mapped temperature difference ${capture.delta_t_c} °C` : ''}</p>}
       {capture?.thermal_operating_point && <p className="case-rule-note">

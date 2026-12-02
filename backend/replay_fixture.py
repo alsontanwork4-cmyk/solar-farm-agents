@@ -53,11 +53,23 @@ class InverterGap(MinuteWindow):
     quality: Literal["missing", "stale"]
 
 
+class ElectricalDefect(BaseModel):
+    model_config = ConfigDict(frozen=True, allow_inf_nan=False)
+
+    kind: Literal["connector", "module"]
+    target_id: str
+    current_fraction: float = Field(ge=0, le=1)
+    collar_gap_mm: float = Field(default=0, ge=0, le=10)
+    module_test_fraction: float | None = Field(default=None, ge=0, le=1)
+
+
 class StringWindow(MinuteWindow):
     asset_id: str
     transmission: float = Field(default=0.995, ge=0, le=1)
     health: float = Field(default=1, ge=0, le=1)
     insulation_mohm: float = Field(default=180, gt=0)
+    defects: tuple[ElectricalDefect, ...] = ()
+    reflected_fraction: float = Field(default=0, ge=0, le=1)
 
 
 class ReplayFixture(BaseModel):
@@ -70,6 +82,9 @@ class ReplayFixture(BaseModel):
     inverter_gaps: tuple[InverterGap, ...] = ()
     inverter_windows: tuple[InverterWindow, ...] = ()
     string_windows: tuple[StringWindow, ...] = ()
+    monitor_mppt: bool = False
+    visible_connections: tuple[str, ...] = ()
+    module_resolved_tests: tuple[str, ...] = ()
     seed: int = 30417
     clouds: bool = True
     transmission: float = Field(default=0.995, ge=0, le=1)
@@ -106,3 +121,23 @@ def soiling_demo(**overrides) -> ReplayFixture:
         for inverter in range(1, 9) for mppt in range(1, 11) for string in (1, 2)
         if (inverter, mppt, string) != (1, 4, 2)
     ), **settings)
+
+
+
+def string_fault_demo(**overrides) -> ReplayFixture:
+    settings = {
+        "scenario_id": "string-fault",
+        "monitor_mppt": True,
+        "clouds": False,
+        "weather_gaps": (),
+        "visible_connections": ("B02-I01-M04-S01", "B02-I01-M04-S02"),
+        "string_windows": (
+            StringWindow(
+                asset_id="B02-I01-M04-S01", start_tick=512, end_tick=END_TICK + 1, reflected_fraction=.45,
+                defects=(ElectricalDefect(kind="connector", target_id="B02-I01-M04-S01",
+                                          current_fraction=.55, collar_gap_mm=2.4),),
+            ),
+        ),
+    }
+    settings.update(overrides)
+    return ReplayFixture(**settings)

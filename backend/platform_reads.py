@@ -111,6 +111,16 @@ class PlatformFarmReads:
                 return read_inputs(db, self.scope, self.recovery_criteria)
             if name == "get_evidence":
                 return {"playbook": args.id, "procedure": playbook_text(args.id)}
+            kind = db.execute("SELECT kind FROM assets WHERE id = ?", (case.asset_id,)).fetchone()[0]
+            if kind == "mppt" and name in ("compare_peers", "estimate_expected_output", "estimate_loss"):
+                from .platform_store import compact_evidence, evidence_window
+
+                return {
+                    "scope": case.asset_id, "measurement": "aggregate MPPT DC",
+                    "method": "Same-inverter inputs compared at common operating point, normalized by installed DC rating.",
+                    "limitations": "AC export and the inverter total do not localize this loss. Aggregate DC cannot identify a unique branch or component.",
+                    "observations": compact_evidence(evidence_window(db, case.id, 5)),
+                }
             if name == "get_farm_context":
                 return self.farm_context(db)
             site = site_for_replay(db)
@@ -146,6 +156,9 @@ class PlatformFarmReads:
             "farm": FARM_ID, "site": site.model_dump(mode="json"), "case_asset": dict(asset),
             "observation_boundary": "MPPT current/voltage and inverter/block aggregate power. Strings/modules have no direct telemetry.",
             "reference_assets": [WEATHER_ID, CONTROLLER_ID, METER_ID],
+            **({"connected_strings": [row[0] for row in db.execute(
+                "SELECT id FROM assets WHERE parent_id = ? AND kind = 'string' ORDER BY id", (self.scope.asset_id,),
+            )]} if asset["kind"] == "mppt" else {}),
         }
 
     def quality(self, scoped):

@@ -27,7 +27,7 @@ RESULT_OPERATIONS = {
 
 
 class InspectionTools:
-    def __init__(self, replay, captures, scope: InspectionScope, active_deadline, *, criteria=None, prepare_cleaning=False):
+    def __init__(self, replay, captures, scope: InspectionScope, active_deadline, *, criteria=None, prepare_cleaning=False, electrical_report=None):
         self.replay = replay
         self.captures = captures
         self.scope = scope
@@ -35,7 +35,8 @@ class InspectionTools:
         self.operations = ORDER_OPERATIONS if scope.kind == 'inspection_order' else RESULT_OPERATIONS
         self.criteria = criteria
         self.drafts = ()
-        if prepare_cleaning and scope.kind == 'inspection_synthesis':
+        self.electrical_report = electrical_report
+        if (prepare_cleaning or electrical_report) and scope.kind == 'inspection_synthesis':
             self.operations = {
                 **self.operations,
                 GET_RECOVERY_INPUTS: (InspectionEvidenceQuery, 'Read committed baseline, reference and follow-up drafts for the serviced boundary.'),
@@ -88,8 +89,14 @@ class InspectionTools:
             from .cleaning_replay import cleaning_drafts
             from .replay import site_for_replay
 
-            self.drafts = cleaning_drafts(db, site_for_replay(db), clock, case, job.evidence.capture,
-                                          self.criteria, self.scope.task_id)
+            site = site_for_replay(db)
+            if self.electrical_report:
+                from .string_fault_replay import repair_drafts
+
+                self.drafts = repair_drafts(db, site, clock, case, self.criteria, (job, self.electrical_report))
+            else:
+                self.drafts = cleaning_drafts(db, site, clock, case, job.evidence.capture,
+                                              self.criteria, self.scope.task_id)
             return {'drafts': [draft.model_dump(mode='json') for draft in self.drafts]}, ()
         if name == REGISTER_RECOVERY:
             if args not in self.drafts:

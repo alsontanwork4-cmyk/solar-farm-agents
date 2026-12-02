@@ -8,6 +8,8 @@ from .seed import WEATHER_ID, WORKSPACE_ID
 MIN_REFERENCE_W_M2 = 100
 MIN_CLAMP_DC_KW = 5
 MIN_CLAMP_INPUT_A = 2
+COLLAR_GAP = 'Connector collar separation'
+MODULE_CURRENT = 'Tested module current relative to fixture reference'
 
 def signal(asset, channel, unit, value, quality='usable'):
     return InspectionReading(asset_id=asset, channel=channel, unit=unit,
@@ -26,6 +28,10 @@ def topology(db, asset_id):
 def representative_string(db, target_id, case_asset):
     lineage = topology(db, case_asset)
     anchor = case_asset if target_id in {row['id'] for row in lineage} else target_id
+    if target_id not in {row['id'] for row in lineage} and db.execute(
+        "SELECT 1 FROM assets WHERE id = ? AND kind = 'string'", (target_id,),
+    ).fetchone():
+        return target_id
     if lineage and lineage[0]['kind'] == 'module' and anchor == case_asset:
         return lineage[0]['parent_id']
     if lineage and lineage[0]['kind'] == 'string' and anchor == case_asset:
@@ -57,6 +63,7 @@ def visual_evidence(db, clock, captures, case, job, evidence, *, comparison=None
         evidence.limitations.append(str(exc))
         return evidence
     capture_record = capture.model_dump(include=set(SurveyCapture.model_fields))
+    capture_record['quality'] = capture.quality if capture.quality == 'inconclusive' else None
     capture_record['frame_geometry'] = {name: geometry for name, geometry in capture_record['frame_geometry'].items()
                                        if geometry is not None}
     evidence.capture = SurveyCapture.model_validate(capture_record)
@@ -106,9 +113,19 @@ def test_evidence(db, site, clock, captures, case, job):
         id=f'{job.id}:evidence', source_id='synthetic-telemetry', captured_at_farm=clock.farm_time,
         quality='usable', covered_asset_ids=[], limitations=[job.quote.limitations],
     )
-    if action in ('drone_rgb', 'drone_thermal', 'ground_visual'):
-        return visual_evidence(db, clock, captures, case, job, evidence)
     model = replay_model(db, site)
+    if action in ('drone_rgb', 'drone_thermal', 'ground_visual'):
+        evidence = visual_evidence(db, clock, captures, case, job, evidence)
+        if action == 'ground_visual' and asset in model.fixture.visible_connections:
+            inverter_id = next(row['id'] for row in topology(db, asset) if row['kind'] == 'inverter')
+            unit = next(item for item in model.inverters if item.asset_id == inverter_id)
+            if model.minute(clock.tick).weather[unit.side].poa >= 350:
+                evidence.quality = 'usable'
+                evidence.covered_asset_ids.append(asset)
+                evidence.readings.append(signal(asset, COLLAR_GAP, 'mm', model.collar_gap(clock.tick, asset)))
+                evidence.limitations.append('The simulated close-range seating observation is separate from the overview '
+                                            'pixels. A visible gap alone does not establish electrical loss.')
+        return evidence
     if action == 'sensor_check':
         return weather_evidence(db, site, clock, model, job, evidence)
     lineage = topology(db, asset)
@@ -162,4 +179,14 @@ def test_evidence(db, site, clock, captures, case, job):
         readings = [('Simulated test voltage', 'V', test_voltage), ('Insulation resistance', 'MΩ', resistance),
                     ('Leakage current', 'µA', test_voltage / resistance)]
     evidence.readings = [signal(asset, channel, unit, value, evidence.quality) for channel, unit, value in readings]
+    if action == 'iv_curve_test':
+        tested = model.fixture.module_resolved_tests
+        for row in db.execute("SELECT id FROM assets WHERE parent_id = ? AND kind = 'module' ORDER BY id", (asset,)):
+            module = row['id']
+            if module in tested:
+                evidence.covered_asset_ids.append(module)
+                evidence.readings.append(signal(module, MODULE_CURRENT, 'ratio',
+                                                model.module_current_fraction(clock.tick, asset, module), evidence.quality))
+                evidence.limitations.append('The separately measured module response applies to this available test point only. '
+                                            'The string sweep cannot identify a particular module.')
     return evidence

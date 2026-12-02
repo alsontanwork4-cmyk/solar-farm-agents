@@ -4,6 +4,7 @@ from dataclasses import replace
 from .case_store import load_memory, record_candidate, save_memory
 from .detector import ElectricalTarget, links, number
 from .detector_equipment import coherent_block_loss, equipment_concerns, peer_loss_support
+from .detector_mppt import installed_inputs, mppt_concerns
 from .detector_quality import meter_concern, reconcile_meter_vs_inverters, telemetry_gap
 from .detector_references import assess_references
 from .detector_weather import DROP_WINDOW_MINUTES, farm_production, observe_weather
@@ -20,6 +21,7 @@ def detect_minutes(db, model, clock, ticks, wall_time, *, batch_memory=None):
     targets_by_id = {target.asset_id: target for target in targets}
     memory = load_memory(db, clock.run_id) if batch_memory is None else batch_memory
     archive = calibration_model(model)
+    inputs = installed_inputs(db) if model.fixture.monitor_mppt else {}
     farm_ac_kw = sum(target.ac_kw for target in targets)
 
     def arrived_at(tick):
@@ -43,6 +45,7 @@ def detect_minutes(db, model, clock, ticks, wall_time, *, batch_memory=None):
             weather["poa_east"], weather["poa_west"], weather["ghi"], meter, limit,
         ))
         candidates.extend(telemetry_gap(memory, tick, sample, meter) for sample in ac_samples)
+        candidates.extend(mppt_concerns(memory, samples, inputs, targets_by_id, readings, references, controller))
 
         block_peers = defaultdict(list)
         side_peers = defaultdict(list)

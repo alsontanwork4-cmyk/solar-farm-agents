@@ -6,7 +6,7 @@ from hashlib import sha256
 
 from .case_store import case_summary
 from .inspection_jobs import (
-    MAX_RESOURCE_RESERVATIONS, InspectionRefusal, cleaning_contract, inspection_repeat, next_start_tick,
+    MAX_RESOURCE_RESERVATIONS, InspectionRefusal, restoration_contract, inspection_repeat, next_start_tick,
     load_assignment, physical_balances, replay_physical_cap, reservations,
 )
 from .inspection_jobs_catalog import CATALOG
@@ -157,7 +157,7 @@ def options_for_case(db, clock, case, decision, slots, remaining, replay_remaini
                     reason = "The action cannot finish in the current replay work window."
                 elif option.recovery_contract_id:
                     try:
-                        cleaning_contract(db, clock, case, option.recovery_contract_id, option.target_id)
+                        restoration_contract(db, clock, case, option.recovery_contract_id, option.target_id, option.action)
                     except InspectionRefusal as exc:
                         reason = str(exc)
                 elif option.kind == "inspection":
