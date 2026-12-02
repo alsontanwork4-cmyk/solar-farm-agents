@@ -35,15 +35,20 @@ MODULE_ID = re.compile(r"\b(?:B\d+-I\d+-M\d+-S\d+-P\d+|(?:panel|module)\s*#?\d{1
 TOOL_RESULT_BYTE_LIMIT = 8_192
 
 
+class ToolAllowance:
+    def __init__(self):
+        self.fingerprints: Counter = Counter()
+        self.retried = False
+
+
 class ToolGateway:
-    def __init__(self, trace, mcp, operations):
+    def __init__(self, trace, mcp, operations, *, allowance=None):
         self.trace = trace
         self.scope = trace.scope
         self.mcp = mcp
         self.operations = operations
-        self.fingerprints: Counter = Counter()
+        self.allowance = allowance if allowance is not None else ToolAllowance()
         self.evidence: set[str] = set()
-        self.retried = False
         self.serial = asyncio.Lock()
         self.pending = {}
 
@@ -68,7 +73,8 @@ class ToolGateway:
         attempt.code = result.get("code")
         attempt.detail = result.get("detail")
         if data is not None:
-            attempt.evidence_id = self.evidence_id(attempt, data)
+            if self.is_evidence(attempt, data):
+                attempt.evidence_id = self.evidence_id(attempt, data)
             attempt.evidence = data
         with connect(self.trace.path) as db, db:
             db.execute("BEGIN IMMEDIATE")
@@ -77,14 +83,17 @@ class ToolGateway:
             update_tool(db, self.scope.root_id, attempt)
             self.trace.publish_tools(db, case, [attempt])
         fingerprint = json.dumps([attempt.operation, arguments, result], sort_keys=True, separators=(",", ":"))
-        self.fingerprints[fingerprint] += 1
-        if self.fingerprints[fingerprint] >= 3:
+        self.allowance.fingerprints[fingerprint] += 1
+        if self.allowance.fingerprints[fingerprint] >= 3:
             raise self.trace.fail("repeat_limit", "Three identical reads returned the same result without new evidence.")
         if attempt.evidence_id:
             if attempt.operation != "get_evidence" and attempt.operation not in RECOVERY_OPERATIONS:
                 self.evidence.add(attempt.evidence_id)
             result["evidence_id"] = attempt.evidence_id
         return json.dumps(result, separators=(",", ":"))
+
+    def is_evidence(self, attempt, data):
+        return True
 
     def evidence_id(self, attempt, data):
         return f"{self.scope.root_id}:read:{attempt.number}"
@@ -161,9 +170,9 @@ class ToolGateway:
                     reply = self.complete(attempt, arguments, outcome)
                     if outcome.get("code") in ("superseded", "out_of_scope", "timeout"):
                         raise self.trace.fail(outcome["code"], outcome["detail"])
-                    if not outcome.get("retryable") or self.retried or not self.can_retry(operation):
+                    if not outcome.get("retryable") or self.allowance.retried or not self.can_retry(operation):
                         return reply
-                    self.retried = True
+                    self.allowance.retried = True
                     attempt = self.begin(operation)
             finally:
                 self.trace.io_deadline = None

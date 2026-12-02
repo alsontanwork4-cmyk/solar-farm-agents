@@ -706,6 +706,23 @@ export interface components {
             /** Ac Kw */
             ac_kw: number | null;
         };
+        /** AssigneeAccount */
+        AssigneeAccount: {
+            /** Summary */
+            summary: string;
+            /** Claims */
+            claims: components["schemas"]["SpecialistClaim"][];
+            /** Uncertainty */
+            uncertainty: string;
+            /** Suggested Next Step */
+            suggested_next_step: string;
+            /**
+             * Validation
+             * @default validated
+             * @constant
+             */
+            validation: "validated";
+        };
         /** Bootstrap */
         Bootstrap: {
             workspace: components["schemas"]["Workspace"];
@@ -1322,6 +1339,8 @@ export interface components {
             actor_id: string;
             message?: components["schemas"]["ChatMessage"] | null;
             task?: components["schemas"]["ChatTask"] | null;
+            consultation?: components["schemas"]["PeerTask"] | null;
+            assignee_account?: components["schemas"]["AssigneeAccount"] | null;
             /** Tools */
             tools?: components["schemas"]["PlatformToolActivity"][];
         };
@@ -1431,6 +1450,8 @@ export interface components {
             task?: components["schemas"]["ChatTask"] | null;
             reply?: components["schemas"]["ChatMessage"] | null;
             runtime_observed?: components["schemas"]["PlatformObserved"] | null;
+            /** Consultations */
+            consultations?: components["schemas"]["PeerResult"][];
             case_progress?: components["schemas"]["CaseChatProgress"] | null;
             /** Unresolved Correction */
             unresolved_correction: boolean;
@@ -1608,6 +1629,23 @@ export interface components {
              * Format: date-time
              */
             farm_time: string;
+        };
+        /** EvidenceScope */
+        EvidenceScope: {
+            /** Asset Id */
+            asset_id: string;
+            /** Run Id */
+            run_id: string;
+            /** Context Epoch */
+            context_epoch: number;
+            /** Tick */
+            tick: number;
+            /** Case Revision */
+            case_revision?: number | null;
+            /** Evidence Ids */
+            evidence_ids: string[];
+            /** Version */
+            version: string;
         };
         /** FarmEvent */
         FarmEvent: {
@@ -2431,7 +2469,7 @@ export interface components {
              */
             recipient_id: "farm_manager" | "platform_engineer" | "field_ops_manager";
             /** Consultation */
-            consultation?: "unavailable" | null;
+            consultation?: ("available" | "unavailable") | null;
             /** Case Id */
             case_id?: string | null;
             /** Case Asset Id */
@@ -2732,6 +2770,90 @@ export interface components {
             ] | null;
             /** Break Even Hour */
             break_even_hour?: number | null;
+        };
+        /** PeerResult */
+        PeerResult: {
+            task: components["schemas"]["PeerTask"];
+            assignee_account?: components["schemas"]["AssigneeAccount"] | null;
+            runtime_observed?: components["schemas"]["PlatformObserved"] | null;
+        };
+        /** PeerTask */
+        PeerTask: {
+            /** Id */
+            id: string;
+            /** Parent Task Id */
+            parent_task_id: string;
+            /** Root Task Id */
+            root_task_id: string;
+            /**
+             * Requester Id
+             * @enum {string}
+             */
+            requester_id: "farm_manager" | "platform_engineer" | "field_ops_manager";
+            /**
+             * Recipient Id
+             * @enum {string}
+             */
+            recipient_id: "farm_manager" | "platform_engineer" | "field_ops_manager";
+            /** Origin Conversation Id */
+            origin_conversation_id: string;
+            /**
+             * Audience
+             * @enum {string}
+             */
+            audience: "workspace" | "alice" | "bob";
+            /** Case Id */
+            case_id?: string | null;
+            evidence_scope: components["schemas"]["EvidenceScope"];
+            /** Source Ids */
+            source_ids: string[];
+            /** Role Revision */
+            role_revision: string;
+            /** Depth */
+            depth: number;
+            /**
+             * Purpose
+             * @enum {string}
+             */
+            purpose: "diagnosis" | "field_evidence" | "coverage" | "verification" | "operational_advice";
+            /** Brief */
+            brief: string;
+            /**
+             * Result Contract
+             * @constant
+             */
+            result_contract: "specialist_finding_v1";
+            rework?: components["schemas"]["Rework"] | null;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /**
+             * Original Root Deadline
+             * Format: date-time
+             */
+            original_root_deadline: string;
+            /**
+             * Deadline
+             * Format: date-time
+             */
+            deadline: string;
+            /**
+             * State
+             * @default running
+             * @enum {string}
+             */
+            state: "running" | "blocked" | "done" | "cancelled";
+            /**
+             * Revision
+             * @default 1
+             */
+            revision: number;
+            /** Code */
+            code?: string | null;
+            /** Detail */
+            detail?: string | null;
         };
         /** Persona */
         Persona: {
@@ -3986,6 +4108,13 @@ export interface components {
             /** Truncated */
             truncated: boolean;
         };
+        /** Rework */
+        Rework: {
+            /** Prior Task Id */
+            prior_task_id: string;
+            /** Reason */
+            reason: string;
+        };
         /** Role */
         Role: {
             /** Id */
@@ -4118,6 +4247,13 @@ export interface components {
             azimuth_deg: number;
             /** Timezone */
             timezone: string;
+        };
+        /** SpecialistClaim */
+        SpecialistClaim: {
+            /** Statement */
+            statement: string;
+            /** Evidence Ids */
+            evidence_ids: string[];
         };
         /** StartCaptureFieldOpsRun */
         StartCaptureFieldOpsRun: {

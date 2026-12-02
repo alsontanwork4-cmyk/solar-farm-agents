@@ -129,7 +129,7 @@ class InspectionGateway(ToolGateway):
             self.reported_problem = result.get('detail')
             self.reported_code = result.get('code')
             if self.reported_code == 'missing_input' or (
-                attempt.operation == 'read_inspection_evidence' and self.reported_code == 'transient_read' and self.retried
+                attempt.operation == 'read_inspection_evidence' and self.reported_code == 'transient_read' and self.allowance.retried
             ):
                 raise self.trace.fail(self.reported_code, self.reported_problem)
         if attempt.operation == 'get_job' and data.get('status') == 'waiting_for_event':

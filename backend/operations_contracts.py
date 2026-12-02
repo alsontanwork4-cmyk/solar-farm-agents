@@ -6,10 +6,9 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints
 from .case_contracts import CaseStage, TaskState
 from .platform_contracts import PlatformObserved, PlatformToolActivity
 
-AgentID = Literal["farm_manager", "platform_engineer", "field_ops_manager"]
-ConversationAudience = Literal["workspace", "alice", "bob"]
+from .peer_contracts import AgentID, AssigneeAccount, ConversationAudience, Identifier, PeerResult, PeerTask
+
 ChatState = Literal["ready", "running", "blocked", "done", "cancelled"]
-Identifier = Annotated[str, StringConstraints(min_length=1, max_length=128, pattern=r"^[a-zA-Z0-9:_-]+$")]
 
 
 class GroupMember(BaseModel):
@@ -111,7 +110,7 @@ class MessageAccepted(BaseModel):
     message_id: str
     task_id: str
     recipient_id: AgentID
-    consultation: Literal["unavailable"] | None = None
+    consultation: Literal["available", "unavailable"] | None = None
     case_id: str | None = None
     case_asset_id: str | None = None
     case_task_recipient_id: AgentID | None = None
@@ -146,6 +145,7 @@ class ChatTurn(BaseModel):
     task: ChatTask | None = None
     reply: ChatMessage | None = None
     runtime_observed: PlatformObserved | None = None
+    consultations: list[PeerResult] = Field(default_factory=list)
     case_progress: CaseChatProgress | None = None
     unresolved_correction: bool
     revision: int
@@ -167,4 +167,6 @@ class ChatEvent(BaseModel):
     actor_id: str
     message: ChatMessage | None = None
     task: ChatTask | None = None
+    consultation: PeerTask | None = None
+    assignee_account: AssigneeAccount | None = None
     tools: list[PlatformToolActivity] = Field(default_factory=list)

@@ -67,7 +67,7 @@ def test_group_membership_explicit_routing_and_idempotency(tmp_path):
         assert send(client, "one", persona="bob").json()["task_id"] != first["task_id"]
         assert send(client, "two", mentions=["platform_engineer"]).json()["recipient_id"] == "platform_engineer"
         joint = send(client, "three", mentions=["field_ops_manager", "platform_engineer"]).json()
-        assert (joint["recipient_id"], joint["consultation"]) == ("farm_manager", "unavailable")
+        assert (joint["recipient_id"], joint["consultation"]) == ("farm_manager", "available")
         assert send(client, "invalid", mentions=["alice"]).status_code == 422
         assert send(client, "duplicate-mention", mentions=["farm_manager", "farm_manager"]).status_code == 422
         assert send(client, "impersonate", actor_id="field_ops_manager").status_code == 422
@@ -86,7 +86,7 @@ def test_investigation_attaches_to_the_active_case_and_its_actual_task(tmp_path)
         single = send(client, "case-single", case_id=case["id"], mentions=["field_ops_manager"]).json()
         joint = send(client, "case-joint", case_id=case["id"], mentions=["field_ops_manager", "platform_engineer"]).json()
         assert (single["recipient_id"], single["consultation"]) == ("field_ops_manager", None)
-        assert (joint["recipient_id"], joint["consultation"]) == ("farm_manager", "unavailable")
+        assert (joint["recipient_id"], joint["consultation"]) == ("farm_manager", "available")
         assert all(receipt["case_id"] == case["id"] and receipt["case_task_recipient_id"] is None
                    for receipt in (ask, single, joint))
         assert len({receipt["task_id"] for receipt in (ask, single, joint)}) == 3
@@ -276,7 +276,7 @@ def test_field_ops_has_no_grant_to_book_work_from_prose(tmp_path, monkeypatch):
         attempts = result["runtime_observed"]["tools"]
         assert [(entry["operation"], entry["status"]) for entry in attempts] == [("submit_inspection_job", "refused")]
         assert {tool["name"] for tool in requests[0]["tools"]} == {
-            "search_history", "get_case_evidence", "get_field_method",
+            "search_history", "get_case_evidence", "get_field_method", "consult_peer",
         }
         assert "Field Ops Manager" in requests[0]["instructions"]
         assert "inspection-media" not in result["task"]["source_ids"]
@@ -356,7 +356,9 @@ def test_context_limit_keeps_protected_request_without_calling_provider(tmp_path
         calls.append(request)
         return answer(1, "Correction received.")
 
-    limits = PlatformLimits(input_target=7500)
+    # The protected first correction fits with the consultation schema.
+    # The current request plus that unresolved correction must still be refused.
+    limits = PlatformLimits(input_target=9500)
     with TestClient(create_app(
         tmp_path / "farm.sqlite3", operations_transport=httpx.MockTransport(proxy), platform_limits=limits,
     )) as client:

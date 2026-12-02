@@ -6,6 +6,15 @@ from .ai_spend import check_workspace_breach, reserve_workspace, settle_workspac
 from .platform_config import DiagnosisHalt, PlatformLimits
 from .platform_contracts import PlatformObserved, PlatformRequest, PlatformToolActivity
 
+CLOCK_HOLD_SCHEMA = """
+CREATE TABLE IF NOT EXISTS platform_clock_hold (
+    workspace_id TEXT NOT NULL,
+    run_id TEXT NOT NULL,
+    root_id TEXT NOT NULL REFERENCES platform_roots(id),
+    PRIMARY KEY (workspace_id, root_id)
+);
+"""
+
 PLATFORM_SCHEMA = """
 CREATE TABLE IF NOT EXISTS platform_roots (
     id TEXT PRIMARY KEY,
@@ -20,11 +29,6 @@ CREATE TABLE IF NOT EXISTS platform_roots (
 );
 CREATE INDEX IF NOT EXISTS platform_task_roots ON platform_roots(task_id);
 CREATE INDEX IF NOT EXISTS platform_budget_roots ON platform_roots(workspace_id, budget_id);
-CREATE TABLE IF NOT EXISTS platform_clock_hold (
-    workspace_id TEXT PRIMARY KEY,
-    run_id TEXT NOT NULL,
-    root_id TEXT NOT NULL REFERENCES platform_roots(id)
-);
 CREATE TABLE IF NOT EXISTS platform_requests (
     root_id TEXT NOT NULL REFERENCES platform_roots(id),
     number INTEGER NOT NULL,
@@ -38,7 +42,7 @@ CREATE TABLE IF NOT EXISTS platform_tool_attempts (
     record TEXT NOT NULL,
     PRIMARY KEY (root_id, number)
 );
-"""
+""" + CLOCK_HOLD_SCHEMA
 
 
 def observed(db, task_id: str) -> PlatformObserved | None:
@@ -76,7 +80,8 @@ def balances(db, workspace_id, budget_id, limits: PlatformLimits, now: datetime)
         WHERE p.workspace_id = ? AND p.budget_id = ?
     """, args).fetchone()
     starts = db.execute("""
-        SELECT count(DISTINCT task_id) FROM platform_roots WHERE workspace_id = ? AND budget_id = ?
+        SELECT count(DISTINCT task_id) FROM platform_roots
+        WHERE workspace_id = ? AND budget_id = ? AND playbook <> 'peer_consultation'
     """, args).fetchone()[0]
     tools = db.execute("""
         SELECT count(*) FROM platform_tool_attempts t JOIN platform_roots p ON p.id = t.root_id
@@ -165,7 +170,7 @@ def check_start(db, workspace_id, budget_id, remaining, limits, now, *, resuming
                         THEN json_extract(t.record, '$.last_outcome.recorded_at') ELSE r.started_at END AS occurred_at
             FROM platform_roots r
             LEFT JOIN case_tasks t ON t.id = r.task_id AND r.playbook = 'inspection_order'
-            WHERE r.workspace_id = ? AND r.budget_id = ?
+            WHERE r.workspace_id = ? AND r.budget_id = ? AND r.playbook <> 'peer_consultation'
               AND (r.playbook <> 'inspection_order'
                    OR (t.state IN ('done', 'blocked') AND r.rowid = (
                        SELECT max(prior.rowid) FROM platform_roots prior WHERE prior.task_id = r.task_id
@@ -223,7 +228,14 @@ def next_tool_number(db, root_id):
 
 def check_next_tool(db, scope, limits):
     number = next_tool_number(db, scope.root_id)
-    if number > limits.root_tools:
+    tree_id = getattr(scope, "tool_tree_id", None)
+    tree_count = number - 1
+    if tree_id:
+        tree_count = db.execute("""
+            SELECT count(*) FROM platform_tool_attempts WHERE root_id = ?
+            OR root_id IN (SELECT task_id FROM peer_consultations WHERE root_task_id = ?)
+        """, (tree_id, tree_id)).fetchone()[0]
+    if tree_count >= limits.root_tools:
         raise DiagnosisHalt("tool_limit", "The original diagnostic tool-attempt allowance is exhausted.")
     check_case_tools(balances(db, scope.workspace_id, scope.budget_id, limits, datetime.now(UTC)))
     return number
