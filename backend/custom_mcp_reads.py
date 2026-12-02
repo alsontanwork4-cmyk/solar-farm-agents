@@ -96,6 +96,10 @@ async def retrieve(path, scope, args, check_time):
             save_runtime_issue(db, source_id, issue)
         if issue:
             raise issue
+    except DiagnosisHalt as exc:
+        if exc.code == "source_revoked":
+            raise ConnectorError(403, "source_revoked", "The grant changed during the upstream read. Its result is unconfirmed.") from None
+        raise
     finally:
         monitor.cancel()
         if not exchange.done():

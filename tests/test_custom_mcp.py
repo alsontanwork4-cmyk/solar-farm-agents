@@ -172,6 +172,7 @@ def test_native_read_is_attributed_and_auth_metadata_stays_private(tmp_path, mon
     with serve(listener) as port, serve(app_for(tmp_path, proxy)) as farm_port, httpx.Client(base_url=f'http://127.0.0.1:{farm_port}') as client:
         endpoint = url(port)
         monkeypatch.setenv('SOLAR_DEMO_MCP_URL', endpoint)
+        farm_before = client.get('/api/farm/snapshot?asset_id=GRID-01').json()
         rejected = configure(client, endpoint, auth='bearer', secret=bad + '\n')
         assert rejected.status_code == 422 and bad not in rejected.text
         malformed = configure(client, endpoint, auth='bearer', secret=[bad])
@@ -197,12 +198,15 @@ def test_native_read_is_attributed_and_auth_metadata_stays_private(tmp_path, mon
         assert configure(client, endpoint, auth='api_key', secret=good).status_code == 201
         header_source = client.get('/api/connectors').json()[-1]
         assert run_test(client, header_source)['passed']
-        source = edit(client, {**source, 'revision': probe['revision']}, **ACCESS)
-        source = edit(client, source, enabled=True)
-        source_id = source['id']
         engineer = dm(client, 'alice', 'platform_engineer')
         field = dm(client, 'alice', 'field_ops_manager')
         bob = dm(client, 'bob', 'platform_engineer')
+        service = [{'role': 'platform_engineer', 'identities': ['farm-service']}]
+        source = edit(client, {**source, 'revision': probe['revision']}, **{**ACCESS, 'grants': service})
+        source = edit(client, source, enabled=True)
+        completed(client, engineer, submit(client, 'alice', engineer, 'service', 'Service identity alone.'))
+        source = edit(client, source, grants=ACCESS['grants'])
+        source_id = source['id']
         for persona, thread, key, question, asset in (
             ('bob', bob, 'bob', 'Other persona.', 'GRID-01'),
             ('alice', field, 'field', 'Other role.', 'GRID-01'),
@@ -224,10 +228,13 @@ def test_native_read_is_attributed_and_auth_metadata_stays_private(tmp_path, mon
         evidence_url = f"/api/evidence/{reading['id']}/content"
         assert client.get(evidence_url).json() == reading
         assert client.get(evidence_url, params={'demo_persona_id': 'bob'}).status_code == 404
+        frozen_wire = list(calls)
         before = replay(farm_port)
         assert any(reading['id'] in json.dumps(event) for event in before)
-        assert all(event['kind'] != 'inspection.job_changed' for event in before)
-        assert replay(farm_port) == before
+        assert all(event['kind'] not in ('case.inspection_changed', 'case.manager_decision') for event in before)
+        assert replay(farm_port) == before and calls == frozen_wire
+        farm_after = client.get('/api/farm/snapshot?asset_id=GRID-01').json()
+        assert all(farm_after[key] == farm_before[key] for key in ('observations', 'resources', 'imported_observations'))
         assert all(secret not in json.dumps([before, turn, client.get('/api/connectors').json()]) for secret in (good, bad))
         assert all(secret not in caplog.text for secret in (good, bad))
         assert all(good.encode() not in file.read_bytes() and bad.encode() not in file.read_bytes() for file in tmp_path.glob('farm.sqlite*'))
@@ -377,6 +384,7 @@ def test_revocation_cancels_upstream_and_late_model_response(tmp_path, monkeypat
         assert cancelled['task']['code'] == 'source_revoked' and cancelled['reply'] is None
         attempt, = cancelled['runtime_observed']['tools']
         assert attempt['code'] == 'source_revoked' and attempt.get('evidence') is None
+        assert attempt['status'] == 'failed' and 'unconfirmed' in attempt['detail']
 
         hold_read = False
         source = edit(client, source, enabled=True)
