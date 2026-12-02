@@ -13,7 +13,7 @@ from .platform_config import DiagnosisHalt
 
 
 def link_case(db, clock, scope, command, message_id, *, manager_enabled, private=False):
-    if not command.case_id and command.intent == "question":
+    if not command.case_id and command.intent == "question" and not command.steering:
         return None, None
     if not all(scope.allows(scope.workspace_id, source) for source in ("synthetic-telemetry", "farm-topology")):
         raise ChatError(403, "Case data is outside this persona's source grants.")

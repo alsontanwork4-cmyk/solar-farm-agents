@@ -58,7 +58,11 @@ def resolve(client, case_id, *, choice="clean", key="resolve"):
 def test_group_and_private_directions_require_an_audited_alice_decision(tmp_path):
     with TestClient(create_app(tmp_path / "farm.sqlite3")) as client:
         case_id = send(client, "seed", "Investigate Block B.", intent="investigate", asset_id="B02").json()["case_id"]
-        bob = steer(client, case_id, "bob-clean", "Clean Block B.", "clean", persona="bob")
+        bob = client.post(MESSAGES, params={"demo_persona_id": "bob"}, json={
+            "client_message_id": "bob-clean", "context_epoch": clock(client)["context_epoch"],
+            "text": "Clean Block B.", "asset_id": "B02",
+            "steering": {"direction": "clean", **versions(client, case_id)},
+        })
         assert bob.status_code == 202, bob.text
         private_path = "/api/conversations/dm-alice-field_ops_manager/messages"
         words = "Wait on Block B. Private crew issue 20817."
