@@ -210,7 +210,7 @@ class InspectionRuntime(PlatformRuntime):
         prepare_cleaning = bool(run.prior and run.prior.disposition == 'scoped_observation'
                                 and any(claim.kind == 'surface_deposit_like' for claim in run.prior.claims or ()))
         electrical_report = run.prior if run.prior and run.prior.disposition == 'scoped_observation' and any(
-            claim.kind in ('connector_seating', 'module_test_readings') for claim in run.prior.claims
+            claim.kind in ('connector_seating', 'module_test_readings', 'inverter_test_readings') for claim in run.prior.claims
         ) else None
         tools = InspectionTools(self.replay, self.solar.captures, scope, lambda: trace.expires_at,
                                 criteria=self.recovery_criteria, prepare_cleaning=prepare_cleaning, electrical_report=electrical_report)
@@ -230,7 +230,7 @@ class InspectionRuntime(PlatformRuntime):
             if electrical_report:
                 instructions += (
                     '\nRead the committed inspection evidence, then call get_recovery_inputs. '
-                    'Only a populated draft combines supported target evidence and the affected MPPT baseline. '
+                    'Only a populated draft combines supported target evidence and the affected electrical baseline. '
                     'If the evidence supports that exact repair, copy one unchanged draft with its service_target '
                     'to register_recovery_contract. If no draft is available, carry the scoped observation forward '
                     'without proposing a unique repair. Then return the scoped synthesis.'

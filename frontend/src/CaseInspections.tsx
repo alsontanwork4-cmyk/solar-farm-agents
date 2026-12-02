@@ -177,7 +177,7 @@ function JobCard({ job, before, persona }: { job: InspectionJob; before?: Survey
     <header><strong>{cleaning ? 'Simulated cleaning · ' : service ? 'Simulated service · ' : ''}{job.quote.label} · <a href={assetHref(job.target_id, job.case_id)}>{job.target_id}</a></strong><span role="status">{job.status}</span></header>
     <p>Field Ops Manager · {job.quote.resource} · ${job.reserved_usd} reserved · ${job.charged_usd} charged (simulated)</p>
     {service && <p className="case-rule-note">Quote <code>{job.quote.id}</code> · {job.quantity} unit · Recovery contract v{job.recovery_contract_version}
-      {job.quote.isolation && ` · ${job.quote.farm_minutes} farm min of scoped string downtime`}</p>}
+      {job.quote.isolation && ` · ${job.quote.farm_minutes} farm min of scoped ${job.quote.inspection_type.startsWith('inverter_') ? 'inverter' : 'string'} downtime`}</p>}
     {comparison && <p>At return to service · {comparison.footprint_id} · modeled available DC change {comparison.physical_dc_delta_kw.toFixed(1)} kW
       {' · '}incremental delivered farm export {comparison.delivered_export_delta_kw.toFixed(1)} kW
       {' · '}same-minute simulated comparison</p>}

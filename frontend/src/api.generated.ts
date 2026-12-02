@@ -1069,6 +1069,11 @@ export interface components {
             reference_version: string;
             /** Recurrence Of */
             recurrence_of?: string | null;
+            /**
+             * Recurrence From Prior Replay
+             * @default false
+             */
+            recurrence_from_prior_replay: boolean;
             /** Budget Id */
             budget_id: string;
             /**
@@ -1310,6 +1315,11 @@ export interface components {
             reference_version: string;
             /** Recurrence Of */
             recurrence_of?: string | null;
+            /**
+             * Recurrence From Prior Replay
+             * @default false
+             */
+            recurrence_from_prior_replay: boolean;
             /** Budget Id */
             budget_id: string;
             /**
@@ -1659,7 +1669,7 @@ export interface components {
              * Inspection Type
              * @enum {string}
              */
-            inspection_type: "drone_rgb" | "drone_thermal" | "ground_visual" | "string_current_clamp" | "iv_curve_test" | "insulation_test" | "sensor_check" | "cleaning_test_section" | "cleaning_block" | "connector_repair" | "module_replace";
+            inspection_type: "drone_rgb" | "drone_thermal" | "ground_visual" | "string_current_clamp" | "iv_curve_test" | "insulation_test" | "sensor_check" | "cleaning_test_section" | "cleaning_block" | "connector_repair" | "module_replace" | "inverter_reset" | "inverter_cooling_service" | "inverter_component_repair";
             /** Target Id */
             target_id: string;
             /**
@@ -2270,7 +2280,7 @@ export interface components {
             /** Target Ids */
             target_ids: string[];
             /** Allowed Types */
-            allowed_types: ("drone_rgb" | "drone_thermal" | "ground_visual" | "string_current_clamp" | "iv_curve_test" | "insulation_test" | "sensor_check" | "cleaning_test_section" | "cleaning_block" | "connector_repair" | "module_replace")[];
+            allowed_types: ("drone_rgb" | "drone_thermal" | "ground_visual" | "string_current_clamp" | "iv_curve_test" | "insulation_test" | "sensor_check" | "cleaning_test_section" | "cleaning_block" | "connector_repair" | "module_replace" | "inverter_reset" | "inverter_cooling_service" | "inverter_component_repair")[];
             /** Quantity Cap */
             quantity_cap: number;
             /** Cost Cap Usd */
@@ -2332,7 +2342,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "surface_deposit_like" | "surface_shadow_like" | "surface_damage_like" | "surface_no_distinct_pattern" | "thermal_pattern" | "thermal_readings" | "current_readings" | "current_difference" | "iv_readings" | "connector_seating" | "module_test_readings" | "insulation_readings" | "reference_readings" | "reference_difference" | "uncertain";
+            kind: "surface_deposit_like" | "surface_shadow_like" | "surface_damage_like" | "surface_no_distinct_pattern" | "thermal_pattern" | "thermal_readings" | "current_readings" | "current_difference" | "inverter_test_readings" | "iv_readings" | "connector_seating" | "module_test_readings" | "insulation_readings" | "reference_readings" | "reference_difference" | "uncertain";
             /** Asset Ids */
             asset_ids: string[];
         };
@@ -2465,7 +2475,7 @@ export interface components {
              * Inspection Type
              * @enum {string}
              */
-            inspection_type: "drone_rgb" | "drone_thermal" | "ground_visual" | "string_current_clamp" | "iv_curve_test" | "insulation_test" | "sensor_check" | "cleaning_test_section" | "cleaning_block" | "connector_repair" | "module_replace";
+            inspection_type: "drone_rgb" | "drone_thermal" | "ground_visual" | "string_current_clamp" | "iv_curve_test" | "insulation_test" | "sensor_check" | "cleaning_test_section" | "cleaning_block" | "connector_repair" | "module_replace" | "inverter_reset" | "inverter_cooling_service" | "inverter_component_repair";
             /** Label */
             label: string;
             /** Target Unit */
@@ -2514,7 +2524,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "operator_authorization" | "changed_irradiance";
+            kind: "operator_authorization" | "changed_irradiance" | "recurrent_trip";
             /** Prior Assignment Id */
             prior_assignment_id: string;
             /** Previous Poa W M2 */
@@ -4010,7 +4020,7 @@ export interface components {
              * Action
              * @enum {string}
              */
-            action: "connector_repair" | "module_replace";
+            action: "connector_repair" | "module_replace" | "inverter_reset" | "inverter_cooling_service" | "inverter_component_repair";
             /** Target Id */
             target_id: string;
             /** Evidence Ids */
@@ -4084,7 +4094,7 @@ export interface components {
              * @default healthy-day
              * @enum {string}
              */
-            scenario_id: "healthy-day" | "soiling-recovery" | "string-fault";
+            scenario_id: "healthy-day" | "soiling-recovery" | "string-fault" | "inverter-trip";
             /** Run Id */
             run_id: string;
             /** Context Epoch */

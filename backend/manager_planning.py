@@ -10,7 +10,8 @@ from .inspection_jobs import (
     MAX_RESOURCE_RESERVATIONS, InspectionRefusal, restoration_contract, get_available, inspection_repeat,
     next_start_tick, physical_balances, replay_physical_cap, reservations,
 )
-from .inspection_jobs_catalog import CATALOG, CLEANING_UNITS, ELECTRICAL_UNITS, RESTORATION_UNITS, options_for
+from .inspection_jobs_catalog import CATALOG, CLEANING_UNITS, ELECTRICAL_UNITS, INVERTER_UNITS, RESTORATION_UNITS, options_for
+from .inverter_physics import RESET
 from .manager_contracts import INSPECTION_AUTHORIZATION_MINUTES, RESTORATION_AUTHORIZATION_MINUTES
 from .manager_contracts import DecisionEstimate, PlanningOption
 from .manager_economics import (
@@ -27,17 +28,14 @@ from .seed import CONTROLLER_ID, METER_ID, WEATHER_ID, WORKSPACE_ID
 from .solar_day import END_TICK, solar_date
 
 PAGE_SIZE = 5
-# Architecture D.1. These quotes carry no dispatch capability.
+# Architecture D.1. Exact restoration contracts gate service execution.
 SERVICE_QUOTES = {
     **{action: (target, CATALOG[action].farm_minutes, CATALOG[action].cost_usd)
        for action, target in RESTORATION_UNITS.items()},
-    "inverter_reset": ("inverter", 15, 50),
-    "inverter_cooling_service": ("inverter", 90, 250),
-    "inverter_component_repair": ("inverter", 180, 900),
     "sensor_recalibrate": ("weather_station", 45, 120),
 }
 SERVICE_BENEFITS = {
-    "inverter_reset": (48, 0.25),
+    RESET: (0, 0),
     "inverter_cooling_service": (45 * 24, 0.75),
     "sensor_recalibrate": (0, 1),
 }
@@ -101,7 +99,7 @@ def qualified_loss(db, case, tick):
             return max(0, row["expected_kw"] - row["actual_kw"]), row["tick"], receipt.evidence_id, "AC"
     eligible = [
         item for item in evidence_window(db, case.id, 30)
-        if item.asset_id == case.asset_id and item.rule == "loss" and item.quality == "usable"
+        if item.asset_id == case.asset_id and item.rule in ("loss", "unexpected_zero") and item.quality == "usable"
         and item.trusted_reference and item.tick == tick
         and {"expected_kw", "measured_kw"} <= item.metrics.keys()
     ]
@@ -130,7 +128,7 @@ def anchor_is_reconciled(frame, values, fleet):
     return (
         usable(state) and state.value == "Normal"
         and all(usable(values[rating.asset_id]["state"])
-                and values[rating.asset_id]["state"].value in ("Operating", "Tripped", "Standby") for rating in fleet)
+                and values[rating.asset_id]["state"].value in ("Operating", "Tripped", "Standby", "Normal", "Derating") for rating in fleet)
         and reconcile_meter_vs_inverters(frame.tick, values[METER_ID]["grid_export"], inverters,
                                          controller["export_limit"]).state == "consistent"
     )
@@ -384,8 +382,9 @@ def estimate(path, db, clock, case, estimate_id, page, policy, limits, now, cont
     contract_kind = db.execute("SELECT kind FROM assets WHERE id = ?", (contract_target,)).fetchone()[0] if contract else None
     for action, (unit, duration, quote) in SERVICE_QUOTES.items():
         electrical = action in ELECTRICAL_UNITS
+        inverter_service = action in INVERTER_UNITS
         repair = contract.draft.service_target if contract else None
-        if electrical:
+        if electrical or inverter_service and repair:
             if not repair or repair.action != action:
                 continue
             target = repair.target_id
@@ -400,19 +399,21 @@ def estimate(path, db, clock, case, estimate_id, page, policy, limits, now, cont
         cleaning = action in CLEANING_UNITS
         validated_contract = None
         contract_problem = None
-        if electrical or cleaning and contract_target == target:
+        if electrical or inverter_service and repair or cleaning and contract_target == target:
             try:
                 validated_contract = restoration_contract(db, clock, case, contract.id, target, action)
             except InspectionRefusal as error:
                 contract_problem = str(error)
         scoped_profile = (
-            profile if electrical else cleaning_profile(db, clock, validated_contract, profile, anchor_tick)
+            profile if electrical or inverter_service else cleaning_profile(db, clock, validated_contract, profile, anchor_tick)
         ) if validated_contract else []
         share = measured_branch_share(path, db, clock, case, target, anchor_tick, fleet) if (
             electrical and validated_contract and anchor_tick is not None and case.asset_id in fractions
         ) else None
         offline = (fractions[case.asset_id] * share if share is not None else 0) if electrical else fractions.get(target, 0)
         lifetime, decay = (CLEANING_HOURS, 0) if cleaning else SERVICE_BENEFITS.get(action, (SERVICE_HOURS, 0.75))
+        if inverter_service and validated_contract and loss_id is None:
+            scoped_profile = []
         for postponed in (False, True):
             wait = 24 * 60 if postponed else 0
             executable = bool(validated_contract and not postponed)
@@ -436,8 +437,13 @@ def estimate(path, db, clock, case, estimate_id, page, policy, limits, now, cont
                 quote_version=1, quote_usd=quote, duration_minutes=duration, resource_delay_minutes=max(delay, wait),
                 benefit_hours=lifetime, implemented=executable, unavailable_reason=reason,
                 recovery_contract_id=contract.id if executable else None,
-                evidence_condition=("Isolation loss is unavailable without a comparable paired clamp reading."
-                                    if electrical and share is None else None),
+                evidence_condition=(
+                    "Isolation loss is unavailable without a comparable paired clamp reading."
+                    if electrical and share is None else
+                    "The latch can clear temporarily. The underlying deficit and recurring trip remain possible."
+                    if action == RESET else
+                    CATALOG[action].observes if inverter_service else None
+                ),
             )
             options.append(item)
             if validated_contract:
@@ -446,7 +452,7 @@ def estimate(path, db, clock, case, estimate_id, page, policy, limits, now, cont
                 id=item.id, kind="cleaning" if cleaning else "service",
                 delay_hours=item.resource_delay_minutes / 60, benefit_hours=lifetime,
                 work_hours=duration / 60,
-                downtime_hours=duration / 60 if lifetime and not cleaning else 0,
+                downtime_hours=duration / 60 if (lifetime or inverter_service) and not cleaning else 0,
                 offline_fraction=offline, intervention_usd=quote,
                 offline_inverter=kind == "inverter" and not cleaning,
                 setup_usd=0, travel_usd=0, decay_to=decay,
@@ -458,7 +464,8 @@ def estimate(path, db, clock, case, estimate_id, page, policy, limits, now, cont
                         *(("qualified_loss_for_exact_target",) if target != case.asset_id else ()),
                         *(("qualified_loss_at_committed_tick",) if loss_id is None else ()),
                         *(("inverter_level_loss_allocation",) if kind == "block" else ()),
-                    ) if lifetime and (not validated_contract or (electrical and not scoped_profile)) else ()),
+                    ) if (lifetime or inverter_service) and
+                          (not validated_contract or ((electrical or inverter_service) and not scoped_profile)) else ()),
                 ),
             ))
     comparison = compare(profile=profile, actions=actions, horizon_hours=SERVICE_HOURS,
@@ -472,7 +479,7 @@ def estimate(path, db, clock, case, estimate_id, page, policy, limits, now, cont
             "Illustrative USD 0.10/kWh. Quotes are all-in; no extra travel/setup charge is assumed. "
             "Only simulated physical charges are sunk here.",
             "Daily daylight/operation repeats on the common 90-day planning timeline. "
-            "Cleaning re-soils to zero over 30 days. Reset decays to 25% over 2 days, cooling service to 75% "
+            "Cleaning re-soils to zero over 30 days. Reset has no sustained recovery credit. Cooling service decays to 75% "
             "over 45 days, and component service to 75% over 90 days.",
             "Sensitivity spans no recovery, the anchored shortfall, and 1.25× the shortfall, subject to export caps. "
             "Inspection buys information with no production benefit credited.",

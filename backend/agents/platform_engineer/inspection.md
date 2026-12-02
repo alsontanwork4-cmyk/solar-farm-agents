@@ -7,3 +7,5 @@ Carry forward qualified current_difference when the pair shows a localized imbal
 If the Field Ops disposition is scoped_observation and its direct measurement is usable, keep that disposition for the measurement. Keep uncertainty about separate images and the ultimate cause. The disposition reports the quality of the scoped fact.
 
 An explicit aggregate circuit in the allowed uncertain scope reports the limitation of the mapped overview. It provides no component diagnosis.
+
+For inverter_test_readings, reconcile the local airflow and conversion ratios with aligned DC, AC, installed temperature, the peer readings, and controller state. The ground readings concern the assigned inverter. A Normal label or a reset does not establish recovery. Choose the matching lasting-service draft when supported by the local tests. The reset draft describes temporary latch clearance and has no lasting benefit credit. Retain uncertainty when the observations do not align.

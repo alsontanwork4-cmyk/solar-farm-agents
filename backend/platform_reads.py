@@ -165,20 +165,20 @@ class PlatformFarmReads:
         asset_ids = [item.asset_id for item in scoped]
         history = self.live([*asset_ids, WEATHER_ID, CONTROLLER_ID, METER_ID])
         relevant = {
-            "ac_power", "dc_power", "state", "alarm", "poa_east", "poa_west", "ghi", "grid_export", "export_limit",
+            "ac_power", "dc_power", "state", "alarm", "temperature", "poa_east", "poa_west", "ghi", "grid_export", "export_limit",
         }
         quality = Counter(row.quality for frame in history.frames for row in frame.observations if row.channel in relevant)
         latest = history.frames[-1]
         gaps = [row for row in latest.observations if row.channel in relevant and not usable(row)]
         latest_rows = [
             row for row in latest.observations if row.channel in relevant and
-            (len(asset_ids) <= 1 or row.asset_id not in asset_ids or row.channel == "alarm" and row.value == "Trip")
+            (len(asset_ids) <= 1 or row.asset_id not in asset_ids or row.channel == "alarm" and usable(row) and row.value != "None reported")
         ]
         return {
             "dataset": history.dataset_id, "ticks": [history.frames[0].tick, latest.tick],
             "quality_counts": dict(quality), "gap_count": len(gaps), "latest_gaps": [observation_view(row) for row in gaps[:8]],
             "latest": [observation_view(row) for row in latest_rows[:16]],
-            "observed_alarm_count": sum(row.channel == "alarm" and row.value == "Trip" for row in latest.observations),
+            "observed_alarm_count": sum(row.channel == "alarm" and usable(row) and row.value != "None reported" for row in latest.observations),
         }
 
     def irradiance(self, site):
@@ -215,13 +215,28 @@ class PlatformFarmReads:
         compared = [*scoped, *peers]
         history = self.live([*(item.asset_id for item in compared), WEATHER_ID, CONTROLLER_ID])
         ratios = {item.asset_id: {} for item in compared}
+        operating = []
+        if len(scoped) == 1 and self.scope.asset_id == focal.asset_id:
+            for frame in history.frames[-5:]:
+                data = by_asset(frame)
+                ref, _ = references(site, frame, data[WEATHER_ID])
+                poa = ref.for_side(focal.side)
+                operating.append({
+                    "tick": frame.tick,
+                    "poa": observation_view(poa) if poa else None,
+                    "controller": observation_view(data[CONTROLLER_ID]["state"]),
+                    "export_limit": observation_view(data[CONTROLLER_ID]["export_limit"]),
+                    "inverters": {item.asset_id: [observation_view(data[item.asset_id][channel])
+                                  for channel in ("dc_power", "ac_power", "temperature", "state", "alarm")]
+                                  for item in compared},
+                })
         for frame in history.frames:
             data = by_asset(frame)
             refs, _ = references(site, frame, data[WEATHER_ID])
             for item in compared:
                 row = power_observation(data, refs, item)
                 values = row.values()
-                if values and row.controller.value == "Normal" and row.state.value in ("Operating", "Tripped"):
+                if values and row.controller.value == "Normal" and row.state.value in ("Operating", "Tripped", "Normal", "Derating"):
                     ac, poa = values
                     if ac < 0.95 * item.ac_kw:
                         ratios[item.asset_id][frame.tick] = ac / (item.dc_kw * poa / 1000)
@@ -231,6 +246,7 @@ class PlatformFarmReads:
             "dataset": history.dataset_id, "ticks": [frame.tick for frame in history.frames],
             "version": "shared-minute-ac-peers-v2",
             "status": "comparable" if comparable else "inconclusive",
+            **({"operating_snapshots": operating} if operating else {}),
             "overlap_ticks": overlap, "minimum_overlap_minutes": MIN_PEER_OVERLAP,
             "method": "Same-side peers, same block preferred. AC divided by DC nameplate and corroborated POA/1000. "
                       "All medians use only the minutes shared by every listed asset.",

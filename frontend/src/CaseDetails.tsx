@@ -4,6 +4,7 @@ import type { CaseDetail, CaseEvidence, CaseTask, ReplayClock } from './api';
 import { caseStages, evidenceQuality } from './caseLabels';
 import { CaseInspections } from './CaseInspections';
 import { RecoveryVerification } from './RecoveryVerification';
+import { assetHref } from './FarmMap';
 import { ManagerDecisions } from './ManagerDecisions';
 
 const milestoneLabels: Record<keyof CaseDetail['milestones'], string> = {
@@ -33,7 +34,7 @@ export function CaseDetails({ detail, persona, refresh, clock, canBrowse, inspec
   detail: CaseDetail; persona: string; refresh: () => void; clock?: ReplayClock; canBrowse: boolean; inspectionActivity: number;
 }) {
   const latest = [...detail.evidence].reverse();
-  const loss = latest.find((item) => item.asset_id === detail.asset_id && item.rule === 'loss'
+  const loss = latest.find((item) => item.asset_id === detail.asset_id && (item.rule === 'loss' || item.rule === 'unexpected_zero')
     && item.metrics?.measured_kw != null && item.metrics.expected_kw != null);
   const managerCanStop = !!detail.manager_available &&
     !detail.holds?.some((hold) => hold.id.endsWith(':manager-stop') && !hold.released_at);
@@ -46,6 +47,10 @@ export function CaseDetails({ detail, persona, refresh, clock, canBrowse, inspec
         </div>
         <span className="case-stage">{caseStages[detail.stage]}</span>
       </div>
+      {detail.recurrence_of && <p className="case-rule-note">
+        Recurrence of case {detail.recurrence_from_prior_replay ? <code>{detail.recurrence_of} · prior replay</code>
+          : <a href={assetHref(detail.asset_id, detail.recurrence_of)}>{detail.recurrence_of}</a>}
+      </p>}
       {loss && !detail.recovery?.length && <dl className="case-milestones" aria-label={`Production at ${detail.asset_id}`}>
         <div><dt>Actual power</dt><dd>{loss.metrics?.measured_kw?.toFixed(1)} kW</dd></div>
         <div><dt>Expected power</dt><dd>{loss.metrics?.expected_kw?.toFixed(1)} kW</dd></div>

@@ -5,6 +5,7 @@ from math import cos, exp, log, pi, prod, radians, sin, sqrt
 from threading import Lock
 
 from .contracts import Site
+from .inverter_physics import operating_fault
 from .replay_fixture import ReplayFixture
 from .solar_day import SOLAR_MIDNIGHT, START_TICK, SUNRISE, SUNSET, TICK_SECONDS, minute_of_day, solar_date
 CLEAR_POA = 900
@@ -61,6 +62,7 @@ class ElectricalReading:
     energy_kwh: float
     temperature_c: float
     state: str
+    alarm: str
 
 
 @dataclass(frozen=True)
@@ -257,7 +259,7 @@ class HealthyReplay:
             transmission, health, _ = self.string_baseline(tick, string_id)
             string_factors[string_id] = transmission * health
         for string_id, starts, due in self.isolations:
-            if starts <= tick < due:
+            if starts <= tick < due and string_id in self.changed_strings:
                 string_factors[string_id] = 0.0
         effective_nameplate = {i.asset_id: i.dc_kw * baseline for i in self.inverters}
         for string_id, factor in string_factors.items():
@@ -270,6 +272,16 @@ class HealthyReplay:
         for asset_id, window in windows.items():
             if asset_id in available:
                 available[asset_id] *= 0 if window.tripped else window.output_fraction
+        faults = {i.asset_id: operating_fault(self.fixture, self.repairs, i.asset_id, tick)
+                  for i in self.inverters} if self.fixture.inverter_faults else {}
+        isolation = {asset for asset, starts, due in self.isolations if starts <= tick < due}
+        for id, (condition, tripped, _) in faults.items():
+            if tripped:
+                available[id] = 0
+            elif condition:
+                available[id] *= 0.55 if condition == 'cooling_restriction' else 0.65
+        for id in isolation.intersection(available):
+            available[id] = 0
         efficiency = {id: 0.96 + 0.02 * min(1, dc / 150) for id, dc in available.items()}
         unconstrained = {id: dc * efficiency[id] for id, dc in available.items()}
         inverter_capped = {i.asset_id: min(i.ac_kw, unconstrained[i.asset_id]) for i in self.inverters}
@@ -291,7 +303,20 @@ class HealthyReplay:
             metered_ac = self._power_reading(tick, f"{id}:ac", ac)
             interval = metered_ac * HOURS_PER_TICK if previous else 0.0
             state = "Operating"
-            if id in windows and windows[id].tripped:
+            alarm = 'None reported'
+            condition, tripped, report_normal = faults.get(id, (None, False, False))
+            if id in isolation:
+                state = 'Service isolation'
+            elif tripped:
+                state = 'Tripped'
+                alarm = 'Overtemperature trip' if condition == 'cooling_restriction' else 'Conversion protection trip'
+            elif condition and not report_normal:
+                state = 'Derating'
+                alarm = 'Thermal limit active' if condition == 'cooling_restriction' else 'Conversion limit active'
+            elif condition and report_normal:
+                state = 'Normal'
+            elif id in windows and windows[id].tripped:
+                alarm = 'Trip'
                 state = "Tripped"
             elif ac == 0:
                 state = "Standby"
@@ -306,8 +331,9 @@ class HealthyReplay:
                 ac_kw=metered_ac,
                 interval_kwh=interval,
                 energy_kwh=interval + (previous.inverters[id].energy_kwh if previous else 0.0),
-                temperature_c=weather[i.side].ambient + 12 * ac / i.ac_kw,
+                temperature_c=weather[i.side].ambient + 12 * ac / i.ac_kw + (38 if condition == 'cooling_restriction' else 0),
                 state=state,
+                alarm=alarm,
             )
 
         net = max(0.0, capped_ac * COLLECTION_EFFICIENCY - AUXILIARY_KW)

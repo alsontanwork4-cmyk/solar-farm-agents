@@ -219,7 +219,14 @@ def collect_repair_samples(db, clock, model):
             continue
         frame = committed_readings(db, model, clock.run_id, clock.tick)
         source = next(item for item in contract.sources if item.kind == 'follow_up')
-        sample = observation(frame, source, boundary(db, model, source.asset_id))
+        from .inverter_protocol import CALIBRATION as INVERTER_CALIBRATION
+
+        if source.calibration == INVERTER_CALIBRATION:
+            from .inverter_replay import observation as inverter_observation
+
+            sample = inverter_observation(frame, source)
+        else:
+            sample = observation(frame, source, boundary(db, model, source.asset_id))
         eligible, = post_eligibility(contract, record.window_start, (sample,))
         if eligible.pi is not None:
             first_eligible |= db.execute("""

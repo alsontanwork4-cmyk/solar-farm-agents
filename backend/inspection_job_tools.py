@@ -91,9 +91,11 @@ class InspectionTools:
 
             site = site_for_replay(db)
             if self.electrical_report:
+                from .inverter_replay import inverter_case, service_drafts
                 from .string_fault_replay import repair_drafts
 
-                self.drafts = repair_drafts(db, site, clock, case, self.criteria, (job, self.electrical_report))
+                build_drafts = service_drafts if inverter_case(db, case) else repair_drafts
+                self.drafts = build_drafts(db, site, clock, case, self.criteria, (job, self.electrical_report))
             else:
                 self.drafts = cleaning_drafts(db, site, clock, case, job.evidence.capture,
                                               self.criteria, self.scope.task_id)
