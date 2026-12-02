@@ -4,7 +4,7 @@
 
 **GitHub:** https://github.com/alsontanwork4-cmyk/solar-farm-agents/issues/14
 
-**Status:** open
+**Status:** done
 
 **Blocking issue numbers:** 12
 
@@ -46,3 +46,5 @@ Section H is authoritative for hackathon v1. Numerical values remain proposed de
 ## Evidence
 
 [Red and green checks, sealed CLI Proxy run, and acceptance mapping](../../evidence/sol14/README.md). The tested implementation is `5581daac76f8e096039a94f75f692032941d6e1a`. The coordinator owns integration and GitHub closure.
+
+The single acceptance review follow-up passed at `705bdc168c28d87dcd581f23268ca988ec043561` with accepted SOL-21 and SOL-24 integrated. [Consolidated fixes and combined proof](../../evidence/sol14/README.md#consolidated-fixes-from-the-single-acceptance-review).
