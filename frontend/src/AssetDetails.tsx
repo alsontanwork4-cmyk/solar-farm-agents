@@ -1,5 +1,6 @@
 import { Activity, Info, SquareStack } from 'lucide-react';
 import type { FarmSnapshot, Observation } from './api';
+import { SnapshotEvidence } from './SnapshotEvidence';
 
 const qualities: Record<Observation['quality'], string> = {
   fixture: 'Synthetic sample',
@@ -16,7 +17,7 @@ function formatReading(observation: Observation) {
     : observation.value;
 }
 
-export function AssetDetails({ snapshot }: { snapshot: FarmSnapshot }) {
+export function AssetDetails({ snapshot, persona, showImports }: { snapshot: FarmSnapshot; persona: string; showImports: boolean }) {
   const { asset, ancestry, observations } = snapshot;
   const scopes = new Map<string, Observation[]>();
   for (const observation of observations) {
@@ -73,6 +74,7 @@ export function AssetDetails({ snapshot }: { snapshot: FarmSnapshot }) {
               </div>
             );
           })}
+          {showImports && <SnapshotEvidence rows={snapshot.imported_observations ?? []} persona={persona} />}
           {(asset.kind === 'module' || asset.kind === 'string') && (
             <p className="scope-note"><Info size={16} /> MPPT readings cover both strings. Locating a fault here requires finer evidence.</p>
           )}

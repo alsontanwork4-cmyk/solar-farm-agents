@@ -289,7 +289,12 @@ def page(db, clock, scope, conversation_id, before, limit, message_ids):
         params += (anchor[0],)
     rows = db.execute(f"""
         SELECT c.*, t.kind, t.record AS task, t.state AS task_state, s.stage AS case_stage,
-            json_extract(s.record, '$.revision') AS case_revision
+            json_extract(s.record, '$.revision') AS case_revision,
+            (EXISTS (SELECT 1 FROM conversation_source_uses u
+                WHERE u.message_id = c.id AND json_array_length(u.sources) > 0)
+             OR EXISTS (SELECT 1 FROM portfolio_records p WHERE p.task_id = c.task_id)
+             OR EXISTS (SELECT 1 FROM conversation_source_origins o WHERE o.message_id = c.id)
+             OR json_type(c.request, '$.attachment') = 'object') AS source_dependent
         FROM conversation_turns c JOIN case_tasks t ON t.id = c.task_id
         LEFT JOIN operational_cases s ON s.id = t.case_id AND s.workspace_id = c.workspace_id AND s.run_id = c.run_id
         WHERE {where} ORDER BY c.rowid DESC LIMIT ?
@@ -308,6 +313,7 @@ def page(db, clock, scope, conversation_id, before, limit, message_ids):
             ) if row["case_stage"] and scope.allows(scope.workspace_id, "synthetic-telemetry")
               and scope.allows(scope.workspace_id, "farm-topology") else None,
             unresolved_correction=bool(row["correction_open"]),
+            source_dependent=bool(row["source_dependent"]),
             revision=row["revision"],
         ) for row in reversed(rows[:limit])],
         next_before_message_id=rows[limit - 1]["id"] if len(rows) > limit else None,

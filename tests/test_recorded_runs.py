@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from backend.api import create_app
 from backend import recorded_runs
+from tests.test_connectors import CONFIG, CSV, enable
 
 
 ORIGINAL = Path("docs/evidence/sol10/acceptance-95b5861/live")
@@ -26,6 +27,7 @@ def test_recording_keeps_original_ledger_and_photos(tmp_path):
         assert run["manifest_version"] == 1
         assert run["source_revision"] == "cc82523c3c4393c4d7c8d5e08afcb9f21d03d113"
         assert run["provider"] == "cli-proxy"
+        assert run["map"] == json.loads((recorded_runs.INDEX.parent / "recorded-topology.json").read_bytes())
         assert run["events"] == json.loads((ORIGINAL / "sse-events.json").read_bytes())
         ledger = json.loads(gzip.decompress((ORIGINAL / "trace.json.gz").read_bytes()))
         assert run["ledger"] == ledger
@@ -75,6 +77,29 @@ def test_recorded_context_denies_mutations_and_keeps_live_read_only(tmp_path):
         assert client.get("/api/cases").json()["cases"] == []
         assert client.get("/api/field-ops/runs/latest").json() is None
         assert outbound == []
+
+
+def test_recorded_context_rejects_connector_changes_and_keeps_live_evidence_out_of_playback(tmp_path):
+    app = create_app(tmp_path / "solar.sqlite3", platform_enabled=False)
+    with TestClient(app) as client:
+        connector = enable(client)
+        base = f"/api/connectors/{connector['id']}"
+        live_asset = "/api/farm/snapshot?asset_id=GRID-01"
+        row, = client.get(live_asset).json()["imported_observations"]
+        headers = {"X-Solar-Recorded-Run": ID}
+        attempts = (
+            client.post("/api/connectors", headers=headers, json=CONFIG),
+            client.post(base + "/test", headers=headers, params={"config_revision": 1}, content=CSV),
+            client.patch(base, headers=headers, json={"revision": connector["revision"], "enabled": False}),
+            client.delete(base, params={"revision": connector["revision"], "recorded_run_id": ID}),
+        )
+        assert all(response.status_code == 409 for response in attempts)
+        assert all(response.json()["detail"] == "Recorded execution is read-only." for response in attempts)
+        assert client.get("/api/connectors").json()[1:] == [connector]
+        assert client.get(live_asset).json()["imported_observations"] == [row]
+        archive = client.get(f"/api/recorded-runs/{ID}")
+        assert archive.status_code == 200 and row["id"] not in archive.text
+        assert all("imported_observations" not in asset for asset in archive.json()["map"])
 
 
 def test_recorded_sse_cursor_and_failed_attempt_retain_native_receipts(tmp_path):
