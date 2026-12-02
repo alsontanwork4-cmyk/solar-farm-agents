@@ -4,6 +4,7 @@ from threading import Event
 from time import monotonic, sleep
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 from backend.api import create_app
@@ -28,6 +29,20 @@ def send(client, persona, conversation, key, text, **fields):
     })
 
 
+def crew_report(client, thread, key, available, revision=None):
+    response = client.post(path(thread), json={
+        "client_message_id": key, "context_epoch": clock(client)["context_epoch"],
+        "crew_report": {"available": available, "expected_revision": revision},
+    })
+    assert response.status_code == 202, response.text
+    return response.json()
+
+
+def read_turn(client, thread, receipt):
+    turn, = client.get(path(thread), params={"message_ids": receipt["message_id"]}).json()["turns"]
+    return turn
+
+
 def test_persona_membership_and_addressed_role_at_http(tmp_path):
     with TestClient(create_app(tmp_path / "farm.sqlite3")) as client:
         for persona in ("alice", "bob"):
@@ -50,6 +65,26 @@ def test_persona_membership_and_addressed_role_at_http(tmp_path):
                 assert send(client, role, thread, "forged", "Forged persona").status_code == 403
                 assert client.get(MESSAGES, params={"message_ids": receipt["message_id"]}).json()["turns"] == []
             assert len(ids) == 3
+
+
+def test_report_retry_rejects_a_stale_epoch_after_reset(tmp_path):
+    with TestClient(create_app(tmp_path / "farm.sqlite3")) as client:
+        thread = dm(client, "alice", "field_ops_manager")
+        payload = {
+            "client_message_id": "report-before-reset",
+            "context_epoch": clock(client)["context_epoch"],
+            "crew_report": {"available": False},
+        }
+        first = client.post(path(thread), json=payload)
+        assert first.status_code == 202
+        assert client.post(path(thread), json=payload).json() == first.json()
+        assert command(client, "reset", clock(client)).status_code == 200
+        stale = client.post(path(thread), json=payload)
+        assert stale.status_code == 409
+        assert first.json()["shared_fact"]["id"] not in stale.text
+        current = client.get(path(thread)).json()
+        assert current["context_epoch"] != payload["context_epoch"]
+        assert current["turns"] == current["shared_facts"] == []
 
 
 def test_private_case_artifact_retrieval_and_sse(tmp_path):
@@ -100,6 +135,76 @@ def test_private_case_artifact_retrieval_and_sse(tmp_path):
             assert command(client, "reset", clock(client)).status_code == 200
             assert client.get(artifact_url).status_code == 404
             assert artifact_id not in str(replay(port, "alice"))
+
+
+def test_private_evidence_uses_current_caller_grants_at_http_and_mcp(tmp_path, monkeypatch):
+    from backend.storage import connect
+    from tests.test_inspection_jobs import eventually, function_output
+    from tests.test_operations import answer, decode_prompt
+    from tests.test_platform_diagnosis import result_from, scope_proxy, tool_response
+    from tests.test_replay import WallClock
+
+    scope_proxy(monkeypatch)
+    database = tmp_path / "farm.sqlite3"
+    marker = "Private rota note at the source boundary."
+    results = {}
+    calls = 0
+
+    async def proxy(request):
+        nonlocal calls
+        calls += 1
+        body = json.loads(request.content)
+        question = decode_prompt(body)["Current attributed request and protected context"]["request"]["text"]
+        if function_output(body) is not None:
+            results[question] = result_from(body)
+        elif question in ("Read the authorized note.", "Read the revoked note."):
+            return tool_response(calls, "get_private_evidence", json.dumps({"artifact_id": artifact_id}))
+        elif question == "Check shared case evidence.":
+            return tool_response(calls, "get_case_evidence")
+        return answer(calls, "Controlled evidence reply.")
+
+    with TestClient(create_app(database, monotonic=WallClock(), platform_enabled=False,
+                               operations_transport=httpx.MockTransport(proxy))) as client:
+        thread = dm(client, "alice", "field_ops_manager")
+        investigation = send(client, "alice", thread, "evidence-case", "Track an investigation.",
+                             intent="investigate", asset_id="B03").json()
+        case_id = investigation["case_id"]
+        note = send(client, "alice", thread, "source-note", "A case-linked note.",
+                    case_id=case_id, attachment=marker).json()
+        artifact_id = read_turn(client, thread, note)["request"]["attachment"]["id"]
+        artifact_url = f"/api/evidence/{artifact_id}/content"
+        assert client.get(artifact_url).text == marker
+
+        def ask(key, question):
+            return send(client, "alice", thread, key, question, case_id=case_id).json()
+
+        def settle(receipt):
+            return eventually(lambda: read_turn(client, thread, receipt),
+                              lambda turn: turn["task"]["state"] in ("done", "blocked"))
+
+        assert settle(ask("authorized", "Read the authorized note."))["task"]["state"] == "done"
+        assert results["Read the authorized note."]["data"]["content"] == marker
+        assert command(client, "start", clock(client)).status_code == 200
+        paused = command(client, "pause", clock(client))
+        assert paused.status_code == 200
+        queued = ask("revoked", "Read the revoked note.")
+        shared = ask("shared-telemetry", "Check shared case evidence.")
+        assert read_turn(client, thread, queued)["task"]["state"] == "ready"
+        # The demo has no grant editor. Change the source fixture while the reply is queued.
+        with connect(database) as db, db:
+            db.execute("DELETE FROM demo_grants WHERE role = 'operator' AND task_id = 'farm-inspection' "
+                       "AND source_id = 'farm-topology'")
+        assert client.get(artifact_url).status_code == 404
+        assert command(client, "resume", paused.json()).status_code == 200
+        refused = settle(queued)
+        assert refused["task"]["code"] == "out_of_scope"
+        assert refused["reply"] is None
+        entry, = refused["runtime_observed"]["tools"]
+        assert (entry["operation"], entry["status"]) == ("get_private_evidence", "refused")
+        assert marker not in json.dumps(refused)
+        assert "Read the revoked note." not in results
+        assert settle(shared)["task"]["state"] == "done"
+        assert results["Check shared case evidence."]["data"]["case_id"] == case_id
 
 
 def test_typed_crew_report_corrects_shared_context_without_republishing_the_dm(tmp_path, monkeypatch):
@@ -267,6 +372,164 @@ def test_corrected_fact_fences_a_manager_case_checkpoint(tmp_path, monkeypatch):
         assert "rationale" not in previous
 
 
+@pytest.mark.parametrize("when", ["before_booking", "before_reclaim"])
+def test_corrected_manager_objective_cannot_reserve_crew_work(tmp_path, monkeypatch, when):
+    from tests.test_case_queue import replay_to
+    from tests.test_inspection_jobs import eventually, function_output
+    from tests.test_manager_decisions import STRING_FIXTURE, field_reply, use_manager
+    from tests.test_manager_review_runtime import case_url
+    from tests.test_operations import answer
+    from tests.test_platform_diagnosis import scope_proxy
+    from tests.test_replay import WallClock
+
+    scope_proxy(monkeypatch)
+    wall = WallClock()
+    entered, release = Event(), Event()
+    order_requests = []
+
+    def decision(body):
+        proposal = field_reply(body, "string_current_clamp")
+        proposal["rationale"] = "Proceed with the clamp test because Alice reported the crew available."
+        return proposal
+
+    manager = use_manager(decision)
+
+    async def proxy(request):
+        body = json.loads(request.content)
+        if body["instructions"].startswith("INSPECTION ORDER") and function_output(body) is None:
+            order_requests.append(body)
+            entered.set()
+            try:
+                while not release.is_set():
+                    await asyncio.sleep(0.01)
+            except asyncio.CancelledError:
+                pass
+        return await manager(request)
+
+    async def operations_proxy(_request):
+        return answer(1, "Controlled report acknowledgment.")
+
+    with TestClient(create_app(
+        tmp_path / "farm.sqlite3", monotonic=wall, replay_fixture=STRING_FIXTURE, manager_enabled=True,
+        platform_transport=httpx.MockTransport(proxy), operations_transport=httpx.MockTransport(operations_proxy),
+    )) as client:
+        thread = dm(client, "alice", "field_ops_manager")
+        available = crew_report(client, thread, "crew-available", True)
+        eventually(lambda: read_turn(client, thread, available), lambda turn: turn["task"]["state"] == "done")
+        replay_to(client, wall, 514)
+        url = case_url(client)
+
+        def detail():
+            return client.get(url).json()
+
+        def inspections():
+            return client.get(url + "/inspections").json()
+
+        def order():
+            return next(task for task in detail()["tasks"] if task["kind"] == "inspection_order")
+
+        try:
+            assert entered.wait(8)
+            original, = detail()["decisions"]
+            assert original["assignment_id"]
+            assert order()["state"] == "running"
+            assert inspections()["jobs"] == []
+            assert inspections()["reserved_case_usd"] == 80
+            if when == "before_reclaim":
+                paused = command(client, "pause", clock(client))
+                assert paused.status_code == 200
+                assert order()["state"] == "waiting"
+            unavailable = crew_report(client, thread, "crew-unavailable", False, available["shared_fact"]["revision"])
+        finally:
+            release.set()
+        if when == "before_reclaim":
+            assert command(client, "resume", clock(client)).status_code == 200
+        settled = eventually(order, lambda task: task["state"] in ("blocked", "waiting", "done")
+                             and not task["inspection_resume_pending"])
+        view = inspections()
+        assert view["jobs"] == []
+        assert view["reserved_case_usd"] == view["incurred_case_usd"] == 0
+        assert view["remaining_case_usd"] == view["case_cap_usd"]
+        assert view["remaining_replay_usd"] == view["replay_cap_usd"]
+        assert all(entry["scheduled_job_id"] is None for entry in view["calendar"])
+        assert settled["last_outcome"]["code"] == "superseded"
+        assert detail()["decisions"] == [original]
+        parent = next(task for task in detail()["tasks"] if task["id"] == original["task_id"])
+        assert parent["checkpoint_invalidated_by"] == unavailable["shared_fact"]["id"]
+        assert len(order_requests) == 1
+        attempts = settled["runtime_observed"]["tools"]
+        if when == "before_booking":
+            entry, = attempts
+            assert (entry["operation"], entry["status"], entry["code"]) == (
+                "request_inspection", "refused", "superseded",
+            )
+        else:
+            assert attempts == []
+
+
+def test_expired_crew_report_rationale_leaves_fresh_manager_prompt(tmp_path, monkeypatch):
+    from tests.test_case_queue import replay_to
+    from tests.test_idle_replay import until_clock
+    from tests.test_inspection_jobs import eventually, function_output
+    from tests.test_manager_decisions import decision_reply, use_manager
+    from tests.test_manager_review_runtime import case_resume_request, case_url, review_request
+    from tests.test_operations import answer
+    from tests.test_platform_diagnosis import FIXTURE, scope_proxy
+    from tests.test_replay import WallClock
+
+    scope_proxy(monkeypatch)
+    wall = WallClock()
+    checkpoints = {}
+    rationale = "Defer because Alice reports the crew unavailable today."
+    manager = use_manager(lambda body: decision_reply(body, rationale=rationale))
+
+    async def case_proxy(request):
+        body = json.loads(request.content)
+        if body["instructions"].startswith("FARM MANAGER DECISION") and function_output(body) is None:
+            content = next(item["content"] for item in body["input"] if item["role"] == "user")
+            checkpoint = json.loads(content if isinstance(content, str) else content[0]["text"])
+            checkpoints[checkpoint["task_id"]] = checkpoint
+        return await manager(request)
+
+    async def operations_proxy(_request):
+        return answer(1, "Controlled report acknowledgment.")
+
+    with TestClient(create_app(
+        tmp_path / "farm.sqlite3", monotonic=wall, replay_fixture=FIXTURE, manager_enabled=True,
+        platform_transport=httpx.MockTransport(case_proxy), operations_transport=httpx.MockTransport(operations_proxy),
+    )) as client:
+        thread = dm(client, "alice", "farm_manager")
+        report = crew_report(client, thread, "crew-day-one", False)
+        eventually(lambda: read_turn(client, thread, report), lambda turn: turn["task"]["state"] == "done")
+        replay_to(client, wall, 514)
+        url = case_url(client)
+
+        def detail():
+            return client.get(url).json()
+
+        first = eventually(detail, lambda view: bool(view["decisions"]))
+        original, = first["decisions"]
+        timer = next(task for task in first["tasks"] if task["state"] == "waiting")
+        fact = report["shared_fact"]
+        assert checkpoints[original["task_id"]]["operational_facts"] == [fact]
+        assert original["rationale"] == rationale
+        assert client.post(url + "/decisions/stop", params={"demo_persona_id": "bob"}, json={
+            "run_id": clock(client)["run_id"], "task_id": timer["id"],
+        }).status_code == 200
+        wall.seconds += 960
+        until_clock(client, lambda state: state["farm_time"] >= fact["valid_until"])
+        assert client.post(url + "/decisions/resume", json=case_resume_request(client, detail())).status_code == 200
+        fresh = client.post(url + "/decisions", json=review_request(client, url, "next-farm-day"))
+        assert fresh.status_code == 202
+        fresh_id = fresh.json()["id"]
+        new = eventually(lambda: checkpoints.get(fresh_id), bool)
+        assert "operational_facts" not in new
+        assert new["prior_decision"]["id"] == original["id"]
+        assert "rationale" not in new["prior_decision"]
+        assert detail()["decisions"][0] == original
+        assert client.get(MESSAGES).json()["shared_facts"] == [fact]
+
+
 def test_sdk_history_and_evidence_stay_in_the_dm_and_case(tmp_path, monkeypatch):
 
     from tests.test_operations import answer, decode_prompt
@@ -389,6 +652,66 @@ def test_correction_fences_a_report_answer_in_the_platform_dm(tmp_path, monkeypa
         assert stale["task"]["checkpoint_invalidated_by"] == updated["shared_fact"]["id"]
         assert stale["task"]["code"] == "superseded"
         assert stale["reply"] is None
+
+
+@pytest.mark.parametrize("history_read", ["optional", "exact"])
+def test_correction_fences_platform_followup_using_report_history(tmp_path, monkeypatch, history_read):
+    from tests.test_inspection_jobs import eventually, function_output
+    from tests.test_operations import answer, decode_prompt
+    from tests.test_platform_diagnosis import result_from, scope_proxy, tool_response
+
+    scope_proxy(monkeypatch)
+    entered, release = Event(), Event()
+    observed = {}
+    calls = 0
+
+    async def proxy(request):
+        nonlocal calls
+        calls += 1
+        body = json.loads(request.content)
+        prompt = decode_prompt(body)
+        question = prompt["Current attributed request and protected context"]["request"]["text"]
+        if question == "Look up the original report." and function_output(body) is None:
+            observed["optional"] = prompt.get("Optional completed conversation exchanges", [])
+            return tool_response(calls, "search_history", json.dumps({"message_id": original["message_id"]}))
+        if question in ("Review the previous report.", "Look up the original report."):
+            if history_read == "exact":
+                observed["exact"] = result_from(body)["data"]["matches"]
+            else:
+                observed["optional"] = prompt.get("Optional completed conversation exchanges", [])
+            entered.set()
+            try:
+                while not release.is_set():
+                    await asyncio.sleep(0.01)
+            except asyncio.CancelledError:
+                pass
+            return answer(calls, "The crew is still unavailable.")
+        return answer(calls, "Controlled acknowledgment.")
+
+    with TestClient(create_app(tmp_path / "farm.sqlite3", operations_transport=httpx.MockTransport(proxy))) as client:
+        thread = dm(client, "alice", "platform_engineer")
+        other = dm(client, "alice", "field_ops_manager")
+        original = crew_report(client, thread, "platform-history-report", False)
+        eventually(lambda: read_turn(client, thread, original), lambda turn: turn["task"]["state"] == "done")
+        if history_read == "exact":
+            for index in range(6):
+                newer = send(client, "alice", thread, f"newer-{index}", f"Newer exchange {index}.").json()
+                eventually(lambda: read_turn(client, thread, newer), lambda turn: turn["task"]["state"] == "done")
+        question = "Look up the original report." if history_read == "exact" else "Review the previous report."
+        followup = send(client, "alice", thread, "platform-history-followup", question).json()
+        try:
+            assert entered.wait(8)
+            assert (original["message_id"] in json.dumps(observed["optional"])) is (history_read == "optional")
+            if history_read == "exact":
+                assert observed["exact"][0][0]["id"] == original["message_id"]
+            corrected = crew_report(client, other, "field-ops-correction", True, original["shared_fact"]["revision"])
+        finally:
+            release.set()
+        result = eventually(lambda: read_turn(client, thread, followup),
+                            lambda turn: turn["task"]["state"] in ("done", "cancelled", "blocked"))
+        assert result["task"]["code"] == "superseded"
+        assert result["task"]["checkpoint_invalidated_by"] == corrected["shared_fact"]["id"]
+        assert result["reply"] is None
 
 
 def test_expired_crew_report_leaves_future_dm_context(tmp_path, monkeypatch):

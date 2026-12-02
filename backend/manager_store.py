@@ -12,7 +12,7 @@ from .case_store import case_summary, publish_case_event
 from .inspection_jobs import InspectionRefusal, assignment_job, authorize_manager_inspection, validated
 from .inspection_jobs_catalog import CLEANING_UNITS
 from .manager_contracts import DecisionEstimate, DecisionTrigger, ManagerDecision, ManagerProposal
-from .operations_facts import bind_fact, invalidated_by
+from .operations_facts import bind_fact, expired_checkpoint_fact, invalidated_by
 from .platform_config import DiagnosisHalt, PlatformLimits
 from .platform_ledger import balances, check_start, record_elapsed, remaining_attempt_limits
 from .platform_store import PlatformScope, evidence_window, read_record, save_task, terminate_root
@@ -298,7 +298,15 @@ def claim(db, clock, limits):
     verification = latest[-1] if latest else None
     assessment = diagnostic.assignee_account if diagnostic else None
     prior = latest_decision(db, case.id)
-    replacement = invalidated_by(db, prior.task_id) if prior else None
+    prior_decision = None
+    if prior:
+        prior_decision = {"id": prior.id, "option": prior.option_id, "assignment_id": prior.assignment_id}
+        if replacement := invalidated_by(db, prior.task_id):
+            prior_decision["checkpoint_invalidated_by"] = replacement
+        elif expired := expired_checkpoint_fact(db, prior.task_id, clock.farm_time):
+            prior_decision["checkpoint_fact_expired"] = expired.id
+        else:
+            prior_decision["rationale"] = prior.rationale
     ids = [source.id if source else diagnostic.id] if source or diagnostic else []
     facts = {
         "case_id": case.id, "case_revision": case.revision, "run_id": clock.run_id, "replay_version": clock.version,
@@ -312,9 +320,7 @@ def claim(db, clock, limits):
         "holds": [hold.reason for hold in (read_record(CaseHold, row) for row in db.execute(
             "SELECT record FROM case_holds WHERE case_id = ? ORDER BY rowid DESC LIMIT 8", (case.id,),
         )) if hold.released_at is None],
-        "prior_decision": {"id": prior.id, "option": prior.option_id, "assignment_id": prior.assignment_id,
-                           **({"checkpoint_invalidated_by": replacement} if replacement else {"rationale": prior.rationale})}
-        if prior else None,
+        "prior_decision": prior_decision,
     }
     if source and source.last_outcome:
         facts["source_outcome"] = source.last_outcome.model_dump(mode="json")

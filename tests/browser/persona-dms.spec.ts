@@ -1,5 +1,5 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type APIResponse, type Page } from '@playwright/test';
 import type { ChatTurn, FarmEvent } from '../../frontend/src/api';
 
 const dm = (page: Page, name: string) => page.getByRole('region', { name: `${name} DM`, exact: true });
@@ -92,6 +92,75 @@ test('two browser sessions scope DM state, evidence, reports and identity stream
   } finally {
     await second.close();
   }
+});
+
+test('reconciles a DM terminal event received before the initial transcript', async ({ page }) => {
+  test.skip(process.env.SOLAR_LIVE_OPERATIONS === '1', 'Controlled Responses browser fixture');
+  test.setTimeout(60_000);
+  await page.addInitScript(() => {
+    const Native = window.EventSource;
+    window.EventSource = class extends Native {
+      constructor(url: string | URL, options?: EventSourceInit) {
+        super(url, options);
+        this.addEventListener('conversation.activity', (event: MessageEvent<string>) => {
+          const activity = JSON.parse(event.data).payload;
+          if (activity.task?.state === 'done') {
+            sessionStorage.setItem(`done:${activity.message_id}`, activity.conversation_id);
+          }
+        });
+      }
+    };
+  });
+  await page.goto('/');
+  await expect(page.getByRole('status', { name: 'Event connection' })).toHaveText('Connected');
+  const threadId = 'dm-alice-platform_engineer';
+  const messages = `/api/conversations/${threadId}/messages`;
+  const snapshot = await (await page.request.get('/api/farm/snapshot')).json();
+  const question = 'Hold a DM reply while its first transcript loads.';
+  const accepted = await page.request.post(messages, { data: {
+    client_message_id: 'browser-initial-dm-race', context_epoch: snapshot.replay.context_epoch, text: question,
+  } });
+  expect(accepted.status()).toBe(202);
+  const id = (await accepted.json()).message_id;
+  await expect.poll(async () => {
+    const result = await page.request.get(messages, { params: { message_ids: id } });
+    return (await result.json()).turns[0]?.task?.state;
+  }).toBe('running');
+
+  let captured: ChatTurn | undefined;
+  let frozenPage: Promise<APIResponse> | undefined;
+  let deliverPage: () => void = () => {};
+  const waitForDelivery = new Promise<void>((resolve) => { deliverPage = resolve; });
+  const refreshes: string[][] = [];
+  await page.route((url) => url.pathname === messages, async (route) => {
+    const ids = new URL(route.request().url()).searchParams.getAll('message_ids');
+    if (ids.length) {
+      refreshes.push(ids);
+      return route.continue();
+    }
+    frozenPage ??= route.fetch().then(async (response) => {
+      captured = (await response.json()).turns.find((turn: ChatTurn) => turn.request.id === id);
+      return response;
+    });
+    const response = await frozenPage;
+    await waitForDelivery;
+    await route.fulfill({ response });
+  });
+
+  const conversation = await openDM(page, 'Platform Engineer');
+  try {
+    await expect.poll(() => captured?.task?.state).toBe('running');
+    const release = await page.request.post('/__test__/operations/release', { params: { question } });
+    expect(release.ok()).toBeTruthy();
+    await page.waitForFunction(({ id, threadId }) => sessionStorage.getItem(`done:${id}`) === threadId, { id, threadId });
+    expect(captured?.reply).toBeNull();
+  } finally {
+    deliverPage();
+  }
+  const turn = conversation.getByRole('article').filter({ hasText: question });
+  await expect(turn.locator('[data-kind=agent] strong')).toHaveText('Platform Engineer');
+  await expect(turn.getByRole('button', { name: 'Stop reply' })).toHaveCount(0);
+  expect(refreshes.some((ids) => ids.includes(id) && ids.length <= 30)).toBeTruthy();
 });
 
 test('CLI Proxy answers a Field Ops DM through the browser and its scoped stream', async ({ page }) => {

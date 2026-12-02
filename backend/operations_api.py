@@ -7,7 +7,7 @@ from fastapi.responses import PlainTextResponse
 from .contracts import ApiError
 from .demo import FarmReadScope
 from .operations_contracts import ChatPage, ChatTask, Identifier, MessageAccepted, MessageCommand
-from .operations_store import CHAT_SOURCE, ChatError, accept, page, private_artifact
+from .operations_store import ChatError, accept, page, private_artifact
 from .operations_tasks import stop
 from .replay import read_clock, site_for_replay
 from .storage import connect
@@ -46,13 +46,13 @@ def operations_router(replay, persona_scope, link_case, runtime):
 
     @router.get("/evidence/{artifact_id}/content", response_class=PlainTextResponse)
     def get_private_evidence(artifact_id: Identifier, scope: Annotated[FarmReadScope, Depends(persona_scope)]):
-        if all(scope.allows(scope.workspace_id, source) for source in (CHAT_SOURCE, "synthetic-telemetry", "farm-topology")):
-            with connect(replay.path) as db:
-                artifact = private_artifact(db, artifact_id, scope.workspace_id, scope.persona.id)
-                if artifact:
-                    return PlainTextResponse(artifact["content"], headers={
-                        "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
-                    })
+        with connect(replay.path) as db:
+            db.execute("BEGIN")
+            artifact = private_artifact(db, artifact_id, scope.workspace_id, scope.persona.id)
+            if artifact:
+                return PlainTextResponse(artifact["content"], headers={
+                    "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+                })
         raise HTTPException(404, "Evidence unavailable for this demo persona and replay.")
 
     @router.post("/conversations/{conversation_id}/tasks/{task_id}/stop")

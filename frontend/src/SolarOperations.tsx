@@ -36,6 +36,10 @@ function clientMessageId() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
+function awaitingReply(turn: ChatTurn) {
+  return turn.task?.state === 'ready' || turn.task?.state === 'running';
+}
+
 export function SolarOperations({
   group, persona, epoch, farmTime, factRevision, caseProgressRevision, roles, subscribeConversation, reconnects,
   selectedCase, assetId, canStartCase, openCase,
@@ -86,11 +90,18 @@ export function SolarOperations({
     setTurns([...byId.values()].sort((a, b) => a.request.wall_time.localeCompare(b.request.wall_time)));
   }, []);
 
+  const mergeTranscriptPage = useCallback((items: ChatTurn[]) => {
+    merge(items);
+    // A terminal SSE can arrive before a stale page first makes its turn visible.
+    const pendingIds = new Set(items.filter(awaitingReply).map((turn) => turn.request.id));
+    if (pendingIds.size) refreshLoaded.current((turn) => pendingIds.has(turn.request.id) && awaitingReply(turn));
+  }, [merge]);
+
   useEffect(() => {
     const controller = new AbortController();
     loadConversation(persona, group.id, { signal: controller.signal }).then((page) => {
       if (controller.signal.aborted || page.context_epoch !== epoch) return;
-      merge(page.turns);
+      mergeTranscriptPage(page.turns);
       setSharedFacts((current) => (page.shared_facts?.[0]?.revision ?? 0) >= (current[0]?.revision ?? 0)
         ? page.shared_facts ?? [] : current);
       setBefore((current) => current === undefined ? page.next_before_message_id ?? null : current);
@@ -99,7 +110,7 @@ export function SolarOperations({
       if (!controller.signal.aborted) setProblem(error.message);
     });
     return () => controller.abort();
-  }, [persona, group.id, epoch, reconnects, reload, merge, factRevision]);
+  }, [persona, group.id, epoch, reconnects, reload, mergeTranscriptPage, factRevision]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -109,7 +120,7 @@ export function SolarOperations({
     let timer: number | undefined;
 
     function schedule() {
-      if (!reading && timer === undefined) {
+      if (!controller.signal.aborted && !reading && timer === undefined) {
         timer = window.setTimeout(() => {
           timer = undefined;
           void reconcile();
@@ -155,8 +166,7 @@ export function SolarOperations({
       if (pending.size) schedule();
     };
     if (reconnects) {
-      refreshLoaded.current((turn) => turn.task?.state === 'ready' || turn.task?.state === 'running'
-        || turn.unresolved_correction || turn.case_progress);
+      refreshLoaded.current((turn) => awaitingReply(turn) || turn.unresolved_correction || turn.case_progress);
     }
     return () => {
       unsubscribe();
@@ -203,7 +213,7 @@ export function SolarOperations({
       if (page.context_epoch !== epoch) return;
       setBefore(page.next_before_message_id ?? null);
       if (scroll.current) olderHeight.current = scroll.current.scrollHeight - scroll.current.scrollTop;
-      merge(page.turns);
+      mergeTranscriptPage(page.turns);
     } catch {
       setProblem('Could not load earlier messages.');
     } finally {

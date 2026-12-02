@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from .demo import INSPECTION_TASK
+from .demo import INSPECTION_TASK, read_inspection_scope
 from .operations_contracts import (
     CaseChatProgress, ChatEvent, ChatMessage, ChatPage, ChatTask, ChatTurn, GroupMember, MessageAccepted,
     MessageCommand, OperationsGroup, PrivateArtifact,
@@ -142,6 +142,8 @@ def read_receipt(raw, audience):
 
 def accept(db, clock, scope, conversation_id, command, link_case):
     group = require_conversation(db, scope, conversation_id)
+    if command.context_epoch != clock.context_epoch:
+        raise ChatError(409, "The replay changed. Review your message before submitting it to the current replay.")
     payload = command.model_dump_json()
     caller = scope.persona.id
     prior = db.execute("""
@@ -152,9 +154,6 @@ def accept(db, clock, scope, conversation_id, command, link_case):
         if MessageCommand.model_validate_json(prior["command"]) != command:
             raise ChatError(409, "This client message ID already identifies a different request.")
         return read_receipt(prior["accepted"], group.audience)
-    if command.context_epoch != clock.context_epoch:
-        raise ChatError(409, "The replay changed. Review your message before submitting it to the current replay.")
-
     agents = [member.id for member in group.members if member.kind == "agent"]
     if not set(command.mentions) <= set(agents):
         raise ChatError(422, "Mention an agent who belongs to this conversation.")
@@ -296,6 +295,11 @@ def read_chat_task(db, row):
 
 
 def private_artifact(db, artifact_id, workspace_id, persona_id, *, conversation_id=None, sequence=None):
+    caller = read_inspection_scope(db, persona_id)
+    if not caller or not all(
+        caller.allows(workspace_id, source) for source in (CHAT_SOURCE, "synthetic-telemetry", "farm-topology")
+    ):
+        return None
     return db.execute("""
         SELECT a.id, a.case_id, a.content FROM conversation_artifacts a
         JOIN conversation_turns t ON t.id = a.message_id

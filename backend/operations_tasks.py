@@ -137,8 +137,8 @@ def claim(db, clock, limits):
         return None
     soul = (SOULS / task.recipient_id / "soul.md").read_text()
     role_revision = sha256(soul.encode()).hexdigest()
-    if receipt.shared_fact or task.recipient_id in ("farm_manager", "field_ops_manager"):
-        bind_fact(db, clock, row["workspace_id"], task.id)
+    # Every role can receive the active report directly or through scoped history.
+    bind_fact(db, clock, row["workspace_id"], task.id)
     task = update_task(db, task, state="running", deadline=now + timedelta(seconds=limits.root_seconds),
                        role_revision=role_revision, source_ids=sorted(sources))
     controls = json.dumps({

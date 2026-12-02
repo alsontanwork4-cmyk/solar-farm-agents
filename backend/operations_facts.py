@@ -97,6 +97,11 @@ def bound_fact(db, task_id):
     return OperationalFact.model_validate_json(row["record"]) if row else None
 
 
+def expired_checkpoint_fact(db, task_id, farm_time):
+    fact = bound_fact(db, task_id)
+    return fact if fact and farm_time >= fact.valid_until else None
+
+
 def invalidated_by(db, task_id):
     row = db.execute("""
         SELECT new.id FROM operational_fact_dependencies d JOIN operational_facts new ON new.supersedes_id = d.fact_id
