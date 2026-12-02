@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import type { CaseDetail, ChatTurn } from '../../frontend/src/api';
+import type { CaseDetail, CaseQueueData, ChatTurn } from '../../frontend/src/api';
 
 test.use({ baseURL: `http://127.0.0.1:${Number(process.env.SOLAR_E2E_PORT ?? '5187') + 2}` });
 
@@ -34,8 +34,10 @@ test('shows blocked prerequisites, partial output and runtime allowances in the 
   await expect(turn.getByText(/AI allowance used/)).toBeVisible();
   const evidenceDirectory = process.env.SOLAR_SOL26_BROWSER_EVIDENCE;
   if (evidenceDirectory) {
-    const caseId = new URL(page.url()).searchParams.get('case');
-    const detail = await (await page.request.get(`/api/cases/${caseId}`)).json() as CaseDetail;
+    const cases = await (await page.request.get('/api/cases')).json() as CaseQueueData;
+    const selected = cases.cases.find(({ asset_id, category }) => asset_id === 'B02-I03' && category === 'equipment');
+    expect(selected).toBeDefined();
+    const detail = await (await page.request.get(`/api/cases/${selected?.id}`)).json() as CaseDetail;
     const chat = await (await page.request.get('/api/conversations/solar-operations/messages')).json() as { turns: ChatTurn[] };
     const step = detail.tasks.find(({ kind }) => kind === 'diagnostic');
     const dependent = detail.tasks.find(({ kind }) => kind === 'decision');
