@@ -575,6 +575,7 @@ export interface components {
             wind_m_s: number | null;
             /** Viewing Angle Deg */
             viewing_angle_deg: number | null;
+            thermal_operating_point?: components["schemas"]["ThermalOperatingPoint"] | null;
             /**
              * Quality
              * @enum {string}
@@ -1196,8 +1197,8 @@ export interface components {
         Geometry: {
             rgb_wide: components["schemas"]["FrameGeometry"];
             rgb_detail: components["schemas"]["FrameGeometry"];
-            ir_wide: components["schemas"]["FrameGeometry"];
-            ir_detail: components["schemas"]["FrameGeometry"];
+            ir_wide?: components["schemas"]["FrameGeometry"] | null;
+            ir_detail?: components["schemas"]["FrameGeometry"] | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1294,6 +1295,16 @@ export interface components {
             calendar: components["schemas"]["ResourceAvailability"][];
             /** Options */
             options: components["schemas"]["InspectionOption"][];
+        };
+        /** InspectionClaim */
+        InspectionClaim: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "surface_deposit_like" | "surface_shadow_like" | "surface_damage_like" | "surface_no_distinct_pattern" | "thermal_pattern" | "thermal_readings" | "current_readings" | "current_difference" | "iv_readings" | "insulation_readings" | "reference_readings" | "reference_difference" | "uncertain";
+            /** Asset Ids */
+            asset_ids: string[];
         };
         /** InspectionControl */
         InspectionControl: {
@@ -1454,6 +1465,10 @@ export interface components {
             limitations: string;
             /** Next Evidence */
             next_evidence: string;
+            /** Disposition */
+            disposition?: ("scoped_observation" | "inconclusive") | null;
+            /** Claims */
+            claims?: components["schemas"]["InspectionClaim"][] | null;
         };
         /** MeterReconciliation */
         MeterReconciliation: {
@@ -1937,6 +1952,7 @@ export interface components {
             delta_t_c: number | null;
             /** Emissivity */
             emissivity: number | null;
+            thermal_operating_point?: components["schemas"]["ThermalOperatingPoint"] | null;
             /** Quality Caveats */
             quality_caveats: string[];
         };
@@ -1968,6 +1984,17 @@ export interface components {
             /** Code */
             code?: ("validated" | "missing_input" | "invalid_output" | "provider_refusal" | "provider_unavailable" | "context_limit" | "output_limit" | "timeout" | "root_limit" | "tool_limit" | "case_limit" | "workspace_limit" | "failure_breaker" | "repeat_limit" | "out_of_scope" | "stopped" | "superseded" | "interrupted" | "provider_error" | "usage_over_reserve") | ("assignment_expired" | "failed_prerequisite" | "resource_busy" | "action_conflict" | "logical_action_conflict" | "case_hold" | "case_closed" | "replay_not_running" | "replay_ending" | "quote_invalid" | "physical_budget" | "invalid_arguments" | "assignment_missing" | "invalid_read" | "read_result_limit" | "transient_read") | null;
         };
+        /** ThermalOperatingPoint */
+        ThermalOperatingPoint: {
+            /** State */
+            state: string;
+            /** Target Current A */
+            target_current_a: number;
+            /** Reference Current A */
+            reference_current_a: number;
+            /** Qualified */
+            qualified: boolean;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -1988,9 +2015,9 @@ export interface components {
             /** Rgb Detail */
             rgb_detail: string;
             /** Ir Wide */
-            ir_wide: string;
+            ir_wide?: string | null;
             /** Ir Detail */
-            ir_detail: string;
+            ir_detail?: string | null;
         };
         /** WeatherEpisode */
         WeatherEpisode: {

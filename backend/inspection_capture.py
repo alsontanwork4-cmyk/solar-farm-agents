@@ -11,7 +11,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .field_ops_media import MissingFrame
 from .inspection_catalog import VisualState, catalog
-from .inspection_contracts import CaptureMetadata, CaptureRequest, FootprintBounds, Geometry, VIEW_NAMES, Views
+from .inspection_contracts import (
+    CaptureMetadata, CaptureRequest, FootprintBounds, Geometry, RADIOMETRY_FIELDS, ThermalOperatingPoint, VIEW_NAMES, Views,
+)
 from .replay import read_clock, site_for_replay
 from .replay_measurements import replay_model
 from .seed import FARM_ID, WORKSPACE_ID
@@ -48,6 +50,7 @@ CREATE TABLE IF NOT EXISTS inspection_frames (
     sha256 TEXT NOT NULL REFERENCES inspection_pixels(sha256)
 );
 """
+MIN_THERMAL_STRING_CURRENT_A = 1.0
 
 
 class MediaUnavailable(Exception):
@@ -225,6 +228,28 @@ class InspectionCaptureService:
         with connect(self.path) as db:
             db.executescript(SCHEMA)
 
+    def restrict_legacy_rgb_jobs(self):
+        """Remove links to IR from RGB job captures written before instrument filtering."""
+        with connect(self.path) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            rows = db.execute("""
+                SELECT c.id, c.metadata FROM inspection_jobs j JOIN inspection_captures c
+                  ON c.id = json_extract(j.record, '$.evidence.capture.capture_id')
+                WHERE json_extract(j.record, '$.quote.inspection_type') IN ('drone_rgb', 'ground_visual')
+                  AND json_extract(c.metadata, '$.views.ir_wide') IS NOT NULL
+            """).fetchall()
+            for row in rows:
+                capture = CaptureMetadata.model_validate_json(row["metadata"])
+                record = capture.model_dump()
+                for field in ("views", "frame_geometry"):
+                    record[field] = {name: record[field][name] for name in VIEW_NAMES[:2]}
+                record.update(dict.fromkeys(RADIOMETRY_FIELDS))
+                record.update(radiometry_provenance="unavailable", quality_caveats=rgb_caveats(capture.quality))
+                restricted = CaptureMetadata.model_validate(record)
+                db.execute("UPDATE inspection_captures SET metadata = ? WHERE id = ?", (restricted.model_dump_json(), row["id"]))
+                db.execute("DELETE FROM inspection_frames WHERE capture_id = ? AND id IN (?, ?)",
+                           (row["id"], capture.views.ir_wide, capture.views.ir_detail))
+
     def is_current(self, workspace_id: str, run_id: str, context_epoch: int) -> bool:
         with connect(self.path) as db:
             return db.execute("""
@@ -236,7 +261,7 @@ class InspectionCaptureService:
             db.execute("BEGIN IMMEDIATE")
             return self.capture_at_current_tick(db, workspace_id, request)
 
-    def capture_at_current_tick(self, db, workspace_id: str, request: CaptureRequest) -> CaptureMetadata:
+    def capture_at_current_tick(self, db, workspace_id: str, request: CaptureRequest, *, infrared=True) -> CaptureMetadata:
         """Bind imagery inside the caller's simulator write transaction."""
         if not db.in_transaction:
             raise ValueError("Binding inspection media requires a simulator write transaction")
@@ -267,15 +292,33 @@ class InspectionCaptureService:
         if template is None:
             raise MediaUnavailable("No catalog imagery is compatible with the current footprint conditions.")
 
-        views = Views(**{name: f"img_{uuid4().hex}" for name in VIEW_NAMES})
-        geometry = Geometry(**{name: template.frames[name].geometry(name, plan.target_modules) for name in VIEW_NAMES})
-        has_radiometry = state in {"hotspot_cell", "hotspot_diode", "hotspot_string_uniform"}
-        inconclusive = state == "glare_inconclusive"
-        caveats = ["Representative synthetic imagery. IR colors are illustrative."]
+        operating_point = None
+        if infrared:
+            string_inputs = [tuple(row) for row in db.execute(
+                "SELECT id, dc_kw FROM assets WHERE id IN (?, ?)", (request.asset_id, plan.reference_id),
+            )]
+            _, currents = model.string_operating_point(clock.tick, plan.inverter_id, string_inputs)
+            inverter_state = minute.inverters[inverter.asset_id].state
+            operating_point = ThermalOperatingPoint(
+                state=inverter_state, target_current_a=round(currents[request.asset_id], 4),
+                reference_current_a=round(currents[plan.reference_id], 4),
+                qualified=inverter_state == "Operating" and min(currents.values()) >= MIN_THERMAL_STRING_CURRENT_A,
+            )
+        thermal_supported = operating_point is not None and operating_point.qualified
+        names = VIEW_NAMES if thermal_supported else VIEW_NAMES[:2]
+        views = Views(**{name: f"img_{uuid4().hex}" for name in names})
+        geometry = Geometry(**{name: template.frames[name].geometry(name, plan.target_modules) for name in names})
+        has_radiometry = thermal_supported and state in {"hotspot_cell", "hotspot_diode", "hotspot_string_uniform"}
+        glare = state == "glare_inconclusive"
+        inconclusive = glare or (infrared and not thermal_supported)
+        caveats = (["Representative synthetic imagery. IR colors are illustrative."] if thermal_supported
+                   else list(rgb_caveats("inconclusive" if glare else "usable")))
         if has_radiometry:
             caveats.append("Simulated temperatures come from the physical model, separate from the colorized image.")
-        if inconclusive:
+        if glare and thermal_supported:
             caveats.append("Reflection obscures the target. Surface and thermal interpretation are inconclusive.")
+        if infrared and not thermal_supported:
+            caveats.append("Thermal comparison needs an operating inverter and at least 1 A on both strings. RGB shows surface context.")
         detail = template.frames["ir_detail"]
         roi = (detail.target_roi if state == "hotspot_string_uniform" else detail.center_roi) if has_radiometry else None
         ref_c = round(weather.module, 2) if has_radiometry else None
@@ -293,11 +336,12 @@ class InspectionCaptureService:
             t_max_c=peak_c, delta_t_c=delta_c, emissivity=None,
             poa_w_m2=round(weather.poa, 1), wind_m_s=round(weather.wind, 2),
             viewing_angle_deg=(8.0, 11.0)[plan.position],
-            quality="inconclusive" if inconclusive else "usable", quality_caveats=tuple(caveats),
+            thermal_operating_point=operating_point, quality="inconclusive" if inconclusive else "usable",
+            quality_caveats=tuple(caveats),
         )
         try:
             frames = [(getattr(views, name), template.frames[name].sha256, template.frames[name].read_pixels())
-                      for name in VIEW_NAMES]
+                      for name in names]
         except MissingFrame as exc:
             raise MediaUnavailable("Catalog imagery is unavailable for this footprint.") from exc
         db.execute("INSERT INTO inspection_captures VALUES (?, ?, ?, ?, ?, ?, ?)", (
@@ -334,7 +378,14 @@ class InspectionCaptureService:
         with connect(self.path) as db:
             db.execute("BEGIN")
             metadata = _find_capture(db, workspace_id, capture_id)
-            return SelectedCapture(metadata, tuple(_frame(db, metadata, getattr(metadata.views, name)) for name in VIEW_NAMES))
+            return SelectedCapture(metadata, tuple(_frame(db, metadata, frame_id)
+                                                   for frame_id in metadata.views.model_dump(exclude_none=True).values()))
+
+
+def rgb_caveats(quality):
+    return ("Representative synthetic RGB imagery.",) + (
+        ("Reflection obscures the mapped surface.",) if quality == "inconclusive" else ()
+    )
 
 
 def _context(db, workspace_id):

@@ -89,8 +89,13 @@ async def workflow_proxy(request):
         if output is None:
             return tool_response(1, "read_inspection_evidence")
         reply = json.loads(output[0]["text"] if isinstance(output, list) else output)
-        return answer_response(2, {"evidence_id": reply["evidence_id"], "observation": "The scoped reading was recorded.",
-                                   "limitations": "The measurement has finite coverage.", "next_evidence": "Compare adjacent equipment."})
+        if reply.get("data") is None:
+            return answer_response(2, {"evidence_id": "missing", "disposition": "inconclusive",
+                                       "claims": [{"kind": "uncertain", "asset_ids": ["missing"]}]})
+        data = reply["data"]
+        kind = "current_readings" if data["test_type"] == "string_current_clamp" else "uncertain"
+        return answer_response(2, {"evidence_id": reply["evidence_id"], "disposition": "inconclusive",
+                                   "claims": [{"kind": kind, "asset_ids": data["evidence"]["covered_asset_ids"]}]})
     if output:
         return answer_response(2, assessment(json.loads(output)["evidence_id"]))
     return tool_response(1, "check_data_quality")

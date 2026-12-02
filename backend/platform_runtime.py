@@ -162,12 +162,15 @@ class ToolGateway:
                     reply = self.complete(attempt, arguments, outcome)
                     if outcome.get("code") in ("superseded", "out_of_scope", "timeout"):
                         raise self.trace.fail(outcome["code"], outcome["detail"])
-                    if not outcome.get("retryable") or self.retried:
+                    if not outcome.get("retryable") or self.retried or not self.can_retry(operation):
                         return reply
                     self.retried = True
                     attempt = self.begin(operation)
             finally:
                 self.trace.io_deadline = None
+
+    def can_retry(self, operation):
+        return True
 
     async def read(self, operation, arguments):
         try:
@@ -175,14 +178,7 @@ class ToolGateway:
             async with asyncio.timeout(self.trace.expires_at - monotonic()):
                 result = await self.mcp.call_tool(operation, arguments)
             self.trace.check_time()
-            if len(result.content) == 1 and result.content[0].type == "text":
-                text = result.content[0].text
-                if len(text.encode()) > TOOL_RESULT_BYTE_LIMIT:
-                    return tool_problem("failed", "read_result_limit", "This read exceeded the bounded evidence size.")
-                decoded = json.loads(text)
-                if isinstance(decoded, dict) and decoded.get("status") in ("ok", "refused", "failed"):
-                    return decoded
-            return tool_problem("failed", "invalid_read", "Solar MCP returned an unexpected read result.")
+            return self.decode_result(operation, result)
         except (TimeoutError, httpx.TimeoutException):
             return tool_problem("failed", "timeout", "The Solar MCP read exceeded the useful-activity deadline.")
         except httpx.TransportError:
@@ -193,8 +189,22 @@ class ToolGateway:
             if exc.error.code == CONNECTION_CLOSED:
                 return tool_problem("failed", "transient_read", "The read connection closed.", retryable=True)
             return tool_problem("failed", "invalid_read", "Solar MCP could not complete the read.")
-        except ValueError:
+        except (AttributeError, TypeError, ValueError):
             return tool_problem("failed", "invalid_read", "Solar MCP returned an unexpected read result.")
+
+    def decode_result(self, operation, result):
+        if len(result.content) == 1 and result.content[0].type == "text":
+            return self.decode_text(result.content[0])
+        return tool_problem("failed", "invalid_read", "Solar MCP returned an unexpected read result.")
+
+    def decode_text(self, item):
+        if item.type == "text":
+            if len(item.text.encode()) > TOOL_RESULT_BYTE_LIMIT:
+                return tool_problem("failed", "read_result_limit", "This read exceeded the bounded evidence size.")
+            decoded = json.loads(item.text)
+            if isinstance(decoded, dict) and decoded.get("status") in ("ok", "refused", "failed"):
+                return decoded
+        return tool_problem("failed", "invalid_read", "Solar MCP returned an unexpected read result.")
 
     async def sdk_tools(self):
         tools = [self.sdk_tool(tool) for tool in await self.mcp.list_tools() if self.allows(tool.name)]

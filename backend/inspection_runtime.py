@@ -11,8 +11,10 @@ from openai import APITimeoutError, AsyncOpenAI
 from openai.types.shared import Reasoning
 
 from .field_ops_model import IMAGE_TOKEN_RESERVE, image_receipt
+from .inspection_capture import CaptureMissing
+from .inspection_claims import validate_report
 from .inspection_job_tools import InspectionTools
-from .inspection_jobs_contracts import InspectionOrderAck, InspectionReport
+from .inspection_jobs_contracts import InspectionOrderAck, InspectionReportResult
 from .inspection_workflow import ready_step, recover_interrupted, require_active, settle
 from .platform_config import DiagnosisHalt
 from .platform_model import IMAGE_TOKEN_CEILING, PlatformResponses, PlatformTrace, input_ceiling
@@ -68,9 +70,10 @@ class InspectionTrace(PlatformTrace):
 
 
 class InspectionGateway(ToolGateway):
-    def __init__(self, trace, mcp, operations):
+    def __init__(self, trace, mcp, operations, expected):
         super().__init__(trace, mcp)
         self.operations = operations
+        self.expected = expected
         self.image_result = []
         self.job_id = None
         self.result_id = None
@@ -82,24 +85,38 @@ class InspectionGateway(ToolGateway):
     def evidence_id(self, attempt, data):
         return data['evidence']['id'] if attempt.operation == 'read_inspection_evidence' else data['job_id']
 
+    def can_retry(self, operation):
+        return operation != 'request_inspection'
+
     async def read(self, operation, arguments):
-        if operation != 'read_inspection_evidence':
-            return await super().read(operation, arguments)
-        if self.delivered:
+        if operation == 'read_inspection_evidence' and self.delivered:
             return tool_problem('refused', 'already_read', 'Use the evidence already delivered in this step.')
-        try:
-            async with asyncio.timeout(self.trace.expires_at - monotonic()):
-                result = await self.mcp.call_tool(operation, arguments)
-            self.trace.check_time()
-            head, *frames = result.content
-            payload = json.loads(head.text)
-            if any(frame.type != 'image' for frame in frames) or len(frames) > 2:
-                raise ValueError()
-            self.image_result = frames
-            self.delivered = payload.get('status') == 'ok'
+        return await super().read(operation, arguments)
+
+    def decode_result(self, operation, result):
+        if operation != 'read_inspection_evidence' or not result.content:
+            return super().decode_result(operation, result)
+        head, *frames = result.content
+        payload = self.decode_text(head)
+        if payload['status'] != 'ok':
             return payload
-        except (AttributeError, TypeError, ValueError):
-            return tool_problem('failed', 'invalid_read', 'Solar MCP returned unexpected inspection evidence.')
+        if payload.get('data') != self.expected or self.expected is None:
+            return tool_problem('failed', 'missing_input', 'Solar MCP evidence did not match the committed job.')
+        images = self.expected['images']
+        try:
+            if len(frames) != len(images):
+                raise ValueError()
+            for frame, wanted in zip(frames, images, strict=True):
+                if frame.type != 'image':
+                    raise ValueError()
+                actual = image_receipt(wanted['evidence_id'], frame.mimeType, base64.b64decode(frame.data, validate=True))
+                if any(wanted[key] != value for key, value in actual.model_dump().items()):
+                    raise ValueError()
+        except (TypeError, ValueError):
+            return tool_problem('failed', 'missing_input', 'Solar MCP did not deliver the exact authorized inspection pixels.')
+        self.image_result = frames
+        self.delivered = True
+        return payload
 
     def complete(self, attempt, arguments, result):
         data = result.get('data', {})
@@ -107,6 +124,10 @@ class InspectionGateway(ToolGateway):
         if result['status'] != 'ok':
             self.reported_problem = result.get('detail')
             self.reported_code = result.get('code')
+            if self.reported_code == 'missing_input' or (
+                attempt.operation == 'read_inspection_evidence' and self.reported_code == 'transient_read' and self.retried
+            ):
+                raise self.trace.fail(self.reported_code, self.reported_problem)
         if attempt.operation == 'get_job' and data.get('status') == 'waiting_for_event':
             self.status_reads += 1
             if self.status_reads >= 2:
@@ -183,12 +204,16 @@ class InspectionRuntime(PlatformRuntime):
     async def run_agent(self, run, trace):
         limits, scope = run.limits, run.scope
         tools = InspectionTools(self.replay, self.solar.captures, scope, lambda: trace.expires_at)
+        try:
+            expected = tools.evidence_payload(run.job, tools.selected_frames(run.job))
+        except CaptureMissing as exc:
+            raise DiagnosisHalt('missing_input', 'Authorized inspection pixels were unavailable.') from exc
         async with httpx.AsyncClient(
             transport=self.transport, timeout=limits.inactivity_seconds, trust_env=False,
             event_hooks={'request': [trace.outgoing], 'response': [trace.incoming]},
         ) as http, self.solar.connect_inspection(tools, limits.inactivity_seconds) as mcp:
             client = AsyncOpenAI(base_url=self.proxy.base_url, api_key=self.proxy.key, http_client=http, max_retries=0)
-            gateway = InspectionGateway(trace, mcp, tools.operations)
+            gateway = InspectionGateway(trace, mcp, tools.operations, expected)
             role_policy = POLICY / scope.agent_id
             instructions = '\n\n'.join((scope.kind.upper().replace('_', ' '), (role_policy / 'soul.md').read_text(),
                                         (role_policy / 'inspection.md').read_text()))
@@ -196,7 +221,7 @@ class InspectionRuntime(PlatformRuntime):
             agent = Agent(
                 name='Platform Engineer' if scope.agent_id == 'platform_engineer' else 'Field Ops Manager',
                 instructions=instructions, tools=await gateway.sdk_tools(), model=PlatformResponses(client, trace, gateway),
-                output_type=InspectionOrderAck if order else InspectionReport,
+                output_type=InspectionOrderAck if order else InspectionReportResult,
                 model_settings=ModelSettings(parallel_tool_calls=False, max_tokens=limits.response_reserve, store=False,
                                              reasoning=Reasoning(effort=limits.effort), extra_body={'service_tier': limits.tier}),
             )
@@ -212,15 +237,21 @@ class InspectionRuntime(PlatformRuntime):
                     if order:
                         raise DiagnosisHalt(gateway.reported_code or 'missing_input',
                                             gateway.reported_problem or 'Field Ops submitted no authorized job.')
-                    if isinstance(result, InspectionReport) and gateway.result_id == result.evidence_id:
-                        return result
-                except ModelBehaviorError:
+                    if expected and expected['images'] and not any(
+                        receipt.inspection_images and receipt.response_status == 'completed' for receipt in trace.requests
+                    ):
+                        raise DiagnosisHalt(gateway.reported_code or 'missing_input',
+                                            gateway.reported_problem or 'The model did not receive the authorized pixels.')
+                    return validate_report(result, run.job, gateway.result_id, previous=run.prior,
+                                           synthesis=scope.kind == 'inspection_synthesis')
+                except (ModelBehaviorError, ValueError) as exc:
                     if trace.halt:
                         raise trace.halt
                     if order:
                         raise DiagnosisHalt(gateway.reported_code or 'invalid_output',
                                             gateway.reported_problem or 'The order response did not validate.') from None
+                    reason = str(exc) if isinstance(exc, ValueError) else 'Use the structured claim schema.'
                 if correction:
-                    raise DiagnosisHalt('invalid_output', 'Inspection result did not cite the scoped evidence after one correction.')
+                    raise DiagnosisHalt('invalid_output', f'Inspection claims did not validate after one correction. {reason}')
                 inputs = [*trace.last_input, {'role': 'user', 'content':
-                          f'Copy {gateway.result_id}, the tool result’s top-level evidence_id, into your corrected report.'}]
+                          f'{reason} Copy the tool result’s evidence_id and select only supported claims and asset IDs.'}]

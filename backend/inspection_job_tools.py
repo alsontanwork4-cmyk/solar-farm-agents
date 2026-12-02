@@ -7,6 +7,8 @@ from time import monotonic
 from mcp.types import CallToolResult, ImageContent, TextContent, Tool, ToolAnnotations
 from pydantic import ValidationError
 
+from .inspection_capture import CaptureMissing
+from .inspection_claims import claim_scopes
 from .inspection_jobs import InspectionRefusal, assignment_job, load_assignment, reserve_job
 from .inspection_jobs_contracts import InspectionEvidenceQuery, InspectionJobQuery, InspectionOrder
 from .inspection_workflow import InspectionScope, require_active
@@ -44,6 +46,8 @@ class InspectionTools:
             data, images = self.replay.case_transaction(lambda db, clock: self.execute(db, clock, name, args, deadline))
         except ValidationError:
             return reply(status='refused', code='invalid_arguments', detail='Use the exact inspection tool parameters.')
+        except CaptureMissing:
+            return reply(status='failed', code='missing_input', detail='Authorized inspection pixels were unavailable.')
         except (InspectionRefusal, DiagnosisHalt) as exc:
             available = getattr(exc, 'next_available', None)
             return reply(status='refused', code=exc.code, detail=str(exc),
@@ -67,21 +71,33 @@ class InspectionTools:
             return {'job_id': job.id, 'status': 'waiting_for_event', 'due_at_farm': job.due_at_farm.isoformat()}, ()
         if not job or job.status != 'completed' or job.evidence is None:
             raise InspectionRefusal('missing_input', 'No completed job evidence is available to this task.')
-        data = {'job_id': job.id, 'target_id': job.target_id, 'test_type': job.quote.inspection_type,
-                'evidence': job.evidence.model_dump(mode='json'), 'images': []}
+        frames = self.selected_frames(job)
+        return self.evidence_payload(job, frames), [
+            ImageContent(type='image', mimeType=frame.media_type, data=base64.b64encode(frame.data).decode())
+            for _, frame in frames
+        ]
+
+    def selected_frames(self, job):
+        if self.scope.kind != 'inspection_interpretation' or not job or not job.evidence or not job.evidence.capture:
+            return ()
         capture = job.evidence.capture
-        if self.scope.kind != 'inspection_interpretation' or capture is None:
-            return data, ()
-        views = ('rgb_wide', 'ir_wide') if job.quote.inspection_type == 'drone_thermal' else ('rgb_wide',)
-        frames = self.captures.select(self.scope.workspace_id, capture.capture_id).frames
-        frame_map = {frame.id: frame for frame in frames}
-        images = []
-        for view in views:
-            frame = frame_map[getattr(capture.views, view)]
-            data['images'].append({'view': view, 'evidence_id': frame.id, 'sha256': sha256(frame.data).hexdigest(),
-                                   'byte_count': len(frame.data), 'media_type': frame.media_type})
-            images.append(ImageContent(type='image', mimeType=frame.media_type, data=base64.b64encode(frame.data).decode()))
-        return data, images
+        return tuple(
+            (view, self.captures.get_frame(self.scope.workspace_id, capture.capture_id, frame_id))
+            for view in ('rgb_wide', 'ir_wide') if (frame_id := getattr(capture.views, view))
+        )
+
+    def evidence_payload(self, job, frames):
+        if not job or not job.evidence:
+            return None
+        covered = set(job.evidence.covered_asset_ids)
+        return {
+            'job_id': job.id, 'target_id': job.target_id, 'test_type': job.quote.inspection_type,
+            'evidence': job.evidence.model_dump(mode='json'),
+            'images': [{'view': view, 'evidence_id': frame.id, 'sha256': sha256(frame.data).hexdigest(),
+                        'byte_count': len(frame.data), 'media_type': frame.media_type} for view, frame in frames],
+            'allowed_claim_assets': {kind: None if assets == covered else sorted(assets)
+                                     for kind, assets in claim_scopes(job).items()},
+        }
 
 
 def reply(*, images=(), **payload):

@@ -149,7 +149,9 @@ export function InspectionEvidence({
                 <div className="field-ops-frames capture-frames">
                   {views.map(([view, label]) => {
                     const frame = selected.frame_geometry[view];
-                    const url = captureFrameUrl(persona, selected.capture_id, selected.views[view]);
+                    const frameId = selected.views[view];
+                    if (!frame || !frameId) return null;
+                    const url = captureFrameUrl(persona, selected.capture_id, frameId);
                     return <figure key={view}>
                       <a href={url} target="_blank" rel="noreferrer" aria-label={`Open ${label} frame`}>
                         <img src={url} alt={`${label} evidence`} width={frame.width_px} height={frame.height_px} />

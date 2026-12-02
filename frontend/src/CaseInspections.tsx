@@ -161,9 +161,16 @@ function JobCard({ job, persona }: { job: InspectionJob; persona: string }) {
       </div>}
       {capture && job.quote.inspection_type === 'drone_thermal' && <p>Radiometry {capture.radiometry_provenance}
         {capture.delta_t_c != null ? ` · Mapped temperature difference ${capture.delta_t_c} °C` : ''}</p>}
+      {capture?.thermal_operating_point && <p className="case-rule-note">
+        Simulated capture load · target {capture.thermal_operating_point.target_current_a} A
+        {' · reference '}{capture.thermal_operating_point.reference_current_a} A
+        {' · '}{capture.thermal_operating_point.state}
+      </p>}
       {!!evidence.readings?.length && <dl className="inspection-readings">
         {evidence.readings.map((read) => <div key={`${read.asset_id}:${read.channel}`}>
-          <dt>{read.asset_id} · {read.channel}</dt><dd>{read.value ?? 'Unavailable'} {read.value != null && read.unit}</dd>
+          <dt>{read.asset_id} · {read.channel}</dt><dd>{read.value ?? 'Unavailable'} {read.value != null && read.unit}
+            {read.quality === 'inconclusive' && <span className="case-rule-note"> · Inconclusive</span>}
+          </dd>
         </div>)}
       </dl>}
       {!!evidence.conditions?.length && <p className="case-rule-note">{evidence.conditions.map((condition) =>
@@ -187,7 +194,9 @@ function StepCard({ task, stop, disabled }: { task: CaseTask; stop: () => void; 
     <div><strong>{role}</strong><span>{label} · {task.state}</span></div>
     {task.wait_condition && task.kind === 'inspection_order' && <p>{task.wait_condition}</p>}
     {task.last_outcome && <p role="status" className={task.state === 'blocked' ? 'case-problem' : undefined}>{task.last_outcome.detail}</p>}
-    {report && <><p>{report.observation}</p><p>{report.limitations}</p><p>{report.next_evidence}</p></>}
+    {report?.claims && <><p>{report.disposition === 'inconclusive' && <strong>Inconclusive · </strong>}{report.observation}</p>
+      <p>{report.limitations}</p><p>{report.next_evidence}</p></>}
+    {report && !report.claims && <details><summary>Historical, unvalidated claim scope</summary><p>{report.observation}</p></details>}
     {active && <button className="case-stop" type="button" onClick={stop} disabled={disabled}>Stop case inspections</button>}
     {runtime && <details>
       <summary>{runtime.requests.length} model requests · {runtime.tools.length} tool attempts</summary>

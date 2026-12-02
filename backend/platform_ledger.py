@@ -110,11 +110,13 @@ def check_start(db, workspace_id, budget_id, remaining, limits, now):
         raise DiagnosisHalt("workspace_limit", "Today's workspace AI allowance is exhausted.")
     outcomes = db.execute("""
         SELECT outcome FROM platform_roots
-        WHERE workspace_id = ? AND budget_id = ? AND outcome IN (
+        WHERE workspace_id = ? AND budget_id = ? AND (outcome IN (
             'validated', 'missing_input', 'invalid_output', 'provider_refusal', 'provider_unavailable',
             'context_limit', 'output_limit', 'timeout', 'root_limit', 'tool_limit', 'repeat_limit',
             'out_of_scope', 'interrupted', 'provider_error'
-        ) ORDER BY rowid DESC LIMIT ?
+        ) OR (playbook IN ('inspection_order', 'inspection_interpretation', 'inspection_synthesis')
+              AND outcome NOT IN ('validated', 'stopped', 'superseded')))
+        ORDER BY rowid DESC LIMIT ?
     """, (workspace_id, budget_id, limits.consecutive_failures)).fetchall()
     if len(outcomes) == limits.consecutive_failures and all(row[0] != "validated" for row in outcomes):
         raise DiagnosisHalt("failure_breaker", "Consecutive unsuccessful case steps require operator review.")

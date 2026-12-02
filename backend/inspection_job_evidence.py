@@ -5,6 +5,9 @@ from .replay_measurements import mppt_strings, replay_model, replay_samples
 from .replay_physics import horizontal_irradiance, normal
 from .seed import WEATHER_ID, WORKSPACE_ID
 
+MIN_REFERENCE_W_M2 = 100
+MIN_CLAMP_DC_KW = 5
+MIN_CLAMP_INPUT_A = 2
 
 def signal(asset, channel, unit, value, quality='usable'):
     return InspectionReading(asset_id=asset, channel=channel, unit=unit,
@@ -48,26 +51,21 @@ def visual_evidence(db, clock, captures, case, job, evidence):
         asset = representative_string(db, job.target_id, case.asset_id)
         capture = captures.capture_at_current_tick(db, WORKSPACE_ID, CaptureRequest(
             asset_id=asset, simulation_run_id=clock.run_id, context_epoch=clock.context_epoch,
-        ))
+        ), infrared=job.quote.inspection_type == 'drone_thermal')
     except MediaUnavailable as exc:
         evidence.quality = 'unavailable'
         evidence.limitations.append(str(exc))
         return evidence
     capture_record = capture.model_dump(include=set(SurveyCapture.model_fields))
-    if job.quote.inspection_type != 'drone_thermal':
-        for field in ('views', 'frame_geometry'):
-            capture_record[field] = {name: value for name, value in capture_record[field].items() if name.startswith('rgb_')}
-        capture_record.update({field: None for field in ('radiometry_scope', 'radiometry_roi', 'radiometry_asset_ids',
-                                                        't_min_c', 't_max_c', 't_ref_median_c', 'delta_t_c', 'emissivity')})
-        capture_record['radiometry_provenance'] = 'unavailable'
-        capture_record['quality_caveats'] = ('Representative synthetic RGB imagery.',)
-        if capture.quality == 'inconclusive':
-            capture_record['quality_caveats'] += ('Reflection obscures the mapped surface.',)
+    capture_record['frame_geometry'] = {name: geometry for name, geometry in capture_record['frame_geometry'].items()
+                                       if geometry is not None}
     evidence.capture = SurveyCapture.model_validate(capture_record)
     evidence.quality = capture.quality
     evidence.covered_asset_ids = list(capture.frame_geometry.rgb_wide.target_module_ids)
     evidence.conditions = [signal(asset, 'Plane-of-array irradiance', 'W/m²', capture.poa_w_m2),
                            signal(asset, 'Wind speed', 'm/s', capture.wind_m_s)]
+    if capture.thermal_operating_point and not capture.thermal_operating_point.qualified:
+        evidence.limitations.append(capture.quality_caveats[-1])
     if job.quote.inspection_type == 'ground_visual':
         evidence.limitations.append('The representative view shows accessible surfaces. Connections and cooling internals were unavailable.')
     return evidence
@@ -82,13 +80,21 @@ def weather_evidence(db, site, clock, model, job, evidence):
     evidence.covered_asset_ids = [f'{WEATHER_ID}:{channel}' for channel in channels]
     for channel, asset in zip(channels, evidence.covered_asset_ids, strict=True):
         station = measured[channel]
-        quality = 'usable' if station.quality == 'good' else 'unavailable'
-        if quality == 'unavailable':
-            evidence.quality = 'inconclusive'
         check = max(0, physical[channel] * (1 + 0.015 * normal(model.fixture.seed, clock.tick, f'{channel}:portable')))
+        comparable = check >= MIN_REFERENCE_W_M2 and station.quality == 'good'
+        reference_quality = 'usable' if comparable else 'inconclusive'
+        station_quality = reference_quality if station.quality == 'good' else 'unavailable'
+        if not comparable:
+            evidence.quality = 'inconclusive'
+            floor = f'Reference comparison needs at least {MIN_REFERENCE_W_M2} W/m² on the portable instrument.'
+            if check < MIN_REFERENCE_W_M2 and floor not in evidence.limitations:
+                evidence.limitations.append(floor)
+            missing = 'An installed reference reading was unavailable at the check minute.'
+            if station.quality != 'good' and missing not in evidence.limitations:
+                evidence.limitations.append(missing)
         evidence.readings.extend([
-            signal(asset, 'Installed reference', 'W/m²', station.value if quality == 'usable' else None, quality),
-            signal(asset, 'Independent portable reference', 'W/m²', check),
+            signal(asset, 'Installed reference', 'W/m²', station.value if station.quality == 'good' else None, station_quality),
+            signal(asset, 'Independent portable reference', 'W/m²', check, reference_quality),
         ])
     return evidence
 
@@ -109,20 +115,30 @@ def test_evidence(db, site, clock, captures, case, job):
     inverter = next(item for item in model.inverters if item.asset_id == inverter_id)
     minute = model.minute(clock.tick)
     weather = minute.weather[inverter.side]
-    state = minute.inverters[inverter_id].state
+    operating = minute.inverters[inverter_id]
+    state = operating.state
     evidence.conditions = [signal(asset, 'Plane-of-array irradiance', 'W/m²', weather.poa),
                            signal(asset, 'Module temperature', '°C', weather.module),
                            signal(inverter_id, 'Inverter operating state at measurement', 'state', state)]
     if action == 'string_current_clamp':
         volts, currents = model.string_operating_point(clock.tick, inverter_id, mppt_strings(db, asset))
         evidence.covered_asset_ids = list(currents)
-        quality = 'usable' if weather.poa >= 350 and state == 'Operating' else 'inconclusive'
+        input_current = sum(currents.values())
+        quality = 'usable' if (weather.poa >= 350 and state == 'Operating'
+                               and operating.operating_dc_kw >= MIN_CLAMP_DC_KW
+                               and input_current >= MIN_CLAMP_INPUT_A) else 'inconclusive'
         evidence.quality = quality
-        evidence.conditions.append(signal(asset, 'Common MPPT voltage', 'V', volts, quality))
+        evidence.conditions.extend([
+            signal(asset, 'Common MPPT voltage', 'V', volts, quality),
+            signal(inverter_id, 'Inverter operating DC load', 'kW', operating.operating_dc_kw, quality),
+        ])
         evidence.readings = [signal(item, 'Clamped string current', 'A', model.clamp_reading(clock.tick, item, amps), quality)
                              for item, amps in currents.items()]
         if quality == 'inconclusive':
-            evidence.limitations.append('Low irradiance or constrained load limits comparable current evidence.')
+            evidence.limitations.append(
+                f'Clamp comparison needs an operating inverter, 350 W/m² POA, {MIN_CLAMP_DC_KW} kW DC load '
+                f'and {MIN_CLAMP_INPUT_A} A across the tested input.',
+            )
         return evidence
 
     evidence.covered_asset_ids = [asset]

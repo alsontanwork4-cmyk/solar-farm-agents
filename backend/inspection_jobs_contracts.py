@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .inspection_contracts import Box, CaptureID, FootprintBounds, FrameGeometry, Identity, ImageID
+from .inspection_contracts import Box, CaptureID, FootprintBounds, FrameGeometry, Identity, ImageID, ThermalOperatingPoint
 
 InspectionType = Literal[
     'drone_rgb', 'drone_thermal', 'ground_visual', 'string_current_clamp',
@@ -111,6 +111,7 @@ class SurveyCapture(BaseModel):
     t_ref_median_c: float | None
     delta_t_c: float | None
     emissivity: float | None
+    thermal_operating_point: ThermalOperatingPoint | None = None
     quality_caveats: tuple[str, ...]
 
 
@@ -160,13 +161,38 @@ class InspectionCaseView(BaseModel):
     options: list[InspectionOption]
 
 
+ClaimKind = Literal[
+    'surface_deposit_like', 'surface_shadow_like', 'surface_damage_like', 'surface_no_distinct_pattern',
+    'thermal_pattern', 'thermal_readings', 'current_readings', 'current_difference',
+    'iv_readings', 'insulation_readings', 'reference_readings', 'reference_difference', 'uncertain',
+]
+ReportDisposition = Literal['scoped_observation', 'inconclusive']
+
+
+class InspectionClaim(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    kind: ClaimKind
+    asset_ids: Annotated[list[Identity], Field(min_length=1, max_length=26)]
+
+
+class InspectionReportResult(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    evidence_id: Identity
+    disposition: ReportDisposition
+    claims: Annotated[list[InspectionClaim], Field(min_length=1, max_length=3)]
+
+
 class InspectionReport(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
     evidence_id: Identity
-    observation: Annotated[str, Field(min_length=1, max_length=1000)]
-    limitations: Annotated[str, Field(min_length=1, max_length=600)]
-    next_evidence: Annotated[str, Field(min_length=1, max_length=500)]
+    observation: str
+    limitations: str
+    next_evidence: str
+    disposition: ReportDisposition | None = None
+    claims: list[InspectionClaim] | None = None
 
 
 class InspectionOrderAck(BaseModel):

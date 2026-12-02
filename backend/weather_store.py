@@ -102,6 +102,10 @@ def request_investigation(
     save_episode(db, episode)
     if memory.weather and memory.weather.episode.id == episode.id:
         memory.weather.episode.case_id = case.id
-    if previous and previous.revision != case.revision and clock.diagnostic_hold_task_id == f"{case.id}:diagnostic":
-        case = supersede_snapshot(db, clock, clock.diagnostic_hold_task_id) or case
+    if previous and previous.revision != case.revision and clock.diagnostic_hold_task_id:
+        if clock.diagnostic_hold_task_id == f"{case.id}:diagnostic":
+            case = supersede_snapshot(db, clock, clock.diagnostic_hold_task_id) or case
+        else:
+            from .inspection_workflow import settle_superseded
+            settle_superseded(db, clock, case)
     return case

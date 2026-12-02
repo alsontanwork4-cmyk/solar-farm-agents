@@ -13,6 +13,8 @@ ImageID = Annotated[str, StringConstraints(pattern=r"^img_[a-f0-9]{32}$")]
 Pixel = Annotated[int, Field(ge=0)]
 Box = tuple[Pixel, Pixel, Pixel, Pixel]
 Temperature = Annotated[float, Field(ge=-273.15)]
+RADIOMETRY_FIELDS = ("t_min_c", "t_max_c", "t_ref_median_c", "delta_t_c", "emissivity",
+                     "radiometry_scope", "radiometry_roi", "radiometry_asset_ids")
 
 
 class CaptureRequest(BaseModel):
@@ -56,8 +58,8 @@ class Views(BaseModel):
 
     rgb_wide: ImageID
     rgb_detail: ImageID
-    ir_wide: ImageID
-    ir_detail: ImageID
+    ir_wide: ImageID | None = None
+    ir_detail: ImageID | None = None
 
 
 class Geometry(BaseModel):
@@ -65,8 +67,8 @@ class Geometry(BaseModel):
 
     rgb_wide: FrameGeometry
     rgb_detail: FrameGeometry
-    ir_wide: FrameGeometry
-    ir_detail: FrameGeometry
+    ir_wide: FrameGeometry | None = None
+    ir_detail: FrameGeometry | None = None
 
 
 class FootprintBounds(BaseModel):
@@ -76,6 +78,15 @@ class FootprintBounds(BaseModel):
     y: float
     width: Annotated[float, Field(gt=0)]
     height: Annotated[float, Field(gt=0)]
+
+
+class ThermalOperatingPoint(BaseModel):
+    model_config = ConfigDict(frozen=True, allow_inf_nan=False)
+
+    state: str
+    target_current_a: float
+    reference_current_a: float
+    qualified: bool
 
 
 class CaptureMetadata(BaseModel):
@@ -105,6 +116,7 @@ class CaptureMetadata(BaseModel):
     poa_w_m2: Annotated[float, Field(ge=0)] | None
     wind_m_s: Annotated[float, Field(ge=0)] | None
     viewing_angle_deg: Annotated[float, Field(ge=0, le=90)] | None
+    thermal_operating_point: ThermalOperatingPoint | None = None
     quality: Literal["usable", "inconclusive"]
     quality_caveats: tuple[Identity, ...] = Field(min_length=1, max_length=8)
 
@@ -114,13 +126,16 @@ class CaptureMetadata(BaseModel):
             raise ValueError("Capture time must include a UTC offset")
         if self.reference_asset_id in self.asset_ids:
             raise ValueError("The reference must be a different physical string")
-        if len(set(self.views.model_dump().values())) != len(VIEW_NAMES):
-            raise ValueError("Four distinct frame IDs are required")
+        ids = self.views.model_dump(exclude_none=True)
+        geometry = self.frame_geometry.model_dump(exclude_none=True)
+        if (set(ids) not in (set(VIEW_NAMES[:2]), set(VIEW_NAMES)) or set(ids) != set(geometry)
+                or len(set(ids.values())) != len(ids)):
+            raise ValueError("Captures require distinct RGB views and may include a matched pair of IR views")
         for extent in ("wide", "detail"):
             rgb = getattr(self.frame_geometry, f"rgb_{extent}")
             ir = getattr(self.frame_geometry, f"ir_{extent}")
-            if (rgb.modality != "RGB" or ir.modality != "IR"
-                    or rgb.model_dump(exclude={"modality"}) != ir.model_dump(exclude={"modality"})):
+            if rgb.modality != "RGB" or (ir is not None and (ir.modality != "IR"
+                    or rgb.model_dump(exclude={"modality"}) != ir.model_dump(exclude={"modality"}))):
                 raise ValueError("Paired RGB and IR frame geometry must match")
         wide, detail = self.frame_geometry.rgb_wide, self.frame_geometry.rgb_detail
         if wide.reference_roi is None or detail.reference_roi is not None:
@@ -130,13 +145,10 @@ class CaptureMetadata(BaseModel):
         if self.radiometry_provenance == "measured" and self.media_provenance == "generated":
             raise ValueError("Generated imagery cannot provide measured temperatures")
         if self.radiometry_provenance == "unavailable":
-            if any(value is not None for value in (
-                self.t_min_c, self.t_max_c, self.t_ref_median_c, self.delta_t_c,
-                self.emissivity, self.radiometry_scope, self.radiometry_roi, self.radiometry_asset_ids,
-            )):
+            if any(getattr(self, name) is not None for name in RADIOMETRY_FIELDS):
                 raise ValueError("Unsupported radiometry fields must be null")
             return self
-        if self.quality != "usable" or self.radiometry_scope is None or self.radiometry_roi is None:
+        if self.views.ir_detail is None or self.quality != "usable" or self.radiometry_scope is None or self.radiometry_roi is None:
             raise ValueError("Radiometry requires a usable mapped IR detail region")
         mapped_assets = {self.asset_ids[0], *detail.target_module_ids}
         if (self.radiometry_asset_ids is None or len(self.radiometry_asset_ids) != 1

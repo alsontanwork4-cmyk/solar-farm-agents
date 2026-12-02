@@ -64,6 +64,7 @@ def create_app(
         await run_in_threadpool(initialize_inspection_access, db_path)
         await run_in_threadpool(captures.initialize)
         await run_in_threadpool(initialize_inspection_jobs, db_path)
+        await run_in_threadpool(captures.restrict_legacy_rgb_jobs)
         await run_in_threadpool(replay.recover)
         if platform:
             await run_in_threadpool(platform.recover)
