@@ -12,17 +12,22 @@ CREATE TABLE IF NOT EXISTS conversation_source_uses (
     message_id TEXT PRIMARY KEY REFERENCES conversation_turns(id),
     sources TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS conversation_source_origins (
+    message_id TEXT NOT NULL REFERENCES conversation_turns(id),
+    origin_message_id TEXT NOT NULL REFERENCES conversation_turns(id),
+    PRIMARY KEY (message_id, origin_message_id)
+);
 """
 
 
-def permitted_sources_sql(message, workspace, conversation):
+def member_sources_sql(message, workspace, conversation):
     return f"""NOT EXISTS (
         SELECT 1 FROM conversation_source_uses used JOIN json_each(used.sources) source
         JOIN conversation_members member ON member.workspace_id = {workspace}
             AND member.conversation_id = {conversation} AND member.kind = 'human'
-        JOIN demo_personas persona ON persona.workspace_id = member.workspace_id AND persona.id = member.member_id
+        LEFT JOIN demo_personas persona ON persona.workspace_id = member.workspace_id AND persona.id = member.member_id
         WHERE used.message_id = {message} AND NOT EXISTS (
-            SELECT 1 FROM demo_grants grant_row WHERE grant_row.workspace_id = member.workspace_id
+            SELECT 1 FROM demo_grants grant_row WHERE grant_row.workspace_id = persona.workspace_id
               AND grant_row.role = persona.role AND grant_row.task_id = 'farm-inspection'
               AND grant_row.source_id = source.value
         ) AND NOT EXISTS (
@@ -42,6 +47,54 @@ def permitted_run_sources_sql(message):
             SELECT 1 FROM snapshot_run_receipts receipt WHERE receipt.root_id = ? AND receipt.source_key = source.value
         )
     )"""
+
+
+def origin_caller_sql(turn):
+    return f"""EXISTS (
+        SELECT 1 FROM conversation_members author WHERE author.workspace_id = {turn}.workspace_id
+          AND author.conversation_id = {turn}.conversation_id AND author.kind = 'human'
+          AND author.member_id = {turn}.caller_id
+    )"""
+
+
+def permitted_sources_sql(message, workspace, conversation):
+    # A borrowed peer result keeps the originating audience and author's
+    # authority, including when it is referenced through another exchange.
+    return f"""({member_sources_sql(message, workspace, conversation)} AND NOT EXISTS (
+        WITH RECURSIVE origins (id) AS (
+            SELECT link.origin_message_id FROM conversation_source_origins link WHERE link.message_id = {message}
+            UNION
+            SELECT link.origin_message_id FROM conversation_source_origins link JOIN origins ON origins.id = link.message_id
+        )
+        SELECT 1 FROM origins JOIN conversation_turns origin ON origin.id = origins.id
+        WHERE origin.workspace_id <> {workspace}
+           OR (origin.conversation_id <> {conversation} AND origin.audience <> 'workspace')
+           OR NOT {origin_caller_sql("origin")}
+           OR NOT {member_sources_sql("origin.id", "origin.workspace_id", "origin.conversation_id")}
+           OR EXISTS (
+                SELECT 1 FROM conversation_members recipient
+                WHERE recipient.workspace_id = {workspace} AND recipient.conversation_id = {conversation}
+                  AND recipient.kind = 'human' AND NOT EXISTS (
+                    SELECT 1 FROM conversation_members shared WHERE shared.workspace_id = origin.workspace_id
+                      AND shared.conversation_id = origin.conversation_id AND shared.kind = 'human'
+                      AND shared.member_id = recipient.member_id
+                )
+           )
+    ))"""
+
+
+def record_peer_origin(db, message_id, origin_message_id):
+    if message_id != origin_message_id:
+        db.execute("INSERT OR IGNORE INTO conversation_source_origins VALUES (?, ?)", (message_id, origin_message_id))
+        record_sources(db, message_id, source_uses(db, origin_message_id))
+
+
+def inherit_peer_origins(db, message_id, previous_ids):
+    db.executemany("""
+        INSERT OR IGNORE INTO conversation_source_origins
+        SELECT ?, source.origin_message_id FROM conversation_source_origins source
+        WHERE source.message_id = ? AND source.origin_message_id <> ?
+    """, ((message_id, prior, message_id) for prior in previous_ids))
 
 
 def source_uses(db, message_id):
@@ -78,6 +131,18 @@ def backfill(path):
     """
     with connect(path) as db, db:
         db.execute("BEGIN IMMEDIATE")
+        # Earlier consultation receipts already identified their original task.
+        db.execute("""
+            INSERT OR IGNORE INTO conversation_source_origins
+            SELECT consumer.id, origin.origin_message_id FROM platform_tool_attempts attempt
+            JOIN platform_roots root ON root.id = attempt.root_id
+            LEFT JOIN peer_consultations owner ON owner.task_id = root.task_id
+            JOIN conversation_turns consumer ON consumer.task_id = coalesce(owner.root_task_id, root.task_id)
+            JOIN peer_consultations origin ON origin.task_id = json_extract(attempt.record, '$.evidence.task_id')
+            WHERE root.playbook IN ('group_chat', 'peer_consultation')
+              AND json_extract(attempt.record, '$.operation') = 'consult_peer'
+              AND consumer.id <> origin.origin_message_id
+        """)
         rows = db.execute("""
             SELECT c.rowid AS sequence, c.* FROM conversation_turns c
             JOIN case_tasks t ON t.id = c.task_id AND t.kind = 'group_chat'

@@ -8,7 +8,7 @@ from pydantic import Field, ValidationError
 
 from .case_store import case_summary
 from .connector_contracts import SnapshotToolRead
-from .connector_reads import run_evidence
+from .connector_reads import run_evidence, used_snapshots_current
 from .connector_store import ConnectorError
 from .demo import INSPECTION_TASK, FarmReadScope
 from .contracts import Persona
@@ -41,13 +41,26 @@ class PrivateEvidenceArguments(NoArguments):
     artifact_id: Identifier
 
 
+class PinnedSnapshotArguments(NoArguments):
+    evidence_id: Identifier
+
+
 class ChatReads:
-    def __init__(self, path, scope, check_time, *, portfolio=False, snapshots=False):
+    def __init__(self, path, scope, check_time, *, portfolio=False, selected=None, snapshots=False):
         self.path = path
         self.scope = scope
         self.check_time = check_time
+        self.portfolio = portfolio
+        self.selected = selected
         self.operations = {}
         self.schemas = {}
+        if selected is not None:
+            for operation, _args, _data, _sources in selected.values():
+                schema = {"get_private_evidence": PrivateEvidenceArguments,
+                          "get_field_method": FieldMethod,
+                          "get_snapshot_evidence": PinnedSnapshotArguments}.get(operation, NoArguments)
+                self.add(operation, schema, "Read the matching item from this consultation's pinned evidence scope.")
+            return
         if portfolio:
             self.add("read_portfolio_record", NoArguments, "Read the frozen output, attributed evidence and its limitations.")
             return
@@ -90,10 +103,20 @@ class ChatReads:
             with connect(self.path) as db, db:
                 db.execute("BEGIN IMMEDIATE")
                 turn = require_active(db, self.scope)
-                if name == "search_history":
+                if self.selected is not None:
+                    match = next((item for item in self.selected.values()
+                                  if item[:2] == (name, args.model_dump())), None)
+                    if match is None:
+                        raise DiagnosisHalt("evidence_scope", "This ID is outside the pinned consultation evidence.")
+                    _, _, data, sources = match
+                    if name == "get_snapshot_evidence" and not used_snapshots_current(
+                        db, self.scope.workspace_id, self.scope.root_id, sources,
+                    ):
+                        raise DiagnosisHalt("source_revoked", "This consultation lost its inherited snapshot grant.")
+                elif name == "search_history":
                     data, sources = search(db, turn, query=args.query, message_id=args.message_id)
                 elif name == "get_snapshot_evidence":
-                    data, sources = run_evidence(db, self.scope.workspace_id, self.scope.root_id, args)
+                    data, sources = run_evidence(db, self.scope.workspace_id, self.scope.root_id, self.scope.agent_id, args)
                 else:
                     data = self.read(db, turn, name, args)
                     sources = tool_sources(name, data)

@@ -3,7 +3,7 @@
 import json
 from datetime import UTC, datetime
 
-from .connector_contracts import SnapshotEvidence
+from .connector_contracts import SnapshotEvidence, SnapshotToolRead
 from .connector_store import ConnectorError, observation, source_row
 
 AUTHORITY_SQL = """
@@ -101,9 +101,9 @@ def snapshot_run_grants(db, root_id, workspace, role, identities, asset_id):
     if not identities or any(identity != "farm-service" and not persona_has_topology(db, workspace, identity)
                              for identity in identities):
         return
-    params = (workspace, role, asset_id, json.dumps(identities))
+    params = (workspace, asset_id, json.dumps(identities))
     rows = db.execute(AUTHORITY_SQL + """
-        AND a.role = ? AND a.asset_id IN (
+        AND a.asset_id IN (
             WITH RECURSIVE scoped(id) AS (
                 SELECT id FROM assets WHERE id = ?
                 UNION ALL
@@ -116,15 +116,20 @@ def snapshot_run_grants(db, root_id, workspace, role, identities, asset_id):
     for row in rows:
         key = (row["source_id"], row["asset_id"], row["role"], row["configuration_revision"], row["revision"])
         grouped.setdefault(key, {})[row["identity"]] = row["generation"]
+    audience = set(identities)
+    # Pin potential specialists only on resource pairs the initiating role can read.
+    parent_resources = {(source, asset) for (source, asset, agent, _, _), grants in grouped.items()
+                        if agent == role and grants.keys() == audience}
     db.executemany("INSERT INTO snapshot_run_receipts VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [
         (root_id, f"{source}:{asset}:{agent}", source, asset, agent, config_revision, revision, json.dumps(generations))
         for (source, asset, agent, config_revision, revision), generations in grouped.items()
-        if set(generations) == set(identities)
+        if (source, asset) in parent_resources and generations.keys() == audience
     ])
 
 
-def run_has_snapshots(db, root_id):
-    return db.execute("SELECT 1 FROM snapshot_run_receipts WHERE root_id = ? LIMIT 1", (root_id,)).fetchone() is not None
+def run_has_snapshots(db, root_id, role):
+    return db.execute("SELECT 1 FROM snapshot_run_receipts WHERE root_id = ? AND role = ? LIMIT 1",
+                      (root_id, role)).fetchone() is not None
 
 
 def receipt_is_current(db, workspace, receipt):
@@ -138,11 +143,11 @@ def receipt_is_current(db, workspace, receipt):
                                           for identity in generations)
 
 
-def run_evidence(db, workspace, root_id, request):
+def run_evidence(db, workspace, root_id, role, request):
     if request.source_id is None:
         receipts = db.execute("""
-            SELECT * FROM snapshot_run_receipts WHERE root_id = ? AND asset_id = ? ORDER BY source_id
-        """, (root_id, request.asset_id))
+            SELECT * FROM snapshot_run_receipts WHERE root_id = ? AND role = ? AND asset_id = ? ORDER BY source_id
+        """, (root_id, role, request.asset_id))
         available = []
         for receipt in receipts:
             if receipt_is_current(db, workspace, receipt):
@@ -160,8 +165,8 @@ def run_evidence(db, workspace, root_id, request):
             item["source_key"] for item in selected
         }
     receipt = db.execute("""
-        SELECT * FROM snapshot_run_receipts WHERE root_id = ? AND source_id = ? AND asset_id = ?
-    """, (root_id, request.source_id, request.asset_id)).fetchone()
+        SELECT * FROM snapshot_run_receipts WHERE root_id = ? AND role = ? AND source_id = ? AND asset_id = ?
+    """, (root_id, role, request.source_id, request.asset_id)).fetchone()
     if receipt is None:
         raise ConnectorError(403, "out_of_scope", "The source or asset was outside this task's original snapshot grant.")
     source = require_available(db, workspace, request.source_id)
@@ -180,6 +185,35 @@ def run_evidence(db, workspace, root_id, request):
     else:
         result = window(db, source["configuration_revision"], request)
     return result.model_dump(mode="json"), {receipt["source_key"]}
+
+
+def consultation_snapshot(db, workspace, parent_id, parent_role, origin_id, recipient_role, evidence_id):
+    row = db.execute("""
+        SELECT source_id, asset_id FROM snapshot_observations WHERE id = ? AND committed = 1
+    """, (evidence_id,)).fetchone()
+    if not row:
+        raise ConnectorError(404, "evidence_unavailable", "This snapshot evidence ID is unavailable.")
+    request = SnapshotToolRead(source_id=row["source_id"], asset_id=row["asset_id"], evidence_id=evidence_id)
+    data, parent_sources = run_evidence(db, workspace, parent_id, parent_role, request)
+    _, recipient_sources = run_evidence(db, workspace, origin_id, recipient_role, request)
+    return data, parent_sources, recipient_sources
+
+
+def inherited_snapshot_versions(db, origin_id, sources):
+    return [tuple(row) for row in db.execute("""
+        SELECT source_key, configuration_revision, authorities FROM snapshot_run_receipts
+        WHERE root_id = ? AND source_key IN (SELECT value FROM json_each(?))
+        ORDER BY source_key
+    """, (origin_id, json.dumps(sorted(sources))))]
+
+
+def pin_consultation_snapshots(db, child_id, origin_id, role, sources):
+    db.execute("""
+        INSERT INTO snapshot_run_receipts
+        SELECT ?, source_key, source_id, asset_id, role, configuration_revision, connector_revision, authorities
+        FROM snapshot_run_receipts WHERE root_id = ? AND role = ?
+            AND source_key IN (SELECT value FROM json_each(?))
+    """, (child_id, origin_id, role, json.dumps(sorted(sources))))
 
 
 def used_snapshots_current(db, workspace, root_id, sources):

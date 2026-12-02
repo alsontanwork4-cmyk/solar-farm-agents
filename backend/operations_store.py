@@ -10,6 +10,7 @@ from .operations_contracts import (
     MessageCommand, OperationsGroup, PrivateArtifact,
 )
 from .operations_facts import SCHEMA as FACT_SCHEMA, FactConflict, invalidated_by, promote, recent_facts
+from .peer_store import PEER_SCHEMA, tree_results
 from .platform_ledger import observed
 from .portfolio_scope import shared_sources_sql
 from .seed import WORKSPACE_ID
@@ -78,8 +79,27 @@ class ChatError(Exception):
 
 def initialize(path):
     with connect(path) as db:
-        db.executescript(SCHEMA + FACT_SCHEMA + ACCESS_SCHEMA)
+        db.executescript(SCHEMA + FACT_SCHEMA + ACCESS_SCHEMA + PEER_SCHEMA)
         with db:
+            # Retain all request and tool receipts while moving older linked
+            # conversation trees to the case's original episode allowance.
+            db.execute("""
+                WITH linked AS (
+                    SELECT turn.task_id, turn.workspace_id, json_extract(c.record, '$.budget_id') AS budget_id
+                    FROM conversation_turns turn
+                    JOIN case_tasks task ON task.id = turn.task_id AND task.kind = 'group_chat'
+                    JOIN operational_cases c ON c.id = json_extract(turn.accepted, '$.case_id')
+                      AND c.workspace_id = turn.workspace_id AND c.run_id = turn.run_id
+                ), owners AS (
+                    SELECT task_id, workspace_id, budget_id FROM linked
+                    UNION ALL
+                    SELECT peer.task_id, linked.workspace_id, linked.budget_id FROM linked
+                    JOIN peer_consultations peer ON peer.root_task_id = linked.task_id
+                )
+                UPDATE platform_roots AS root SET budget_id = owners.budget_id FROM owners
+                WHERE root.task_id = owners.task_id AND root.workspace_id = owners.workspace_id
+                  AND owners.budget_id IS NOT NULL AND root.budget_id <> owners.budget_id
+            """)
             db.execute("INSERT OR IGNORE INTO conversations VALUES (?, ?, 'Solar Operations', 'workspace')",
                        (WORKSPACE_ID, GROUP_ID))
             db.execute("""
@@ -184,7 +204,7 @@ def accept(db, clock, scope, conversation_id, command, link_case):
     recipient = agents[0] if private else existing_task.recipient if existing_task else (
         command.mentions[0] if len(command.mentions) == 1 else "farm_manager"
     )
-    consultation = "unavailable" if len(command.mentions) > 1 else None
+    consultation = "available" if len(command.mentions) > 1 else None
     for resolved in command.resolves:
         cleared = db.execute("""
             UPDATE conversation_turns SET correction_open = 0, resolved_by = ?
@@ -227,7 +247,7 @@ def accept(db, clock, scope, conversation_id, command, link_case):
     return receipt
 
 
-def publish(db, clock, message_id, actor_id, *, message=None, task=None, tools=()):
+def publish(db, clock, message_id, actor_id, *, message=None, task=None, consultation=None, assignee_account=None, tools=()):
     row = db.execute("""
         UPDATE conversation_turns SET revision = revision + 1 WHERE id = ?
         RETURNING workspace_id, conversation_id, audience, run_id, context_epoch, task_id, revision
@@ -237,7 +257,8 @@ def publish(db, clock, message_id, actor_id, *, message=None, task=None, tools=(
     """, (row["workspace_id"],)).fetchone()[0]
     payload = ChatEvent(
         conversation_id=row["conversation_id"], run_id=row["run_id"], context_epoch=row["context_epoch"],
-        message_id=message_id, task_id=row["task_id"], actor_id=actor_id, message=message, task=task, tools=list(tools),
+        message_id=message_id, task_id=row["task_id"], actor_id=actor_id, message=message, task=task,
+        consultation=consultation, assignee_account=assignee_account, tools=list(tools),
     )
     db.execute("""
         INSERT INTO farm_events (
@@ -272,6 +293,7 @@ def page(db, clock, scope, conversation_id, before, limit, message_ids):
             (EXISTS (SELECT 1 FROM conversation_source_uses u
                 WHERE u.message_id = c.id AND json_array_length(u.sources) > 0)
              OR EXISTS (SELECT 1 FROM portfolio_records p WHERE p.task_id = c.task_id)
+             OR EXISTS (SELECT 1 FROM conversation_source_origins o WHERE o.message_id = c.id)
              OR json_type(c.request, '$.attachment') = 'object') AS source_dependent
         FROM conversation_turns c JOIN case_tasks t ON t.id = c.task_id
         LEFT JOIN operational_cases s ON s.id = t.case_id AND s.workspace_id = c.workspace_id AND s.run_id = c.run_id
@@ -285,6 +307,7 @@ def page(db, clock, scope, conversation_id, before, limit, message_ids):
             reply=ChatMessage.model_validate_json(row["reply"]) if row["reply"] else None,
             task=read_chat_task(db, row) if row["kind"] == CHAT_KIND else None,
             runtime_observed=observed(db, row["task_id"]) if row["kind"] == CHAT_KIND else None,
+            consultations=tree_results(db, row["task_id"]) if row["kind"] == CHAT_KIND else [],
             case_progress=CaseChatProgress(
                 stage=row["case_stage"], revision=row["case_revision"], task_state=row["task_state"],
             ) if row["case_stage"] and scope.allows(scope.workspace_id, "synthetic-telemetry")

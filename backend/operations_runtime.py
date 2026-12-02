@@ -1,9 +1,11 @@
 import asyncio
+from dataclasses import replace
 from time import monotonic
 
 import httpx
 from agents import Agent, ModelSettings
 from agents.exceptions import MaxTurnsExceeded
+from fastapi.concurrency import run_in_threadpool
 from openai import APITimeoutError, AsyncOpenAI
 from openai.types.shared import Reasoning
 
@@ -11,13 +13,14 @@ from .connector_reads import run_has_snapshots
 from .operations_access import record_sources
 from .operations_context import inputs
 from .operations_store import publish
-from .operations_tasks import ROLES, SELECT_TURN, claim, finish, recover, require_active, write_reply
+from .operations_tasks import MAX_EXECUTING_LEAVES, ROLES, SELECT_TURN, claim, finish, recover, require_active, write_reply
 from .operations_tools import ChatReads
 from .portfolio_scope import SHARED_SOURCES
 from .portfolio_store import task_record as portfolio_task_record
+from .peer_runtime import ConsultationGateway, PeerConsultations
 from .platform_config import DiagnosisHalt
 from .platform_model import MAX_PARTIAL_CHARS, PlatformResponses, PlatformTrace, input_ceiling
-from .platform_runtime import PlatformRuntime, ToolGateway, consume
+from .platform_runtime import PlatformRuntime, consume
 from .replay import read_clock, site_for_replay
 from .storage import connect
 
@@ -38,9 +41,21 @@ class ChatTrace(PlatformTrace):
 
     def publish_tools(self, db, row, attempts):
         clock = read_clock(db, site_for_replay(db))
-        publish(db, clock, row["id"], self.scope.agent_id, tools=attempts)
+        publish(db, clock, row["id"], self.scope.agent_id, consultation=self.scope.peer, tools=attempts)
 
     def persist_partial(self, *, force=False, output=None):
+        if self.scope.peer:
+            self.check_time()
+            output = self.output if output is None else output
+            if output and (force or monotonic() - self.published >= 0.4):
+                with connect(self.path) as db, db:
+                    db.execute("BEGIN IMMEDIATE")
+                    self.require_active(db)
+                    self.check_time()
+                    db.execute("UPDATE platform_roots SET partial_output = ? WHERE id = ?", (output, self.scope.root_id))
+                self.published = monotonic()
+            self.output = output
+            return
         self.check_time()
         output = self.output if output is None else output
         now = monotonic()
@@ -59,11 +74,45 @@ class ChatTrace(PlatformTrace):
 
 
 class OperationsRuntime(PlatformRuntime):
+    def __init__(self, replay, solar, transport=None, limits=None):
+        super().__init__(replay, solar, transport, limits)
+        self.limits = replace(self.limits, root_tools=min(self.limits.root_tools, 24),
+                              root_turns=min(self.limits.root_turns, 12))
+        self.running = {}
+
+    async def run(self):
+        try:
+            while True:
+                for task_id, (run, trace, job) in list(self.running.items()):
+                    if job.done():
+                        del self.running[task_id]
+                        await job
+                    elif not job.cancelling():
+                        if not self.is_active(run):
+                            job.cancel()
+                        elif monotonic() >= trace.expires_at:
+                            self.settle(run, trace, "timeout", "The conversation exceeded its original deadline.")
+                            job.cancel()
+                if len(self.running) < MAX_EXECUTING_LEAVES and (run := await run_in_threadpool(self.claim_ready)):
+                    trace = self.new_trace(run)
+                    self.running[run.scope.task_id] = (run, trace, asyncio.create_task(self.execute(run, trace)))
+                await asyncio.sleep(0.1)
+        finally:
+            jobs = [job for _, _, job in self.running.values()]
+            for job in jobs:
+                job.cancel()
+            await asyncio.gather(*jobs, return_exceptions=True)
+
+    def cancel_stale(self):
+        for run, _, job in self.running.values():
+            if not job.done() and not job.cancelling() and not self.is_active(run):
+                job.cancel()
+
     def recover(self):
         self.replay.case_transaction(recover)
 
-    def new_trace(self, run):
-        return ChatTrace(self.path, run, self.limits)
+    def new_trace(self, run, *, limits=None):
+        return ChatTrace(self.path, run, limits or self.limits)
 
     def claim_ready(self):
         with connect(self.path) as db:
@@ -76,10 +125,10 @@ class OperationsRuntime(PlatformRuntime):
             """).fetchone()
         return self.replay.case_transaction(lambda db, clock: claim(db, clock, self.limits)) if ready else None
 
-    def is_active(self):
+    def is_active(self, run):
         with connect(self.path) as db:
             try:
-                require_active(db, self.assignment.scope)
+                require_active(db, run.scope)
                 return True
             except DiagnosisHalt:
                 return False
@@ -152,8 +201,6 @@ class OperationsRuntime(PlatformRuntime):
             else:
                 messages, sources = inputs(db, row, run.scope, limits.input_budget)
             record_sources(db, row["id"], sources)
-            snapshots = run_has_snapshots(db, run.scope.root_id)
-        reads = ChatReads(self.path, run.scope, trace.check_time, portfolio=bool(portfolio), snapshots=snapshots)
         instructions = run.instructions
         if portfolio:
             instructions += (
@@ -161,14 +208,25 @@ class OperationsRuntime(PlatformRuntime):
                 "Summarize the audited result and its limits. Quote only values and IDs from this tool. "
                 "Never calculate totals, turn estimates into measured export, or request work."
             )
+        reply, gateway = await self.run_chat(run, trace, messages, portfolio=bool(portfolio), instructions=instructions)
+        if portfolio and len(gateway.evidence) != 1:
+            raise DiagnosisHalt("invalid_output", "The explanation needs one completed portfolio read.")
+        return reply
+
+    async def run_chat(self, run, trace, messages, *, portfolio=False, instructions=None, selected=None,
+                       output_type=None, parent_gateway=None):
+        limits = trace.limits
+        with connect(self.path) as db:
+            snapshots = selected is None and not portfolio and run_has_snapshots(db, run.scope.root_id, run.scope.agent_id)
+        reads = ChatReads(self.path, run.scope, trace.check_time, portfolio=portfolio, selected=selected, snapshots=snapshots)
         async with httpx.AsyncClient(
             transport=self.transport, timeout=limits.inactivity_seconds, trust_env=False,
             event_hooks={"request": [trace.outgoing], "response": [trace.incoming]},
         ) as http, self.solar.connect_chat(reads, limits.inactivity_seconds) as mcp:
             client = AsyncOpenAI(base_url=self.proxy.base_url, api_key=self.proxy.key, http_client=http, max_retries=0)
-            gateway = ToolGateway(trace, mcp, reads.operations)
+            gateway = ConsultationGateway(trace, mcp, reads, PeerConsultations(self), run, parent_gateway)
             agent = Agent(
-                name=ROLES[run.scope.agent_id], instructions=instructions,
+                name=ROLES[run.scope.agent_id], instructions=instructions or run.instructions, output_type=output_type,
                 tools=await gateway.sdk_tools(), model=PlatformResponses(client, trace, gateway),
                 model_settings=ModelSettings(
                     parallel_tool_calls=False, max_tokens=limits.response_reserve, store=False,
@@ -176,6 +234,4 @@ class OperationsRuntime(PlatformRuntime):
                 ),
             )
             reply = await consume(agent, messages, run.scope, min(2, limits.root_turns) if portfolio else limits.root_turns, trace)
-            if portfolio and len(gateway.evidence) != 1:
-                raise DiagnosisHalt("invalid_output", "The explanation needs one completed portfolio read.")
-            return reply
+            return reply, gateway

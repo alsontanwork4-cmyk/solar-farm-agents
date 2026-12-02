@@ -73,9 +73,14 @@ async def diagnosis_proxy(request):
 
 async def operations_proxy(request):
     from tests.test_operations import answer, decode_prompt
+    from tests.test_peer_consultation import consult, finding
     from tests.test_platform_diagnosis import result_from, tool_response
 
     body = json.loads(request.content)
+    if "Read-only specialist consultation." in body["instructions"]:
+        if not any(item.get("type") == "function_call_output" for item in body["input"]):
+            return tool_response(2, "get_farm_context")
+        return finding(3, result_from(body)["evidence_id"])
     if any(tool.get("name") == "read_portfolio_record" for tool in body["tools"]):
         if not any(item.get("type") == "function_call_output" for item in body["input"]):
             return tool_response(1, "read_portfolio_record")
@@ -85,6 +90,8 @@ async def operations_proxy(request):
         question = decode_prompt(body)["Current attributed request and protected context"]["request"]["text"]
         if hold := operations_holds.get(question):
             await hold.wait()
+        if question.startswith("SOL-19 browser fixture:"):
+            return consult(1)
         if question == "Find the earlier report text.":
             return tool_response(1, "search_history", json.dumps({"query": "Prepare the simulated farm report."}))
         if question == "An unrelated conversation.":
@@ -97,6 +104,8 @@ async def operations_proxy(request):
     if "source_id" in data and "observations" in data:
         row = data["observations"][0]
         return answer(2, f"Grid snapshot evidence measured {row['value']} {row['unit']}. Evidence {row['id']}.")
+    if data.get("assignee_account"):
+        return answer(4, "Manager recommends further comparison.")
     if "matches" in data:
         return answer(2, "Earlier report excerpt: " + data["matches"][0][-1]["text"])
     return answer(2, f"{data['farm_id']} is the selected farm.")

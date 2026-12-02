@@ -56,6 +56,14 @@
 }
 .operations-note, .operations-problem { font-size: 12px; line-height: 1.4; margin-top: 7px; color: var(--chat-secondary); }
 .operations-problem { color: #942c33; }
+.operations-consultation {
+  margin: 9px 0 0 8px;
+  padding: 6px 9px 8px;
+  border-inline-start: 2px solid #aab1e3;
+}
+.operations-consultation[data-depth="2"] { margin-inline-start: 21px; }
+.operations-consultation > .operations-note { margin: 0 0 5px; }
+.operations-consultation .operations-message .operations-note { margin-top: 0; }
 .operations-turn-control { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 4px; }
 .operations-tools { margin-top: 8px; font-size: 12px; color: var(--chat-secondary); }
 .operations-tools ul { list-style: none; padding: 0 0 0 12px; margin: 5px 0 0; }

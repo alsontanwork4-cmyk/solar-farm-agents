@@ -1,6 +1,6 @@
 import json
 
-from .operations_access import permitted_run_sources_sql, permitted_sources_sql, source_uses
+from .operations_access import inherit_peer_origins, permitted_run_sources_sql, permitted_sources_sql, source_uses
 from .operations_contracts import ChatMessage
 from .operations_facts import bound_fact, day_start
 from .platform_config import DiagnosisHalt
@@ -61,6 +61,7 @@ def exchange(row, limit=None):
 
 def inputs(db, row, scope, budget):
     corrections = []
+    previous_ids = []
     protected_tokens = 0
     request = attributed(row["request"])
     for prior in db.execute(SCOPED_TURNS + """
@@ -75,6 +76,7 @@ def inputs(db, row, scope, budget):
         if protected_tokens > budget:
             raise DiagnosisHalt("context_limit", "Unresolved corrections exceed the protected conversation input budget.")
         corrections.append(correction)
+        previous_ids.append(prior["id"])
     protected = {
         "workspace_id": scope.workspace_id, "conversation_id": scope.conversation_id, "audience": scope.audience,
         "caller_id": scope.caller_id, "recipient_id": scope.agent_id, "context_epoch": scope.context_epoch,
@@ -92,7 +94,9 @@ def inputs(db, row, scope, budget):
         if input_ceiling(candidate)[0] > TAIL_TOKENS:
             break
         tail = candidate
+        previous_ids.append(pair["id"])
         sources.update(source_uses(db, pair["id"]))
+    inherit_peer_origins(db, row["id"], previous_ids)
     messages = [{
         "role": "user",
         "content": "Current attributed request and protected context\n" + json.dumps(protected, ensure_ascii=False),
@@ -117,6 +121,7 @@ def search(db, row, *, query=None, message_id=None):
         """
         params += (query, query)
     matches = db.execute(sql + " ORDER BY c.rowid DESC LIMIT 4", params).fetchall()
+    inherit_peer_origins(db, row["id"], [item["id"] for item in matches])
     sources = set().union(*(source_uses(db, item["id"]) for item in matches))
     return {
         "context_epoch": row["context_epoch"],
