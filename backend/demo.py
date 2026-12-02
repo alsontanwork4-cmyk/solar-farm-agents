@@ -39,7 +39,7 @@ def resolve_inspection_scope(path: Path, persona_id: str) -> FarmReadScope | Non
 
 
 def inspect_bootstrap(db: sqlite3.Connection, scope: FarmReadScope, event_cursor: int) -> Bootstrap:
-    from .operations_store import list_groups
+    from .operations_store import list_conversations
 
     return Bootstrap(
         workspace=Workspace(**dict(db.execute(
@@ -50,7 +50,7 @@ def inspect_bootstrap(db: sqlite3.Connection, scope: FarmReadScope, event_cursor
         )],
         selected=scope.persona,
         roles=[Role(**dict(row)) for row in db.execute("SELECT * FROM agent_roles ORDER BY rowid")],
-        conversations=list_groups(db, scope.workspace_id, scope.persona.id),
+        conversations=list_conversations(db, scope.workspace_id, scope.persona.id),
         scope=Scope(task_id=scope.task_id, source_ids=sorted(scope.source_ids)),
         execution="inactive",
         farm_id=FARM_ID,

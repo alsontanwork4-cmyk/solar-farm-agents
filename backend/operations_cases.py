@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from uuid import uuid4
 
 from .case_contracts import INVESTIGATION_QUESTION_LIMIT, CaseEvidence, CaseTask, OperatorInvestigationRequest
 from .case_correlation import CLOSED_STAGES
@@ -10,7 +11,7 @@ from .operations_store import ChatError
 from .platform_config import DiagnosisHalt
 
 
-def link_case(db, clock, scope, command, message_id, *, manager_enabled):
+def link_case(db, clock, scope, command, message_id, *, manager_enabled, private=False):
     if not command.case_id and command.intent == "question":
         return None, None
     if not all(scope.allows(scope.workspace_id, source) for source in ("synthetic-telemetry", "farm-topology")):
@@ -46,6 +47,10 @@ def link_case(db, clock, scope, command, message_id, *, manager_enabled):
             return case, CaseTask.model_validate_json(active["record"])
     if scope.persona.role != "operator":
         raise ChatError(403, "Starting case work requires the demo operator.")
+    # The case has its own public request ID. A DM can link to it in one
+    # direction without exposing a transcript ID or wording in the case.
+    if private:
+        message_id = f"operator_request_{uuid4().hex}"
     if case:
         if not manager_enabled:
             raise ChatError(409, "Case decisions are currently unavailable.")
@@ -68,7 +73,9 @@ def link_case(db, clock, scope, command, message_id, *, manager_enabled):
     )
     request = OperatorInvestigationRequest(
         message_id=message_id, actor_id=scope.persona.id, asset_id=command.asset_id,
-        question=command.text[:INVESTIGATION_QUESTION_LIMIT], truncated=len(command.text) > INVESTIGATION_QUESTION_LIMIT,
+        question="Investigate the selected asset using scoped farm observations." if private
+                 else command.text[:INVESTIGATION_QUESTION_LIMIT],
+        truncated=not private and len(command.text) > INVESTIGATION_QUESTION_LIMIT,
     )
     case = record_candidate(
         db, clock, Candidate(asset_id=command.asset_id, category="equipment", evidence=[evidence]),

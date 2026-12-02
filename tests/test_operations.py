@@ -51,7 +51,7 @@ def stop(client, task_id, persona="bob"):
 
 def test_group_membership_explicit_routing_and_idempotency(tmp_path):
     with TestClient(create_app(tmp_path / "farm.sqlite3")) as client:
-        group, = client.get("/api/bootstrap").json()["conversations"]
+        group, = [item for item in client.get("/api/bootstrap").json()["conversations"] if item["audience"] == "workspace"]
         assert group["label"] == "Solar Operations"
         assert [member["id"] for member in group["members"]] == [
             "alice", "bob", "farm_manager", "platform_engineer", "field_ops_manager",

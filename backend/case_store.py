@@ -119,8 +119,14 @@ def case_detail(db: sqlite3.Connection, row: sqlite3.Row) -> CaseDetail:
 
 
 def task_for_read(db, row):
+    from .operations_facts import invalidated_by
+
     task = CaseTask.model_validate_json(row["record"])
-    return task.model_copy(update={"state": row["state"], "runtime_observed": observed(db, task.id)})
+    replacement = invalidated_by(db, task.id)
+    return task.model_copy(update={
+        "state": row["state"], "runtime_observed": observed(db, task.id),
+        "checkpoint": None if replacement else task.checkpoint, "checkpoint_invalidated_by": replacement,
+    })
 
 
 def asset_path(db: sqlite3.Connection, asset_id: str) -> list[str]:

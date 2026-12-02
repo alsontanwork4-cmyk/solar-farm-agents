@@ -9,10 +9,12 @@ from time import monotonic
 
 from .demo import INSPECTION_TASK
 from .operations_contracts import ChatMessage, ChatTask, MessageAccepted
-from .operations_store import CHAT_SOURCE, ChatError, publish, require_group
+from .operations_facts import bind_fact, bound_fact, invalidated_by
+from .operations_store import CHAT_SOURCE, ChatError, publish, require_conversation
 from .platform_config import DiagnosisHalt
 from .platform_ledger import balances, check_start
 from .platform_store import save_task, terminate_root
+from .replay import read_clock, site_for_replay
 from .seed import FARM_ID
 
 SOULS = Path(__file__).parent / "agents"
@@ -97,6 +99,10 @@ def require_active(db, scope):
         raise DiagnosisHalt("superseded", "This conversation task is no longer active in the current replay.")
     if CHAT_SOURCE not in scope.source_ids or not scope.source_ids <= shared_role_sources(db, row):
         raise DiagnosisHalt("out_of_scope", "The audience no longer shares this role's source grants.")
+    if invalidated_by(db, scope.task_id):
+        raise DiagnosisHalt("superseded", "A corrected crew report superseded this conversation checkpoint.")
+    if (fact := bound_fact(db, scope.task_id)) and read_clock(db, site_for_replay(db)).farm_time >= fact.valid_until:
+        raise DiagnosisHalt("superseded", "The crew report in this conversation checkpoint expired.")
     return row
 
 
@@ -119,11 +125,18 @@ def claim(db, clock, limits):
         sources = shared_role_sources(db, row)
         if CHAT_SOURCE not in sources:
             raise DiagnosisHalt("out_of_scope", "This group no longer shares a conversation grant.")
+        report = receipt.shared_fact
+        if report and (clock.farm_time >= report.valid_until or db.execute(
+            "SELECT 1 FROM operational_facts WHERE supersedes_id = ?", (report.id,),
+        ).fetchone()):
+            raise DiagnosisHalt("superseded", "This crew report was superseded or expired before the reply.")
     except DiagnosisHalt as exc:
         finish(db, clock, row, exc.code, str(exc))
         return None
     soul = (SOULS / task.recipient_id / "soul.md").read_text()
     role_revision = sha256(soul.encode()).hexdigest()
+    if receipt.shared_fact or task.recipient_id in ("farm_manager", "field_ops_manager"):
+        bind_fact(db, clock, row["workspace_id"], task.id)
     task = update_task(db, task, state="running", deadline=now + timedelta(seconds=limits.root_seconds),
                        role_revision=role_revision, source_ids=sorted(sources))
     controls = json.dumps({
@@ -197,7 +210,7 @@ def recover(db, clock):
 
 
 def stop(db, clock, scope, conversation_id, task_id):
-    group = require_group(db, scope, conversation_id)
+    group = require_conversation(db, scope, conversation_id)
     row = db.execute(SELECT_TURN + """
         AND c.task_id = ? AND c.workspace_id = ? AND c.conversation_id = ? AND c.audience = ?
         AND c.run_id = ? AND c.context_epoch = ?

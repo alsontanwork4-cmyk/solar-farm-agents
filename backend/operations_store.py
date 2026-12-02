@@ -1,12 +1,14 @@
-"""Membership and message persistence for the shared operations group."""
+"""Membership and message persistence for operations conversations."""
 
 from datetime import UTC, datetime
 from uuid import uuid4
 
 from .demo import INSPECTION_TASK
 from .operations_contracts import (
-    ChatEvent, ChatMessage, ChatPage, ChatTask, ChatTurn, GroupMember, MessageAccepted, OperationsGroup,
+    CaseChatProgress, ChatEvent, ChatMessage, ChatPage, ChatTask, ChatTurn, GroupMember, MessageAccepted,
+    MessageCommand, OperationsGroup, PrivateArtifact,
 )
+from .operations_facts import SCHEMA as FACT_SCHEMA, FactConflict, invalidated_by, promote, recent_facts
 from .platform_ledger import observed
 from .seed import WORKSPACE_ID
 from .storage import connect
@@ -14,6 +16,7 @@ from .storage import connect
 GROUP_ID = "solar-operations"
 CHAT_KIND = "group_chat"
 CHAT_SOURCE = "operations-group"
+ROLE_IDS = ("farm_manager", "platform_engineer", "field_ops_manager")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS conversations (
@@ -56,6 +59,12 @@ CREATE TABLE IF NOT EXISTS conversation_turns (
 CREATE INDEX IF NOT EXISTS conversation_context ON conversation_turns
     (workspace_id, conversation_id, audience, run_id, context_epoch, recipient_id);
 CREATE INDEX IF NOT EXISTS conversation_task ON conversation_turns(task_id);
+CREATE TABLE IF NOT EXISTS conversation_artifacts (
+    id TEXT PRIMARY KEY,
+    message_id TEXT NOT NULL UNIQUE REFERENCES conversation_turns(id),
+    case_id TEXT NOT NULL REFERENCES operational_cases(id),
+    content TEXT NOT NULL
+);
 """
 
 
@@ -67,7 +76,7 @@ class ChatError(Exception):
 
 def initialize(path):
     with connect(path) as db:
-        db.executescript(SCHEMA)
+        db.executescript(SCHEMA + FACT_SCHEMA)
         with db:
             db.execute("INSERT OR IGNORE INTO conversations VALUES (?, ?, 'Solar Operations', 'workspace')",
                        (WORKSPACE_ID, GROUP_ID))
@@ -84,14 +93,26 @@ def initialize(path):
                 INSERT OR IGNORE INTO demo_grants
                 SELECT workspace_id, role, ?, ? FROM demo_personas WHERE workspace_id = ?
             """, (INSPECTION_TASK, CHAT_SOURCE, WORKSPACE_ID))
+            for persona in ("alice", "bob"):
+                for role in ROLE_IDS:
+                    thread = f"dm-{persona}-{role}"
+                    db.execute("""
+                        INSERT INTO conversations
+                        SELECT ?, ?, label || ' DM', ? FROM agent_roles WHERE id = ?
+                        ON CONFLICT(workspace_id, id) DO UPDATE SET label = excluded.label
+                    """, (WORKSPACE_ID, thread, persona, role))
+                    db.executemany("INSERT OR IGNORE INTO conversation_members VALUES (?, ?, ?, ?)", (
+                        (WORKSPACE_ID, thread, persona, "human"), (WORKSPACE_ID, thread, role, "agent"),
+                    ))
 
 
-def list_groups(db, workspace_id, caller_id):
+def list_conversations(db, workspace_id, caller_id):
     groups = db.execute("""
         SELECT c.* FROM conversations c JOIN conversation_members m
             ON m.workspace_id = c.workspace_id AND m.conversation_id = c.id
         WHERE c.workspace_id = ? AND m.member_id = ? AND m.kind = 'human'
-    """, (workspace_id, caller_id))
+            AND c.audience IN ('workspace', ?) ORDER BY c.rowid
+    """, (workspace_id, caller_id, caller_id))
     return [OperationsGroup(id=group["id"], label=group["label"], audience=group["audience"], members=[
         GroupMember(**dict(member)) for member in db.execute("""
             SELECT m.member_id AS id, coalesce(p.label, r.label) AS label, m.kind
@@ -103,16 +124,24 @@ def list_groups(db, workspace_id, caller_id):
     ]) for group in groups]
 
 
-def require_group(db, scope, conversation_id):
-    group = next((group for group in list_groups(db, scope.workspace_id, scope.persona.id)
+def require_conversation(db, scope, conversation_id):
+    group = next((group for group in list_conversations(db, scope.workspace_id, scope.persona.id)
                   if group.id == conversation_id), None)
     if group is None or not scope.allows(scope.workspace_id, CHAT_SOURCE):
         raise ChatError(404, "Conversation unavailable for this demo persona.")
     return group
 
 
+def read_receipt(raw, audience):
+    receipt = MessageAccepted.model_validate_json(raw)
+    if audience == "workspace" and receipt.case_task_recipient_id:
+        # Older group receipts could label an attached task as a chat reply.
+        return receipt.model_copy(update={"recipient_id": receipt.case_task_recipient_id, "consultation": None})
+    return receipt
+
+
 def accept(db, clock, scope, conversation_id, command, link_case):
-    group = require_group(db, scope, conversation_id)
+    group = require_conversation(db, scope, conversation_id)
     payload = command.model_dump_json()
     caller = scope.persona.id
     prior = db.execute("""
@@ -120,22 +149,38 @@ def accept(db, clock, scope, conversation_id, command, link_case):
         WHERE workspace_id = ? AND conversation_id = ? AND caller_id = ? AND client_message_id = ?
     """, (scope.workspace_id, group.id, caller, command.client_message_id)).fetchone()
     if prior:
-        if prior["command"] != payload:
+        if MessageCommand.model_validate_json(prior["command"]) != command:
             raise ChatError(409, "This client message ID already identifies a different request.")
-        return MessageAccepted.model_validate_json(prior["accepted"])
+        return read_receipt(prior["accepted"], group.audience)
     if command.context_epoch != clock.context_epoch:
         raise ChatError(409, "The replay changed. Review your message before submitting it to the current replay.")
 
-    if not set(command.mentions) <= {member.id for member in group.members if member.kind == "agent"}:
-        raise ChatError(422, "Mention an agent who belongs to Solar Operations.")
+    agents = [member.id for member in group.members if member.kind == "agent"]
+    if not set(command.mentions) <= set(agents):
+        raise ChatError(422, "Mention an agent who belongs to this conversation.")
+    private = group.audience != "workspace"
+    fact = None
+    if command.crew_report:
+        if not private or caller != "alice" or scope.persona.role != "operator":
+            raise ChatError(403, "Only Operator Alice can report crew availability from an agent DM.")
+        try:
+            fact = promote(db, scope.workspace_id, clock, command.crew_report, CHAT_SOURCE)
+        except FactConflict as exc:
+            raise ChatError(409, str(exc)) from None
     now = datetime.now(UTC)
     message = ChatMessage(
-        id=f"msg_{uuid4().hex}", actor_id=caller, actor_kind="human", text=command.text,
+        id=f"msg_{uuid4().hex}", actor_id=caller, actor_kind="human", text=fact.statement if fact else command.text,
         farm_time=clock.farm_time, wall_time=now, client_message_id=command.client_message_id,
-        mentions=command.mentions, correction=command.correction, resolves=command.resolves,
+        mentions=command.mentions, correction=command.correction, resolves=command.resolves, audience=group.audience,
     )
-    case, existing_task = link_case(db, clock, scope, command, message.id)
-    recipient = existing_task.recipient if existing_task else (
+    if command.attachment is not None and not private:
+        raise ChatError(422, "Private evidence requires an agent DM.")
+    case, existing_task = link_case(db, clock, scope, command, message.id, private=private)
+    if command.attachment is not None:
+        if not case:
+            raise ChatError(422, "Link a case before attaching a private evidence note.")
+        message.attachment = PrivateArtifact(id=f"artifact_{uuid4().hex}", case_id=case.id)
+    recipient = agents[0] if private else existing_task.recipient if existing_task else (
         command.mentions[0] if len(command.mentions) == 1 else "farm_manager"
     )
     consultation = "unavailable" if len(command.mentions) > 1 else None
@@ -164,6 +209,7 @@ def accept(db, clock, scope, conversation_id, command, link_case):
         recipient_id=recipient, consultation=consultation, case_id=case.id if case else None,
         case_asset_id=case.asset_id if case else None, context_epoch=clock.context_epoch,
         case_task_recipient_id=existing_task.recipient if existing_task else None,
+        shared_fact=fact,
     )
     db.execute("""
         INSERT INTO conversation_turns (
@@ -173,6 +219,9 @@ def accept(db, clock, scope, conversation_id, command, link_case):
     """, (message.id, scope.workspace_id, group.id, caller, command.client_message_id, recipient,
           group.audience, clock.run_id, clock.context_epoch, clock.version, task_id, payload,
           receipt.model_dump_json(), message.model_dump_json(), command.correction))
+    if message.attachment:
+        db.execute("INSERT INTO conversation_artifacts VALUES (?, ?, ?, ?)",
+                   (message.attachment.id, message.id, case.id, command.attachment))
     publish(db, clock, receipt.message_id, caller, message=message, task=None if existing_task else task)
     return receipt
 
@@ -199,7 +248,7 @@ def publish(db, clock, message_id, actor_id, *, message=None, task=None, tools=(
 
 
 def page(db, clock, scope, conversation_id, before, limit, message_ids):
-    group = require_group(db, scope, conversation_id)
+    group = require_conversation(db, scope, conversation_id)
     where = "c.workspace_id = ? AND c.conversation_id = ? AND c.audience = ? AND c.run_id = ? AND c.context_epoch = ?"
     params = (scope.workspace_id, group.id, group.audience, clock.run_id, clock.context_epoch)
     if message_ids is not None:
@@ -214,19 +263,47 @@ def page(db, clock, scope, conversation_id, before, limit, message_ids):
         where += " AND c.rowid < ?"
         params += (anchor[0],)
     rows = db.execute(f"""
-        SELECT c.*, t.kind, t.record AS task FROM conversation_turns c JOIN case_tasks t ON t.id = c.task_id
+        SELECT c.*, t.kind, t.record AS task, t.state AS task_state, s.stage AS case_stage,
+            json_extract(s.record, '$.revision') AS case_revision
+        FROM conversation_turns c JOIN case_tasks t ON t.id = c.task_id
+        LEFT JOIN operational_cases s ON s.id = t.case_id AND s.workspace_id = c.workspace_id AND s.run_id = c.run_id
         WHERE {where} ORDER BY c.rowid DESC LIMIT ?
     """, (*params, limit + 1)).fetchall()
     return ChatPage(
         context_epoch=clock.context_epoch,
         turns=[ChatTurn(
-            accepted=MessageAccepted.model_validate_json(row["accepted"]),
+            accepted=read_receipt(row["accepted"], row["audience"]),
             request=ChatMessage.model_validate_json(row["request"]),
             reply=ChatMessage.model_validate_json(row["reply"]) if row["reply"] else None,
-            task=ChatTask.model_validate_json(row["task"]) if row["kind"] == CHAT_KIND else None,
+            task=read_chat_task(db, row) if row["kind"] == CHAT_KIND else None,
             runtime_observed=observed(db, row["task_id"]) if row["kind"] == CHAT_KIND else None,
+            case_progress=CaseChatProgress(
+                stage=row["case_stage"], revision=row["case_revision"], task_state=row["task_state"],
+            ) if row["case_stage"] and scope.allows(scope.workspace_id, "synthetic-telemetry")
+              and scope.allows(scope.workspace_id, "farm-topology") else None,
             unresolved_correction=bool(row["correction_open"]),
             revision=row["revision"],
         ) for row in reversed(rows[:limit])],
         next_before_message_id=rows[limit - 1]["id"] if len(rows) > limit else None,
+        shared_facts=recent_facts(db, scope.workspace_id, clock.run_id),
     )
+
+
+def read_chat_task(db, row):
+    return ChatTask.model_validate_json(row["task"]).model_copy(update={
+        "checkpoint_invalidated_by": invalidated_by(db, row["task_id"]),
+    })
+
+
+def private_artifact(db, artifact_id, workspace_id, persona_id, *, conversation_id=None, sequence=None):
+    return db.execute("""
+        SELECT a.id, a.case_id, a.content FROM conversation_artifacts a
+        JOIN conversation_turns t ON t.id = a.message_id
+        JOIN conversations c ON c.workspace_id = t.workspace_id AND c.id = t.conversation_id
+        JOIN conversation_members m ON m.workspace_id = c.workspace_id AND m.conversation_id = c.id
+        JOIN replay_clock r ON r.workspace_id = t.workspace_id AND r.run_id = t.run_id AND r.context_epoch = t.context_epoch
+        JOIN operational_cases s ON s.id = a.case_id AND s.workspace_id = t.workspace_id AND s.run_id = t.run_id
+        WHERE a.id = ? AND t.workspace_id = ? AND m.member_id = ? AND m.kind = 'human'
+          AND c.audience = m.member_id AND t.audience = c.audience AND t.caller_id = m.member_id
+          AND (? IS NULL OR c.id = ?) AND (? IS NULL OR t.rowid <= ?)
+    """, (artifact_id, workspace_id, persona_id, conversation_id, conversation_id, sequence, sequence)).fetchone()

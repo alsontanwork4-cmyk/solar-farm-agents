@@ -15,6 +15,7 @@ export const eventLabels: Record<FarmEvent['kind'], string> = {
   'case.inspection_changed': 'Assigned inspection updated',
   'case.manager_decision': 'Farm Manager decision recorded',
   'conversation.activity': 'Solar Operations activity',
+  'farm.operational_fact': 'Operator-reported fact shared',
   'case.verification_registered': 'Recovery contract registered',
   'case.verification_started': 'Verification window started',
   'case.verification_evidence': 'Verification evidence updated',
@@ -28,6 +29,9 @@ export function useWorkspaceEvents(persona: string, ready: boolean) {
   const [events, setEvents] = useState<FarmEvent[]>([]);
   const [reconnects, setReconnects] = useState(0);
   const [revision, setRevision] = useState(0);
+  const [factRevision, setFactRevision] = useState(0);
+  const [caseProgressRevision, setCaseProgressRevision] = useState(0);
+  const streamCloser = useRef<() => void>(undefined);
   const conversationListeners = useRef(new Set<(activity: ChatEvent) => void>());
   const subscribeConversation: SubscribeConversation = useCallback((listener) => {
     conversationListeners.current.add(listener);
@@ -67,6 +71,13 @@ export function useWorkspaceEvents(persona: string, ready: boolean) {
           }
           return;
         }
+        if (event.kind === 'farm.operational_fact') {
+          setFactRevision(event.id);
+          return;
+        }
+        if (event.kind.startsWith('case.') && event.kind !== 'case.evidence_added') {
+          setCaseProgressRevision(event.id);
+        }
         setRevision(event.workspace_revision);
         if (event.kind !== 'farm.observed' && event.kind !== 'case.evidence_added') {
           const clock = 'farm_id' in event.payload ? event.payload.replay : undefined;
@@ -95,6 +106,7 @@ export function useWorkspaceEvents(persona: string, ready: boolean) {
       setStatus('Reconnecting');
     }
 
+    streamCloser.current = disconnect;
     window.addEventListener('online', connect);
     window.addEventListener('offline', offline);
     if (navigator.onLine) connect();
@@ -102,10 +114,14 @@ export function useWorkspaceEvents(persona: string, ready: boolean) {
 
     return () => {
       disconnect();
+      streamCloser.current = undefined;
       window.removeEventListener('online', connect);
       window.removeEventListener('offline', offline);
     };
   }, [persona, ready]);
 
-  return { status, events, reconnects, revision, subscribeConversation };
+  return {
+    status, events, reconnects, revision, factRevision, caseProgressRevision, subscribeConversation,
+    close: () => streamCloser.current?.(),
+  };
 }

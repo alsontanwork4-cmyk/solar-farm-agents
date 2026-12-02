@@ -4,6 +4,9 @@
 }
 .operations-column, .farm-workflow { min-width: 0; }
 .operations-column { position: sticky; top: 14px; }
+.workspace-nav .workspace-dm[aria-pressed="true"] { background: #e1e1e2; color: #2f2f31; }
+.demo-disclosure { margin: -8px 0 14px; color: #59595b; font-size: 12px; }
+.operations-group-link { margin-bottom: 7px; }
 .operations-back { display: none; }
 .operations {
   --chat-action: #6e78d5;
@@ -30,6 +33,9 @@
   scrollbar-gutter: stable;
   padding: 0 14px;
 }
+.operations-facts { border-bottom: 1px solid var(--chat-border); padding: 10px 0; font-size: 12px; }
+.operations-facts > div { margin-top: 6px; }
+.operations-facts .operations-note { margin-top: 2px; }
 .operations-thread:focus-visible, .operations-composer textarea:focus-visible {
   outline: 2px solid var(--chat-action);
   outline-offset: -2px;

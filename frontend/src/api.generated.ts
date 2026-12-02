@@ -172,6 +172,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/evidence/{artifact_id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Private Evidence */
+        get: operations["get_private_evidence_api_evidence__artifact_id__content_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/conversations/{conversation_id}/tasks/{task_id}/stop": {
         parameters: {
             query?: never;
@@ -744,6 +761,21 @@ export interface components {
             /** Context Epoch */
             context_epoch: number;
         };
+        /** CaseChatProgress */
+        CaseChatProgress: {
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "triage" | "investigating" | "decision_ready" | "awaiting_work" | "work_in_progress" | "awaiting_verification" | "resolved" | "closed_unresolved";
+            /** Revision */
+            revision: number;
+            /**
+             * Task State
+             * @enum {string}
+             */
+            task_state: "ready" | "running" | "waiting" | "blocked" | "done" | "cancelled";
+        };
         /** CaseDetail */
         CaseDetail: {
             /** Id */
@@ -1018,6 +1050,8 @@ export interface components {
             result_contract: string;
             /** Checkpoint */
             checkpoint?: string | null;
+            /** Checkpoint Invalidated By */
+            checkpoint_invalidated_by?: string | null;
             /** Wait Condition */
             wait_condition?: string | null;
             last_outcome?: components["schemas"]["TaskOutcome"] | null;
@@ -1081,9 +1115,9 @@ export interface components {
             /**
              * Audience
              * @default workspace
-             * @constant
+             * @enum {string}
              */
-            audience: "workspace";
+            audience: "workspace" | "alice" | "bob";
             /**
              * Farm Time
              * Format: date-time
@@ -1110,6 +1144,7 @@ export interface components {
             correction: boolean;
             /** Resolves */
             resolves?: string[];
+            attachment?: components["schemas"]["PrivateArtifact"] | null;
         };
         /** ChatPage */
         ChatPage: {
@@ -1119,6 +1154,8 @@ export interface components {
             turns: components["schemas"]["ChatTurn"][];
             /** Next Before Message Id */
             next_before_message_id?: string | null;
+            /** Shared Facts */
+            shared_facts?: components["schemas"]["OperationalFact"][];
         };
         /** ChatTask */
         ChatTask: {
@@ -1158,6 +1195,8 @@ export interface components {
             detail?: string | null;
             /** Stopped By */
             stopped_by?: string | null;
+            /** Checkpoint Invalidated By */
+            checkpoint_invalidated_by?: string | null;
         };
         /** ChatTurn */
         ChatTurn: {
@@ -1166,6 +1205,7 @@ export interface components {
             task?: components["schemas"]["ChatTask"] | null;
             reply?: components["schemas"]["ChatMessage"] | null;
             runtime_observed?: components["schemas"]["PlatformObserved"] | null;
+            case_progress?: components["schemas"]["CaseChatProgress"] | null;
             /** Unresolved Correction */
             unresolved_correction: boolean;
             /** Revision */
@@ -1184,6 +1224,13 @@ export interface components {
             incurred_usd: number;
             /** Options */
             options: components["schemas"]["OptionEstimate"][];
+        };
+        /** CrewReport */
+        CrewReport: {
+            /** Available */
+            available: boolean;
+            /** Expected Revision */
+            expected_revision?: number | null;
         };
         /** DecisionEstimate */
         DecisionEstimate: {
@@ -1320,12 +1367,12 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "farm.seeded" | "resources.seeded" | "scenario.state_changed" | "farm.observed" | "field_ops.run" | "case.opened" | "case.evidence_added" | "case.diagnostic_activity" | "case.inspection_changed" | "case.manager_decision" | "conversation.activity" | "case.verification_registered" | "case.verification_started" | "case.verification_evidence" | "case.verification_window_ready" | "case.verification_window_expired";
+            kind: "farm.seeded" | "resources.seeded" | "scenario.state_changed" | "farm.observed" | "field_ops.run" | "case.opened" | "case.evidence_added" | "case.diagnostic_activity" | "case.inspection_changed" | "case.manager_decision" | "conversation.activity" | "farm.operational_fact" | "case.verification_registered" | "case.verification_started" | "case.verification_evidence" | "case.verification_window_ready" | "case.verification_window_expired";
             /**
              * Audience
              * @enum {string}
              */
-            audience: "workspace" | "operator";
+            audience: "workspace" | "operator" | "alice" | "bob";
             /**
              * Source Id
              * @enum {string}
@@ -1348,7 +1395,7 @@ export interface components {
              */
             wall_time: string;
             /** Payload */
-            payload: components["schemas"]["EventPayload"] | components["schemas"]["RecoveryEventPayload"] | components["schemas"]["FieldOpsRun"] | components["schemas"]["CaptureFieldOpsRun"] | components["schemas"]["ChatEvent"];
+            payload: components["schemas"]["EventPayload"] | components["schemas"]["RecoveryEventPayload"] | components["schemas"]["FieldOpsRun"] | components["schemas"]["CaptureFieldOpsRun"] | components["schemas"]["ChatEvent"] | components["schemas"]["OperationalFactEvent"];
         };
         /** FarmSnapshot */
         FarmSnapshot: {
@@ -2078,6 +2125,7 @@ export interface components {
             case_task_recipient_id?: ("farm_manager" | "platform_engineer" | "field_ops_manager") | null;
             /** Context Epoch */
             context_epoch: number;
+            shared_fact?: components["schemas"]["OperationalFact"] | null;
         };
         /** MessageCommand */
         MessageCommand: {
@@ -2086,7 +2134,7 @@ export interface components {
             /** Context Epoch */
             context_epoch: number;
             /** Text */
-            text: string;
+            text?: string | null;
             /** Mentions */
             mentions?: ("farm_manager" | "platform_engineer" | "field_ops_manager")[];
             /**
@@ -2106,6 +2154,9 @@ export interface components {
             correction: boolean;
             /** Resolves */
             resolves?: string[];
+            /** Attachment */
+            attachment?: string | null;
+            crew_report?: components["schemas"]["CrewReport"] | null;
         };
         /** MeterReconciliation */
         MeterReconciliation: {
@@ -2247,6 +2298,62 @@ export interface components {
             /** Observations */
             observations: components["schemas"]["Observation"][];
         };
+        /** OperationalFact */
+        OperationalFact: {
+            /** Id */
+            id: string;
+            /** Run Id */
+            run_id: string;
+            /** Context Epoch */
+            context_epoch: number;
+            /** Farm Id */
+            farm_id: string;
+            /**
+             * Resource Id
+             * @default CREW-01
+             * @constant
+             */
+            resource_id: "CREW-01";
+            /** Statement */
+            statement: string;
+            /** Available */
+            available: boolean;
+            /**
+             * Reported By
+             * @default alice
+             * @constant
+             */
+            reported_by: "alice";
+            /**
+             * Status
+             * @default operator_reported
+             * @constant
+             */
+            status: "operator_reported";
+            /**
+             * Valid From
+             * Format: date-time
+             */
+            valid_from: string;
+            /**
+             * Valid Until
+             * Format: date-time
+             */
+            valid_until: string;
+            /**
+             * Reported At
+             * Format: date-time
+             */
+            reported_at: string;
+            /** Revision */
+            revision: number;
+            /** Supersedes Id */
+            supersedes_id?: string | null;
+        };
+        /** OperationalFactEvent */
+        OperationalFactEvent: {
+            fact: components["schemas"]["OperationalFact"];
+        };
         /** OperationsGroup */
         OperationsGroup: {
             /** Id */
@@ -2256,9 +2363,9 @@ export interface components {
             /**
              * Audience
              * @default workspace
-             * @constant
+             * @enum {string}
              */
-            audience: "workspace";
+            audience: "workspace" | "alice" | "bob";
             /** Members */
             members: components["schemas"]["GroupMember"][];
         };
@@ -2533,6 +2640,13 @@ export interface components {
             height: number;
             /** Row Id */
             row_id: string | null;
+        };
+        /** PrivateArtifact */
+        PrivateArtifact: {
+            /** Id */
+            id: string;
+            /** Case Id */
+            case_id: string;
         };
         /** PublishedRain */
         PublishedRain: {
@@ -4094,6 +4208,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_private_evidence_api_evidence__artifact_id__content_get: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                artifact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ApiError"];
                 };
             };
             /** @description Validation Error */
