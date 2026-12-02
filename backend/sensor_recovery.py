@@ -9,7 +9,7 @@ from .sensor_observations import (
     MAX_REFERENCE_W_M2, PORTABLE_CALIBRATION, REFERENCE_REGIME, SENSOR_MEASUREMENT, TARGETS,
     contract_criteria, reference_pair, relative_difference,
 )
-from .seed import WEATHER_ID
+from .seed import WEATHER_ID, WORKSPACE_ID
 
 ACTION = 'sensor_recalibrate'
 
@@ -114,10 +114,14 @@ def recovery_drafts(db, clock, case, criteria, job, report):
 
 def original_check(db, contract, *, require_synthesis=True):
     from .inspection_jobs import validated
+    from .memory_context import operational_sources
     from .recovery_store import task_record
 
     target = contract.draft.service_target
     if not target or not contract.registration_task_id:
+        return None
+    if any('synthetic-telemetry' not in operational_sources(db, WORKSPACE_ID, role)
+           for role in ('platform_engineer', 'field_ops_manager')):
         return None
     row = db.execute('''
         SELECT j.record AS job, a.record AS assignment FROM inspection_steps s
@@ -175,7 +179,7 @@ def sensor_input(db, clock, source, sample=None, record=None):
     if source.kind == 'faulted_baseline':
         return record is None and sample in baseline(db, check, target)
     if (record is None or source not in record.contract.sources or record.contract.draft.service_target.target_id != target
-            or not returned_sensor_job(db, record.contract, record.service)):
+            or not returned_sensor_job(db, record.contract, record.service) or not original_check(db, record.contract)):
         return False
     minutes = (clock.farm_time - sample.farm_time) / timedelta(minutes=1)
     if minutes < 0 or not minutes.is_integer() or sample.farm_time < record.window_start:
@@ -236,6 +240,25 @@ def verification_checks(contract, service, qualified):
         id=f'{service.id}:{name}:{last.id}', check=name, run_id=contract.run_id, asset_id=contract.draft.asset_id,
         farm_time=last.farm_time, outcome='pass', evidence_id=last.id,
     )) for name in contract.component_checks)
+
+
+def release_supported_hold(db, clock, case, job, task_id):
+    from .case_contracts import CaseHold
+    from .recovery_store import records
+
+    latest = records(db, case.id, include_post=False)
+    if (not latest or latest[-1].contract.registration_task_id != task_id
+            or latest[-1].contract.draft.measurement != SENSOR_MEASUREMENT
+            or latest[-1].contract.pi_ref is None or not original_check(db, latest[-1].contract)):
+        return
+    hold_id = f'{case.id}:trusted-evidence'
+    row = db.execute('SELECT record FROM case_holds WHERE id = ? AND case_id = ?', (hold_id, job.case_id)).fetchone()
+    if row:
+        hold = CaseHold.model_validate_json(row[0])
+        if hold.released_at is None and hold.actor_id == 'detector':
+            db.execute('UPDATE case_holds SET record = ? WHERE id = ?', (
+                hold.model_copy(update={'released_at': clock.farm_time}).model_dump_json(), hold_id,
+            ))
 
 
 def collect_samples(db, clock, model):

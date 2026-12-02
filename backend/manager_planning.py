@@ -402,7 +402,7 @@ def estimate(path, db, clock, case, estimate_id, page, policy, limits, now, cont
         electrical = action in ELECTRICAL_UNITS
         inverter_service = action in INVERTER_UNITS
         sensor = action == SENSOR_RECALIBRATE
-        if case.category != 'equipment' and not sensor:
+        if case.category != 'equipment' and not sensor and not (case.category == 'telemetry' and inverter_service):
             continue
         repair = contract.draft.service_target if contract else None
         if sensor or electrical or inverter_service and repair:

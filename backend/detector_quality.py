@@ -57,9 +57,11 @@ def telemetry_gap(
         memory.gaps.pop(sample.id, None)
         return None
     quality = "stale" if sample.observed_at_farm is not None else "missing"
+    label = f'Inverter {sample.asset_id} {sample.label.lower()}' if meter else f'{sample.asset_id} {sample.label.lower()}'
     finding = CaseEvidence(
         rule=quality, tick=tick, farm_time=sample.scheduled_at_farm, asset_id=sample.asset_id,
-        quality=quality, subject=sample.channel, summary=f"{sample.label} is {quality}", samples=links(sample),
+        quality=quality, subject=sample.channel,
+        summary=f"{label} is {quality}", samples=links(sample, include_quality=True),
     )
     gap = memory.gaps.setdefault(sample.id, [])
     gap.append(finding)
@@ -78,7 +80,7 @@ def telemetry_gap(
                                      "The coverage gap cannot establish this inverter's output."
                                      if report.measured_export_kw is not None else
                                      "Independent export and inverter coverage are incomplete."),
-            samples=links(sample, meter), metrics=metrics,
+            samples=links(sample, meter, include_quality=True), metrics=metrics,
         ))
     return Candidate(sample.asset_id, "telemetry", evidence)
 

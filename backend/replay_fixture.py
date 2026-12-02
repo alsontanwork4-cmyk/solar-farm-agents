@@ -61,7 +61,7 @@ class InverterFault(MinuteWindow):
 
 class InverterGap(MinuteWindow):
     asset_id: str
-    channel: Literal["ac_power"]
+    channel: Literal["ac_power", "telemetry"]
     quality: Literal["missing", "stale"]
 
 

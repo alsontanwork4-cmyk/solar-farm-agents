@@ -58,7 +58,10 @@ def compare_references(
     measured = [(sample, value / plane_multiplier(site, sample.irradiance_plane, tick, SOLAR_MIDNIGHT)
                  if value is not None and site is not None else value) for sample, value in raw]
     observed = [(sample, value) for sample, value in measured if value is not None]
-    metrics = {f"{sample.channel}_wm2": value for sample, value in observed}
+    metrics = {f"{sample.channel}_wm2": value for sample, value in raw if value is not None}
+    adjusted = {sample.channel: sample.model_copy(update={"value": value}) if sample.irradiance_plane else sample
+                for sample, value in observed}
+    metrics.update({f"{sample.channel}_on_nominal_plane_wm2": value for sample, value in observed if sample.irradiance_plane})
     metrics["clear_sky_wm2"] = clear_sky
     if horizontal.scheduled_at_farm != aligned or number(horizontal) is None:
         ghi_poa = None
@@ -91,17 +94,18 @@ def compare_references(
                 and abs(mean - ghi_poa) <= abs(first - second) / 4
             )
             if plausible(first) and plausible(second) and (spatial_gradient or (pair_agrees and corroborated)):
-                trust = References(east, west)
+                trust = References(adjusted[east.channel], adjusted[west.channel])
             elif not pair_agrees and len(corroborated) == 1:
                 selected = corroborated[0]
                 suspect = west if selected == east else east
-                trust = References(selected, selected)
+                trust = References(adjusted[selected.channel], adjusted[selected.channel])
                 rule = "reference_disagreement"
             else:
                 rule = "reference_inconclusive"
         elif corroborated:
             # The remaining POA is independently corroborated. There is no observed spatial gradient.
-            trust = References(corroborated[0], corroborated[0])
+            usable_poa = adjusted[corroborated[0].channel]
+            trust = References(usable_poa, usable_poa)
         else:
             rule = "reference_inconclusive"
     else:
@@ -118,7 +122,7 @@ def compare_references(
                 if selected else "Available readings do not establish an independent trusted irradiance reference."
             ),
             subject=suspect.channel if suspect else "",
-            samples=links(east, west, horizontal), metrics=metrics,
+            samples=links(east, west, horizontal, include_quality=True), metrics=metrics,
             trusted_reference=selected.channel if selected else None,
         )
     return trust, evidence

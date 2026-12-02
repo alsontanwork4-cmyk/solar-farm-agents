@@ -472,14 +472,14 @@ def restorative_options(db, case):
 def restoration_contract(db, clock, case, contract_id, target, action):
     if action == SENSOR_RECALIBRATE:
         from .recovery_store import RecoveryConflict, authorize_restoration
-        from .sensor_recovery import sensor_choices
+        from .sensor_recovery import original_check, sensor_choices
 
         try:
             if not contract_id:
                 raise RecoveryConflict('Recalibration requires a preregistered channel agreement contract.')
             contract = authorize_restoration(db, clock, clock.run_id, contract_id, target, action=action)
             if (contract.case_id != case.id or not validated(db, contract.registration_task_id)
-                    or contract.draft.service_target not in sensor_choices(db, case)):
+                    or contract.draft.service_target not in sensor_choices(db, case) or not original_check(db, contract)):
                 raise RecoveryConflict('The authorized channel requires its validated independent field check.')
             return contract
         except RecoveryConflict as exc:

@@ -13,6 +13,7 @@ const serviceLabels: Record<NonNullable<RecoveryRecord['contract']['draft']['ser
   inverter_reset: 'Inverter reset',
   inverter_cooling_service: 'Inverter cooling service',
   inverter_component_repair: 'Inverter component repair',
+  sensor_recalibrate: 'sensor recalibration',
 };
 
 const verdicts = {
@@ -36,6 +37,7 @@ const measures = {
   dc_pi: 'DC electrical performance',
   reference_consistency: 'Reference and data quality',
   weather_consistency: 'Normalized weather consistency',
+  irradiance_channel_agreement: 'Installed and portable irradiance agreement',
 } as const;
 
 const rejectionLabels: Record<string, string> = {
@@ -57,6 +59,7 @@ const rejectionLabels: Record<string, string> = {
   ac_curtailment: 'AC curtailment',
   duplicate_observation_time: 'Duplicate observation time',
   outside_selected_sample_count: 'Beyond the selected sample count',
+  sensor_committed_observation_mismatch: 'Reading does not match the original check and the committed interval',
 };
 
 const findings = {
@@ -91,14 +94,16 @@ export function RecoveryVerification({ records, caseAsset }: { records: Recovery
   const rejected = allSamples.filter((item) => item.reasons.length);
   const limitations = window?.limitations ?? contract.limitations;
   const production = draft.measurement === 'ac_pi' || draft.measurement === 'dc_pi';
+  const sensor = draft.measurement === 'irradiance_channel_agreement';
+  const target = sensor ? draft.service_target?.target_id : draft.asset_id;
   const baseline = contract.pre_evidence.filter((item) => item.phase === 'baseline' && item.pi != null).at(-1);
   const followUp = post.filter((item) => item.pi != null).at(-1);
   return (
     <section className="recovery-verification" aria-labelledby="recovery-title">
       <header className="recovery-heading">
         <div>
-          <h3 id="recovery-title">Recovery verification</h3>
-          <p>{measures[draft.measurement]} · <strong>{draft.asset_id}</strong></p>
+          <h3 id="recovery-title">{sensor ? 'Reference verification' : 'Recovery verification'}</h3>
+          <p>{measures[draft.measurement]} · <strong>{target}</strong></p>
         </div>
         {records.length > 1 && <label className="recovery-version">Contract version
           <select value={record.contract.version} onChange={(event) => setSelected(Number(event.target.value))}>
@@ -106,20 +111,23 @@ export function RecoveryVerification({ records, caseAsset }: { records: Recovery
           </select>
         </label>}
       </header>
-      <p className="recovery-status">{window ? verdicts[window.status] : pending[record.state]}
+      <p className="recovery-status">{window ? sensor && window.status === 'consistent' ? 'Channel agreement confirmed' : verdicts[window.status]
+        : sensor && record.state === 'waiting' ? 'Waiting for independent follow-up' : pending[record.state]}
         {record.state === 'expired' && <small> · Window expired</small>}
         {record.state === 'scenario_ended' && <small> · Scenario ended before the contract deadline</small>}
       </p>
       {record.state === 'waiting' && <p>{post.filter((item) => item.pi != null).length} of {criteria.post_samples} eligible samples.
-        {' '}The window uses comparable irradiance and operating conditions at {draft.asset_id}.</p>}
+        {' '}{sensor ? 'The window compares aligned installed and portable readings.'
+          : `The window uses comparable irradiance and operating conditions at ${draft.asset_id}.`}</p>}
+      {sensor && <p>Generated energy and grid export are unchanged by sensor recalibration.</p>}
       {draft.asset_id !== caseAsset && <p className="case-problem">This result covers {draft.asset_id}. Case footprint {caseAsset} still requires verification.</p>}
       {draft.service_target ? <p>{record.state === 'registered' ? 'Preregistered' : 'Authorized'} {serviceLabels[draft.service_target.action]}
         {' · '}{draft.service_target.target_id}</p>
         : service && service.asset_id !== draft.asset_id && <p className="case-problem">Service receipt footprint {service.asset_id}</p>}
       <dl className="recovery-values">
-        <Ratio label="Healthy reference PI" value={contract.pi_ref} />
-        <Ratio label="Before PI" value={contract.pi_before} />
-        <Ratio label="After PI" value={calculation?.pi_after} />
+        <Ratio label={sensor ? 'Agreement target' : 'Healthy reference PI'} value={contract.pi_ref} />
+        <Ratio label={sensor ? 'Installed / portable before' : 'Before PI'} value={contract.pi_before} />
+        <Ratio label={sensor ? 'Installed / portable after' : 'After PI'} value={calculation?.pi_after} />
       </dl>
       {preEffect && <details className="case-hypothesis">
         <summary>Production before the {contract.draft.service_target ? 'repair' : 'cleaning'} effect</summary>
@@ -154,7 +162,8 @@ export function RecoveryVerification({ records, caseAsset }: { records: Recovery
       {interpretation && <div className="recovery-interpretation">
         <strong>Platform interpretation</strong>
         <p>{findings[interpretation.finding]}</p>
-        {interpretation.next_test && <p>{followUps[interpretation.next_test]}</p>}
+        {interpretation.next_test && <p>{sensor && interpretation.next_test === 'obtain_trusted_reference'
+          ? 'Collect a qualified co-located independent irradiance measurement.' : followUps[interpretation.next_test]}</p>}
         <p className="case-rule-note">Evidence {interpretation.evidence_ids.map((id) => <code key={id}>{id}</code>)}</p>
       </div>}
       <details className="case-hypothesis">
@@ -162,7 +171,7 @@ export function RecoveryVerification({ records, caseAsset }: { records: Recovery
         <p>{draft.expected_effect}</p>
         <p>Registered <FarmTime time={contract.registered_at} />{record.expires_at && <> · Contract deadline <FarmTime time={record.expires_at} /></>}</p>
         <p>Reference <FarmTime time={draft.reference_from} /> to <FarmTime time={draft.reference_until} />
-          {' · '}{draft.reference_kind === 'healthy_history' ? 'Healthy history' : 'Calibrated unaffected peers'}</p>
+          {' · '}{sensor ? 'Co-located portable reference' : draft.reference_kind === 'healthy_history' ? 'Healthy history' : 'Calibrated unaffected peers'}</p>
         {contract.episode_onset_at && <p>Observed episode onset <FarmTime time={contract.episode_onset_at} /></p>}
         {draft.baseline_source_ids.length > 0 && <p>Faulted baseline <FarmTime time={draft.baseline_from} /> to <FarmTime time={draft.baseline_until} /></p>}
         <p>{criteria.pre_samples} pre samples · {criteria.post_samples} post samples · {criteria.settling_minutes} farm minutes settling
@@ -180,13 +189,15 @@ export function RecoveryVerification({ records, caseAsset }: { records: Recovery
             : <> · POA <code>{source.poa_reference_id}</code></>}
         </li>)}</ul>
         <p>Proposed synthetic tolerances · {criteria.version}</p>
+        {sensor ? <p>Installed to portable agreement within {(criteria.consistency_tolerance * 100).toFixed(1)}% of the reference.</p> : <>
         <p>{(100 * criteria.minimum_restored).toFixed(0)}% deficit restoration · {(100 * criteria.reference_residual_fraction).toFixed(0)}% reference
           or {(100 * criteria.deficit_residual_fraction).toFixed(0)}% deficit residual allowance, whichever is larger</p>
         <p>Residual noise floor {criteria.residual_noise_floor} · Gain floor {criteria.minimum_gain_floor} · Scatter multiplier {criteria.scatter_multiplier}</p>
+        </>}
       </details>
       {calculation && <details className="case-hypothesis">
-        <summary>Calculation and component checks</summary>
-        <dl className="recovery-values">
+        <summary>{sensor ? 'Independent reference and data-quality checks' : 'Calculation and component checks'}</summary>
+        {!sensor && <dl className="recovery-values">
           <Ratio label="Frozen deficit" value={calculation.deficit} />
           <Ratio label="Gain" value={calculation.gain} />
           <Ratio label="Restored fraction" value={calculation.restored_fraction} percent />
@@ -195,7 +206,7 @@ export function RecoveryVerification({ records, caseAsset }: { records: Recovery
           <Ratio label="Noise band" value={calculation.tau} />
           <Ratio label="Minimum gain" value={calculation.minimum_gain} />
           <Ratio label="Healthy scatter" value={calculation.healthy_scatter} />
-        </dl>
+        </dl>}
         <p>Effective samples {calculation.n_eff_ref} reference · {calculation.n_eff_pre} before · {calculation.n_eff_post} after</p>
         <p><code>{calculation.id}</code></p>
         {window?.checks.map((check) => <p key={check.id}><strong>{check.check} · {check.outcome}</strong> · <code>{check.evidence_id}</code></p>)}
@@ -233,7 +244,11 @@ function Samples({ label, samples }: { label: string; samples: SampleEligibility
       {samples.map(({ sample, phase, reasons, pi }) => (
         <li key={`${phase}-${sample.id}`}>
           <code>{sample.id}</code> · {phase} · <FarmTime time={sample.farm_time} />
-          {pi != null && <> · PI {pi.toFixed(3)}</>}
+          {pi != null && <> · {sample.reference_pair ? 'Installed / portable' : 'PI'} {pi.toFixed(3)}</>}
+          {sample.reference_pair && <> · Installed {sample.measured ?? 'unavailable'} · portable {sample.expected ?? 'unavailable'} W/m²
+            {' · '}{sample.reference_pair.installed.quality} / {sample.reference_pair.reference.quality}
+            {sample.reference_pair.limitations.map((limitation) => <span key={limitation}>{limitation}</span>)}
+          </>}
           {phase === 'pre_effect' && sample.measured != null && <> · {sample.measured.toFixed(1)} kW measured</>}
           {sample.poa_origin && <> · <code>{sample.poa_origin.observation_id}</code> · {sample.poa_origin.quality}
             {sample.poa_wm2 != null && ` · ${sample.poa_wm2.toFixed(1)} W/m²`}</>}

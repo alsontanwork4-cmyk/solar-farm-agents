@@ -174,13 +174,15 @@ class MinuteSamples:
         return self._observation(asset_id, channel, label, unit, value, quality=quality, origin=origin)
 
     def _inverter_ac(self, asset_id: str) -> Observation:
-        return self._inverter_export(asset_id, "ac_power", "Delivered AC power", "kW", "ac_kw")
+        return self._inverter_sample(asset_id, "ac_power", "Delivered AC power", "kW", "ac_kw")
 
-    def _inverter_export(self, asset_id, channel, label, unit, attribute):
+    def _inverter_sample(self, asset_id, channel, label, unit, attribute):
+        ac_channels = ('ac_power', 'energy', 'interval_energy')
         return self._sample_with_gaps(
             asset_id, channel, label, unit,
             lambda origin: getattr(self.model.minute(origin).inverters[asset_id], attribute),
-            [gap for gap in self.model.fixture.inverter_gaps if gap.asset_id == asset_id],
+            [gap for gap in self.model.fixture.inverter_gaps if gap.asset_id == asset_id
+             and (gap.channel == 'telemetry' or channel in ac_channels)],
         )
 
     def read(self, asset_id: str) -> list[Observation]:
@@ -216,15 +218,15 @@ class MinuteSamples:
         inverter = minute.inverters.get(asset_id)
         if inverter is not None:
             readings = [
-                sample("dc_power", "Delivered DC power", "kW", inverter.dc_kw),
+                self._inverter_sample(asset_id, "dc_power", "Delivered DC power", "kW", "dc_kw"),
                 self._inverter_ac(asset_id),
-                self._inverter_export(asset_id, "energy", "Inverter energy since start", "kWh", "energy_kwh"),
-                sample("temperature", "Inverter temperature", "°C", inverter.temperature_c),
-                sample("state", "Operating state", "state", inverter.state),
-                sample("alarm", "Active alarm", "state", inverter.alarm),
+                self._inverter_sample(asset_id, "energy", "Inverter energy since start", "kWh", "energy_kwh"),
+                self._inverter_sample(asset_id, "temperature", "Inverter temperature", "°C", "temperature_c"),
+                self._inverter_sample(asset_id, "state", "Operating state", "state", "state"),
+                self._inverter_sample(asset_id, "alarm", "Active alarm", "state", "alarm"),
             ]
             if self.tick > self.model.start_tick:
-                readings.append(self._inverter_export(
+                readings.append(self._inverter_sample(
                     asset_id, "interval_energy", "Inverter interval energy", "kWh", "interval_kwh",
                 ))
             return readings

@@ -268,6 +268,10 @@ def builtin_result(contract, check, sample, observed, affected_blocks, sample_co
     projection = horizontal_irradiance(observed.model.site, observed.tick, 1, SOLAR_MIDNIGHT)
     if ghi is None or projection <= 0:
         return None
+    compared = ("poa_east", "poa_west") if contract.draft.measurement == "reference_consistency" else (sample.poa_reference_id,)
+    group = weather["ghi"].calibration_group
+    if group and any(weather[channel].calibration_group == group for channel in compared):
+        return None
     basis = ghi / projection
     poa = [primary]
     if contract.draft.measurement == "reference_consistency":

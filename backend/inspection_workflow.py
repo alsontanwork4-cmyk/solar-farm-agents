@@ -279,6 +279,10 @@ def settle(db, clock, run, trace, code, detail, report):
         if scope.kind == 'inspection_interpretation':
             advance_step(db, task, scope.assignment_id, 'inspection_synthesis')
         elif scope.kind == 'inspection_synthesis':
+            if job.quote.inspection_type == 'sensor_check':
+                from .sensor_recovery import release_supported_hold
+
+                release_supported_hold(db, clock, case, job, task.id)
             case = advance_manager_case(db, case, scope.assignment_id, 'investigating', 'decision_ready')
             material = {
                 'current_difference', 'reference_difference', 'surface_deposit_like',

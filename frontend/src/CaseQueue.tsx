@@ -85,6 +85,8 @@ export function CaseQueue({ queue, selected, persona, operator, clock, connected
           Export coverage <strong>{report.covered_inverters}/{report.total_inverters}</strong> inverters
           {report.state === 'incomplete' && ' · Incomplete'}
           {report.state === 'discrepant' && ' · Discrepancy'}
+          {report.state === 'incomplete' && <> · {report.measured_export_kw == null ? 'Grid export unavailable'
+            : `${report.measured_export_kw.toFixed(1)} kW measured grid export`}</>}
         </p>}
       </div>
     </section>

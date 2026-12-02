@@ -538,6 +538,8 @@ def task_record(db, id):
 
 
 def evaluate(db, clock, case, record, *, expires=False, evidence_changed=False, scenario_ended=False):
+    from .sensor_observations import SENSOR_MEASUREMENT
+
     if record.state != "waiting":
         return
     if record.service and db.execute('''SELECT 1 FROM inspection_jobs WHERE id = ?
@@ -559,6 +561,10 @@ def evaluate(db, clock, case, record, *, expires=False, evidence_changed=False, 
         serviced_asset=record.service.asset_id if record.service else None, expired=expires,
         case_contradiction=bool(related) or (
             contract.draft.measurement == "weather_consistency" and has_counterevidence(db, case.id)
+        ) or (
+            contract.draft.measurement == SENSOR_MEASUREMENT and sensor_counterevidence(
+                db, case.id, record.window_start + timedelta(minutes=contract.criteria.settling_minutes - 1),
+            )
         ),
     )
     if related:

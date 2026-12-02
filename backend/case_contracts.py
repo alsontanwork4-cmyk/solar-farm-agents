@@ -27,6 +27,10 @@ class SampleLink(BaseModel):
     dataset_id: str | None = None
     observed_at: datetime | None
     scheduled_at: datetime | None
+    interval_start: datetime | None = Field(default=None, exclude_if=lambda value: value is None)
+    source_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    source_quality: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    arrived_at: datetime | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class CaseEvidence(BaseModel):
