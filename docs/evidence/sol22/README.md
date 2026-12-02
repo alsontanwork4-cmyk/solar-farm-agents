@@ -128,3 +128,29 @@ git diff --check
 ```
 
 SOL-19 can bind its own assignment-scoped receipt at [Operations task creation](../../../backend/operations_tasks.py#L164), use the existing [run-scoped read](../../../backend/connector_reads.py#L141), and reuse the [source dependency record](../../../backend/operations_access.py#L52) and [commit fence](../../../backend/operations_tasks.py#L106). A future child or service receipt needs its own verified identity, role, assignment and audience. This pass implements the connector and conversation boundaries exercised by the review.
+
+## Accepted SOL-19 integration
+
+Combined application `39a5fcccdb013484375e549b32a69e58edf70719` merges accepted main `a38d74621d78f50ec1d9ea47a2509387381cc31c` into the SOL-22 worker branch.
+
+- The initial integration regression found that a fully scoped request for exact snapshot evidence returned a refusal before starting the specialist. The green regression reaches the actual SDK/MCP child and reads the selected 2.5 kW record. The same test confirms duplicate reuse under the same grants, exact transcript and replay filtering for the original and borrowed finding, and a new specialist request after the grant generation changes.
+- The Operations root freezes possible specialist grants only for source and asset pairs the initiating role may read and only for the original human audience. The parent retains its own role for direct reads. A child receives a separate receipt for the selected exact evidence and its own role. It can pass only already selected evidence to a nested consultation. A missing starting grant on either role stays refused after a grant is added mid-run.
+- The controlled transport holds a child after its successful MCP read. Disabling the source cancels the request and prevents the finding or parent reply from committing. Re-enabling restores the historical receipt with its revoked outcome. The existing elapsed deadlines, shared episode allowance and original versus derived source provenance remain in the accepted task ledger.
+- The focused consultation run passed four cases. The combined affected backend run passed 139 cases and skipped one paid opt-in. Chromium passed 14 and skipped four paid opt-ins. OpenAPI, TypeScript, Vite, lock and diff checks passed. Accepted SOL-12 and SOL-19 archives and the original SOL-22 receipt are byte-identical. This merge used controlled transports.
+
+```sh
+uv run --locked pytest -q tests/test_peer_consultation.py -k snapshot_consultation --tb=short
+uv run --locked pytest -q tests/test_connectors.py tests/test_peer_consultation.py tests/test_events.py \
+  tests/test_operations.py tests/test_persona_dms.py tests/test_portfolio.py tests/test_recorded_runs.py \
+  tests/test_platform_review.py --tb=short
+SOLAR_E2E_PORT=5967 SOLAR_LIVE_OPERATIONS=0 SOLAR_LIVE_VISION=0 SOLAR_LIVE_PLATFORM=0 \
+  SOLAR_LIVE_MANAGER=0 SOLAR_LIVE_SOILING=0 npx playwright test tests/browser/connectors.spec.ts \
+  tests/browser/operations.spec.ts tests/browser/operations-review.spec.ts tests/browser/persona-dms.spec.ts \
+  tests/browser/peer-consultation.spec.ts tests/browser/portfolio.spec.ts tests/browser/recorded.spec.ts \
+  --workers=1 --output=.scratch/sol22/sol19-combined
+npm run api:generate
+npm run typecheck
+npm run build
+uv lock --check
+git diff --check
+```
