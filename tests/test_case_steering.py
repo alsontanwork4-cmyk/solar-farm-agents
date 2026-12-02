@@ -127,6 +127,7 @@ def test_stop_and_resolution_commute_without_clearing_evidence_or_budget(tmp_pat
     scope_proxy(monkeypatch)
     wall = WallClock()
     app = create_app(tmp_path / "farm.sqlite3", monotonic=wall, platform_enabled=True,
+                     replay_fixture=ReplayFixture(physical_case_cap_usd=800),
                      platform_limits=PlatformLimits(case_microusd=0))
     with TestClient(app) as client:
         case_id = send(client, "seed", "Investigate B04.", intent="investigate", asset_id="B04").json()["case_id"]

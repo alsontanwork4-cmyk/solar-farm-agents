@@ -22,8 +22,6 @@ MAX_TURNS = 2
 MAX_OUTPUT_TOKENS = 1200
 MAX_INPUT_ESTIMATE = 16_000
 IMAGE_TOKEN_RESERVE = 2_000
-REQUEST_SECONDS = 120
-INACTIVITY_SECONDS = 60
 
 
 class VisionFailure(Exception):
@@ -165,21 +163,32 @@ def image_receipt(evidence_id, media_type, data):
 
 
 class BoundedResponsesModel(OpenAIResponsesModel):
-    def __init__(self, client, trace: ModelTrace):
+    def __init__(self, client, trace: ModelTrace, limits):
         super().__init__(MODEL, client)
         self.trace = trace
+        self.limits = limits
 
     async def stream_response(self, system_instructions, input, model_settings, *args, **kwargs):
+        from .platform_model import useful_activity
+
         if self.trace.requests:
             model_settings = replace(model_settings, tool_choice="none")
-        async with asyncio.timeout(REQUEST_SECONDS):
-            stream = super().stream_response(system_instructions, input, model_settings, *args, **kwargs)
-            async with aclosing(stream):
-                while True:
-                    try:
-                        async with asyncio.timeout(INACTIVITY_SECONDS):
-                            event = await anext(stream)
-                    except StopAsyncIteration:
-                        return
-                    self.trace.record_response(event)
-                    yield event
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        deadline = started + self.limits.request_seconds
+        expires_at = min(deadline, started + self.limits.inactivity_seconds)
+        completed_items = set()
+        stream = super().stream_response(system_instructions, input, model_settings, *args, **kwargs)
+        async with aclosing(stream):
+            while True:
+                try:
+                    async with asyncio.timeout_at(expires_at):
+                        event = await anext(stream)
+                except StopAsyncIteration:
+                    return
+                self.trace.record_response(event)
+                if loop.time() >= expires_at:
+                    raise TimeoutError()
+                if useful_activity(event, completed_items):
+                    expires_at = min(deadline, loop.time() + self.limits.inactivity_seconds)
+                yield event

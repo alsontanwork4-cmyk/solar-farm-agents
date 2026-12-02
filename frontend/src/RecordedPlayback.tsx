@@ -221,6 +221,7 @@ function RecordedTask({ task }: { task: CaseTask }) {
       <p className="case-rule-note">{task.last_outcome.code} · <time dateTime={task.last_outcome.recorded_at}>
         {task.last_outcome.recorded_at}</time> · <code>{task.id}</code></p></>}
     {task.wait_condition && <p>{task.wait_condition}</p>}
+    {runtime?.yield_reason && <p>{runtime.yield_reason}</p>}
     {task.assignee_account && <p>{task.assignee_account.findings}</p>}
     {task.inspection_account?.observation && <p>{task.inspection_account.observation}</p>}
     {output && <details><summary>Recorded model result</summary><pre className="diagnostic-record">
@@ -229,8 +230,11 @@ function RecordedTask({ task }: { task: CaseTask }) {
       <details key={index}><summary>Partial or unvalidated model output</summary><pre className="diagnostic-record">{text}</pre></details>)}
     {runtime && <details>
       <summary>{runtime.requests.length} request receipts · {runtime.tools.length} tool attempts</summary>
+      {runtime.root_model_limit != null && runtime.root_tool_limit != null &&
+        <p>Original run allowance {runtime.root_model_limit} model requests and {runtime.root_tool_limit} tool attempts.</p>}
       {runtime.accounted_microusd != null && <p>Configured allowance used USD {(runtime.accounted_microusd / 1_000_000).toFixed(6)}.
-        Provider billing unavailable.</p>}
+        {(runtime.unconfirmed_microusd ?? 0) > 0 && ` Includes USD ${((runtime.unconfirmed_microusd ?? 0) / 1_000_000)
+          .toFixed(6)} in unconfirmed reservations.`} Provider billing unavailable.</p>}
       {runtime.requests.map((request) => <p key={request.number}>{request.number} · {request.model_requested}
         {' · '}{request.response_id ?? 'Response ID unavailable'} · {request.response_status ?? 'Result unavailable'}
         {' · '}{request.usage?.total_tokens ?? 'Unavailable'} tokens</p>)}

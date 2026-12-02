@@ -1,0 +1,287 @@
+{
+  "source_sha": "17c0fa2c23a85650d06bb4ed38aeeb1da93e9606",
+  "configuration": {
+    "version": "platform-limits-v3",
+    "pricing_version": "cli-proxy-conservative-ceiling-v2",
+    "model": "gpt-6.2-sol",
+    "effort": "high",
+    "tier": "fast",
+    "input_usd_per_million": 15,
+    "output_usd_per_million": 90,
+    "input_target": 20000,
+    "context_window": 64000,
+    "response_reserve": 800,
+    "safety_margin": 2048,
+    "root_turns": 2,
+    "root_tools": 1,
+    "case_starts": 12,
+    "case_turns": 72,
+    "case_tools": 180,
+    "case_microusd": 5000000,
+    "workspace_microusd": 25000000,
+    "consecutive_failures": 2,
+    "inactivity_seconds": 35,
+    "request_seconds": 45,
+    "root_seconds": 90
+  },
+  "config_stamp": "platform-limits-v3:28f5fb52caf3",
+  "pricing_stamp": "cli-proxy-conservative-ceiling-v2:15:90",
+  "wall_started_at": "2026-12-02T14:08:51.803380+00:00",
+  "wall_elapsed_seconds": 45.965,
+  "farm_start": {
+    "time": "2026-12-02T09:43:00+08:00",
+    "tick": 510
+  },
+  "farm_end": {
+    "time": "2026-12-02T09:43:00+08:00",
+    "tick": 510
+  },
+  "clock_hold_released": true,
+  "connector_test": {
+    "revision": 2,
+    "configuration_revision": 1,
+    "tested_at": "2026-12-02T14:08:51.217334Z",
+    "passed": true,
+    "server_name": "solar-demo-meter",
+    "server_version": "1.0.0",
+    "protocol": "2025-11-25",
+    "capabilities": [
+      {
+        "name": "read_demo_meter",
+        "reviewed": true
+      }
+    ],
+    "discovered_assets": [
+      "GRID-01"
+    ],
+    "issue": null
+  },
+  "setup_mcp_wire": [
+    [
+      "initialize",
+      null,
+      null
+    ],
+    [
+      "notifications/initialized",
+      null,
+      null
+    ],
+    [
+      "tools/list",
+      null,
+      null
+    ],
+    [
+      "tools/call",
+      "read_demo_meter",
+      {
+        "asset_id": "GRID-01"
+      }
+    ]
+  ],
+  "runtime_mcp_wire": [
+    [
+      "initialize",
+      null,
+      null
+    ],
+    [
+      "notifications/initialized",
+      null,
+      null
+    ],
+    [
+      "tools/list",
+      null,
+      null
+    ],
+    [
+      "tools/call",
+      "read_demo_meter",
+      {
+        "asset_id": "GRID-01"
+      }
+    ]
+  ],
+  "request_count": 2,
+  "usage_receipts": 2,
+  "reported_tokens": 4189,
+  "configured_debit_microusd": 70410,
+  "unconfirmed_debit_microusd": 0,
+  "provider_invoice": null,
+  "turn": {
+    "accepted": {
+      "client_message_id": "sol26-real-meter",
+      "message_id": "msg_1816613042d5428eaa8c498f15da3ea9",
+      "task_id": "chat_2eeed547df024c518075961902bd8475",
+      "recipient_id": "platform_engineer",
+      "consultation": null,
+      "case_id": null,
+      "case_asset_id": null,
+      "case_task_recipient_id": null,
+      "context_epoch": 1,
+      "shared_fact": null,
+      "steering_instruction_id": null,
+      "memory_correction": null,
+      "memory_clarification": null
+    },
+    "request": {
+      "id": "msg_1816613042d5428eaa8c498f15da3ea9",
+      "actor_id": "alice",
+      "actor_kind": "human",
+      "text": "Call get_custom_meter_reading exactly once for asset_id GRID-01 and source_id mcp-2419ac8715cf464d9d7757dca0002bf9. Report its value, unit, synthetic quality and exact observation ID in two short sentences.",
+      "audience": "alice",
+      "farm_time": "2026-12-02T09:43:00+08:00",
+      "wall_time": "2026-12-02T14:08:51.974335Z",
+      "revision": 1,
+      "client_message_id": "sol26-real-meter",
+      "mentions": [],
+      "correction": false,
+      "resolves": [],
+      "attachment": null
+    },
+    "task": {
+      "id": "chat_2eeed547df024c518075961902bd8475",
+      "state": "done",
+      "revision": 3,
+      "caller_id": "alice",
+      "recipient_id": "platform_engineer",
+      "role_revision": "6ae998e4743f76a92619c31634f0660da181580269f2f0e1b959e8e7325471d8",
+      "source_ids": [
+        "farm-topology",
+        "operations-group",
+        "synthetic-telemetry"
+      ],
+      "purpose": "conversation",
+      "deadline": "2026-12-02T14:10:22.073089Z",
+      "code": "validated",
+      "detail": "The addressed role returned its reply.",
+      "stopped_by": null,
+      "checkpoint_invalidated_by": null
+    },
+    "reply": {
+      "id": "msg_1816613042d5428eaa8c498f15da3ea9:reply",
+      "actor_id": "platform_engineer",
+      "actor_kind": "agent",
+      "text": "GRID-01 read 17.25 kW, with quality marked synthetic. The exact observation ID is `mcp-reading-138135ad3f4d49b5b5b37ba73d8efdc9`.",
+      "audience": "alice",
+      "farm_time": "2026-12-02T09:43:00+08:00",
+      "wall_time": "2026-12-02T14:09:36.735387Z",
+      "revision": 3,
+      "client_message_id": null,
+      "mentions": [],
+      "correction": false,
+      "resolves": [],
+      "attachment": null
+    },
+    "runtime_observed": {
+      "requests": [
+        {
+          "number": 1,
+          "model_requested": "gpt-6.2-sol",
+          "effort": "high",
+          "service_tier_requested": "fast",
+          "input_token_ceiling": 7648,
+          "input_budget": 20000,
+          "response_token_ceiling": 800,
+          "image_count": 0,
+          "config_version": "platform-limits-v3:28f5fb52caf3",
+          "pricing_version": "cli-proxy-conservative-ceiling-v2:15:90",
+          "input_ceiling_usd_per_million": 15,
+          "output_ceiling_usd_per_million": 90,
+          "reserved_microusd": 217440,
+          "accounted_microusd": 33120,
+          "http_status": 200,
+          "response_id": "resp_035bc100bd7a57d2016b102693d41887d0aaae97b05cbb268d",
+          "response_status": "completed",
+          "model_returned": "gpt-6.2-sol",
+          "service_tier_returned": "default",
+          "usage": {
+            "input_tokens": 1914,
+            "output_tokens": 49,
+            "total_tokens": 1963,
+            "cached_input_tokens": 0,
+            "reasoning_tokens": 0
+          },
+          "usage_over_reserve": false,
+          "inspection_images": null,
+          "inspection_tool_call_id": null
+        },
+        {
+          "number": 2,
+          "model_requested": "gpt-6.2-sol",
+          "effort": "high",
+          "service_tier_requested": "fast",
+          "input_token_ceiling": 8596,
+          "input_budget": 20000,
+          "response_token_ceiling": 800,
+          "image_count": 0,
+          "config_version": "platform-limits-v3:28f5fb52caf3",
+          "pricing_version": "cli-proxy-conservative-ceiling-v2:15:90",
+          "input_ceiling_usd_per_million": 15,
+          "output_ceiling_usd_per_million": 90,
+          "reserved_microusd": 231660,
+          "accounted_microusd": 37290,
+          "http_status": 200,
+          "response_id": "resp_035bc100bd7a57d2016b10269f567c87d0b420c8b473987e4e",
+          "response_status": "completed",
+          "model_returned": "gpt-6.2-sol",
+          "service_tier_returned": "default",
+          "usage": {
+            "input_tokens": 2174,
+            "output_tokens": 52,
+            "total_tokens": 2226,
+            "cached_input_tokens": 0,
+            "reasoning_tokens": 0
+          },
+          "usage_over_reserve": false,
+          "inspection_images": null,
+          "inspection_tool_call_id": null
+        }
+      ],
+      "tools": [
+        {
+          "number": 1,
+          "operation": "get_custom_meter_reading",
+          "status": "ok",
+          "recorded_at": "2026-12-02T14:09:30.345348Z",
+          "evidence_id": "mcp-reading-138135ad3f4d49b5b5b37ba73d8efdc9",
+          "code": null,
+          "detail": null,
+          "evidence": {
+            "asset_id": "GRID-01",
+            "measured_at": "2026-12-02T05:00:00Z",
+            "value": 17.25,
+            "unit": "kW",
+            "quality": "synthetic",
+            "id": "mcp-reading-138135ad3f4d49b5b5b37ba73d8efdc9",
+            "source_id": "mcp-2419ac8715cf464d9d7757dca0002bf9",
+            "configuration_revision": 1,
+            "source_kind": "custom_mcp",
+            "provenance": "synthetic",
+            "server_name": "solar-demo-meter",
+            "server_version": "1.0.0",
+            "protocol": "2025-11-25",
+            "retrieved_at": "2026-12-02T14:09:30.837168Z"
+          }
+        }
+      ],
+      "playbook": "group_chat",
+      "partial_output": null,
+      "prior_partial_outputs": [],
+      "accounted_microusd": 70410,
+      "unconfirmed_microusd": 0,
+      "root_model_limit": 2,
+      "root_tool_limit": 1,
+      "root_seconds": 90.0,
+      "yield_reason": null
+    },
+    "consultations": [],
+    "case_progress": null,
+    "steering": null,
+    "unresolved_correction": false,
+    "source_dependent": true,
+    "revision": 8
+  }
+}

@@ -69,6 +69,9 @@ async def diagnosis_proxy(request):
     if result is None:
         return tool_response(1, "check_data_quality")
     evidence = json.loads(result["output"])
+    if os.environ.get("SOLAR_BOUNDED_FAILURE_BROWSER") == "1":
+        repaired = any("Correct the assessment once" in str(item.get("content", "")) for item in inputs)
+        return answer_response(3 if repaired else 2, {"unvalidated": "Second assessment" if repaired else "First assessment"})
     return answer_response(2, assessment(evidence["evidence_id"]))
 
 
@@ -104,6 +107,18 @@ async def operations_proxy(request):
             return tool_response(1, "get_custom_meter_reading", '{"asset_id":"GRID-01"}')
         return tool_response(1, "get_farm_context")
     data = result_from(body)["data"]
+    if (os.environ.get("SOLAR_BOUNDED_FAILURE_BROWSER") == "1"
+            and decode_prompt(body)["Current attributed request and protected context"]["request"]["text"]
+            == "Explain the incomplete farm reading."):
+        from tests.test_field_ops import response_events
+
+        response = response_events(2, [], deltas=("Available context covers FARM-01.",))
+        frames = response.text.strip().split("\n\n")
+        event = json.loads(frames[-1].removeprefix("data: "))
+        event["type"] = "response.incomplete"
+        event["response"].update(status="incomplete", incomplete_details={"reason": "max_output_tokens"})
+        return httpx.Response(200, headers={"content-type": "text/event-stream"},
+                              text="\n\n".join([*frames[:-1], f"data: {json.dumps(event)}"]) + "\n\n")
     if "source_id" in data and "observations" in data:
         row = data["observations"][0]
         return answer(2, f"Grid snapshot evidence measured {row['value']} {row['unit']}. Evidence {row['id']}.")

@@ -141,7 +141,7 @@ class ManagerRuntime(PlatformRuntime):
                 except (ModelBehaviorError, ValueError) as exc:
                     if trace.halt:
                         raise trace.halt
-                    if correction or not trace.spend_step_allowance('structured_output_correction'):
+                    if correction or not trace.begin_correction():
                         raise DiagnosisHalt("invalid_output", "The decision did not validate after one correction.") from None
                     reason = str(exc) if isinstance(exc, ValueError) else "Use the required structured decision schema."
                     inputs = [*trace.last_input, {"role": "user", "content": f"Correct the decision once. {reason}"}]

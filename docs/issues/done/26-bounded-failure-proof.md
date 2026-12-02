@@ -4,7 +4,7 @@
 
 **GitHub:** https://github.com/alsontanwork4-cmyk/solar-farm-agents/issues/26
 
-**Status:** open
+**Status:** implemented and verified
 
 **Blocking issue numbers:** 19, 20, 24, 25
 
@@ -17,13 +17,13 @@ Exercise the completed agent workflow under stalled calls, repeated tools, malfo
 
 ## Acceptance criteria
 
-- [ ] Verify B.2 60-second inactivity, 120-second total request default/configurable to 180 and 300-second root hard cap including descendants. Child deadline is bounded by parent and child start +180; stream heartbeats cannot renew totals.
-- [ ] Verify root 12 turns, child 6/depth two, six consultations/two leaves, 24 shared tool attempts, case 12 root starts/72 model requests/180 tools/$5 real usage and workspace $25/day; simulated work has separate $2,000/case/$10,000/replay caps.
-- [ ] Reserve conservative provider costs and simulated quotes before execution; reconcile actual usage, retain unknown charges and handle absent pricing conservatively. Reads, refusals, retries, repairs and children count correctly.
-- [ ] Stop three identical tool/result or error attempts without new evidence; yield same-run job status and two unchanged polls. Failed notification registration produces a visible failure rather than a false promise.
-- [ ] After the permitted single structured repair, retain invalid text as unvalidated; two consecutive failed/timed-out case steps block dispatch. Failed/cancelled/unvalidated predecessors cannot satisfy ordinary dependencies.
-- [ ] Exercise cancellation, stale context/revisions, grant revocation, protected-context overflow and child write restrictions together. Every outcome retains useful observations and stop reason, clears its barrier and prevents late effects.
-- [ ] Expose budgets, partial outcomes and unmet evidence requirements consistently in the UI, recordings and sanitized trace.
+- [x] Verify B.2 60-second inactivity, 120-second total request default/configurable to 180 and 300-second root hard cap including descendants. Child deadline is bounded by parent and child start +180; stream heartbeats cannot renew totals.
+- [x] Verify root 12 turns, child 6/depth two, six consultations/two leaves, 24 shared tool attempts, case 12 root starts/72 model requests/180 tools/$5 real usage and workspace $25/day; simulated work has separate $2,000/case/$10,000/replay caps.
+- [x] Reserve conservative provider costs and simulated quotes before execution; reconcile actual usage, retain unknown charges and handle absent pricing conservatively. Reads, refusals, retries, repairs and children count correctly.
+- [x] Stop three identical tool/result or error attempts without new evidence; yield same-run job status and two unchanged polls. Failed notification registration produces a visible failure rather than a false promise.
+- [x] After the permitted single structured repair, retain invalid text as unvalidated; two consecutive failed/timed-out case steps block dispatch. Failed/cancelled/unvalidated predecessors cannot satisfy ordinary dependencies.
+- [x] Exercise cancellation, stale context/revisions, grant revocation, protected-context overflow and child write restrictions together. Every outcome retains useful observations and stop reason, clears its barrier and prevents late effects.
+- [x] Expose budgets, partial outcomes and unmet evidence requirements consistently in the UI, recordings and sanitized trace.
 
 ## Verification
 
@@ -47,3 +47,5 @@ This consolidates and proves controls already introduced; it must not defer basi
 Section H is authoritative for hackathon v1. Numerical values remain proposed demo defaults; acceptance checks are untested until implementation evidence is recorded. Implement this end-to-end slice with its relevant API, UI, persisted state and verification; source-research patterns in section G do not add deferred requirements.
 
 `ready-for-agent` means the specification is ready. Work starts only when every blocker is complete.
+
+[Acceptance evidence and source attribution](../../evidence/sol26/README.md)

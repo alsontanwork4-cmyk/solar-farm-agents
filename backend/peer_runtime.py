@@ -266,15 +266,22 @@ class PeerConsultations:
                 SELECT count(*) FROM peer_consultations p JOIN platform_requests r ON r.root_id = p.task_id
                 WHERE p.root_task_id = ? AND p.logical_key = ?
             """, (origin.task_id, key)).fetchone()[0]
-            if previous.code == "invalid_output" and db.execute("""
-                SELECT 1 FROM peer_consultations p JOIN case_tasks t ON t.id = p.task_id
-                JOIN case_tasks prior ON prior.id = json_extract(t.record, '$.rework.prior_task_id')
-                WHERE p.root_task_id = ? AND json_extract(prior.record, '$.code') = 'invalid_output'
-            """, (origin.task_id,)).fetchone():
-                raise DiagnosisHalt("repair_limit", "The original tree already corrected a structured output.")
+            if previous.code == "invalid_output":
+                if db.execute("""
+                    SELECT 1 FROM peer_consultations p JOIN case_tasks t ON t.id = p.task_id
+                    JOIN case_tasks prior ON prior.id = json_extract(t.record, '$.rework.prior_task_id')
+                    WHERE p.root_task_id = ? AND json_extract(prior.record, '$.code') = 'invalid_output'
+                """, (origin.task_id,)).fetchone():
+                    raise DiagnosisHalt("repair_limit", "The original tree already corrected a structured output.")
+                original_request = db.execute("""
+                    SELECT json_extract(controls, '$.correction_deadline') FROM platform_roots WHERE id = ?
+                """, (previous.id,)).fetchone()
+                if original_request and original_request[0]:
+                    deadline = min(deadline, datetime.fromisoformat(original_request[0]))
         if turns <= 0:
             raise DiagnosisHalt("root_limit", "The logical specialist task exhausted its original model turns.")
-        hard_deadline = min(parent.deadline, origin.original_deadline + (deadline - root.deadline).total_seconds())
+        hard_deadline = min(parent.deadline, monotonic() + CHILD_SECONDS,
+                            origin.original_deadline + (deadline - root.deadline).total_seconds())
         trace.check_time()
         if hard_deadline <= monotonic() or deadline <= started:
             raise DiagnosisHalt("timeout", "The original specialist deadline has elapsed.")
@@ -381,16 +388,27 @@ class PeerConsultations:
             )
         finally:
             result_at_commit = self.runtime.replay.case_transaction(
-                lambda db, clock: self.settle(db, clock, child, code, detail, account),
+                lambda db, clock: self.settle(db, clock, child, trace, code, detail, account),
             )
         return result_at_commit
 
-    def settle(self, db, clock, child, code, detail, account):
+    def settle(self, db, clock, child, trace, code, detail, account):
         task = child.scope.peer
         try:
             require_active(db, child.scope)
         except DiagnosisHalt as exc:
             code, detail, account = exc.code, str(exc), None
+        else:
+            if trace.output:
+                db.execute("UPDATE platform_roots SET partial_output = ? WHERE id = ? AND outcome IS NULL",
+                           (trace.output, child.scope.root_id))
+            if code == "invalid_output":
+                remaining = trace.request_deadline - monotonic()
+                cutoff = datetime.now(UTC) + timedelta(seconds=remaining)
+                db.execute("""
+                    UPDATE platform_roots SET controls = json_set(controls, '$.correction_deadline', ?)
+                    WHERE id = ? AND outcome IS NULL
+                """, (cutoff.isoformat(), child.scope.root_id))
         if code == "validated" and monotonic() >= child.deadline:
             code, detail, account = "timeout", "The specialist exceeded its original deadline.", None
         updated, tools = finish_peer(db, task, code, detail, account)
@@ -447,6 +465,9 @@ class ConsultationGateway(ToolGateway):
             # Brief paraphrasing and volatile provider fields do not reset the guard.
             arguments = [arguments.get("recipient_id"), arguments.get("purpose")] if arguments else None
         reply = super().complete(attempt, arguments, result)
+        if self.allowance.repeat_halt:
+            halt = self.allowance.repeat_halt
+            raise self.trace.fail(halt.code, str(halt))
         if attempt.operation == READ_CUSTOM and result.get("code") == "source_revoked":
             raise self.trace.fail("source_revoked", result["detail"])
         if result.get("code") == "pending_peer":
