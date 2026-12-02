@@ -11,6 +11,7 @@ from .inspection_jobs import (
 )
 from .inspection_jobs_catalog import CATALOG
 from .inspection_jobs_contracts import InspectionJob
+from .manager_contracts import INSPECTION_AUTHORIZATION_MINUTES, RESTORATION_AUTHORIZATION_MINUTES
 from .manager_economics import RECONSIDER_MINUTES
 from .manager_store import latest_decision, manager_stopped
 from .portfolio_contracts import CasePriority, PriorityRecord, RankedOption
@@ -88,7 +89,11 @@ def options_for_case(db, clock, case, decision, slots, remaining, replay_remaini
                 resource = quote.resource
                 tick = next_start_tick(db, clock, resource)
                 delay = tick - clock.tick
-                if len(slots[resource]) >= MAX_RESOURCE_RESERVATIONS:
+                authority_minutes = (RESTORATION_AUTHORIZATION_MINUTES if option.kind == "restoration"
+                                     else INSPECTION_AUTHORIZATION_MINUTES)
+                if delay + quote.farm_minutes > authority_minutes:
+                    reason = "The slot cannot finish within original authorization limits."
+                elif len(slots[resource]) >= MAX_RESOURCE_RESERVATIONS:
                     reason = "The shared resource queue is full."
                 elif clock.state != "running" or tick + quote.farm_minutes > END_TICK:
                     reason = "The action cannot finish in the current replay work window."

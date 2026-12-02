@@ -9,6 +9,7 @@ from .inspection_jobs import (
     next_start_tick, physical_balances, replay_physical_cap, reservations,
 )
 from .inspection_jobs_catalog import CATALOG, CLEANING_UNITS, options_for
+from .manager_contracts import INSPECTION_AUTHORIZATION_MINUTES, RESTORATION_AUTHORIZATION_MINUTES
 from .manager_contracts import DecisionEstimate, PlanningOption
 from .manager_economics import (
     Action, CLEANING_HOURS, EFFECT_SENSITIVITY, EXPORT_VALUE_USD, Hour, InverterRecovery, Rain, SERVICE_HOURS, compare,
@@ -57,6 +58,8 @@ def catalog_page(db, clock, case, page, authorized_repeat=None):
         reason = None
         if clock.state != "running" or clock.tick + delay + quote.farm_minutes > END_TICK:
             reason = "Outside the current replay's field-work window."
+        elif delay + quote.farm_minutes > INSPECTION_AUTHORIZATION_MINUTES:
+            reason = "The slot cannot finish within inspection authorization."
         elif quote.resource in full:
             reason = "The shared resource queue is full."
         elif field_work_held:
@@ -338,6 +341,8 @@ def estimate(path, db, clock, case, estimate_id, page, policy, limits, now, cont
                 reason = None
                 if clock.state != "running" or clock.tick + delay + duration > END_TICK:
                     reason = "Outside the current replay's field-work window."
+                elif delay + duration > RESTORATION_AUTHORIZATION_MINUTES:
+                    reason = "The slot cannot finish within restoration authorization."
                 elif len(reservations(db, clock, "crew")) >= MAX_RESOURCE_RESERVATIONS:
                     reason = "The shared crew queue is full."
                 elif quote > min(physical_case, physical_workspace):

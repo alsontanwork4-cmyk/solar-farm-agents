@@ -7,6 +7,7 @@ from .inspection_jobs_catalog import CATALOG, CLEANING_UNITS, cleaning_options, 
 from .inspection_jobs_contracts import (
     InspectionAssignment, InspectionCaseView, InspectionJob, InspectionOption, InspectionRepeatBasis, ResourceAvailability,
 )
+from .manager_contracts import INSPECTION_AUTHORIZATION_MINUTES
 from .platform_store import read_record
 from .seed import WORKSPACE_ID
 from .solar_day import END_TICK
@@ -352,7 +353,7 @@ def authorize_manager_inspection(db, clock, case, decision_task, option, grant):
             or grant.target_id != option.target_id):
         raise InspectionRefusal('out_of_scope', 'The field objective requires an exact catalog unit.')
     contract = cleaning_contract(db, clock, case, grant.recovery_contract_id, grant.target_id) if restorative else None
-    if not restorative and (grant.recovery_contract_id is not None or grant.expires_in_farm_minutes > 120):
+    if not restorative and (grant.recovery_contract_id is not None or grant.expires_in_farm_minutes > INSPECTION_AUTHORIZATION_MINUTES):
         raise InspectionRefusal('out_of_scope', 'The inspection requires an exact catalog evidence objective.')
     quote = CATALOG[option.action]
     if grant.quantity != 1 or quote.version != grant.quote_version or quote.cost_usd != grant.cost_cap_usd:
