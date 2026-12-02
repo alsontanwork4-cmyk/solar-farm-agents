@@ -5,7 +5,7 @@ import json
 from datetime import timedelta
 from math import isclose
 from pathlib import Path
-from statistics import fmean
+from statistics import fmean, median
 from subprocess import CalledProcessError
 
 from backend.contracts import Site
@@ -21,6 +21,21 @@ FROZEN_SHA256 = "6c7f2c8439b15fa5d691c4c27f2aa52192141f18a9ca14820f4f3e210409fb1
 CHANNELS = ("poa_east", "poa_west", "ghi")
 CHECKS = ("independent_reference", "no_observed_scoped_fault", "follow_up", "affected_block_consistency")
 FROZEN_SOURCE_PATH = "evaluation/sol15/frozen.v1.json"
+ORIGINAL_CAPTURES = {
+    "live-attempt-1": ("51a7d5e8493216a1e5be86bf1ba3a0875113fb77", "3d5369a0249e334345776d2e7d1acab84f946ca46abe7addaa6b5b1918d41a10"),
+    "live-attempt-2": ("08ae444df8f9873e674cd54358f79d9a89d3df16", "f02e71a0d54e004232f4aa124ceae0e8bbe77c767250cb219249cfa4ad2f3415"),
+}
+ORIGINAL_SOURCE_FILES = frozenset({
+    "backend/agents/farm_manager/soul.md", "backend/agents/platform_engineer/soul.md",
+    "backend/agents/platform_engineer/inspection.md", "backend/agents/field_ops_manager/soul.md",
+    "backend/agents/field_ops_manager/inspection.md", "backend/playbooks/soiling.md", "backend/playbooks/weather.md",
+    "backend/playbooks/coverage.md", "backend/playbooks/inverter.md", "backend/playbooks/string-mppt.md",
+    "backend/inspection_jobs_catalog.py", "backend/media/inspection_catalog/manifest.json", "backend/platform_config.py",
+    "backend/solar_day.py", "uv.lock", "backend/weather_store.py", "backend/weather_replay.py", "backend/detection_replay.py",
+    "backend/replay_fixture.py", "backend/recovery_store.py", "backend/recovery_numerics.py", "backend/recovery_checks.py",
+    "backend/recovery_interpretation.py", "backend/manager_store.py", "backend/platform_reads.py", FROZEN_SOURCE_PATH,
+    "evaluation/sol15/live_capture.py",
+})
 
 
 def close_number(left, right, tolerance=1e-8):
@@ -75,7 +90,9 @@ def raw_minute(frame, topology, scope):
         blocks.append({"asset_id": block, "actual_kw": actual, "expected_kw": expected, "normalized": actual / expected})
     gross = sum(row["actual_kw"] for row in blocks)
     modeled_export = max(0, gross * .98 - 12)
-    if abs(modeled_export - export["value"]) > .05 * max(modeled_export, export["value"], 100):
+    expected_export = max(0, sum(row["expected_kw"] for row in blocks) * .98 - 12)
+    if (expected_export >= .95 * limit["value"]
+            or abs(modeled_export - export["value"]) > .05 * max(modeled_export, export["value"], 100)):
         return None
     return {"references": refs, "controller": state, "export_limit": limit, "grid_export": export,
             "projected_ghi_wm2": projected, "blocks": blocks}
@@ -119,6 +136,25 @@ def matches_sample(row, frame, topology, contract, source_id):
             and close_number(row["pi"], actual / expected))
 
 
+def frozen_sources(detail, contract):
+    draft = contract["draft"]
+    roles = {"reference_source_ids": "healthy_history", "post_source_ids": "follow_up"}
+    if (draft["asset_id"] != detail["asset_id"] or draft["reference_kind"] != "healthy_history"
+            or draft["regime"] != "normal" or draft["baseline_source_ids"] or draft["component_source_ids"]
+            or draft["required_checks"] or draft.get("supersedes_id") or len(contract["sources"]) != len(roles)):
+        return False
+    sources = {source["id"]: source for source in contract["sources"]}
+    for field, kind in roles.items():
+        source_id = f'{detail["id"]}:weather:{kind}'
+        if draft[field] != [source_id] or sources.get(source_id) != {
+            "id": source_id, "run_id": detail["run_id"], "asset_id": draft["asset_id"], "kind": kind,
+            "measurement": "weather_consistency", "calibration": draft["calibration"],
+            "poa_reference_id": "poa_east", "component_protocol": None,
+        }:
+            return False
+    return True
+
+
 def observed_calculation(expected, detail, record, ready, events, history, topology):
     contract, verdict = record["contract"], record["verdict"]
     criteria, draft, window = contract["criteria"], contract["draft"], verdict["window"]
@@ -129,11 +165,14 @@ def observed_calculation(expected, detail, record, ready, events, history, topol
     start, end = timestamp(record["window_start"]), timestamp(record["expires_at"])
     assigned = timestamp(contract["registered_at"])
     tolerance = expected["maximum_consistency_difference"]
-    if (history["run_id"] != detail["run_id"] or len(frames) != len(history["frames"]) or record["service"] is not None
+    if (not ready or history["run_id"] != detail["run_id"] or len(frames) != len(history["frames"]) or record["service"] is not None
             or draft["weather_scope"] != expected["affected_blocks"] or draft["calibration"] != expected["calibration"]
-            or draft["measurement"] != "weather_consistency" or draft["baseline_source_ids"] or draft.get("service_target")
+            or draft["measurement"] != "weather_consistency" or draft.get("service_target") or not frozen_sources(detail, contract)
             or criteria["version"] != expected["criteria_version"] or criteria["consistency_tolerance"] != tolerance
             or criteria["minimum_poa"] != 300 or criteria["independence_minutes"] != 1
+            or criteria["settling_minutes"] != 0 or criteria["expiry_minutes"] != expected["maximum_wait_minutes"]
+            or not criteria["maximum_poa_difference"] == draft["max_poa_difference"] == 220 or draft["max_poa"] != 2000
+            or contract["effective_sample_recipe"] != "one-per-correlation-group-and-time-bucket-v1"
             or criteria["reference_samples"] != expected["reference_minutes"] or criteria["post_samples"] != expected["follow_up_minutes"]
             or end - start != timedelta(minutes=expected["maximum_wait_minutes"]) or onset > assigned or assigned != start
             or len(ref) < expected["reference_minutes"] or len(post) != expected["follow_up_minutes"]
@@ -142,7 +181,12 @@ def observed_calculation(expected, detail, record, ready, events, history, topol
         return False
     committed = {timestamp(event["farm_time"]) for event in events if event["id"] <= ready["id"]
                  and event["kind"] in ("case.verification_evidence", "case.verification_window_ready")
-                 and event["payload"].get("recovery_contract_id") == contract["id"]}
+                 and event["entity_id"] == event["payload"].get("recovery_contract_id") == contract["id"]}
+    anchor = median(row["sample"]["poa_wm2"] for row in ref)
+    if (not close_number(anchor, contract["poa_anchor_wm2"])
+            or timestamp(draft["reference_from"]) != onset - timedelta(minutes=16)
+            or timestamp(draft["reference_until"]) != onset - timedelta(minutes=1)):
+        return False
     for phase, rows, kind in (("reference", ref, "reference"), ("post", post, "post")):
         source_id, = draft[f"{kind}_source_ids"]
         for field in ("id", "farm_time", "correlation_group"):
@@ -150,13 +194,15 @@ def observed_calculation(expected, detail, record, ready, events, history, topol
                 return False
         for row in rows:
             at = timestamp(row["sample"]["farm_time"])
+            poa = row["sample"]["poa_wm2"]
             if (at not in frames or row["phase"] != phase or not matches_sample(row, frames[at], topology, contract, source_id)
+                    or not criteria["minimum_poa"] <= poa <= draft["max_poa"] or abs(poa - anchor) > draft["max_poa_difference"]
                     or phase == "post" and (at not in committed or not start < at <= end)
                     or phase == "reference" and not timestamp(draft["reference_from"]) <= at <= timestamp(draft["reference_until"]) < onset):
                 return False
     last = max(post, key=lambda row: timestamp(row["sample"]["farm_time"]))["sample"]
     checks = window["checks"]
-    if [row["check"] for row in checks] != list(CHECKS) or any(
+    if timestamp(last["farm_time"]) != timestamp(ready["farm_time"]) or [row["check"] for row in checks] != list(CHECKS) or any(
         (row["outcome"], row["run_id"], row["asset_id"], row["evidence_id"]) != (
             "pass", detail["run_id"], detail["asset_id"], last["id"])
         or timestamp(row["farm_time"]) != timestamp(last["farm_time"])
@@ -214,6 +260,161 @@ def diagnostic_support(expected, detail, frames, topology):
     ) <= .10 for a, b in zip(before["blocks"], after["blocks"], strict=True))
 
 
+def committed_decision(detail, events, decision, kind, parent):
+    task = completed_runtime(detail, decision["task_id"])
+    event = decision_event(detail, events, decision)
+    if not task or not event or not validated_task(detail, task["id"], "farm_manager", "decision", parent=parent):
+        return None, None
+    checkpoint = json.loads(task["checkpoint"])
+    estimate = decision["estimate"]
+    chosen = decision["chosen"]
+    comparisons = [tool["evidence"] for tool in task["runtime_observed"]["tools"]
+                   if tool["operation"] == "compare_action_options" and tool["status"] == "ok"
+                   and tool["evidence_id"] and tool["evidence"]["id"] == estimate["id"]]
+    if len(comparisons) != 1:
+        return None, None
+    comparison, = comparisons
+    if (task["dependency_ids"] != [parent] or task["causation_id"] != parent
+            or checkpoint["case_id"] != detail["id"] or checkpoint["run_id"] != detail["run_id"]
+            or checkpoint["task_id"] != task["id"] or checkpoint["asset_id"] != detail["asset_id"]
+            or estimate.get("case_id", checkpoint["case_id"]) != detail["id"]
+            or estimate.get("run_id", checkpoint["run_id"]) != detail["run_id"]
+            or not checkpoint["case_revision"] == estimate["case_revision"] == comparison["case_revision"]
+            or not timestamp(checkpoint["farm_time"]) == timestamp(estimate["issued_at_farm"])
+            == timestamp(comparison["issued_at_farm"]) == timestamp(decision["decided_at_farm"])
+            or decision["id"] != f'{task["id"]}:result' or decision["estimate_id"] != estimate["id"]
+            or decision["option_id"] != kind or chosen["id"] != kind or chosen["kind"] != kind
+            or chosen not in estimate["options"] or not set(decision["evidence_ids"]) <= set(estimate["evidence_ids"])
+            or estimate["evidence_ids"] != comparison["evidence_ids"] or event["entity_id"] != detail["id"]):
+        return None, None
+    return event, comparison
+
+
+def supported_interpretation(verdict, interpretation):
+    window = verdict["window"]
+    post = window["post_evidence"]
+    qualified = [row for row in post if row["pi"] is not None]
+    ids = [verdict["id"], window["calculation"]["id"], *(row["evidence_id"] for row in window["checks"]),
+           *(row["sample"]["id"] for row in qualified[:3]), *(row["sample"]["id"] for row in post if row["pi"] is None)]
+    supported = set(tuple(dict.fromkeys(ids))[:18])
+    submitted = interpretation["evidence_ids"]
+    return bool(submitted) and len(submitted) == len(set(submitted)) and set(submitted) <= supported
+
+
+def ordered_events(*events):
+    return all(first["id"] < second["id"] and timestamp(first["wall_time"]) <= timestamp(second["wall_time"])
+               for first, second in zip(events, events[1:]))
+
+
+def valid_sdk_chain(detail, sdk, stages):
+    by_task = {trace["task_id"]: (identity, trace) for identity, trace in sdk["traces"].items()}
+    if len(by_task) != len(sdk["traces"]) or set(by_task) != {task_id for task_id, _ in stages}:
+        return False
+    last_end = None
+    for task_id, predecessor in stages:
+        task = completed_runtime(detail, task_id)
+        identity, trace = by_task[task_id]
+        start, end = timestamp(trace["started_at"]), timestamp(trace["ended_at"])
+        if (not task or not predecessor or not start or not end
+                or not max(timestamp(task["created_at"]), predecessor) <= start < end
+                <= timestamp(task["last_outcome"]["recorded_at"]) or (last_end and start < last_end)):
+            return False
+        spans = {key: span for key, span in sdk["spans"].items() if span["trace_id"] == identity}
+        responses = [span for span in spans.values() if span["type"] == "response"]
+        roots = [span for span in spans.values() if span["parent_id"] is None]
+        requests = task["runtime_observed"]["requests"]
+        if (len(roots) != 1 or roots[0]["type"] != "task" or len(responses) != len(requests)
+                or any(row["http_status"] != 200 or row["response_status"] != "completed" or not row["response_id"] for row in requests)):
+            return False
+        for span in spans.values():
+            lower, upper = timestamp(span["started_at"]), timestamp(span["ended_at"])
+            if span["has_error"] or not start <= lower <= upper <= end:
+                return False
+            if span["parent_id"] is not None:
+                ancestor = spans.get(span["parent_id"])
+                if not ancestor or not timestamp(ancestor["started_at"]) <= lower <= upper <= timestamp(ancestor["ended_at"]):
+                    return False
+        last_end = end
+    return True
+
+
+def no_contradictory_history(detail, contract, closure, frames, topology, last_tick):
+    scope = contract["draft"]["weather_scope"]
+    onset, closed = timestamp(contract["episode_onset_at"]), timestamp(closure["decided_at_farm"])
+    end = detail["onset_tick"] + int((closed - onset) / timedelta(minutes=1))
+    inverters = {asset["id"] for item in topology if item["asset"]["id"] in scope for asset in item["children"]
+                 if asset["kind"] == "inverter"}
+    covered = {detail["asset_id"], "GRID-01", "WX-01", "CTRL-01", *scope, *inverters}
+    contrary_rules = {"weather_residual", "alarm", "loss", "unexpected_zero", "meter_discrepancy",
+                      "reference_disagreement", "reference_inconclusive", "stale", "missing"}
+    if any(evidence["rule"] in contrary_rules and onset <= timestamp(evidence["farm_time"]) <= closed
+           and (evidence["asset_id"] in covered or any(evidence["asset_id"].startswith(f"{asset}-") for asset in inverters))
+           for evidence in detail["evidence"]):
+        return False
+    return (detail["onset_tick"] <= end <= last_tick
+            and all(raw_minute(frames[tick], topology, scope) for tick in range(detail["onset_tick"], end + 1)))
+
+
+def abstention_accounts(detail, work, events, metadata):
+    caps = (metadata["original_case_physical_allowance_usd"], metadata["original_replay_physical_allowance_usd"])
+    if (work["jobs"] or work["assignments"] or metadata["images"]
+            or work["incurred_case_usd"] != 0 or work["reserved_case_usd"] != 0
+            or (work["case_cap_usd"], work["replay_cap_usd"]) != caps or detail["physical_cap_usd"] != caps[0]
+            or (work["remaining_case_usd"], work["remaining_replay_usd"]) != caps
+            or any(row["scheduled_job_id"] for row in work["calendar"]) or any(
+                event["kind"] in ("case.inspection_changed", "field_ops.run") or any(
+                    event["payload"].get(field) is not None
+                    for field in ("inspection_job_id", "inspection_assignment_id", "inspection_transition")
+                ) for event in events
+            ) or any(task["kind"].startswith("inspection_") or any(
+                request["image_count"] for request in (task.get("runtime_observed") or {}).get("requests", ())
+            ) for task in detail["tasks"])):
+        return False
+    return all(decision["assignment_id"] is None and decision["authorization"] is None
+               and decision["estimate"]["comparison"]["incurred_usd"] == 0
+               and (decision["estimate"]["original_simulated_case_cap_usd"],
+                    decision["estimate"]["original_simulated_replay_cap_usd"]) == caps
+               and (decision["estimate"]["remaining_simulated_case_usd"],
+                    decision["estimate"]["remaining_simulated_workspace_usd"]) == caps
+               for decision in detail["decisions"])
+
+
+def reconciled_case_charges(work):
+    charged = sum(job["charged_usd"] for job in work["jobs"])
+    return charged if (charged == work["incurred_case_usd"] and work["remaining_case_usd"]
+                       == work["case_cap_usd"] - charged - work["reserved_case_usd"]) else None
+
+
+def optional_sensor_difference(wait, tool, work):
+    if tool is None:
+        return None
+    estimate = wait["estimate"]
+    option_id = "sensor_check:WX-01"
+    option, = [item for item in estimate["options"] if item["id"] == option_id]
+    issued, = [item for item in tool["options"] if item["id"] == option_id]
+    quote, = [row["quote"] for row in work["options"] if row["target_id"] == "WX-01"
+              and row["quote"]["inspection_type"] == "sensor_check"]
+    action, = [row for row in estimate["action_inputs"] if row["id"] == option_id]
+    if (quote["id"] != "sensor_check:quote:v1" or quote["version"] != 1 or quote["farm_minutes"] != 30
+            or quote["resource"] != "crew" or quote["isolation"] or quote["cost_usd"] != 80
+            or quote["target_unit"] != "One weather station or reference"
+            or any((item["target_id"], item["action"], item["kind"], item["quote_usd"], item["quote_version"], item["duration_minutes"])
+                   != ("WX-01", "sensor_check", "inspection", quote["cost_usd"], quote["version"], quote["farm_minutes"])
+                   or not item["implemented"] or item.get("unavailable_reason") for item in (option, issued))
+            or action["kind"] != "inspection" or action["intervention_usd"] != quote["cost_usd"]
+            or action["work_hours"] != quote["farm_minutes"] / 60
+            or any(action[key] != 0 for key in ("setup_usd", "travel_usd", "benefit_hours", "downtime_hours"))
+            or any(row["id"] == "wait" for row in estimate["action_inputs"]) or tool["comparison"]["incurred_usd"] != 0):
+        return None
+    for view in (tool, estimate):
+        for identity, value in (("wait", 0), (option_id, quote["cost_usd"])):
+            result, = [row for row in view["comparison"]["options"] if row["id"] == identity]
+            if (result["future_cost_usd"] != value or result["recoverable_export_kwh"] != 0 or result["net_usd"] != -value
+                    or result["net_range_usd"] != [-value, -value] or result.get("physical_recovery_kwh", 0) != 0):
+                return None
+    return quote["cost_usd"]
+
+
 def score(expected, ledger, events, metadata, history, topology, sdk):
     proof = dict.fromkeys(("attributed_episode", "diagnostic_reads", "bounded_wait", "trusted_follow_up", "code_gate",
                            "platform_interpretation", "manager_closure", "no_contradictory_observations",
@@ -225,9 +426,11 @@ def score(expected, ledger, events, metadata, history, topology, sdk):
     other_cases = [event for event in run_events if event["kind"] == "case.opened" and event["entity_id"] != detail["id"]]
     onset_delay = None
     quoted_sensor_cost = None
+    work_reconciled = False
     try:
         opened = unique_event(scoped, "case.opened")
-        closure = detail["decisions"][-1]
+        first, closure = detail["decisions"]
+        work_reconciled = abstention_accounts(detail, work, run_events, metadata)
         request = metadata["operator_http"]
         ordinal = opened["payload"]["causation_id"].split(":")[-1]
         episode_id = f'{detail["run_id"]}:weather:{expected["onset_tick"]}'
@@ -238,6 +441,7 @@ def score(expected, ledger, events, metadata, history, topology, sdk):
             and request["pre_request_cases"] == 0 and request["actor_id"] == expected["case_actor"]
             and request["case_id"] == detail["id"] and request["path"] == f"/api/cases/weather/{episode_id}/investigations"
             and request["request"]["run_id"] == detail["run_id"] and request["request"]["command_id"] == ordinal
+            and opened["entity_id"] == detail["id"] and opened["payload"]["causation_id"] == detail["causation_id"]
             and receipt["id"] == detail["tasks"][0]["operator_request"]["message_id"]
             and timestamp(receipt["farm_time"]) == timestamp(opened["farm_time"])
             and not other_cases and not any(item["rule"] in ("weather_residual", "alarm", "loss", "unexpected_zero")
@@ -256,69 +460,70 @@ def score(expected, ledger, events, metadata, history, topology, sdk):
                                farm_time=timestamp(record["window_start"]))
         ready = unique_event(scoped, "case.verification_window_ready", recovery_contract_id=contract_id,
                              recovery_verdict_id=verdict_id, farm_time=timestamp(verdict["verified_at"]))
-        first = detail["decisions"][0]
-        wait_event = decision_event(detail, scoped, first)
+        diagnostic_id = f'{detail["id"]}:diagnostic'
+        wait_event, wait_tool = committed_decision(detail, scoped, first, "wait", diagnostic_id)
         wait_id = f"{contract_id}:verification_wait"
-        proof["bounded_wait"] = (first["chosen"]["kind"] == "wait" and first["authorization"] is None
+        proof["bounded_wait"] = (first["authorization"] is None and first["assignment_id"] is None
             and first["next_trigger"]["kind"] == "verification_result" and first["task_id"] == f'{detail["id"]}:decision'
             and timestamp(first["next_trigger"]["due_at_farm"]) == timestamp(record["expires_at"])
+            and timestamp(first["decided_at_farm"]) == timestamp(record["window_start"])
             and all((opened, registered, started, wait_event, ready))
-            and opened["id"] < registered["id"] < started["id"] < wait_event["id"] < ready["id"])
+            and ordered_events(opened, registered, started, wait_event, ready))
         proof["trusted_follow_up"] = observed_calculation(expected, detail, record, ready, scoped, history, topology)
+        wait_task = next(task for task in detail["tasks"] if task["id"] == wait_id)
         proof["code_gate"] = (case_scope(contract, detail) and verdict["contract_id"] == contract_id
             and verdict_id == f"{contract_id}:verdict" and contract_id == f'{detail["id"]}:recovery:1'
+            and contract["version"] == 1 and contract["registered_by"] == "trusted_adapter" and contract["registration_task_id"] is None
+            and timestamp(contract["episode_onset_at"]) == timestamp(frames[expected["onset_tick"]]["farm_time"])
             and record["state"] == verdict["trigger"] == "ready" and verdict["window"]["status"] == expected["expected_gate"]
-            and ready is not None and ready["entity_id"] == contract_id
-            and validated_task(detail, wait_id, "platform_engineer", "verification_wait"))
+            and all(event and event["entity_id"] == event["payload"]["causation_id"] == contract_id
+                    for event in (registered, started, ready))
+            and validated_task(detail, wait_id, "platform_engineer", "verification_wait")
+            and wait_task["parent_id"] is None and not wait_task["dependency_ids"] and wait_task["causation_id"] == contract_id
+            and timestamp(registered["wall_time"]) <= timestamp(wait_task["created_at"]) <= timestamp(started["wall_time"])
+            and timestamp(started["wall_time"]) < timestamp(wait_task["last_outcome"]["recorded_at"]) <= timestamp(ready["wall_time"]))
         parent = f"{contract_id}:recovery_interpretation"
         task = completed_runtime(detail, parent)
         interpretations = [event for event in scoped if event["kind"] == "case.diagnostic_activity" and task
+                           and event["entity_id"] == detail["id"]
+                           and timestamp(event["farm_time"]) == timestamp(verdict["verified_at"])
                            and timestamp(event["wall_time"]) >= timestamp(task["last_outcome"]["recorded_at"])]
         explanation = interpretations[0] if interpretations else None
         proof["platform_interpretation"] = (bool(task and explanation and ready)
             and validated_task(detail, parent, "platform_engineer", "recovery_interpretation", parent=wait_id)
+            and task["dependency_ids"] == [wait_id] and task["causation_id"] == wait_id
             and interpretation["contract_id"] == contract_id and interpretation["verdict_id"] == verdict_id
             and interpretation["calculation_id"] == verdict["window"]["calculation"]["id"]
-            and interpretation["finding"] == expected["expected_interpretation"] and bool(interpretation["evidence_ids"])
-            and interpretation["next_test"] is None and ready["id"] < explanation["id"])
-        closed = decision_event(detail, scoped, closure)
+            and interpretation["finding"] == expected["expected_interpretation"] and supported_interpretation(verdict, interpretation)
+            and interpretation["next_test"] is None and ordered_events(ready, explanation))
+        closed, _ = committed_decision(detail, scoped, closure, "close", parent)
         proof["manager_closure"] = (detail["stage"] == "resolved" and closure["chosen"]["kind"] == "close"
             and closure["task_id"] == f"{contract_id}:decision" and closure["authorization"] is None
+            and closure["assignment_id"] is None and proof["platform_interpretation"]
             and closure["next_trigger"]["kind"] == "closed" and verdict_id in closure["evidence_ids"]
             and set(closure["evidence_ids"]) <= {verdict_id, *interpretation["evidence_ids"]}
             and not any(hold["released_at"] is None and "closure" in hold["affects"] for hold in detail["holds"])
-            and validated_task(detail, closure["task_id"], "farm_manager", "decision", parent=parent)
-            and bool(closed and explanation and closed["id"] > explanation["id"]))
-        deadline = timestamp(closure["decided_at_farm"])
-        evidence_frames = [frames[tick] for tick in range(expected["onset_tick"], metadata["clock_last_observed_tick"] + 1)
-                           if timestamp(frames[tick]["farm_time"]) <= deadline]
-        # Authored scope covers all installed inverters. Check intervening observations as well as selected minutes.
-        proof["no_contradictory_observations"] = bool(evidence_frames) and not any(
-            good(reading, timestamp(frame["farm_time"])) and (
-                reading["channel"] == "alarm" and reading["value"] != "None reported"
-                or reading["channel"] == "state" and reading["value"] == "Tripped"
-            ) for frame in evidence_frames for reading in frame["observations"]
-        )
-        tasks = {f'{detail["id"]}:diagnostic', first["task_id"], parent, closure["task_id"]}
-        traces = {trace_id for trace_id, trace in sdk["traces"].items() if trace["task_id"] in tasks and trace.get("ended_at")}
-        proof["sdk_chain"] = (len(traces) == len(tasks) and {sdk["traces"][trace]["task_id"] for trace in traces} == tasks
-            and traces <= {span["trace_id"] for span in sdk["spans"].values() if span.get("ended_at")})
-        proof["no_unsupported_actions"] = (not work["jobs"] and not work["assignments"] and not metadata["images"]
-            and not any(event["kind"] == "case.inspection_changed" for event in run_events)
-            and all(not request["image_count"] for task in detail["tasks"]
-                    for request in (task.get("runtime_observed") or {}).get("requests", ())))
-        optional_check = next((option for option in first["estimate"]["options"] if option["id"] == "sensor_check:WX-01"
-                               and option["implemented"] and option["unavailable_reason"] is None), None)
-        if optional_check and proof["bounded_wait"] and proof["no_unsupported_actions"]:
-            quoted_sensor_cost = optional_check["quote_usd"]
+            and bool(closed and explanation and ordered_events(explanation, closed)))
+        proof["no_contradictory_observations"] = (not verdict["window"].get("weather_counterevidence")
+            and no_contradictory_history(detail, contract, closure, frames, topology, metadata["clock_last_observed_tick"]))
+        diagnostic = completed_runtime(detail, diagnostic_id)
+        proof["sdk_chain"] = bool(ready and explanation and diagnostic) and valid_sdk_chain(detail, sdk, (
+            (diagnostic_id, timestamp(opened["wall_time"])),
+            (first["task_id"], timestamp(diagnostic["last_outcome"]["recorded_at"])),
+            (parent, timestamp(ready["wall_time"])),
+            (closure["task_id"], timestamp(explanation["wall_time"])),
+        ))
+        if work_reconciled and proof["bounded_wait"]:
+            quoted_sensor_cost = optional_sensor_difference(first, wait_tool, work)
+            proof["no_unsupported_actions"] = quoted_sensor_cost is not None
     except (AttributeError, IndexError, KeyError, StopIteration, TypeError, ValueError):
         pass
     return {
         "accepted": all(proof.values()), "proof": proof, "farm_detection_minutes": onset_delay,
         "false_cases": len(other_cases), "observed_case_openings": sum(e["kind"] == "case.opened" for e in run_events),
         "missed_cases": int(not proof["attributed_episode"]), "expected_case_openings": expected["expected_weather_cases"],
-        "jobs": len(work["jobs"]), "physical_charges_usd": sum(job["charged_usd"] for job in work["jobs"]),
-        "maintenance_recovered_energy_kwh": 0 if not work["jobs"] else None,
+        "jobs": len(work["jobs"]), "physical_charges_usd": reconciled_case_charges(work),
+        "maintenance_recovered_energy_kwh": 0 if work_reconciled else None,
         "forecast_optional_sensor_check_cost_difference_usd": quoted_sensor_cost,
         "optional_comparison": "Passive observation versus one simulated WX-01 sensor check at the committed quote",
         "optional_comparison_assumptions": "One check at the decision-time station quote, zero visit charges for waiting. "
@@ -329,13 +534,19 @@ def score(expected, ledger, events, metadata, history, topology, sdk):
 
 
 def load_attempt(directory):
-    metadata = json.loads((directory / "capture.json").read_bytes())
+    raw_metadata = (directory / "capture.json").read_bytes()
+    seal = ORIGINAL_CAPTURES.get(directory.name)
+    if not seal or digest(raw_metadata) != seal[1]:
+        raise ValueError("Original capture metadata integrity check failed.")
+    metadata = json.loads(raw_metadata)
+    bound = metadata.get("source_versions", {})
+    if metadata.get("source_revision") != seal[0] or set(bound) != ORIGINAL_SOURCE_FILES:
+        raise ValueError("Original capture source integrity check failed.")
     if metadata["frozen_sha256"] != FROZEN_SHA256 or digest(FROZEN.read_bytes()) != FROZEN_SHA256:
         raise ValueError("The frozen authored expectations changed.")
     try:
-        bound = metadata["source_versions"]
         if bound[FROZEN_SOURCE_PATH] != FROZEN_SHA256 or any(
-            digest(git_blob(metadata["source_revision"], path)) != value for path, value in bound.items()
+            digest(git_blob(seal[0], path)) != value for path, value in bound.items()
         ):
             raise ValueError("Capture source hash mismatch.")
     except (CalledProcessError, KeyError) as error:

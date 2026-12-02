@@ -4899,6 +4899,7 @@ export interface components {
             post_evidence: components["schemas"]["SampleEligibility"][];
             /** Checks */
             checks: components["schemas"]["RecoveryCheck"][];
+            weather_counterevidence?: components["schemas"]["WeatherCounterevidence"] | null;
         };
         /** ReplayClock */
         ReplayClock: {
@@ -5774,6 +5775,20 @@ export interface components {
             arrived_at: string | null;
             /** Source Id */
             source_id: string;
+        };
+        /** WeatherCounterevidence */
+        WeatherCounterevidence: {
+            /** Id */
+            id: string;
+            /** Tick */
+            tick: number;
+            /**
+             * Farm Time
+             * Format: date-time
+             */
+            farm_time: string;
+            /** Observation Ids */
+            observation_ids: string[];
         };
         /** WeatherEpisode */
         WeatherEpisode: {

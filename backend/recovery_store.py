@@ -565,11 +565,15 @@ def evaluate(db, clock, case, record, *, expires=False, evidence_changed=False, 
     related = related_weather_faults(db, clock, case, record)
     qualified, checks = resolved_window_evidence(db, clock, case, record, post)
     native_contradiction = any(row.sample.weather and row.sample.weather.contradictions for row in qualified)
-    onset = weather_onset_limits(db, case, record) if checks or expires or scenario_ended else ()
+    from .weather_replay import describe_counterevidence, episode_counterevidence
+
+    settling_window = checks or expires or scenario_ended
+    onset = weather_onset_limits(db, case, record) if settling_window else ()
+    contrary = episode_counterevidence(db, clock, case, contract) if settling_window else None
     window = assess_qualified_window(
         contract, record.window_start, qualified, checks,
         serviced_asset=record.service.asset_id if record.service else None, expired=expires,
-        case_contradiction=bool(related or onset or native_contradiction) or (
+        case_contradiction=bool(related or onset or native_contradiction or contrary) or (
             contract.draft.measurement == "weather_consistency" and has_counterevidence(db, case.id)
         ),
     )
@@ -580,6 +584,9 @@ def evaluate(db, clock, case, record, *, expires=False, evidence_changed=False, 
         ))})
     if onset:
         window = window.model_copy(update={"limitations": (*window.limitations, *onset)})
+    if contrary:
+        window = window.model_copy(update={"weather_counterevidence": contrary,
+                                           "limitations": (*window.limitations, describe_counterevidence(contrary))})
     if not window.ready and not expires and not scenario_ended:
         if evidence_changed:
             db.execute("UPDATE recovery_windows SET post_evidence = ? WHERE contract_id = ?", (
@@ -736,10 +743,11 @@ def closure_gate(db, clock, decision):
     if related_weather_faults(db, clock, case, record):
         reasons.append("Unresolved related equipment evidence contradicts weather closure.")
     if contract.draft.weather_scope:
-        from .weather_replay import newer_contradictions
+        from .weather_replay import describe_counterevidence, episode_counterevidence
 
         reasons.extend(weather_onset_limits(db, case, record))
-        reasons.extend(newer_contradictions(db, clock, case, record))
+        if contrary := episode_counterevidence(db, clock, case, contract):
+            reasons.append(describe_counterevidence(contrary))
     evidence_cutoff = None if contract.draft.measurement == "weather_consistency" else max(
         (row.sample.farm_time for row in verdict.window.post_evidence if row.pi is not None), default=verdict.verified_at,
     )

@@ -1,5 +1,6 @@
 import json
 import asyncio
+from datetime import datetime, timedelta
 from threading import Event
 from time import monotonic, sleep
 
@@ -10,6 +11,7 @@ from fastapi.testclient import TestClient
 from backend.api import create_app
 from backend.replay_fixture import CloudWindow, ExportWindow, InverterWindow, IrradianceReference, StringWindow, WeatherGap, weather_drop_demo
 from tests.test_case_queue import replay_to
+from tests.test_case_steering import case_command
 from tests.test_inspection_jobs import eventually
 from tests.test_manager_decisions import decision_reply
 from tests.test_platform_diagnosis import answer_response, assessment, result_from, scope_proxy, tool_response
@@ -194,6 +196,13 @@ def test_delayed_weather_request_checks_committed_minutes_without_crediting_earl
         if dip:
             assert evidence["status"] == "inconclusive"
             assert any("529" in item and "B02-I01:ac_power" in item for item in evidence["limitations"])
+            contrary = evidence["weather_counterevidence"]
+            assert contrary == {
+                "id": f"{case['run_id']}:weather-counterevidence:529", "tick": 529,
+                "farm_time": history["frames"][1]["farm_time"], "observation_ids": ["B02-I01:ac_power"],
+            }
+            platform = next(row for row in settled["tasks"] if row["kind"] == "recovery_interpretation")
+            assert contrary["id"] in json.loads(platform["checkpoint"])["verification"]["allowed_evidence_ids"]
             assert settled["stage"] != "resolved"
             assert settled["decisions"][-1]["chosen"]["kind"] != "close"
             assert memory_outcome(client, case["id"]) is None
@@ -241,13 +250,17 @@ def test_unqualified_observations_leave_bounded_gate_inconclusive(tmp_path, monk
         get_detail = lambda: client.get(path).raise_for_status().json()
         waiting = eventually(get_detail, lambda row: row["stage"] == "awaiting_verification")
         assert waiting["decisions"][0]["next_trigger"]["kind"] == "verification_result"
-        advance_until(client, wall, state["tick"] + 45)
-        result = eventually(get_detail, lambda row: len(row["decisions"]) == 2)
+        window, = waiting["recovery"]
+        anchor = datetime.fromisoformat(state["farm_time"])
+        start_tick = state["tick"] + (datetime.fromisoformat(window["window_start"]) - anchor) // timedelta(minutes=1)
+        deadline_tick = state["tick"] + (datetime.fromisoformat(window["expires_at"]) - anchor) // timedelta(minutes=1)
+        advance_until(client, wall, deadline_tick)
+        result = eventually(get_detail, lambda row: len(row["decisions"]) == 2, seconds=16)
         gate, = result["recovery"]
         assert gate["verdict"]["trigger"] == "expired" and gate["verdict"]["window"]["status"] == "inconclusive"
         post = gate["verdict"]["window"]["post_evidence"]
         assert any(expected_reason in row["sample"]["weather"]["reasons"] for row in post)
-        assert sum(row["pi"] is not None for row in post) == (540 - state["tick"] if variant == "incomplete" else 0)
+        assert sum(row["pi"] is not None for row in post) == (540 - start_tick if variant == "incomplete" else 0)
         if variant in ("missing_ghi", "incomplete"):
             ghi = next(sample for row in post for sample in row["sample"]["weather"]["references"]
                        if sample["channel"] == "ghi" and sample["quality"] != "good")
@@ -422,3 +435,36 @@ def test_pending_weather_gate_survives_restart_with_same_scope_and_requires_resu
         assert renewed["expires_at"] == pending["expires_at"] and closed["budget_id"] == case["budget_id"]
         assert renewed["verdict"]["window"]["calculation"]["n_eff_post"] == 15
         assert client.get(path + "/inspections").json()["jobs"] == []
+
+
+def test_weather_gate_can_commit_during_shared_stop_but_only_case_resume_releases_closure(tmp_path, monkeypatch):
+    scope_proxy(monkeypatch)
+    wall, requests = WallClock(), []
+    app = create_app(tmp_path / "farm.sqlite3", monotonic=wall, replay_fixture=weather_drop_demo(),
+                     platform_transport=httpx.MockTransport(weather_policy(requests)), manager_enabled=True)
+    with TestClient(app) as client:
+        state = replay_to(client, wall, 526)
+        episode, = client.get("/api/cases").json()["weather_episodes"]
+        case = request_drop(client, state, episode)
+        path = f"/api/cases/{case['id']}"
+        detail = lambda: client.get(path).raise_for_status().json()
+        waiting = eventually(detail, lambda row: row["stage"] == "awaiting_verification")
+        window, = waiting["recovery"]
+        call_count = len(requests)
+        case_command(client, case["id"], "stop", "weather-stop", persona="bob").raise_for_status()
+        replay_to(client, wall, 541)
+        held = detail()
+        record, = held["recovery"]
+        assert record["verdict"]["window"]["status"] == "consistent" and record["interpretation"] is None
+        assert held["stage"] == "awaiting_verification" and len(held["decisions"]) == 1
+        paused = command(client, "pause", clock(client)).raise_for_status().json()
+        command(client, "resume", paused).raise_for_status()
+        assert any(item["kind"] == "user_stop" and not item["released_at"] for item in detail()["holds"])
+        assert case_command(client, case["id"], "resume", "weather-bob-resume", persona="bob").status_code == 403
+        assert len(requests) == call_count and memory_outcome(client, case["id"]) is None
+        case_command(client, case["id"], "resume", "weather-alice-resume").raise_for_status()
+        closed = eventually(detail, lambda row: row["stage"] == "resolved")
+        final, = closed["recovery"]
+        assert final["contract"] == window["contract"] and final["verdict"] == record["verdict"]
+        assert closed["budget_id"] == case["budget_id"]
+        assert memory_outcome(client, case["id"])["verdict_id"] == final["verdict"]["id"]

@@ -10,7 +10,7 @@ from .detector_references import CLEAR_SKY_PEAK, CORROBORATION, compare_referenc
 from .detector_weather import DROP_FRACTION, DROP_WINDOW_MINUTES, MATCH_FRACTION, RESIDUAL_FRACTION
 from .recovery_contracts import (
     RecoveryCheck, RecoveryCriteria, RecoveryDraft, RecoveryObservation, RecoverySource,
-    WeatherBlockPerformance, WeatherChannelObservation, WeatherObservation,
+    WeatherBlockPerformance, WeatherChannelObservation, WeatherCounterevidence, WeatherObservation,
 )
 from .replay_measurements import MinuteSamples, replay_model
 from .replay_physics import daylight, horizontal_irradiance
@@ -75,8 +75,10 @@ def snapshot(frame, scope):
             live_state, alarm = rows["state"], rows["alarm"]
             measured.append(value)
             expected.append(estimate)
-            if (usable(alarm) and alarm.value != "None reported") or (usable(live_state) and live_state.value == "Tripped"):
+            if usable(alarm) and alarm.value != "None reported":
                 contradictions.append(alarm.id)
+            if usable(live_state) and live_state.value == "Tripped":
+                contradictions.append(live_state.id)
             if value is None or not usable(live_state) or not usable(alarm):
                 reasons.append("incomplete_inverter_coverage")
             elif live_state.value != "Operating" or value >= .95 * target.ac_kw or (estimate and estimate >= .95 * target.ac_kw):
@@ -222,26 +224,35 @@ def native_checks(contract, qualified):
     )) for check in contract.component_checks)
 
 
-def newer_contradictions(db, clock, case, record):
+def episode_counterevidence(db, clock, case, contract):
     from .replay import site_for_replay
 
-    scope = record.contract.draft.weather_scope
-    minutes = int((clock.farm_time - record.verdict.verified_at) / timedelta(minutes=1))
-    if not scope or minutes <= 0:
-        return ()
+    scope = contract.draft.weather_scope
+    if not scope:
+        return None
     model = replay_model(db, site_for_replay(db))
-    for tick in range(clock.tick - minutes + 1, clock.tick + 1):
+    for tick in range(case.onset_tick, clock.tick + 1):
         frame = committed_frame(db, model, case.run_id, tick)
         if not frame:
             continue
         data = snapshot(frame, scope)
-        if data.contradictions or data.export_quality == "discrepant":
-            return (f"Later contradictory readings at farm minute {tick}: "
-                    f"{', '.join(data.contradictions) or data.grid_export.id}.",)
+        observations = list(data.contradictions)
+        if data.export_quality == "discrepant":
+            observations.append(data.grid_export.id)
         if ("untrusted_independent_references" in data.reasons and CLEAR_SKY_PEAK * daylight(tick) >= MIN_POA
                 and all(item.quality == "good" and isinstance(item.value, (int, float)) for item in data.references)):
-            return (f"Later independently measured irradiance disagrees at farm minute {tick} (WX-01).",)
-    return ()
+            observations.extend(item.id for item in data.references)
+        if observations:
+            return WeatherCounterevidence(
+                id=f"{case.run_id}:weather-counterevidence:{tick}", tick=tick,
+                farm_time=frame.farm_time, observation_ids=tuple(observations),
+            )
+    return None
+
+
+def describe_counterevidence(receipt):
+    return (f"Contradictory readings at farm minute {receipt.tick} ({receipt.farm_time.isoformat()}): "
+            f"{', '.join(receipt.observation_ids)}.")
 
 
 def read_drop(db, model, case, tick, episode):

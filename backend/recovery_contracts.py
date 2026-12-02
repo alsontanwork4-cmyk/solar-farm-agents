@@ -268,6 +268,13 @@ class RecoveryCalculation(FrozenRecord):
     n_eff_post: int
 
 
+class WeatherCounterevidence(FrozenRecord):
+    id: Identifier
+    tick: int
+    farm_time: AwareDatetime
+    observation_ids: tuple[Identifier, ...]
+
+
 class RecoveryWindow(FrozenRecord):
     ready: bool
     status: VerdictStatus
@@ -275,6 +282,7 @@ class RecoveryWindow(FrozenRecord):
     calculation: RecoveryCalculation
     post_evidence: tuple[SampleEligibility, ...]
     checks: tuple[RecoveryCheck, ...]
+    weather_counterevidence: WeatherCounterevidence | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class RecoveryVerdict(FrozenRecord):

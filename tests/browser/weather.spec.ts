@@ -5,7 +5,7 @@ const port = Number(process.env.SOLAR_E2E_PORT ?? '5187');
 test('investigates a production drop from the map and closes after a passive weather window', async ({ page }) => {
   test.skip(process.env.SOLAR_TEST_WEATHER !== '1', 'Requires the isolated weather drop fixture');
   await page.setViewportSize({ width: 1440, height: 1000 });
-  const url = `http://127.0.0.1:${port + 11}`;
+  const url = `http://127.0.0.1:${port + 12}`;
   await page.goto(url);
   await expect(page.getByText('Weather drop replay', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Start', exact: true }).click();
