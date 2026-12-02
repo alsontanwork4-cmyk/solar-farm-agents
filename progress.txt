@@ -510,3 +510,9 @@ npm ci && npm run api:generate && npm run typecheck && npm run build && uv lock 
 npm run lint
 git diff --check d4c9a63
 ```
+
+2026-12-02 — SOL-26 / GitHub #26 bounded execution
+
+- Started one Ralph TDD iteration on accepted main 7bb9ee5114fb27db54dc684b6ed759702fb901c0. Orca reported GPT-6.2 Sol and high reasoning. Fast was requested and the effective worker tier is unavailable.
+- Public HTTP, Responses SDK, MCP and browser reds exposed renewed correction time, volatile meter receipts and nested errors, missing throttled partial text, reopened allowances after redeploy, older physical defaults, and a generic notification registration failure. The implementation keeps original deadlines and ledgers, preserves authored caps, records raw unvalidated output and makes blocked prerequisites visible.
+- The acceptance matrix, exact red and green commands, source attribution and nominated one-call-chain CLI Proxy smoke are in docs/evidence/sol26. Scope is limited to SOL-26.

@@ -162,8 +162,9 @@ class OperationsRuntime(PlatformRuntime):
                 code_at_commit, detail_at_commit = "timeout", "The reply exceeded the original deadline."
             else:
                 code_at_commit, detail_at_commit = code, detail
-            if code_at_commit == "validated":
-                db.execute("UPDATE platform_roots SET partial_output = NULL WHERE id = ?", (run.scope.root_id,))
+            if code_at_commit == "validated" or trace.output:
+                db.execute("UPDATE platform_roots SET partial_output = ? WHERE id = ?",
+                           (None if code_at_commit == "validated" else trace.output, run.scope.root_id))
             finish(db, clock, row, code_at_commit, detail_at_commit,
                    text=text if code_at_commit == "validated" else None)
 

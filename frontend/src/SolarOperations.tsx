@@ -540,6 +540,7 @@ function Turn({ turn, labels, persona, scopeChanges, stop, resolve, openCase }: 
   const { request, accepted, reply, task, runtime_observed: observed } = turn;
   const { case_id: caseId, case_asset_id: caseAssetId } = accepted;
   const active = task?.state === 'ready' || task?.state === 'running';
+  const partial = !active && task?.state !== 'done' ? observed?.partial_output : undefined;
   const tools = observed?.tools ?? [];
   return (
     <article className="operations-turn" aria-label={`Message from ${labels[request.actor_id]}`}>
@@ -579,11 +580,18 @@ function Turn({ turn, labels, persona, scopeChanges, stop, resolve, openCase }: 
       </div>}
       {(turn.consultations ?? []).map((consultation) =>
         <Consultation key={consultation.task.id} consultation={consultation} labels={labels} persona={persona} />)}
-      {reply && <Message message={reply} label={labels[reply.actor_id]} />}
+      {reply && <Message message={partial ? { ...reply, text: partial } : reply} label={labels[reply.actor_id]}
+        partial={!!partial} />}
+      {!reply && partial && <div className="operations-message">
+        <p className="operations-note">Partial, unvalidated reply</p><p>{partial}</p>
+      </div>}
       {task?.checkpoint_invalidated_by && <p className="operations-note">A later crew report superseded this reply’s context.</p>}
       {task?.detail && (task.state === 'blocked' || task.state === 'cancelled') &&
         <p className="operations-problem">{labels[task.recipient_id]} · {task.detail}</p>}
       <ToolCalls tools={tools} persona={persona} />
+      {observed && <RuntimeUsage observed={observed} descendantTools={(turn.consultations ?? []).reduce(
+        (total, entry) => total + (entry.runtime_observed?.tools.length ?? 0), 0,
+      )} />}
     </article>
   );
 }
@@ -628,9 +636,28 @@ function Consultation({ consultation, labels, persona }: {
         {observed?.partial_output && task.state !== 'running' &&
           <div><p>Unvalidated output</p><pre>{observed.partial_output}</pre></div>}
         <ToolCalls tools={observed?.tools ?? []} persona={persona} />
+        {observed && <RuntimeUsage observed={observed} />}
       </details>
     </section>
   );
+}
+
+function RuntimeUsage({ observed, descendantTools = 0 }: {
+  observed: NonNullable<ChatTurn['runtime_observed']>;
+  descendantTools?: number;
+}) {
+  const { requests, tools, root_model_limit: modelLimit, root_tool_limit: toolLimit } = observed;
+  const accounted = (observed.accounted_microusd ?? 0) / 1_000_000;
+  const unconfirmed = (observed.unconfirmed_microusd ?? 0) / 1_000_000;
+  return <details className="operations-tools">
+    <summary>Runtime and usage · {requests.length}{modelLimit != null ? `/${modelLimit}` : ''}
+      {' model requests · '}{tools.length + descendantTools}{toolLimit != null ? `/${toolLimit}` : ''} tool attempts</summary>
+    {descendantTools > 0 && <p>Includes {descendantTools} specialist tool attempts.</p>}
+    <p>AI allowance used ${accounted.toFixed(6)} at the configured ceiling.
+      {unconfirmed > 0 && ` Includes $${unconfirmed.toFixed(6)} in unconfirmed reservations.`}</p>
+    <p>{requests.reduce((total, request) => total + (request.usage?.total_tokens ?? 0), 0).toLocaleString()}
+      {' reported tokens across '}{requests.filter((request) => request.usage).length} requests.</p>
+  </details>;
 }
 
 function ToolCalls({ tools, persona }: { tools: ToolActivity[]; persona: string }) {
@@ -679,7 +706,7 @@ function EvidenceNote({ persona, id }: { persona: string; id: string }) {
   </div>;
 }
 
-function Message({ message, label }: { message: ChatMessage; label?: string }) {
+function Message({ message, label, partial }: { message: ChatMessage; label?: string; partial?: boolean }) {
   return <div className="operations-message" data-kind={message.actor_kind}>
     <div>
       <strong>{label ?? message.actor_id}</strong>
@@ -687,6 +714,7 @@ function Message({ message, label }: { message: ChatMessage; label?: string }) {
         {message.farm_time.slice(11, 16)} farm
       </time>
     </div>
+    {partial && <p className="operations-note">Partial, unvalidated reply</p>}
     <p>{message.text}</p>
   </div>;
 }

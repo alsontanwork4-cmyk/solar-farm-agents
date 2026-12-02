@@ -1,7 +1,6 @@
 import asyncio
 import json
 import re
-from collections import Counter
 from contextlib import aclosing, nullcontext
 from datetime import UTC, datetime
 from itertools import chain
@@ -40,8 +39,26 @@ TOOL_RESULT_BYTE_LIMIT = 8_192
 
 class ToolAllowance:
     def __init__(self):
-        self.fingerprints: Counter = Counter()
+        self.last_results = {}
         self.retried = False
+        self.repeat_halt = None
+
+    def repeated(self, operation, arguments, result):
+        data = result.get("data")
+        if isinstance(data, dict) and data.get("source_kind") == "custom_mcp":
+            # A retrieval issues a fresh local receipt even for the same
+            # measured sample. Keep measured_at and source configuration.
+            result = {**result, "data": {key: value for key, value in data.items()
+                                        if key not in ("id", "retrieved_at")}}
+        successful = result["status"] == "ok"
+        call = (operation, json.dumps(arguments, sort_keys=True, separators=(",", ":")) if successful else None)
+        normalized = json.dumps(result, sort_keys=True, separators=(",", ":"))
+        previous, count = self.last_results.get(call, (None, 0))
+        if successful and previous != normalized:
+            self.last_results.pop((operation, None), None)
+        count = count + 1 if previous == normalized else 1
+        self.last_results[call] = normalized, count
+        return count >= 3
 
 
 class ToolGateway:
@@ -87,10 +104,11 @@ class ToolGateway:
                 self.record_evidence(db, attempt, data)
             update_tool(db, self.scope.root_id, attempt)
             self.trace.publish_tools(db, case, [attempt])
-        fingerprint = json.dumps([attempt.operation, arguments, result], sort_keys=True, separators=(",", ":"))
-        self.allowance.fingerprints[fingerprint] += 1
-        if self.allowance.fingerprints[fingerprint] >= 3:
-            raise self.trace.fail("repeat_limit", "Three identical reads returned the same result without new evidence.")
+        if self.allowance.repeated(attempt.operation, arguments, result):
+            self.allowance.repeat_halt = self.trace.fail(
+                "repeat_limit", "Three identical tool outcomes returned without new evidence.",
+            )
+            raise self.allowance.repeat_halt
         if attempt.evidence_id:
             if attempt.operation != "get_evidence" and attempt.operation not in RECOVERY_OPERATIONS:
                 self.evidence.add(attempt.evidence_id)
@@ -458,7 +476,7 @@ class PlatformRuntime:
                         raise trace.halt from None
                     if isinstance(exc, ModelBehaviorError) and not trace.terminal_text:
                         raise
-                    if correction or not trace.spend_step_allowance('structured_output_correction'):
+                    if correction or not trace.begin_correction():
                         raise DiagnosisHalt("invalid_output", "Platform output remained unvalidated after one correction.") from None
                     reason = str(exc) if isinstance(exc, ValueError) else "The response did not match the required JSON contract."
                     repair = {

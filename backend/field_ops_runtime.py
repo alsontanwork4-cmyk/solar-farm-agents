@@ -17,7 +17,7 @@ from .events import CURRENT_CAPTURE_EVENT
 from .field_ops_contracts import CaptureFieldOpsRun, FieldOpsRun, FieldOpsUsage, InspectionRun, RunStatus
 from .field_ops_media import FIELD_OPS, FIELD_OPS_SOURCE, FIXTURES, FixtureID, MissingFrame
 from .field_ops_model import (
-    EFFORT, INACTIVITY_SECONDS, MAX_OUTPUT_TOKENS, MAX_TURNS, SERVICE_TIER,
+    EFFORT, MAX_OUTPUT_TOKENS, MAX_TURNS, SERVICE_TIER,
     BoundedResponsesModel, ModelTrace, ProxySettings, VisionFailure,
 )
 from .inspection_capture import CaptureMissing
@@ -27,7 +27,6 @@ from .seed import WORKSPACE_ID
 from .solar_mcp import FRAME_TOOL, FieldOpsScope, SolarMCP
 from .storage import connect
 
-ROOT_SECONDS = 300
 MAX_OBSERVATION_CHARS = 2_400
 SOUL = Path(__file__).parent / "agents" / FIELD_OPS / "soul.md"
 FIXTURE_ASSIGNMENT = (
@@ -248,7 +247,7 @@ class FieldOpsRuntime:
             trace = ModelTrace(self.solar.read_selection(scope), scope.task_id, record_trace, ensure_current, reserve, reconcile)
             if self.proxy is None:
                 raise VisionFailure("Configure the local CLI Proxy to run Field Ops.")
-            async with asyncio.timeout(ROOT_SECONDS):
+            async with asyncio.timeout(self.limits.root_seconds):
                 await self.run_streamed(scope, run, trace, self.proxy)
             status = "completed"
         except asyncio.CancelledError:
@@ -271,14 +270,14 @@ class FieldOpsRuntime:
 
     async def run_streamed(self, scope: FieldOpsScope, run: InspectionRun, trace: ModelTrace, proxy: ProxySettings):
         async with httpx.AsyncClient(
-            transport=self.transport, timeout=INACTIVITY_SECONDS, trust_env=False,
+            transport=self.transport, timeout=self.limits.inactivity_seconds, trust_env=False,
             event_hooks={"request": [trace.outgoing], "response": [trace.incoming]},
         ) as http, self.solar.connect(scope) as mcp:
             client = AsyncOpenAI(base_url=proxy.base_url, api_key=proxy.key, http_client=http, max_retries=0)
             assignment = CAPTURE_ASSIGNMENT if isinstance(run, CaptureFieldOpsRun) else FIXTURE_ASSIGNMENT
             agent = Agent(
                 name="Field Ops Manager", instructions=f"{SOUL.read_text().rstrip()}\n\n{assignment}\n", mcp_servers=[mcp],
-                model=BoundedResponsesModel(client, trace),
+                model=BoundedResponsesModel(client, trace, self.limits),
                 model_settings=ModelSettings(
                     tool_choice=FRAME_TOOL, parallel_tool_calls=False, max_tokens=MAX_OUTPUT_TOKENS, store=False,
                     reasoning=Reasoning(effort=EFFORT), extra_body={"service_tier": SERVICE_TIER},

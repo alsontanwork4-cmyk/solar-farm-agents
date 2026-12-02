@@ -1,3 +1,4 @@
+import sqlite3
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -585,7 +586,14 @@ def reserve_job(db, clock, case, assignment, order):
         job.id, WORKSPACE_ID, clock.run_id, assignment.id, case.id, job.action_id, logical_action, payload,
         quote.resource, starts, due, job.model_dump_json(),
     ))
-    db.execute('INSERT INTO inspection_reservations VALUES (?, ?, ?, ?)', (WORKSPACE_ID, clock.run_id, quote.resource, job.id))
+    try:
+        db.execute('INSERT INTO inspection_reservations VALUES (?, ?, ?, ?)',
+                   (WORKSPACE_ID, clock.run_id, quote.resource, job.id))
+    except sqlite3.IntegrityError:
+        raise InspectionRefusal(
+            'notification_registration_failed',
+            'The job could not register for its completion event. Review the field schedule before retrying.',
+        ) from None
     change_calendar(db, clock.run_id, quote.resource)
     publish_inspection(db, clock, case, assignment.id, 'scheduled', job_id=job.id)
     return job
