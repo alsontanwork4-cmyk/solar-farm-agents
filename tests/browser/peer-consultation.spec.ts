@@ -114,8 +114,9 @@ test('renders and reconnects one attributed specialist finding before the Manage
   await expect(page.getByRole('status', { name: 'Event connection' })).toHaveText('Connected');
   await expect(card).toHaveCount(1);
   await page.reload();
-  await expect(card).toHaveCount(1);
-  await expect(pane.locator('[data-kind=agent] strong')).toHaveText('Farm Manager');
+  const exchange = pane.getByRole('article').filter({ hasText: question });
+  await expect(exchange.getByRole('region', { name: 'Platform Engineer consultation' })).toHaveCount(1);
+  await expect(exchange.locator('[data-kind=agent] strong')).toHaveText('Farm Manager');
 });
 
 test('CLI Proxy runs a Manager-led group discussion with both real specialists', async ({ page }) => {
@@ -154,9 +155,9 @@ test('CLI Proxy runs Field Ops to Platform in Alice’s DM with scoped case evid
   } });
   expect(created.status()).toBe(202);
   const { case_id } = await created.json();
-  await page.goto(`/?asset=B03&case=${case_id}`);
   await page.getByRole('button', { name: 'Field Ops Manager DM', exact: true }).click();
   const pane = page.getByRole('region', { name: 'Field Ops Manager DM', exact: true });
+  await pane.getByRole('link', { name: 'Case · B03', exact: true }).click();
   await pane.getByRole('checkbox', { name: 'Link selected case' }).check();
   const turn = await ask(page, pane, dmId, dmQuestion, 310_000);
   const events = await archive(page, pane, turn, 'dm');
@@ -168,6 +169,9 @@ test('CLI Proxy runs Field Ops to Platform in Alice’s DM with scoped case evid
   expect(child.task.case_id).toBe(case_id);
   expect(child.task.audience).toBe('alice');
   await assertFinding(pane, child, 'Platform Engineer', 'get_case_evidence');
+  const directory = process.env.SOLAR_PEER_EVIDENCE_DIR ?? '.scratch/sol19';
+  await pane.getByRole('region', { name: 'Platform Engineer consultation', exact: true })
+    .screenshot({ path: `${directory}/dm/platform-finding.png` });
   await expect(pane.locator('[data-kind=agent] strong')).toHaveText('Field Ops Manager');
   expect(events.every((event) => event.audience === 'alice')).toBe(true);
   expect(events.some((event) => 'assignee_account' in event.payload && event.payload.assignee_account

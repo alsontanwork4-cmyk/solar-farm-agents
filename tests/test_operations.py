@@ -356,7 +356,9 @@ def test_context_limit_keeps_protected_request_without_calling_provider(tmp_path
         calls.append(request)
         return answer(1, "Correction received.")
 
-    limits = PlatformLimits(input_target=7500)
+    # The protected first correction fits with the consultation schema.
+    # The current request plus that unresolved correction must still be refused.
+    limits = PlatformLimits(input_target=9500)
     with TestClient(create_app(
         tmp_path / "farm.sqlite3", operations_transport=httpx.MockTransport(proxy), platform_limits=limits,
     )) as client:
