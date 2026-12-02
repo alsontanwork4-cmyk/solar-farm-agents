@@ -35,6 +35,8 @@ The first startup seeds `data/workspaces/solar-demo/farm.sqlite3`. Later startup
 
 For a live Field Ops run, supply `OPENAI_BASE_URL` pointing to the local CLI Proxy `/v1` endpoint and `OPENAI_API_KEY` in the backend environment or an ignored `.env` at the repository root. Select **Operator Alice**, open **Field Ops**, select a fixture and click **Run inspection**. **Stop** cancels an active stream and preserves the partial observation and reported usage. **Run evidence and usage** shows the associated run, trace, frames and Solar MCP call.
 
+To upload JPEG frames or a short Y4M clip and select the evidence for a Field Ops observation, see [Import inspection snapshots](docs/inspection-snapshots.md).
+
 Field Ops fixture runs use static images and wall time in their own workspace activity. The replay clock runs independently. **Reset** creates a new simulation run and context epoch, and fixture observations stay with their original Field Ops run.
 
 For a shared demo, run the build and server on one machine with persistent storage. Use `--host 0.0.0.0` and have Windows and macOS teammates open the same host URL over the team's private network. Operator Alice and Engineer Bob are selectable demo identities. Anyone who can open the demo can select either one, so keep the server on the controlled team network.

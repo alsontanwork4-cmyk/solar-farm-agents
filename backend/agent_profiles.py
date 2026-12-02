@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from .ai_spend import workspace_cap
 from .case_correlation import CLOSED_STAGES
 from .case_store import case_summary
+from .inspection_import_store import PREFIX as MEDIA_PREFIX, people_can_read, selection_current
 from .connector_reads import receipt_is_current, snapshot_scope_grants
 from .demo import CASE_SOURCES
 from .inspection_job_tools import inspection_operations, recovery_reports
@@ -96,6 +97,7 @@ class AgentProfile(BaseModel):
     source_ids: list[str]
     snapshot_grants: list[ProfileSnapshotGrant]
     meter_grants: list[ProfileSnapshotGrant]
+    inspection_grants: list[ProfileSnapshotGrant]
     tools: list[str]
     limits: ProfileLimits
     memory: RoleMemory
@@ -125,7 +127,8 @@ def profile(db, path, clock, caller, role_id, conversation_id, case_id, asset_id
     task = db.execute("""
         SELECT t.id, t.kind, t.state, t.record, json_extract(t.record, '$.deadline') deadline,
                coalesce(json_extract(c.accepted, '$.case_asset_id'), json_extract(c.command, '$.asset_id')) asset_id,
-               json_extract(c.accepted, '$.case_id') linked_case_id
+               json_extract(c.accepted, '$.case_id') linked_case_id,
+               json_extract(c.command, '$.inspection_frame_ids') inspection_frames
         FROM conversation_turns c JOIN case_tasks t ON c.task_id = t.id AND t.kind = 'group_chat'
         WHERE c.workspace_id = ? AND c.conversation_id = ? AND c.audience = ?
           AND c.run_id = ? AND c.context_epoch = ? AND c.recipient_id = ?
@@ -191,6 +194,7 @@ def profile(db, path, clock, caller, role_id, conversation_id, case_id, asset_id
     connector_grants = [] if portfolio else connector_profile_grants(db, scope, task)
     snapshots = [grant for grant in connector_grants if grant.source_id.startswith("snapshot-")]
     meters = [grant for grant in connector_grants if grant.source_id.startswith("mcp-")]
+    inspection_grants = [grant for grant in connector_grants if grant.source_id.startswith(MEDIA_PREFIX)]
     chat_tools = chat_capabilities(path, scope, bool(portfolio), snapshots, meters)
     playbooks = [document(name, playbook_text(name)) for name in PLAYBOOKS]
     if role_id != "farm_manager":
@@ -200,8 +204,11 @@ def profile(db, path, clock, caller, role_id, conversation_id, case_id, asset_id
         if task["kind"] == "group_chat":
             frozen = loads(task["record"]).get("source_ids") or sources
             current_sources = (SHARED_SOURCES if portfolio else set(frozen)) & sources
-            task_scope = replace(scope, source_ids=frozenset(current_sources))
-            current_tools = chat_capabilities(path, task_scope, bool(portfolio), snapshots, meters)
+            selected_frames = tuple(loads(task["inspection_frames"] or "[]"))
+            task_scope = replace(scope, source_ids=frozenset(current_sources), inspection_frame_ids=selected_frames)
+            current_tools = [] if selected_frames and not inspection_grants else chat_capabilities(
+                path, task_scope, bool(portfolio), snapshots, meters,
+            )
         else:
             current_tools, current_sources = case_capabilities(db, task, clock, checkpoint, audience_sources)
         current = task_profile(task, current_sources, current_tools)
@@ -214,6 +221,7 @@ def profile(db, path, clock, caller, role_id, conversation_id, case_id, asset_id
         run_id=clock.run_id, context_epoch=clock.context_epoch,
         soul=document("soul", (SOULS / role_id / "soul.md").read_text(encoding="utf-8")),
         playbooks=playbooks, source_ids=sorted(sources), tools=chat_tools, snapshot_grants=snapshots, meter_grants=meters,
+        inspection_grants=inspection_grants,
         limits=ProfileLimits(
             config_revision=limits.config_stamp, root_turns=limits.root_turns, root_tools=limits.root_tools,
             root_seconds=limits.root_seconds, request_seconds=limits.request_seconds,
@@ -272,21 +280,26 @@ def task_profile(task, sources, tools=()):
 
 def chat_capabilities(path, scope, portfolio, snapshots, meters):
     reads = ChatReads(path, scope, lambda: None, portfolio=portfolio, snapshots=bool(snapshots), custom_mcp=bool(meters))
-    return [*reads.operations, *([] if portfolio else ["consult_peer"])]
+    return [*reads.operations, *([] if portfolio or scope.inspection_frame_ids else ["consult_peer"])]
 
 
 def connector_profile_grants(db, scope, task):
     identities = conversation_humans(db, scope.workspace_id, scope.conversation_id)
-    if task and task["kind"] == "group_chat" and task["state"] == "running":
+    media_allowed = people_can_read(db, scope.workspace_id, identities)
+    selected = task and task["kind"] == "group_chat" and loads(task["inspection_frames"] or "[]")
+    if selected:
+        media_allowed = media_allowed and selection_current(db, scope.workspace_id, task["id"], scope.agent_id, identities)
+    if task and task["kind"] == "group_chat" and (selected or task["state"] == "running"):
         receipts = db.execute("""
             SELECT * FROM snapshot_run_receipts WHERE root_id = ? AND role = ? ORDER BY source_id, asset_id
         """, (task["id"], scope.agent_id))
         return [ProfileSnapshotGrant(source_id=row["source_id"], asset_id=row["asset_id"],
                                      configuration_revision=row["configuration_revision"])
                 for row in receipts if receipt_is_current(db, scope.workspace_id, row)
-                and (not row["source_id"].startswith("mcp-") or identities == loads(row["authorities"]).keys())]
+                and (not row["source_id"].startswith("mcp-") or identities == loads(row["authorities"]).keys())
+                and (not row["source_id"].startswith(MEDIA_PREFIX) or media_allowed)]
     asset_id = (task["asset_id"] or scope.asset_id) if task and task["kind"] == "group_chat" else scope.asset_id
     return [ProfileSnapshotGrant(source_id=source, asset_id=asset, configuration_revision=revision)
             for (source, asset, role, revision, _), _ in snapshot_scope_grants(
                 db, scope.workspace_id, scope.agent_id, sorted(identities), asset_id,
-            ) if role == scope.agent_id]
+            ) if role == scope.agent_id and (not source.startswith(MEDIA_PREFIX) or media_allowed)]

@@ -12,9 +12,10 @@ from .connector_reads import meter_run_receipts, receipt_is_current, snapshot_ru
 from .case_holds import no_hold
 from .case_steering import acknowledge_idle, require_boundary
 from .demo import INSPECTION_TASK
+from .inspection_import_store import selection_current
 from .memory_context import FACT_POLICY
 from .operations_access import conversation_humans, permitted_sources_sql, source_uses
-from .operations_contracts import ChatMessage, ChatTask, MessageAccepted
+from .operations_contracts import ChatMessage, ChatTask, MessageAccepted, MessageCommand
 from .operations_facts import bind_fact, bound_fact, invalidated_by
 from .operations_store import CHAT_SOURCE, ChatError, publish, require_conversation
 from .peer_contracts import PeerTask
@@ -67,6 +68,7 @@ class ChatScope:
     assignment_revision: int | None = None
     origin_scope: "ChatScope | None" = None
     peer: PeerTask | None = None
+    inspection_frame_ids: tuple[str, ...] = ()
 
     @property
     def tool_tree_id(self):
@@ -135,6 +137,11 @@ def require_active(db, scope, *, check_steering=True):
         if any(audience != json.loads(meter["authorities"]).keys()
                or not receipt_is_current(db, scope.workspace_id, meter) for meter in meters):
             raise DiagnosisHalt("source_revoked", "The current task lost a meter grant in its advertised tool set.")
+    if scope.inspection_frame_ids and not selection_current(
+        db, scope.workspace_id, scope.root_id, scope.agent_id,
+        conversation_humans(db, scope.workspace_id, scope.conversation_id),
+    ):
+        raise DiagnosisHalt("source_revoked", "A selected inspection source or grant changed. Select current frames in a new request.")
     if not used_snapshots_current(db, scope.workspace_id, scope.root_id, source_uses(db, scope.message_id)):
         raise DiagnosisHalt("source_revoked", "The current task lost access to connector evidence it used.")
     if not db.execute(
@@ -230,17 +237,18 @@ def claim(db, clock, limits):
     db.execute("INSERT INTO platform_roots VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL)",
                (root_id, task.id, row["workspace_id"], budget_id, now.isoformat(), "group_chat", controls))
     db.execute("INSERT INTO platform_clock_hold VALUES (?, ?, ?)", (row["workspace_id"], clock.run_id, root_id))
+    command = MessageCommand.model_validate_json(row["command"])
     scope = ChatScope(
         row["workspace_id"], row["conversation_id"], row["audience"], row["caller_id"], row["recipient_id"],
         row["id"], task.id, root_id, clock.run_id, clock.context_epoch, clock.version, budget_id,
-        receipt.case_id, receipt.case_asset_id or json.loads(row["command"])["asset_id"] or FARM_ID, sources,
-        original_deadline, assignment_revision=assignment_revision,
+        receipt.case_id, receipt.case_asset_id or command.asset_id or FARM_ID, sources,
+        original_deadline, assignment_revision=assignment_revision, inspection_frame_ids=tuple(command.inspection_frame_ids),
     )
     if resuming:
         db.execute('''INSERT INTO snapshot_run_receipts
                       SELECT ?, source_key, source_id, asset_id, role, configuration_revision, connector_revision, authorities
                       FROM snapshot_run_receipts WHERE root_id = ?''', (root_id, task.id))
-    elif not db.execute("SELECT 1 FROM portfolio_records WHERE task_id = ?", (task.id,)).fetchone():
+    elif not scope.inspection_frame_ids and not db.execute("SELECT 1 FROM portfolio_records WHERE task_id = ?", (task.id,)).fetchone():
         audience = sorted(conversation_humans(db, scope.workspace_id, scope.conversation_id))
         snapshot_run_grants(db, scope.root_id, scope.workspace_id, scope.agent_id, audience, scope.asset_id)
     publish(db, clock, row["id"], task.recipient_id, task=task)

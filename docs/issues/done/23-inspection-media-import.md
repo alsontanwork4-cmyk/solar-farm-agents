@@ -4,7 +4,7 @@
 
 **GitHub:** https://github.com/alsontanwork4-cmyk/solar-farm-agents/issues/23
 
-**Status:** open
+**Status:** done
 
 **Blocking issue numbers:** 5, 22
 
@@ -17,16 +17,16 @@ Upload prerecorded/generated inspection frames or a supported video, map them to
 
 ## Acceptance criteria
 
-- [ ] Extend the connector setup with bounded media uploads, supported formats/limits and asset/capture/ROI/provenance mapping. Preview selected frames and actionable validation errors before enabling access.
-- [ ] For supported video, extract a bounded selected-frame set with capture offsets and retained source reference; explicitly reject unsupported formats rather than silently treating text/filenames as images.
-- [ ] Reuse the capture/radiometry validator and image transport proof: resolve authorized artifact IDs, preserve RGB/IR roles/geometry and null unsupported temperatures.
-- [ ] Distinguish uploaded snapshot evidence from capture-time simulator templates; imports do not rewrite hidden fixture state, fabricate matching after-images or imply a real drone flew.
-- [ ] Enforce persona/source/role checks for thumbnails, original artifacts, selected-frame tools and model input. Disable/remove revokes access while retaining permitted historical provenance.
-- [ ] Show actual uploaded evidence and a real Field Ops observation with caveats in the case/conversation UI.
+- [x] Extend the connector setup with bounded media uploads, supported formats/limits and asset/capture/ROI/provenance mapping. Preview selected frames and actionable validation errors before enabling access.
+- [x] For supported video, extract a bounded selected-frame set with capture offsets and retained source reference; explicitly reject unsupported formats rather than silently treating text/filenames as images.
+- [x] Reuse the capture/radiometry validator and image transport proof: resolve authorized artifact IDs, preserve RGB/IR roles/geometry and null unsupported temperatures.
+- [x] Distinguish uploaded snapshot evidence from capture-time simulator templates; imports do not rewrite hidden fixture state, fabricate matching after-images or imply a real drone flew.
+- [x] Enforce persona/source/role checks for thumbnails, original artifacts, selected-frame tools and model input. Disable/remove revokes access while retaining permitted historical provenance.
+- [x] Show actual uploaded evidence and a real Field Ops observation with caveats in the case/conversation UI.
 
 ## Verification
 
-Import one frame set and one short supported video, compare displayed and model-selected pixels, and reject invalid metadata/unavailable artifact access. Include non-radiometric IR with null numeric temperatures.
+The [SOL-23 evidence](../../evidence/sol23/README.md) covers the frame-set and clip import, exact model input, scoped revocation, invalid metadata and unavailable radiometry. [Operator setup](../../inspection-snapshots.md)
 
 ## Blocked by
 

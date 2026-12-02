@@ -1,4 +1,5 @@
 import asyncio
+import json
 from dataclasses import replace
 from time import monotonic
 
@@ -9,6 +10,8 @@ from fastapi.concurrency import run_in_threadpool
 from openai import APITimeoutError, AsyncOpenAI
 from openai.types.shared import Reasoning
 
+from .inspection_import_store import FRAME_TOOL
+from .inspection_transport import as_sdk_images, verified_input, verify_mcp_images
 from .connector_reads import meter_run_receipts, run_has_snapshots
 from .operations_access import record_sources
 from .operations_context import inputs
@@ -23,8 +26,8 @@ from .portfolio_scope import SHARED_SOURCES
 from .portfolio_store import task_record as portfolio_task_record
 from .peer_runtime import ConsultationGateway, PeerConsultations
 from .platform_config import DiagnosisHalt
-from .platform_model import MAX_PARTIAL_CHARS, PlatformResponses, PlatformTrace, input_ceiling
-from .platform_runtime import PlatformRuntime, consume
+from .platform_model import MAX_PARTIAL_CHARS, PlatformResponses, PlatformTrace
+from .platform_runtime import PlatformRuntime, ToolGateway, consume, tool_problem
 from .replay import read_clock, site_for_replay
 from .storage import connect
 
@@ -33,11 +36,15 @@ class ChatTrace(PlatformTrace):
     def require_active(self, db):
         return require_active(db, self.scope)
 
+    image_exchange = None
+    image_extras = None
+
     def input_cost(self, body):
-        count, images = input_ceiling(body)
-        if images:
-            raise self.fail("out_of_scope", "Conversation tasks have no pixel input grant.")
+        count, images, self.image_extras = verified_input(body, self.image_exchange, FRAME_TOOL, self.fail, deny_unselected=True)
         return count, images
+
+    def request_extras(self):
+        return self.image_extras or {}
 
     async def outgoing(self, request):
         await super().outgoing(request)
@@ -48,6 +55,8 @@ class ChatTrace(PlatformTrace):
         publish(db, clock, row["id"], self.scope.agent_id, consultation=self.scope.peer, tools=attempts)
 
     def persist_partial(self, *, force=False, output=None):
+        if self.scope.inspection_frame_ids and (not self.requests or not self.requests[-1].inspection_images):
+            return
         if self.scope.peer:
             self.check_time()
             output = self.output if output is None else output
@@ -75,6 +84,45 @@ class ChatTrace(PlatformTrace):
                     publish(db, clock, row["id"], self.scope.agent_id, message=reply)
             self.published = now
         self.output = output
+
+
+class ImportedInspectionGateway(ToolGateway):
+    frames = ()
+    finish_after_evidence = True
+
+    def evidence_id(self, attempt, data):
+        return data["selection"][0]["frame"]["id"]
+
+    @staticmethod
+    def frame_receipts(data):
+        return [{**item["frame"], "evidence_id": item["frame"]["id"]} for item in data["selection"]]
+
+    def decode_result(self, operation, result):
+        if not result.content:
+            return super().decode_result(operation, result)
+        head, *frames = result.content
+        decoded = self.decode_text(head)
+        if decoded["status"] != "ok":
+            return decoded
+        try:
+            expected = self.frame_receipts(decoded["data"])
+            if tuple(item["evidence_id"] for item in expected) != self.scope.inspection_frame_ids:
+                raise ValueError()
+            verify_mcp_images(frames, expected)
+        except (KeyError, TypeError, ValueError):
+            return tool_problem("failed", "missing_input", "Solar MCP could not deliver the selected inspection pixels.")
+        self.frames = frames
+        return decoded
+
+    async def invoke(self, operation, context, raw_arguments):
+        text = await super().invoke(operation, context, raw_arguments)
+        if not self.frames:
+            payload = json.loads(text)
+            raise self.trace.fail(payload.get("code", "missing_input"), payload.get("detail", "The selected frames are unavailable."))
+        frames, self.frames = self.frames, ()
+        expected = self.frame_receipts(json.loads(text)["data"])
+        self.trace.image_exchange = (context.tool_call_id, text, expected)
+        return as_sdk_images(text, frames)
 
 
 class OperationsRuntime(PlatformRuntime):
@@ -217,7 +265,19 @@ class OperationsRuntime(PlatformRuntime):
                 "Summarize the audited result and its limits. Quote only values and IDs from this tool. "
                 "Never calculate totals, turn estimates into measured export, or request work."
             )
+        if run.scope.inspection_frame_ids:
+            instructions += (
+                "\nCall get_selected_frames once. Describe directly visible features in the returned images and cite their exact frame IDs. "
+                "Treat the metadata as operator-declared and the images as snapshots with unknown alignment and without radiometry. "
+                "Keep capture civil time and offsets distinct from this run. State limits on cause or service recovery. "
+                "Respond with a short observation only after viewing the pixels. Include every selected frame ID verbatim. "
+                "Describe only visible features and limitations. Do not claim physical work took place."
+            )
         reply, gateway = await self.run_chat(run, trace, messages, portfolio=bool(portfolio), instructions=instructions)
+        if run.scope.inspection_frame_ids and not any(
+            request.inspection_images and request.response_status == "completed" for request in trace.requests
+        ):
+            raise DiagnosisHalt("missing_input", "An observation requires a completed model request with its selected pixels.")
         if portfolio and len(gateway.evidence) != 1:
             raise DiagnosisHalt("invalid_output", "The explanation needs one completed portfolio read.")
         return reply
@@ -235,14 +295,17 @@ class OperationsRuntime(PlatformRuntime):
             event_hooks={"request": [trace.outgoing], "response": [trace.incoming]},
         ) as http, self.solar.connect_chat(reads, limits.inactivity_seconds) as mcp:
             client = AsyncOpenAI(base_url=self.proxy.base_url, api_key=self.proxy.key, http_client=http, max_retries=0)
-            gateway = ConsultationGateway(trace, mcp, reads, PeerConsultations(self), run, parent_gateway)
+            gateway = (ImportedInspectionGateway(trace, mcp, reads.operations) if run.scope.inspection_frame_ids
+                       else ConsultationGateway(trace, mcp, reads, PeerConsultations(self), run, parent_gateway))
             agent = Agent(
                 name=ROLES[run.scope.agent_id], instructions=instructions or run.instructions, output_type=output_type,
                 tools=await gateway.sdk_tools(), model=PlatformResponses(client, trace, gateway),
                 model_settings=ModelSettings(
                     parallel_tool_calls=False, max_tokens=limits.response_reserve, store=False,
+                    tool_choice="required" if run.scope.inspection_frame_ids else None,
                     reasoning=Reasoning(effort=limits.effort), extra_body={"service_tier": limits.tier},
                 ),
             )
-            reply = await consume(agent, messages, run.scope, min(2, limits.root_turns) if portfolio else limits.root_turns, trace)
+            turns = min(2, limits.root_turns) if portfolio or run.scope.inspection_frame_ids else limits.root_turns
+            reply = await consume(agent, messages, run.scope, turns, trace)
             return reply, gateway

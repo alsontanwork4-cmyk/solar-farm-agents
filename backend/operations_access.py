@@ -44,17 +44,17 @@ def member_sources_sql(message, workspace, conversation):
 def permitted_run_sources_sql(message):
     return f"""NOT EXISTS (
         SELECT 1 FROM conversation_source_uses used JOIN json_each(used.sources) source
-        WHERE used.message_id = {message} AND (source.value GLOB 'snapshot-*' OR source.value GLOB 'mcp-*') AND NOT EXISTS (
+        WHERE used.message_id = {message} AND (source.value GLOB 'snapshot-*' OR source.value GLOB 'mcp-*' OR source.value GLOB 'media-*') AND NOT EXISTS (
             SELECT 1 FROM snapshot_run_receipts receipt WHERE receipt.root_id = ? AND receipt.source_key = source.value
         )
     )"""
 
 
-def current_mcp_sources_sql(message, workspace):
+def current_frozen_sources_sql(message, workspace):
     return f"""NOT EXISTS (
         SELECT 1 FROM conversation_source_uses used JOIN json_each(used.sources) source
         JOIN conversation_turns source_turn ON source_turn.id = used.message_id
-        WHERE used.message_id = {message} AND source.value GLOB 'mcp-*' AND NOT EXISTS (
+        WHERE used.message_id = {message} AND (source.value GLOB 'mcp-*' OR source.value GLOB 'media-*') AND NOT EXISTS (
             SELECT 1 FROM snapshot_run_receipts receipt JOIN snapshot_connectors connector ON connector.id = receipt.source_id
             WHERE receipt.root_id = source_turn.task_id AND receipt.source_key = source.value
               AND connector.workspace_id = {workspace} AND connector.enabled = 1 AND connector.removed = 0
@@ -63,7 +63,13 @@ def current_mcp_sources_sql(message, workspace):
               AND NOT EXISTS (
                 SELECT 1 FROM conversation_members viewer WHERE viewer.workspace_id = {workspace}
                   AND viewer.conversation_id = source_turn.conversation_id AND viewer.kind = 'human'
-                  AND NOT EXISTS (SELECT 1 FROM json_each(receipt.authorities) pinned WHERE pinned.key = viewer.member_id)
+                  AND (NOT EXISTS (SELECT 1 FROM json_each(receipt.authorities) pinned WHERE pinned.key = viewer.member_id)
+                    OR (source.value GLOB 'media-*' AND NOT EXISTS (
+                        SELECT 1 FROM demo_personas p JOIN demo_grants g ON g.workspace_id = p.workspace_id AND g.role = p.role
+                        WHERE p.id = viewer.member_id AND p.workspace_id = viewer.workspace_id
+                          AND g.task_id = 'farm-inspection' AND g.source_id = 'inspection-media'
+                    )))
+
               )
               AND NOT EXISTS (
                 SELECT 1 FROM json_each(receipt.authorities) pinned
@@ -95,7 +101,7 @@ def permitted_sources_sql(message, workspace, conversation):
     # A borrowed peer result keeps the originating audience and author's
     # authority, including when it is referenced through another exchange.
     return f"""({member_sources_sql(message, workspace, conversation)}
-    AND {current_mcp_sources_sql(message, workspace)}
+    AND {current_frozen_sources_sql(message, workspace)}
     AND {valid_dependencies_sql(message, conversation=True)} AND NOT EXISTS (
         WITH RECURSIVE origins (id) AS (
             SELECT link.origin_message_id FROM conversation_source_origins link WHERE link.message_id = {message}
@@ -108,7 +114,7 @@ def permitted_sources_sql(message, workspace, conversation):
            OR NOT {origin_caller_sql("origin")}
            OR NOT {member_sources_sql("origin.id", "origin.workspace_id", "origin.conversation_id")}
            OR NOT {valid_dependencies_sql("origin.id", conversation=True)}
-           OR NOT {current_mcp_sources_sql("origin.id", "origin.workspace_id")}
+           OR NOT {current_frozen_sources_sql("origin.id", "origin.workspace_id")}
            OR EXISTS (
                 SELECT 1 FROM conversation_members recipient
                 WHERE recipient.workspace_id = {workspace} AND recipient.conversation_id = {conversation}
@@ -139,7 +145,7 @@ def inherit_peer_origins(db, message_id, previous_ids):
         INSERT OR IGNORE INTO conversation_source_origins
         SELECT ?, prior.message_id FROM conversation_source_uses prior
         WHERE prior.message_id = ? AND prior.message_id <> ?
-          AND EXISTS (SELECT 1 FROM json_each(prior.sources) source WHERE source.value GLOB 'mcp-*')
+          AND EXISTS (SELECT 1 FROM json_each(prior.sources) source WHERE source.value GLOB 'mcp-*' OR source.value GLOB 'media-*')
     """, ((message_id, prior, message_id) for prior in previous_ids))
 
 
@@ -269,4 +275,10 @@ def group_access_stamp(db, scope):
           AND EXISTS (SELECT 1 FROM json_each(receipt.authorities) pinned WHERE pinned.key = viewer.member_id)
         ORDER BY connector.id, connector.revision
     """, (scope.workspace_id, scope.persona.id))))
-    return audience, sources, memory, received_sources
+    staged_media = ()
+    if scope.persona.id == "alice" and scope.persona.role == "operator" and "inspection-media" in scope.source_ids:
+        staged_media = tuple(map(tuple, db.execute("""
+            SELECT id, revision FROM snapshot_connectors
+            WHERE workspace_id = ? AND removed = 0 AND id GLOB 'media-*' ORDER BY id
+        """, (scope.workspace_id,))))
+    return audience, sources, memory, received_sources, staged_media

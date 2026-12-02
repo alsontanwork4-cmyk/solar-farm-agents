@@ -10,6 +10,9 @@ from .steering_contracts import HumanInstruction, SteeringInput
 
 from .peer_contracts import AgentID, AssigneeAccount, ConversationAudience, Identifier, PeerResult, PeerTask
 
+from .inspection_contracts import ImageID
+from .inspection_import_contracts import MAX_FRAMES
+
 ChatState = Literal["ready", "running", "blocked", "done", "cancelled"]
 
 
@@ -70,9 +73,16 @@ class MessageCommand(BaseModel):
     crew_report: CrewReport | None = None
     steering: SteeringInput | None = None
     memory_correction: MemoryCorrection | None = None
+    inspection_frame_ids: list[ImageID] = Field(default_factory=list, max_length=MAX_FRAMES)
 
     @model_validator(mode="after")
     def validate_command(self):
+        if self.inspection_frame_ids and (
+            len(set(self.inspection_frame_ids)) != len(self.inspection_frame_ids)
+            or not (self.case_id or self.asset_id) or self.intent != "question"
+            or self.steering or self.memory_correction or self.crew_report or self.attachment or self.correction or self.resolves
+        ):
+            raise ValueError("Select distinct inspection frames for a standalone Field Ops question on an asset or case.")
         if self.steering and (
             not (self.case_id or self.asset_id) or self.intent != "question" or self.mentions
             or self.correction or self.resolves or self.attachment is not None or self.crew_report or self.memory_correction

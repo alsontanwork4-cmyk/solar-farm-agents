@@ -3,6 +3,8 @@
 from datetime import UTC, datetime
 from uuid import uuid4
 
+from .connector_contracts import ConnectorError
+from .inspection_import_store import ROLE as MEDIA_ROLE, pin_selection
 from .demo import INSPECTION_TASK, read_inspection_scope
 from .memory_corrections import CLARIFICATION, MEMORY_REQUEST, CorrectionError, correct
 from .operations_access import SCHEMA as ACCESS_SCHEMA, PRIVATE_EVIDENCE_SOURCES, permitted_sources_sql, record_sources
@@ -15,7 +17,7 @@ from .operations_history import SCHEMA as HISTORY_SCHEMA, backfill as backfill_h
 from .peer_store import PEER_SCHEMA, tree_results
 from .platform_ledger import observed
 from .portfolio_scope import shared_sources_sql
-from .seed import WORKSPACE_ID
+from .seed import FARM_ID, WORKSPACE_ID
 from .steering_contracts import HumanInstruction
 from .storage import connect
 
@@ -193,7 +195,7 @@ def accept(db, clock, scope, conversation_id, command, link_case):
     private = group.audience != "workspace"
     if command.memory_correction or (
         command.text and command.intent == "question" and not command.steering and not command.attachment
-        and not command.correction and not command.resolves and MEMORY_REQUEST.match(command.text)
+        and not command.correction and not command.resolves and not command.inspection_frame_ids and MEMORY_REQUEST.match(command.text)
     ):
         return accept_memory_message(db, clock, scope, group, command, agents, private, payload)
     fact = None
@@ -265,6 +267,16 @@ def accept(db, clock, scope, conversation_id, command, link_case):
     """, (message.id, scope.workspace_id, group.id, caller, command.client_message_id, recipient,
           group.audience, clock.run_id, clock.context_epoch, clock.version, task_id, payload,
           receipt.model_dump_json(), message.model_dump_json(), command.correction))
+    if command.inspection_frame_ids:
+        if recipient != MEDIA_ROLE:
+            raise ChatError(403, "Only a Field Ops conversation can analyze selected inspection frames.")
+        identities = [member.id for member in group.members if member.kind == "human"]
+        try:
+            source_uses = pin_selection(db, scope.workspace_id, task_id, identities,
+                                       receipt.case_asset_id or command.asset_id or FARM_ID, command.inspection_frame_ids)
+        except ConnectorError as exc:
+            raise ChatError(exc.status, str(exc)) from None
+        record_sources(db, message.id, source_uses)
     if message.attachment:
         db.execute("INSERT INTO conversation_artifacts VALUES (?, ?, ?, ?)",
                    (message.attachment.id, message.id, case.id, command.attachment))

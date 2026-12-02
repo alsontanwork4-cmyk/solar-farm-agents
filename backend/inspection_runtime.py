@@ -1,24 +1,23 @@
 import asyncio
-import base64
 import json
 from pathlib import Path
 from time import monotonic
 
 import httpx
-from agents import Agent, ModelSettings, ToolOutputImage, ToolOutputText
+from agents import Agent, ModelSettings
 from agents.exceptions import MaxTurnsExceeded, ModelBehaviorError
 from openai import APITimeoutError, AsyncOpenAI
 from openai.types.shared import Reasoning
 
-from .field_ops_model import IMAGE_TOKEN_RESERVE, image_receipt
 from .inspection_capture import CaptureMissing
+from .inspection_transport import as_sdk_images, verified_input, verify_mcp_images
 from .inspection_claims import validate_report
 from .inspection_job_tools import InspectionTools, recovery_reports
 from .inspection_jobs_contracts import InspectionOrderAck, InspectionReportResult
 from .inspection_workflow import READY_INSPECTION, ready_step, require_active, settle
 from .memory_context import FACT_POLICY, operational_prompt
 from .platform_config import DiagnosisHalt
-from .platform_model import IMAGE_TOKEN_CEILING, PlatformResponses, PlatformTrace, input_ceiling
+from .platform_model import PlatformResponses, PlatformTrace
 from .platform_runtime import PlatformRuntime, ToolGateway, consume, tool_problem
 from .recovery_platform import GET_RECOVERY_INPUTS, REGISTER_RECOVERY
 from .seed import WORKSPACE_ID
@@ -41,35 +40,8 @@ class InspectionTrace(PlatformTrace):
         return self.image_extras
 
     def input_cost(self, body):
-        count, images = input_ceiling(body)
-        self.image_extras = {}
-        if images == 0:
-            if self.image_exchange:
-                raise self.fail('missing_input', 'The selected pixels were missing from the model request.')
-            return count, images
-        try:
-            expected_call, expected_text, expected_images = self.image_exchange
-            call = next(item for item in body['input'] if item.get('type') == 'function_call' and item.get('call_id') == expected_call)
-            output = next(item['output'] for item in body['input']
-                          if item.get('type') == 'function_call_output' and item.get('call_id') == expected_call)
-            if call['name'] != 'read_inspection_evidence' or images != len(expected_images) or len(output) != images + 1:
-                raise ValueError()
-            if output[0] != {'type': 'input_text', 'text': expected_text}:
-                raise ValueError()
-            verified = []
-            for item, expected in zip(output[1:], expected_images, strict=True):
-                media, encoded = item['image_url'].split(';base64,', 1)
-                pixels = base64.b64decode(encoded, validate=True)
-                receipt = image_receipt(expected['evidence_id'], media.removeprefix('data:'), pixels)
-                if item['type'] != 'input_image' or any(expected[key] != value for key, value in receipt.model_dump().items()):
-                    raise ValueError()
-                verified.append(receipt)
-        except (TypeError, ValueError, KeyError, StopIteration) as exc:
-            raise self.fail('missing_input', 'Serialized image inputs did not match the authorized inspection pixels.') from exc
-        self.image_extras = {'inspection_images': verified, 'inspection_tool_call_id': expected_call}
-        # The inspection source is a validated, fixed-size wide frame. Use
-        # SOL-02's known-frame reserve instead of the arbitrary image ceiling.
-        return count - images * IMAGE_TOKEN_CEILING + images * IMAGE_TOKEN_RESERVE, images
+        count, images, self.image_extras = verified_input(body, self.image_exchange, "read_inspection_evidence", self.fail)
+        return count, images
 
 
 class InspectionGateway(ToolGateway):
@@ -108,16 +80,8 @@ class InspectionGateway(ToolGateway):
             return payload
         if payload.get('data') != self.expected or self.expected is None:
             return tool_problem('failed', 'missing_input', 'Solar MCP evidence did not match the committed job.')
-        images = self.expected['images']
         try:
-            if len(frames) != len(images):
-                raise ValueError()
-            for frame, wanted in zip(frames, images, strict=True):
-                if frame.type != 'image':
-                    raise ValueError()
-                actual = image_receipt(wanted['evidence_id'], frame.mimeType, base64.b64decode(frame.data, validate=True))
-                if any(wanted[key] != value for key, value in actual.model_dump().items()):
-                    raise ValueError()
+            verify_mcp_images(frames, self.expected["images"])
         except (TypeError, ValueError):
             return tool_problem('failed', 'missing_input', 'Solar MCP did not deliver the exact authorized inspection pixels.')
         self.image_result = frames
@@ -145,7 +109,7 @@ class InspectionGateway(ToolGateway):
         if not self.image_result:
             return text
         frames, self.image_result = self.image_result, []
-        return [ToolOutputText(text=text), *(ToolOutputImage(image_url=f'data:{f.mimeType};base64,{f.data}') for f in frames)]
+        return as_sdk_images(text, frames)
 
     async def invoke(self, operation, context, raw_arguments):
         result = await super().invoke(operation, context, raw_arguments)

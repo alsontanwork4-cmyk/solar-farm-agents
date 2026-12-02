@@ -62,6 +62,8 @@ class ToolAllowance:
 
 
 class ToolGateway:
+    finish_after_evidence = False
+
     def __init__(self, trace, mcp, operations, *, allowance=None):
         self.trace = trace
         self.scope = trace.scope

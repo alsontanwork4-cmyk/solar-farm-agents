@@ -231,7 +231,7 @@ def pin_consultation_snapshots(db, child_id, origin_id, role, sources):
 
 def used_snapshots_current(db, workspace, root_id, sources):
     for source in sources:
-        if source.startswith(("snapshot-", "mcp-")):
+        if source.startswith(("snapshot-", "mcp-", "media-")):
             receipt = db.execute("SELECT * FROM snapshot_run_receipts WHERE root_id = ? AND source_key = ?",
                                  (root_id, source)).fetchone()
             if receipt is None or not receipt_is_current(db, workspace, receipt):

@@ -6,7 +6,8 @@ import type { CorrectionSelection } from './AgentProfilePanel';
 import { caseVersion, loadConversation, loadPrivateEvidence, sendMessage, stopReply } from './api';
 import type { AgentID, CaseSummary, ChatCommand, ChatMessage, ChatTurn, OperationalFact, OperationsGroup, ReplayClock } from './api';
 import { snapshotEvidenceUrl } from './connectorApi';
-import type { ImportedObservation } from './connectorApi';
+import type { ImportedObservation, ImportedSelection } from './connectorApi';
+import { ImportedInspectionObservations, InspectionFrameChoices, useInspectionImports } from './ImportedInspection';
 import { SnapshotEvidence } from './SnapshotEvidence';
 import { assetHref } from './FarmMap';
 import type { SubscribeConversation } from './useWorkspaceEvents';
@@ -22,6 +23,7 @@ const toolLabels: Record<string, string> = {
   get_field_method: 'Read field method',
   get_private_evidence: 'Read private evidence',
   get_snapshot_evidence: 'Read snapshot evidence',
+  get_selected_frames: 'Read selected inspection frames',
   get_custom_meter_reading: 'Read custom MCP meter',
   get_custom_meter_evidence: 'Read pinned MCP meter evidence',
   search_history: 'Search conversation history',
@@ -44,6 +46,7 @@ type Props = {
   replay: ReplayClock;
   assetId: string;
   canStartCase: boolean;
+  canSelectInspection: boolean;
   operator: boolean;
   portfolio?: ReactNode;
   openCase: (id: string, assetId: string) => void;
@@ -62,7 +65,7 @@ type ToolActivity = NonNullable<ChatTurn['runtime_observed']>['tools'][number];
 
 export function SolarOperations({
   group, persona, epoch, farmTime, factRevision, caseProgressRevision, roles, subscribeConversation, reconnects,
-  scopeChanges, connected, epochConfirmed, selectedCase, replay, assetId, canStartCase, operator, openCase, portfolio,
+  scopeChanges, connected, epochConfirmed, selectedCase, replay, assetId, canStartCase, canSelectInspection, operator, openCase, portfolio,
 }: Props) {
   const [turns, setTurns] = useState<CachedTurn[]>([]);
   const loadedTurns = useRef(new Map<string, CachedTurn>());
@@ -102,6 +105,14 @@ export function SolarOperations({
   const linkedCase = selectedCase?.id === linkedCaseId ? selectedCase : undefined;
   const labels = Object.fromEntries([...(roles ?? []), ...group.members].map(({ id, label }) => [id, label]));
   const isDM = group.audience !== 'workspace';
+  const fieldOpsDM = isDM && group.members.some((member) => member.id === 'field_ops_manager' && member.kind === 'agent');
+  const canAttachFrames = canSelectInspection && fieldOpsDM && purpose === 'question' && !correction && !resolution && !attachment.trim();
+  const frameScope = `${assetId}:${generation}:${epoch}`;
+  const [frameSelection, setFrameSelection] = useState<{ scope: string; ids: string[] }>();
+  const captures = useInspectionImports(persona, canAttachFrames ? assetId : undefined, generation);
+  const selectedFrames = canAttachFrames && frameSelection?.scope === frameScope
+    ? frameSelection.ids.filter((id) => captures.some((capture) => capture.frames.some((frame) => frame.id === id))) : [];
+  const staleFrames = !!frameSelection?.ids.length && selectedFrames.length !== frameSelection.ids.length;
   const today = farmTime.slice(0, 10);
   const currentFact = !connected || epochConfirmed
     ? sharedFacts.find((fact) => fact.valid_from.slice(0, 10) === today) : undefined;
@@ -304,6 +315,7 @@ export function SolarOperations({
       } else {
         setText('');
         setAttachment('');
+        setFrameSelection(undefined);
         setMentions([]);
         setPurpose('question');
         setDirection('');
@@ -404,7 +416,7 @@ export function SolarOperations({
           });
           return;
         }
-        if (sending || failed || !text.trim()) return;
+        if (sending || failed || staleFrames || !text.trim()) return;
         if (purpose === 'steer') {
           if (!selectedCase || !direction) return;
           void submit({
@@ -418,6 +430,7 @@ export function SolarOperations({
           text, mentions: purpose === 'investigate' ? [] : mentions, intent: purpose, correction,
           case_id: linkedCase?.id, asset_id: linkedCase?.asset_id ?? assetId,
           attachment: isDM && (linkedCase || purpose === 'investigate') ? attachment.trim() || undefined : undefined,
+          inspection_frame_ids: selectedFrames.length ? selectedFrames : undefined,
           resolves: resolution ? [resolution] : [], context_epoch: epoch, client_message_id: clientMessageId(),
         });
       }}>
@@ -467,6 +480,10 @@ export function SolarOperations({
           }>Private preference</button>}
           <textarea ref={composer} aria-label="Message" placeholder={purpose === 'investigate' ? 'What should the case investigate?' : `Message ${group.label}…`}
             value={text} maxLength={16000} rows={3} onChange={(event) => setText(event.target.value)} required />
+          {staleFrames && <p role="status">The inspection selection is no longer current.{' '}
+            <button type="button" onClick={() => setFrameSelection(undefined)}>Clear selected frames</button></p>}
+          {canAttachFrames && <InspectionFrameChoices captures={captures} selected={selectedFrames}
+            setSelected={(ids) => setFrameSelection({ scope: frameScope, ids })} />}
           {isDM && purpose !== 'steer' && (linkedCase || purpose === 'investigate') && <details className="operations-tools">
             <summary>Attach private evidence note</summary>
             <textarea aria-label="Private evidence note" maxLength={800} rows={2} value={attachment}
@@ -504,7 +521,7 @@ export function SolarOperations({
               Report crew availability
             </button>}
             <button className="operations-send" type="submit"
-              disabled={!text.trim() || (purpose === 'steer' && (!direction || !selectedCase))}>
+              disabled={!text.trim() || staleFrames || (purpose === 'steer' && (!direction || !selectedCase))}>
               <SendHorizontal size={14} aria-hidden="true" /> Send
             </button>
           </div>
@@ -668,6 +685,8 @@ function ToolCalls({ tools, persona }: { tools: ToolActivity[]; persona: string 
       <ul>{tools.map((tool) => {
         const snapshots = tool.operation === 'get_snapshot_evidence' && Array.isArray(tool.evidence?.observations)
           ? tool.evidence.observations as ImportedObservation[] : undefined;
+        const media = tool.operation === 'get_selected_frames' && Array.isArray(tool.evidence?.selection)
+          ? tool.evidence.selection as ImportedSelection[] : undefined;
         const custom = tool.evidence?.source_kind === 'custom_mcp' && typeof tool.evidence.value === 'number';
         return <li key={tool.number}>
           <div>{toolLabels[tool.operation] ?? tool.operation} · {tool.status}</div>
@@ -675,6 +694,7 @@ function ToolCalls({ tools, persona }: { tools: ToolActivity[]; persona: string 
             : <code>{tool.evidence_id}</code>)}
           {tool.detail && <p>{tool.detail}</p>}
           {snapshots?.length ? <SnapshotEvidence rows={snapshots} persona={persona} />
+            : media?.length ? <ImportedInspectionObservations selected={media} persona={persona} />
             : custom ? <p>{String(tool.evidence?.value)} kW · Synthetic demo · {String(tool.evidence?.asset_id)} · {String(tool.evidence?.measured_at)}</p>
             : tool.evidence && <pre>{JSON.stringify(tool.evidence, null, 2)}</pre>}
         </li>;

@@ -112,25 +112,38 @@ def expect_revision(row, revision, column="revision"):
         raise ConnectorError(409, "stale_configuration", "Refresh the connector before retrying this change.")
 
 
-def serialize(db, row):
+def source_fields(db, row):
     ingestion = db.execute("""
         SELECT record FROM snapshot_ingestions WHERE source_id = ? ORDER BY configuration_revision DESC LIMIT 1
     """, (row["id"],)).fetchone()
+    return {
+        "resources": json.loads(row["resources"]),
+        "grants": json.loads(row["grants"]),
+        "ingestion": SnapshotIngestion.model_validate_json(ingestion["record"]) if ingestion else None,
+    }
+
+
+def serialize(db, row):
     test = SnapshotPreview.model_validate_json(row["test_result"]) if row["test_result"] else None
     config = SnapshotConfig.model_validate_json(row["config"])
     health = "untested" if test is None else "healthy" if test.passed else "failed"
     return SnapshotConnector(
         id=row["id"], revision=row["revision"], configuration_revision=row["configuration_revision"],
         name=config.name, kind=config.kind, config=config, enabled=bool(row["enabled"]), health=health,
-        last_test=test, resources=json.loads(row["resources"]), grants=json.loads(row["grants"]),
-        ingestion=SnapshotIngestion.model_validate_json(ingestion["record"]) if ingestion else None,
+        last_test=test, **source_fields(db, row),
     )
 
 
-def registry(db, workspace, serialize_mcp):
-    return [SIMULATOR, *((serialize_mcp if row["id"].startswith("mcp-") else serialize)(db, row) for row in db.execute("""
+def registry(db, workspace, serializers, *, exclude=()):
+    rows = db.execute("""
         SELECT * FROM snapshot_connectors WHERE workspace_id = ? AND removed = 0 ORDER BY rowid
-    """, (workspace,)))]
+    """, (workspace,))
+    registered = [SIMULATOR]
+    for row in rows:
+        kind = row["id"].partition("-")[0]
+        if kind not in exclude:
+            registered.append(serializers.get(kind, serialize)(db, row))
+    return registered
 
 
 def create(db, workspace, config):
@@ -174,10 +187,14 @@ def grants_for(db, source_id, resources, grants, enabled):
                    [(source_id, *authority, uuid4().hex) for authority in sorted(desired - current)])
 
 
-def edit(db, workspace, source_id, command):
+def discard_staged(db, source_id):
+    db.execute("DELETE FROM snapshot_observations WHERE source_id = ? AND committed = 0", (source_id,))
+
+
+def edit(db, workspace, source_id, command, *, serializer=serialize, commit=None, discard=discard_staged):
     row = require_source(db, workspace, source_id)
     expect_revision(row, command.revision)
-    current = serialize(db, row)
+    current = serializer(db, row)
     config = command.config or current.config
     changed = config.model_dump(exclude={"name"}) != current.config.model_dump(exclude={"name"}) or command.replace_snapshot
     enabled = command.enabled if command.enabled is not None else current.enabled and not changed
@@ -190,28 +207,31 @@ def edit(db, workspace, source_id, command):
             raise ConnectorError(409, "test_required", "Test a valid snapshot for this configuration first.")
         if not current.enabled and (not resources or not grants):
             raise ConnectorError(409, "access_required", "Select at least one previewed asset and one agent identity.")
-        commit_ingestion(db, current, test)
+        if current.ingestion is None or current.ingestion.configuration_revision != current.configuration_revision:
+            (commit or commit_ingestion)(db, current, test)
     if changed:
-        db.execute("DELETE FROM snapshot_observations WHERE source_id = ? AND committed = 0", (source_id,))
+        discard(db, source_id)
     db.execute("""
         UPDATE snapshot_connectors SET revision = revision + 1, configuration_revision = configuration_revision + ?,
             config = ?, enabled = ?, test_result = ?, resources = ?, grants = ? WHERE id = ?
     """, (int(changed), config.model_dump_json(), enabled, test.model_dump_json() if test else None,
           json.dumps(resources), json.dumps([grant.model_dump() for grant in grants]), source_id))
     grants_for(db, source_id, resources, grants, enabled)
-    return serialize(db, require_source(db, workspace, source_id))
+    return serializer(db, require_source(db, workspace, source_id))
 
 
 def commit_ingestion(db, current, test):
-    if current.ingestion and current.ingestion.configuration_revision == current.configuration_revision:
-        return
     result = db.execute("""
         UPDATE snapshot_observations SET committed = 1 WHERE source_id = ? AND configuration_revision = ?
     """, (current.id, current.configuration_revision))
     if result.rowcount != test.row_count:
         raise ConnectorError(409, "test_required", "Preview the snapshot again. Its staged observations are unavailable.")
+    save_ingestion(db, current, test.row_count)
+
+
+def save_ingestion(db, current, row_count):
     receipt = SnapshotIngestion(configuration_revision=current.configuration_revision,
-                                committed_at=datetime.now(UTC), row_count=test.row_count)
+                                committed_at=datetime.now(UTC), row_count=row_count)
     db.execute("INSERT INTO snapshot_ingestions VALUES (?, ?, ?)",
                (current.id, current.configuration_revision, receipt.model_dump_json()))
 
@@ -266,11 +286,11 @@ def check_committed(db, row, current, now):
     })
 
 
-def remove(db, workspace, source_id, revision):
+def remove(db, workspace, source_id, revision, *, discard=discard_staged):
     row = require_source(db, workspace, source_id)
     expect_revision(row, revision)
     grants_for(db, source_id, [], [], False)
-    db.execute("DELETE FROM snapshot_observations WHERE source_id = ? AND committed = 0", (source_id,))
+    discard(db, source_id)
     db.execute("UPDATE snapshot_connectors SET enabled = 0, removed = 1, test_result = NULL WHERE id = ?", (source_id,))
 
 

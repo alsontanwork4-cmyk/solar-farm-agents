@@ -1,9 +1,12 @@
 """Read-only Solar MCP capabilities for a conversation root."""
 
+import base64
+import json
 import sqlite3
+from datetime import UTC, datetime
 from typing import Annotated
 
-from mcp.types import Tool, ToolAnnotations
+from mcp.types import CallToolResult, ImageContent, TextContent, Tool, ToolAnnotations
 from pydantic import Field, ValidationError
 
 from .case_store import case_summary
@@ -15,6 +18,7 @@ from .custom_mcp_reads import READ_CUSTOM, READ_PINNED_CUSTOM, retrieve
 from .demo import INSPECTION_TASK, FarmReadScope
 from .contracts import Persona
 from .farm import read_snapshot
+from .inspection_import_store import FRAME_TOOL, read_selection
 from .inspection_jobs_catalog import CATALOG
 from .manager_tools import tool_result
 from .operations_access import record_sources, tool_sources
@@ -56,6 +60,9 @@ class ChatReads:
         self.selected = selected
         self.operations = {}
         self.schemas = {}
+        if scope.inspection_frame_ids:
+            self.add(FRAME_TOOL, NoArguments, "Read the exact RGB or colorized IR snapshot frames selected by the operator for this task.")
+            return
         if selected is not None:
             for operation, _args, _data, _sources in selected.values():
                 schema = {"get_private_evidence": PrivateEvidenceArguments,
@@ -113,6 +120,26 @@ class ChatReads:
             return tool_result(status="refused", code=exc.code, detail=str(exc))
         except ConnectorError as exc:
             return tool_result(status="failed", code=exc.code, detail=str(exc))
+
+    def call_frames(self, raw):
+        try:
+            if FRAME_TOOL not in self.operations or raw:
+                raise ConnectorError(403, "out_of_scope", "This tool reads only the selected inspection frames and accepts no arguments.")
+            self.check_time()
+            with connect(self.path) as db, db:
+                db.execute("BEGIN")
+                require_active(db, self.scope)
+                selection = read_selection(db, self.scope.inspection_frame_ids)
+            text = {"status": "ok", "data": {"retrieved_at": datetime.now(UTC).isoformat(),
+                                                  "selection": [item for item, _ in selection]}}
+            self.check_time()
+            return CallToolResult(content=[
+                TextContent(type="text", text=json.dumps(text, separators=(",", ":"))),
+                *(ImageContent(type="image", mimeType="image/jpeg", data=base64.b64encode(pixels).decode("ascii"))
+                  for _, pixels in selection),
+            ])
+        except (ConnectorError, DiagnosisHalt) as exc:
+            return tool_result(status="refused", code=exc.code, detail=str(exc))
 
     def call(self, name, raw):
         if name not in self.operations:

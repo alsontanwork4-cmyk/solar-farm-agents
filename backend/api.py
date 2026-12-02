@@ -22,6 +22,7 @@ from .events import event_cursor, stream_batch
 from .farm import read_snapshot
 from .field_ops_api import field_ops_router, initialize_field_ops_access
 from .field_ops_runtime import FieldOpsRuntime
+from .inspection_import_store import initialize as initialize_inspection_imports
 from .inspection_api import initialize_inspection_access, inspection_router
 from .inspection_capture import InspectionCaptureService
 from .inspection_jobs import initialize as initialize_inspection_jobs
@@ -110,6 +111,7 @@ def create_app(
         await run_in_threadpool(initialize_operations, db_path)
         await run_in_threadpool(initialize_portfolio, db_path)
         await run_in_threadpool(initialize_connectors, db_path)
+        await run_in_threadpool(initialize_inspection_imports, db_path)
         await run_in_threadpool(backfill_operations_access, db_path)
         await run_in_threadpool(captures.restrict_legacy_rgb_jobs)
         await run_in_threadpool(replay.recover)

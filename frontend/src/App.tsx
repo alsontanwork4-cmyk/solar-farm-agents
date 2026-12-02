@@ -5,6 +5,7 @@ import { CaseQueue } from './CaseQueue';
 import { CaseTimeline } from './CaseTimeline';
 import { Connectors } from './Connectors';
 import { FarmMap, assetHref } from './FarmMap';
+import { ImportedInspectionGallery } from './ImportedInspection';
 import { FieldOps } from './FieldOps';
 import { Portfolio, usePortfolio } from './Portfolio';
 import { ReplayPanel } from './ReplayPanel';
@@ -311,7 +312,9 @@ function Workspace({ persona, asset, caseId, changePersona }: {
                   persona={persona} events={stream.events} showFixture={!!canInspectFrames}
                   clock={canBrowseCatalog ? replay ?? undefined : undefined} asset={snapshot.asset} reconnects={reconnects}
                 />}
-                {bootstrap && <Connectors persona={persona} operator={bootstrap.selected.role === 'operator'}
+                {canBrowseCatalog && (snapshot.asset.kind === 'string' || selectedCase) &&
+                  <ImportedInspectionGallery persona={persona} asset={snapshot.asset.id} generation={accessGeneration} />}
+                {bootstrap && <Connectors persona={persona} connected={connected} operator={bootstrap.selected.role === 'operator'}
                   scopeChanges={scopeChanges + reconnects} refreshFarm={() => retry((version) => version + 1)} />}
               </div>
               {group && replay && <div className="operations-column" id="solar-operations">
@@ -328,7 +331,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
                       farmTime={replay.farm_time} factRevision={stream.factRevision} caseProgressRevision={stream.caseProgressRevision}
                       subscribeConversation={stream.subscribeConversation} reconnects={reconnects}
                       selectedCase={detail ?? selectedCase} replay={replay}
-                      assetId={snapshot.asset.id} operator={bootstrap?.selected.role === 'operator'}
+                      assetId={snapshot.asset.id} canSelectInspection={!!canBrowseCatalog && (snapshot.asset.kind === 'string' || !!selectedCase)} operator={bootstrap?.selected.role === 'operator'}
                       canStartCase={bootstrap?.selected.role === 'operator'
                         && ['block', 'inverter', 'mppt'].includes(snapshot.asset.kind)}
                       openCase={(id, assetId) => {

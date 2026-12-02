@@ -12,6 +12,7 @@ from .contracts import ApiError
 from .custom_mcp_contracts import MCPEvidence
 from .custom_mcp_reads import EVIDENCE_PREFIX, exact as exact_mcp_evidence
 from .demo import FarmReadScope
+from .inspection_import_store import exact as exact_import_artifact
 from .operations_contracts import ChatPage, ChatTask, Identifier, MessageAccepted, MessageCommand
 from .operations_store import ChatError, accept, page, private_artifact
 from .operations_tasks import stop
@@ -73,7 +74,11 @@ def operations_router(replay, persona_scope, link_case, runtime):
             raise HTTPException(exc.status, exc.error.model_dump(mode="json", exclude_none=True)) from None
 
     @router.get("/evidence/{artifact_id}/content", responses={200: {
-        "model": ImportedObservation | MCPEvidence, "content": {"text/plain": {"schema": {"type": "string"}}},
+        "model": ImportedObservation | MCPEvidence, "content": {
+            "text/plain": {"schema": {"type": "string"}},
+            "image/jpeg": {"schema": {"type": "string", "format": "binary"}},
+            "application/octet-stream": {"schema": {"type": "string", "format": "binary"}},
+        },
     }})
     def get_evidence(artifact_id: Identifier, scope: Annotated[FarmReadScope, Depends(persona_scope)]):
         headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
@@ -87,6 +92,10 @@ def operations_router(replay, persona_scope, link_case, runtime):
                 observation = exact_mcp_evidence(db, scope.workspace_id, scope.persona.id, artifact_id)
                 if observation:
                     return Response(observation["record"], media_type="application/json", headers=headers)
+            if artifact_id.startswith("img_"):
+                imported = exact_import_artifact(db, scope, artifact_id)
+                if imported:
+                    return Response(imported["pixels"], media_type=imported["media_type"], headers=headers)
             artifact = private_artifact(db, artifact_id, scope.workspace_id, scope.persona.id)
             if artifact:
                 return PlainTextResponse(artifact["content"], headers=headers)
