@@ -1,4 +1,6 @@
 import json
+import asyncio
+from threading import Event
 from time import monotonic, sleep
 
 import httpx
@@ -6,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.api import create_app
-from backend.replay_fixture import ExportWindow, InverterWindow, IrradianceReference, StringWindow, WeatherGap, weather_drop_demo
+from backend.replay_fixture import CloudWindow, ExportWindow, InverterWindow, IrradianceReference, StringWindow, WeatherGap, weather_drop_demo
 from tests.test_case_queue import replay_to
 from tests.test_inspection_jobs import eventually
 from tests.test_manager_decisions import decision_reply
@@ -100,6 +102,11 @@ def test_sdk_manager_waits_for_code_and_interpretation_then_closes_without_work(
         window, = waiting["recovery"]
         assert window["verdict"] is None and window["service"] is None
         assert waiting["decisions"][0]["next_trigger"]["kind"] == "verification_result"
+        duplicate = client.post(path + "/decisions", json={
+            "run_id": case["run_id"], "replay_version": state["version"],
+            "case_revision": waiting["revision"], "command_id": "repeat-during-follow-up",
+        })
+        assert duplicate.status_code == 409 and "follow-up" in duplicate.json()["detail"]
         replay_to(client, wall, 541)
         closed = eventually(detail, lambda row: row["stage"] == "resolved", seconds=10)
         window, = closed["recovery"]
@@ -225,3 +232,95 @@ def test_cloud_with_local_fault_retains_equipment_case_and_blocks_broad_closure(
         assert gate["verdict"]["window"]["status"] == "inconclusive"
         assert any(equipment[0]["id"] in reason for reason in gate["verdict"]["window"]["limitations"])
         assert not memory_outcome(client, weather["id"])
+
+
+def test_clipped_follow_up_cannot_establish_normal_performance(tmp_path, monkeypatch):
+    scope_proxy(monkeypatch)
+    wall = WallClock()
+    fixture = weather_drop_demo(cloud_windows=(CloudWindow(start_tick=734, end_tick=737, poa_fraction=.66),))
+    with TestClient(create_app(tmp_path / "farm.sqlite3", monotonic=wall, replay_fixture=fixture,
+                               platform_transport=httpx.MockTransport(weather_policy([])), manager_enabled=True)) as client:
+        state = replay_to(client, wall, 734)
+        episode, = client.get("/api/cases").json()["weather_episodes"]
+        case = request_drop(client, state, episode)
+        detail = lambda: client.get(f"/api/cases/{case['id']}").raise_for_status().json()
+        eventually(detail, lambda row: row["stage"] == "awaiting_verification")
+        advance_until(client, wall, 779)
+        result = eventually(detail, lambda row: len(row["decisions"]) == 2)
+        record, = result["recovery"]
+        assert record["state"] == "expired" and record["verdict"]["window"]["status"] == "inconclusive"
+        post = record["verdict"]["window"]["post_evidence"]
+        clipped = [row for row in post if row["sample"]["clipped"]]
+        assert len(clipped) >= 15 and all(row["pi"] is None for row in clipped)
+        assert not memory_outcome(client, case["id"])
+
+
+@pytest.mark.parametrize("fence", ["stop_then_alarm", "reset"])
+def test_weather_gate_cannot_authorize_a_late_manager_close(tmp_path, monkeypatch, fence):
+    scope_proxy(monkeypatch)
+    entered, returned = Event(), Event()
+    controls = []
+
+    async def hold_first_closure(facts):
+        controls.append(facts["task_id"])
+        if len(controls) == 1:
+            entered.set()
+            try:
+                await asyncio.sleep(20)
+            except asyncio.CancelledError:
+                # A late transport reply races the already committed Stop or Reset.
+                returned.set()
+
+    wall = WallClock()
+    fixture = weather_drop_demo(inverter_windows=(InverterWindow(asset_id="B02-I01", tripped=True,
+                                                                 start_tick=543, end_tick=550),))
+    with TestClient(create_app(tmp_path / "farm.sqlite3", monotonic=wall, replay_fixture=fixture,
+                               platform_transport=httpx.MockTransport(weather_policy([], hold_first_closure)),
+                               manager_enabled=True)) as client:
+        state = replay_to(client, wall, 526)
+        episode, = client.get("/api/cases").json()["weather_episodes"]
+        case = request_drop(client, state, episode)
+        path = f"/api/cases/{case['id']}"
+        detail = lambda: client.get(path).raise_for_status().json()
+        eventually(detail, lambda row: row["stage"] == "awaiting_verification")
+        replay_to(client, wall, 541)
+        assert entered.wait(8)
+        current = detail()
+        gate, = current["recovery"]
+        assert gate["verdict"]["window"]["status"] == "consistent" and gate["interpretation"]
+        task = next(task for task in current["tasks"] if task["kind"] == "decision" and task["state"] == "running")
+        if fence == "reset":
+            fresh = command(client, "reset", clock(client)).raise_for_status().json()
+            assert returned.wait(5)
+            assert client.get(path).status_code == 404
+            assert not memory_outcome(client, case["id"])
+            state = replay_to(client, wall, 526)
+            queue = client.get("/api/cases").json()
+            assert queue["cases"] == []
+            episode, = queue["weather_episodes"]
+            next_case = request_drop(client, state, episode)
+            assert next_case["id"] != case["id"] and next_case["run_id"] == fresh["run_id"]
+            assert next_case["budget_id"] == case["budget_id"]
+            new_path = f"/api/cases/{next_case['id']}"
+            read = lambda: client.get(new_path).raise_for_status().json()
+            new_detail = eventually(read, lambda row: row["stage"] == "awaiting_verification")
+            assert len(new_detail["decisions"]) == 1
+            assert case["id"] not in new_detail["tasks"][0]["checkpoint"]
+            return
+
+        stopped = client.post(path + "/decisions/stop", json={"run_id": case["run_id"], "task_id": task["id"]})
+        assert stopped.raise_for_status().json()["last_outcome"]["code"] == "stopped"
+        assert returned.wait(5)
+        assert len(detail()["decisions"]) == 1
+        hold, = [item for item in detail()["holds"] if item["id"].endswith(":manager-stop")]
+        later = advance_until(client, wall, 543)
+        assert any(item["asset_id"] == "B02-I01" for item in client.get("/api/cases").json()["cases"])
+        client.post(path + "/decisions/resume", json={"run_id": later["run_id"], "replay_version": later["version"],
+                    "stop_generation": hold["stop_generation"]}).raise_for_status()
+        settled = eventually(detail, lambda row: any(item["id"] == task["id"] and item["state"] == "blocked"
+                                                     for item in row["tasks"]))
+        closure_task = next(item for item in settled["tasks"] if item["id"] == task["id"])
+        assert closure_task["last_outcome"]["code"] == "closure_held"
+        assert "equipment evidence contradicts" in closure_task["last_outcome"]["detail"]
+        assert settled["stage"] != "resolved" and len(settled["decisions"]) == 1
+        assert not memory_outcome(client, case["id"])

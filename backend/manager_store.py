@@ -175,6 +175,8 @@ def request_decision(db, clock, case, request, actor):
         raise DiagnosisHalt("superseded", "Refresh the current case and replay revisions.")
     if manager_stopped(db, case):
         raise DiagnosisHalt("stopped", "Explicit operator Resume is required for the stopped case.")
+    if case.category == "weather" and case.stage == "awaiting_verification":
+        raise DiagnosisHalt("missing_input", "The weather follow-up and Platform interpretation must finish first.")
     legacy_row = db.execute("""
         SELECT record FROM case_tasks WHERE case_id = ? AND state = 'waiting'
           AND json_extract(record, '$.manager_trigger') = 'operator_review'
@@ -646,6 +648,7 @@ def commit(db, clock, case, task, result, policy, limits):
         validate_restoration(db, clock, case, choice, proposal.authorization)
     assignment = None
     closure = None
+    weather_window = None
     due = clock.farm_time + timedelta(minutes=policy.reconsider_minutes)
     trigger_kind = "reconsideration"
     if failed_source:
@@ -667,6 +670,9 @@ def commit(db, clock, case, task, result, policy, limits):
         else:
             due = None
             trigger_kind = "operator_review"
+    elif case.category == "weather" and choice.kind == "escalate":
+        due = None
+        trigger_kind = "operator_review"
     if choice.kind in ("inspection", "restoration"):
         remaining = balances(db, WORKSPACE_ID, case.budget_id, limits, datetime.now(UTC))
         if min(remaining[key] for key in ("case_starts_remaining", "case_requests_remaining", "case_tools_remaining")) < 3:
@@ -681,8 +687,10 @@ def commit(db, clock, case, task, result, policy, limits):
     decision = ManagerDecision(
         **proposal.model_dump(), id=f"{task.id}:result", task_id=task.id, decided_at_farm=clock.farm_time,
         estimate=estimate, chosen=choice, assignment_id=assignment.id if assignment else None,
-        next_trigger=DecisionTrigger(kind=trigger_kind, due_at_farm=due, cadence_version=policy.version,
-                                     reconsider_minutes=policy.reconsider_minutes, source_task_id=failed_source),
+        next_trigger=DecisionTrigger(kind=trigger_kind, due_at_farm=due,
+                                     cadence_version=weather_window.contract.criteria.version if weather_window else policy.version,
+                                     reconsider_minutes=weather_window.contract.criteria.expiry_minutes if weather_window
+                                     else policy.reconsider_minutes, source_task_id=failed_source),
     )
     db.execute("INSERT INTO manager_decisions VALUES (?, ?, ?, ?)",
                (decision.id, case.id, task.id, decision.model_dump_json()))

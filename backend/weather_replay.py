@@ -1,6 +1,7 @@
 """Weather evidence and the bounded, service-free observation window."""
 
 from datetime import timedelta
+from statistics import fmean
 
 from .detector import MIN_POA, ElectricalTarget, number, usable
 from .detector_equipment import bounded_ac
@@ -42,10 +43,11 @@ def snapshot(frame, scope):
     state, limit = controller["state"], controller["export_limit"]
     meter = next(row for row in frame.read(METER_ID) if row.channel == "grid_export")
     projection = horizontal_irradiance(frame.model.site, frame.tick, 1, SOLAR_MIDNIGHT)
-    basis = number(ghi) / projection if number(ghi) is not None and projection > 0 else None
+    east_value, west_value, ghi_value = (number(row) for row in (east, west, ghi))
+    basis = ghi_value / projection if ghi_value is not None and projection > 0 else None
     refs, _ = compare_references(frame.tick, weather, basis, CLEAR_SKY_PEAK * daylight(frame.tick))
     trusted = refs.east == east and refs.west == west and basis is not None and all(
-        abs(value - basis) <= CORROBORATION * max(value, basis, 100) for value in (number(east), number(west))
+        abs(value - basis) <= CORROBORATION * max(value, basis, 100) for value in (east_value, west_value)
     )
     targets = [ElectricalTarget(row.asset_id, row.block_id, row.side, row.dc_kw, row.ac_kw)
                for row in frame.model.inverters]
@@ -55,7 +57,7 @@ def snapshot(frame, scope):
     reasons, contradictions = [], []
     if not trusted:
         reasons.append("untrusted_independent_references")
-    elif min(number(east), number(west)) < MIN_POA:
+    elif min(east_value, west_value) < MIN_POA:
         reasons.append("low_irradiance")
     normal = usable(state) and state.value == "Normal" and number(limit) is not None
     if not normal:
@@ -87,9 +89,11 @@ def snapshot(frame, scope):
             asset_id=block, actual_kw=actual, expected_kw=target_ac,
             normalized=actual / target_ac if actual is not None and target_ac else None,
         ))
-    if normal and (number(meter) is not None and number(meter) >= .95 * number(limit)
-                   or all(row.expected_kw is not None for row in blocks)
-                   and sum(row.expected_kw for row in blocks) * COLLECTION_RATIO - STATION_LOAD_KW >= .95 * number(limit)):
+    forecast_total = [bounded_ac(target, refs.for_side(target.side)) for target in targets] if trusted else []
+    export_ceiling = .95 * number(limit) if normal else None
+    if export_ceiling is not None and (
+            number(meter) is not None and number(meter) >= export_ceiling or forecast_total and None not in forecast_total
+            and sum(forecast_total) * COLLECTION_RATIO - STATION_LOAD_KW >= export_ceiling):
         reasons.append("near_export_limit")
     def receipt(row):
         return WeatherChannelObservation.model_validate(row.model_dump(include=set(WeatherChannelObservation.model_fields)))
@@ -176,7 +180,7 @@ def start_follow_up(db, clock, case):
         expected_effect="Observe independently corroborated normalized AC after the drop within the affected blocks.",
         calibration=CALIBRATION, max_poa_difference=CRITERIA.maximum_poa_difference,
     )
-    record = register(db, clock, case, draft, CRITERIA)
+    record = register(db, clock, case, draft, CRITERIA, weather_model=model)
     return begin_non_fault(db, clock, case.run_id, record.contract.id)
 
 
@@ -201,23 +205,43 @@ def collect_weather_samples(db, clock, model):
 
 def native_checks(contract, qualified):
     from .recovery_numerics import SupportedCheck, eligible, effective_count
-    from statistics import fmean
 
     samples = eligible(qualified)
     if effective_count(samples, contract.criteria) < contract.criteria.post_samples:
         return ()
     sample = samples[-1].sample
     reference = eligible(contract.pre_evidence)
-    block_matches = bool(reference) and all(
-        abs(block.normalized - fmean(item.sample.weather.blocks[index].normalized for item in reference))
-        <= contract.criteria.consistency_tolerance
-        for item in samples for index, block in enumerate(item.sample.weather.blocks)
-    )
+    block_reference = [fmean(item.sample.weather.blocks[index].normalized for item in reference)
+                       for index, _ in enumerate(contract.draft.weather_scope)] if reference else []
+    block_matches = bool(block_reference) and all(abs(block.normalized - expected) <= contract.criteria.consistency_tolerance
+        for item in samples for block, expected in zip(item.sample.weather.blocks, block_reference, strict=True))
     return tuple(SupportedCheck(RecoveryCheck(
         id=f"{contract.id}:{check}:{sample.weather.tick}", check=check, run_id=sample.run_id,
         asset_id=sample.asset_id, farm_time=sample.farm_time, evidence_id=sample.id,
         outcome="fail" if check == "affected_block_consistency" and not block_matches else "pass",
     )) for check in contract.component_checks)
+
+
+def newer_contradictions(db, clock, case, record):
+    from .replay import site_for_replay
+
+    scope = record.contract.draft.weather_scope
+    minutes = int((clock.farm_time - record.verdict.verified_at) / timedelta(minutes=1))
+    if not scope or minutes <= 0:
+        return ()
+    model = replay_model(db, site_for_replay(db))
+    for tick in range(clock.tick - minutes + 1, clock.tick + 1):
+        frame = committed_frame(db, model, case.run_id, tick)
+        if not frame:
+            continue
+        data = snapshot(frame, scope)
+        if data.contradictions or data.export_quality == "discrepant":
+            return (f"Later contradictory readings at farm minute {tick}: "
+                    f"{', '.join(data.contradictions) or data.grid_export.id}.",)
+        if ("untrusted_independent_references" in data.reasons and CLEAR_SKY_PEAK * daylight(tick) >= MIN_POA
+                and all(item.quality == "good" and isinstance(item.value, (int, float)) for item in data.references)):
+            return (f"Later independently measured irradiance disagrees at farm minute {tick} (WX-01).",)
+    return ()
 
 
 def read_drop(db, model, case, tick, episode):

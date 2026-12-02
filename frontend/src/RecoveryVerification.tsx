@@ -54,6 +54,7 @@ const rejectionLabels: Record<string, string> = {
   outside_selected_poa_support: 'Outside the selected comparable set',
   incomparable_operating_regime: 'Incomparable operating regime',
   missing_measurement: 'Missing measurement',
+  before_weather_follow_up: 'Before the weather follow-up',
   ac_clipping: 'AC clipping',
   ac_curtailment: 'AC curtailment',
   duplicate_observation_time: 'Duplicate observation time',
@@ -108,7 +109,7 @@ export function RecoveryVerification({ records, caseAsset }: { records: Recovery
           </select>
         </label>}
       </header>
-      <p className="recovery-status">{window ? weather && window.status === 'consistent' ? 'Code result · Normalized performance consistent' : verdicts[window.status]
+      <p className="recovery-status">{window ? weather ? `Code result · ${window.status === 'consistent' ? 'Normalized performance consistent' : verdicts[window.status]}` : verdicts[window.status]
         : weather && record.state === 'waiting' ? 'Waiting for comparable weather follow-up' : pending[record.state]}
         {record.state === 'expired' && <small> · Window expired</small>}
         {record.state === 'scenario_ended' && <small> · Scenario ended before the contract deadline</small>}
@@ -195,7 +196,7 @@ export function RecoveryVerification({ records, caseAsset }: { records: Recovery
         </>}
       </details>
       {calculation && <details className="case-hypothesis">
-        <summary>Calculation and component checks</summary>
+        <summary>{weather ? 'Calculation and weather evidence checks' : 'Calculation and component checks'}</summary>
         <dl className="recovery-values">
           <Ratio label="Frozen deficit" value={calculation.deficit} />
           <Ratio label="Gain" value={calculation.gain} />

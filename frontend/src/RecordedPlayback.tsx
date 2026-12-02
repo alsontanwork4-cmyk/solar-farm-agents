@@ -175,6 +175,7 @@ export function RecordedPlayback({ id, persona }: { id: string; persona: string 
       </details>
     </section>
     {snapshot && <FarmMap snapshot={snapshot} selectedCase={final ? detail : undefined}
+      affectedBlocks={weather ? recovery.at(-1)?.contract.draft.weather_scope : undefined}
       recordedNavigation={{ assets: record.map.map(({ asset: mapAsset }) => mapAsset.id), select: setAsset }} />}
     <CaseTimeline events={events} revision={event?.workspace_revision ?? detail.revision} runId={detail.run_id}
       hasCases persona={persona} refresh={noop} canBrowse={false} inspectionActivity={0}

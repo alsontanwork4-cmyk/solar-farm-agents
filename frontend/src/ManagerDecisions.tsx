@@ -20,12 +20,13 @@ function DecisionCard({ decision, replacedTimer }: { decision: ManagerDecision; 
       {decision.assignment_id && <p><button className="capture-link" type="button"
         onClick={() => document.getElementById(decision.assignment_id!)?.scrollIntoView()}>View Field Ops objective</button>
         {' · '}{chosen.duration_minutes} farm minutes · {usd.format(chosen.quote_usd ?? 0)} simulated</p>}
-      {trigger.due_at_farm && (replacedTimer ? <p>Original timer · {farmStamp(trigger.due_at_farm)}</p> : <p>
+      {trigger.kind === 'verification_result' && trigger.due_at_farm ? <p>Follow-up deadline · {farmStamp(trigger.due_at_farm)}</p>
+        : trigger.due_at_farm && (replacedTimer ? <p>Original timer · {farmStamp(trigger.due_at_farm)}</p> : <p>
         {trigger.kind === 'inspection_result' && 'Review material inspection findings or a blocked job. '}
         Reconsider after {hours >= 1 ? `${number.format(hours)} farm hours` : `${trigger.reconsider_minutes} farm minutes`} · {farmStamp(trigger.due_at_farm)}
       </p>)}
       {trigger.kind === 'verification_result' && <p>Next decision follows the qualifying-window verdict and Platform interpretation.</p>}
-      {trigger.kind === 'operator_review' && <p>Waiting for an operator review of the failed prerequisite.
+      {trigger.kind === 'operator_review' && <p>{sourceTaskId ? 'Waiting for an operator review of the failed prerequisite.' : 'Waiting for operator review.'}
         {sourceTaskId && <> <button type="button" className="capture-link"
           onClick={() => document.getElementById(sourceTaskId)?.scrollIntoView()}>View prerequisite</button></>}
       </p>}
@@ -95,6 +96,7 @@ export function ManagerDecisions({ detail, persona, clock, refresh }: {
   const mayRequest = !managerStop && detail.manager_available && persona === 'alice' &&
     clock?.run_id === detail.run_id && (clock.state === 'running' || clock.state === 'finished') &&
     !['resolved', 'closed_unresolved', 'triage'].includes(detail.stage) &&
+    !(detail.category === 'weather' && detail.stage === 'awaiting_verification') &&
     (pendingReview || latest?.next_trigger.kind === 'operator_review' ||
       detail.tasks.some((task) => task.kind === 'diagnostic' && task.last_outcome?.status === 'validated_success')) &&
     !detail.tasks.some((task) => task.kind === 'decision' && ['ready', 'running'].includes(task.state));

@@ -191,12 +191,12 @@ def validate_episode_windows(clock, case, draft, onset):
         raise RecoveryConflict("Healthy history must precede the current observed episode onset.")
 
 
-def register(db, clock, case, draft, criteria, *, registration_task_id=None):
+def register(db, clock, case, draft, criteria, *, registration_task_id=None, weather_model=None):
     if draft.weather_scope:
         from .weather_replay import CALIBRATION, CRITERIA
 
         episode = weather_episode(db, case)
-        if (registration_task_id or draft.calibration != CALIBRATION or criteria != CRITERIA
+        if (weather_model is None or registration_task_id or draft.calibration != CALIBRATION or criteria != CRITERIA
                 or not episode or draft.weather_scope != tuple(episode.affected_blocks)):
             raise RecoveryConflict("The replay freezes its own weather scope and follow-up criteria.")
     if case.stage in ("awaiting_work", "work_in_progress", "resolved", "closed_unresolved"):
@@ -276,6 +276,12 @@ def register(db, clock, case, draft, criteria, *, registration_task_id=None):
                             tick = case.onset_tick + int(minutes)
                         if tick is None or observation(frame_for_source(db, active_model, source, tick), source) != sample:
                             raise RecoveryConflict("The inverter baseline and reference require their exact committed observations.")
+                    if draft.weather_scope:
+                        from .weather_replay import committed_frame, observation as weather_observation
+
+                        frame = committed_frame(db, weather_model, case.run_id, case.onset_tick + int(minutes)) if minutes.is_integer() else None
+                        if not frame or weather_observation(frame, source, draft.weather_scope) != sample:
+                            raise RecoveryConflict("The weather reference must match its exact committed observations.")
                     samples.append(sample)
     validate_measurement(db, case, draft, sources)
     try:
@@ -565,7 +571,7 @@ def evaluate(db, clock, case, record, *, expires=False, evidence_changed=False, 
     )
     if related:
         window = window.model_copy(update={"limitations": (*window.limitations, *(
-            f"Unresolved equipment evidence at {asset} (case {id}) overlaps the weather episode or verification window."
+            f"Equipment evidence at {asset} (case {id}) overlaps the weather episode or verification window."
             for id, asset in related
         ))})
     if onset:
@@ -722,7 +728,10 @@ def closure_gate(db, clock, decision):
     if related_weather_faults(db, clock, case, record):
         reasons.append("Unresolved related equipment evidence contradicts weather closure.")
     if contract.draft.weather_scope:
+        from .weather_replay import newer_contradictions
+
         reasons.extend(weather_onset_limits(db, case, record))
+        reasons.extend(newer_contradictions(db, clock, case, record))
     evidence_cutoff = None if contract.draft.measurement == "weather_consistency" else max(
         (row.sample.farm_time for row in verdict.window.post_evidence if row.pi is not None), default=verdict.verified_at,
     )
