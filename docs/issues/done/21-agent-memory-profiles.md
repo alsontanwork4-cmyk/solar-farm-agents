@@ -4,7 +4,7 @@
 
 **GitHub:** https://github.com/alsontanwork4-cmyk/solar-farm-agents/issues/21
 
-**Status:** open for consolidated acceptance fixes
+**Status:** implemented and verified
 
 **Blocking issue numbers:** 12, 18
 
@@ -28,6 +28,8 @@ Open a role profile to inspect its soul, tools, limits and memory, and see eligi
 ## Verification
 
 Controlled cleaning and exact electrical repair closed through the numerical and Manager gates. The public profile and SQLite projections retained attributed evidence, scoped results and cause uncertainty. HTTP, SDK, MCP and Chromium checks covered capacity, corrections, isolation, Reset and the current connector and consultation grants. [Verification evidence](../../evidence/sol21/README.md)
+
+The consolidated acceptance proof covers current profile grants and activity, revision fences on electrical draft registration, explicit post-Reset history, installed ancestry and exact cause and closure provenance. [Follow-up proof](../../evidence/sol21/README.md#consolidated-fixes-from-the-single-acceptance-review)
 
 ## Blocked by
 
