@@ -24,7 +24,7 @@ const reasonLabels: Record<ReplaySkip['reasons'][number], string> = {
   sunrise: 'Sunrise', verification_eligible: 'Verification samples now eligible',
   verification_ready: 'Verification verdict ready', verification_expired: 'Verification deadline reached',
   verification_scenario_ended: 'Verification ended with the scenario',
-  scenario_end: 'Scenario ended', inference: 'Case step needs farm snapshot', paused: 'Paused',
+  scenario_end: 'Scenario ended', inference: 'Agent needs the committed farm snapshot', paused: 'Paused',
   stopped: 'Case work stopped', reset: 'Replay reset', restarted: 'Server restarted', mode_changed: 'Clock mode changed',
 };
 
@@ -85,6 +85,7 @@ export function ReplayPanel({ snapshotClock, persona, operator, connection, refr
   const primary = actions[clock.state];
   const Icon = primary === 'pause' ? Pause : Play;
   const disabled = pending || connection !== 'Connected';
+  const inferenceHeld = !!(clock.diagnostic_hold_task_id || clock.conversation_inference_held);
   const mode = clock.mode ?? 'adaptive';
 
   async function act(send: () => Promise<ReplayClock>) {
@@ -115,7 +116,7 @@ export function ReplayPanel({ snapshotClock, persona, operator, connection, refr
           )}
           {operator && (
             <>
-              <button type="button" disabled={disabled || clock.state !== 'running' || !!clock.diagnostic_hold_task_id || !!clock.skipping}
+              <button type="button" disabled={disabled || clock.state !== 'running' || inferenceHeld || !!clock.skipping}
                 onClick={() => void sendAction('skip')}>
                 <SkipForward size={14} aria-hidden="true" /> {actionLabels.skip}
               </button>
@@ -127,8 +128,8 @@ export function ReplayPanel({ snapshotClock, persona, operator, connection, refr
         </div>
       </div>
       <div className="replay-body">
-        {clock.diagnostic_hold_task_id && <p className="case-rule-note" role="status">
-          Farm time held while a case step is running.
+        {inferenceHeld && <p className="case-rule-note" role="status">
+          Farm time held while an agent is working.
         </p>}
         {clock.skipping && <p className="case-rule-note" role="status">Advancing one farm minute at a time</p>}
         <dl className="replay-readouts">
@@ -137,7 +138,7 @@ export function ReplayPanel({ snapshotClock, persona, operator, connection, refr
           <div><dt>Simulated civil time</dt><dd><time dateTime={clock.farm_time}>{clock.farm_time.slice(11, 16)} {civilZone}</time>{' '}
             <small>{clock.farm_time.slice(0, 10)}</small></dd></div>
           <div><dt>Clock mode</dt><dd>{operator ? <select aria-label="Clock mode" value={mode}
-            disabled={disabled || !!clock.diagnostic_hold_task_id}
+            disabled={disabled || inferenceHeld}
             onChange={(event) => { const selected = event.currentTarget.value as ReplayMode;
               void act(() => changeReplayMode(persona, clock, selected)); }}>
             {Object.entries(modeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}

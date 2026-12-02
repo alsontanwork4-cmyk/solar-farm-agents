@@ -1,0 +1,159 @@
+import asyncio
+from time import monotonic
+
+import httpx
+from agents import Agent, ModelSettings
+from agents.exceptions import MaxTurnsExceeded
+from openai import APITimeoutError, AsyncOpenAI
+from openai.types.shared import Reasoning
+
+from .operations_context import inputs
+from .operations_store import publish
+from .operations_tasks import ROLES, SELECT_TURN, claim, finish, recover, require_active, write_reply
+from .operations_tools import ChatReads
+from .platform_config import DiagnosisHalt
+from .platform_model import MAX_PARTIAL_CHARS, PlatformResponses, PlatformTrace, input_ceiling
+from .platform_runtime import PlatformRuntime, ToolGateway, consume
+from .replay import read_clock, site_for_replay
+from .storage import connect
+
+
+class ChatTrace(PlatformTrace):
+    def require_active(self, db):
+        return require_active(db, self.scope)
+
+    def input_cost(self, body):
+        count, images = input_ceiling(body)
+        if images:
+            raise self.fail("out_of_scope", "Conversation tasks have no pixel input grant.")
+        return count, images
+
+    async def outgoing(self, request):
+        await super().outgoing(request)
+        self.output = ""
+
+    def publish_tools(self, db, row, attempts):
+        clock = read_clock(db, site_for_replay(db))
+        publish(db, clock, row["id"], self.scope.agent_id, tools=attempts)
+
+    def persist_partial(self, *, force=False, output=None):
+        self.check_time()
+        output = self.output if output is None else output
+        now = monotonic()
+        if output.strip() and (force or now - self.published >= 0.4):
+            with connect(self.path) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                row = require_active(db, self.scope)
+                self.check_time()
+                clock = read_clock(db, site_for_replay(db))
+                reply = write_reply(db, clock, row, output)
+                if not row["reply"] or reply.model_dump_json() != row["reply"]:
+                    db.execute("UPDATE platform_roots SET partial_output = ? WHERE id = ?", (output, self.scope.root_id))
+                    publish(db, clock, row["id"], self.scope.agent_id, message=reply)
+            self.published = now
+        self.output = output
+
+
+class OperationsRuntime(PlatformRuntime):
+    def recover(self):
+        self.replay.case_transaction(recover)
+
+    def new_trace(self, run):
+        return ChatTrace(self.path, run, self.limits)
+
+    def claim_ready(self):
+        with connect(self.path) as db:
+            ready = db.execute("""
+                SELECT 1 FROM conversation_turns c JOIN case_tasks t ON c.task_id = t.id
+                JOIN replay_clock r ON c.workspace_id = r.workspace_id
+                WHERE t.kind = 'group_chat' AND t.state = 'ready'
+                    AND (r.state <> 'paused' OR r.run_id <> c.run_id)
+                LIMIT 1
+            """).fetchone()
+        return self.replay.case_transaction(lambda db, clock: claim(db, clock, self.limits)) if ready else None
+
+    def is_active(self):
+        with connect(self.path) as db:
+            try:
+                require_active(db, self.assignment.scope)
+                return True
+            except DiagnosisHalt:
+                return False
+
+    def settle(self, run, trace, code, detail, text=None):
+        def commit(db, clock):
+            row = db.execute(SELECT_TURN + " AND c.id = ?", (run.scope.message_id,)).fetchone()
+            if row["state"] != "running":
+                return
+            if clock.run_id != run.scope.run_id or clock.context_epoch != run.scope.context_epoch:
+                finish(db, clock, row, "superseded", "Replay reset.")
+                return
+            if clock.version != run.scope.replay_version:
+                finish(db, clock, row, "paused" if clock.state == "paused" else "interrupted",
+                       "The replay state changed during this response.")
+                return
+            try:
+                require_active(db, run.scope)
+            except DiagnosisHalt as exc:
+                finish(db, clock, row, exc.code, str(exc))
+                return
+            if code == "validated" and monotonic() >= run.deadline:
+                code_at_commit, detail_at_commit = "timeout", "The reply exceeded the original deadline."
+            else:
+                code_at_commit, detail_at_commit = code, detail
+            if code_at_commit == "validated":
+                db.execute("UPDATE platform_roots SET partial_output = NULL WHERE id = ?", (run.scope.root_id,))
+            finish(db, clock, row, code_at_commit, detail_at_commit,
+                   text=text if code_at_commit == "validated" else None)
+
+        self.replay.case_transaction(commit)
+
+    async def execute(self, run, trace):
+        code, detail, reply = "interrupted", "The conversation task was interrupted.", None
+        try:
+            if self.proxy is None:
+                raise DiagnosisHalt("provider_unavailable", "Configure the local CLI Proxy to answer this message.")
+            async with asyncio.timeout(run.deadline - monotonic()):
+                reply = await self.run_agent(run, trace)
+            trace.check_time()
+            if not isinstance(reply, str) or not reply.strip() or len(reply) > MAX_PARTIAL_CHARS:
+                raise DiagnosisHalt("invalid_output", "The role did not return a bounded text reply.")
+            code, detail = "validated", "The addressed role returned its reply."
+        except asyncio.CancelledError:
+            pass
+        except (TimeoutError, APITimeoutError):
+            code, detail = "timeout", "The conversation exceeded its activity, request or root deadline."
+        except DiagnosisHalt as exc:
+            code, detail = exc.code, str(exc)
+        except MaxTurnsExceeded:
+            code, detail = "root_limit", "The original conversation turn allowance is exhausted."
+        except Exception as exc:
+            code, detail = (
+                (trace.halt.code, str(trace.halt)) if trace.halt
+                else ("provider_error", f"The conversation encountered a runtime error ({type(exc).__name__}).")
+            )
+        finally:
+            self.settle(run, trace, code, detail, reply)
+
+    async def run_agent(self, run, trace):
+        limits = self.limits
+        with connect(self.path) as db:
+            db.execute("BEGIN")
+            row = require_active(db, run.scope)
+            messages = inputs(db, row, run.scope, limits.input_budget)
+        reads = ChatReads(self.path, run.scope, trace.check_time)
+        async with httpx.AsyncClient(
+            transport=self.transport, timeout=limits.inactivity_seconds, trust_env=False,
+            event_hooks={"request": [trace.outgoing], "response": [trace.incoming]},
+        ) as http, self.solar.connect_chat(reads, limits.inactivity_seconds) as mcp:
+            client = AsyncOpenAI(base_url=self.proxy.base_url, api_key=self.proxy.key, http_client=http, max_retries=0)
+            gateway = ToolGateway(trace, mcp, reads.operations)
+            agent = Agent(
+                name=ROLES[run.scope.agent_id], instructions=run.instructions,
+                tools=await gateway.sdk_tools(), model=PlatformResponses(client, trace, gateway),
+                model_settings=ModelSettings(
+                    parallel_tool_calls=False, max_tokens=limits.response_reserve, store=False,
+                    reasoning=Reasoning(effort=limits.effort), extra_body={"service_tier": limits.tier},
+                ),
+            )
+            return await consume(agent, messages, run.scope, limits.root_turns, trace)

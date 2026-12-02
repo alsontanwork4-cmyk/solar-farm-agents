@@ -4,6 +4,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from .field_ops_contracts import InspectionRun
+from .operations_contracts import ChatEvent, OperationsGroup
 from .replay_contracts import ReplayClock
 
 PanelKind = Literal["block", "inverter", "mppt", "string", "module"]
@@ -51,7 +52,9 @@ class Resource(BaseModel):
     label: str
 
 
-SourceID = Literal["farm-topology", "synthetic-telemetry", "field-resources", "field-ops-fixtures", "inspection-media"]
+SourceID = Literal[
+    "farm-topology", "synthetic-telemetry", "field-resources", "field-ops-fixtures", "inspection-media", "operations-group",
+]
 
 
 class Workspace(BaseModel):
@@ -81,6 +84,7 @@ class Bootstrap(BaseModel):
     personas: list[Persona]
     selected: Persona
     roles: list[Role]
+    conversations: list[OperationsGroup]
     scope: Scope
     execution: Literal["inactive"]
     farm_id: str
@@ -113,7 +117,7 @@ class FarmEvent(BaseModel):
     kind: Literal[
         "farm.seeded", "resources.seeded", "scenario.state_changed", "scenario.skipped", "farm.observed",
         "field_ops.run", "case.opened", "case.evidence_added", "case.diagnostic_activity", "case.inspection_changed",
-        "case.manager_decision",
+        "case.manager_decision", "conversation.activity",
         "case.verification_registered", "case.verification_started", "case.verification_evidence",
         "case.verification_window_ready", "case.verification_window_expired", "case.verification_window_scenario_ended",
     ]
@@ -124,7 +128,7 @@ class FarmEvent(BaseModel):
     workspace_revision: int
     farm_time: datetime
     wall_time: datetime
-    payload: EventPayload | RecoveryEventPayload | InspectionRun
+    payload: EventPayload | RecoveryEventPayload | InspectionRun | ChatEvent
 
 
 class ApiError(BaseModel):

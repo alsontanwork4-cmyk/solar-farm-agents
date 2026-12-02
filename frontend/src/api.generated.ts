@@ -171,6 +171,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/conversations/{conversation_id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Messages */
+        get: operations["get_messages_api_conversations__conversation_id__messages_get"];
+        put?: never;
+        /** Post Message */
+        post: operations["post_message_api_conversations__conversation_id__messages_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/conversations/{conversation_id}/tasks/{task_id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop Reply */
+        post: operations["stop_reply_api_conversations__conversation_id__tasks__task_id__stop_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cases/{case_id}/inspections": {
         parameters: {
             query?: never;
@@ -526,6 +561,8 @@ export interface components {
             selected: components["schemas"]["Persona"];
             /** Roles */
             roles: components["schemas"]["Role"][];
+            /** Conversations */
+            conversations: components["schemas"]["OperationsGroup"][];
             scope: components["schemas"]["Scope"];
             /**
              * Execution
@@ -987,6 +1024,7 @@ export interface components {
             state: "ready" | "running" | "waiting" | "blocked" | "done" | "cancelled";
             /** Brief */
             brief: string;
+            operator_request?: components["schemas"]["OperatorInvestigationRequest"] | null;
             /** Parent Id */
             parent_id?: string | null;
             /** Dependency Ids */
@@ -1024,6 +1062,131 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /** ChatEvent */
+        ChatEvent: {
+            /** Conversation Id */
+            conversation_id: string;
+            /** Context Epoch */
+            context_epoch: number;
+            /** Run Id */
+            run_id: string;
+            /** Message Id */
+            message_id: string;
+            /** Task Id */
+            task_id: string;
+            /** Actor Id */
+            actor_id: string;
+            message?: components["schemas"]["ChatMessage"] | null;
+            task?: components["schemas"]["ChatTask"] | null;
+            /** Tools */
+            tools?: components["schemas"]["PlatformToolActivity"][];
+        };
+        /** ChatMessage */
+        ChatMessage: {
+            /** Id */
+            id: string;
+            /** Actor Id */
+            actor_id: string;
+            /**
+             * Actor Kind
+             * @enum {string}
+             */
+            actor_kind: "human" | "agent";
+            /** Text */
+            text: string;
+            /**
+             * Audience
+             * @default workspace
+             * @constant
+             */
+            audience: "workspace";
+            /**
+             * Farm Time
+             * Format: date-time
+             */
+            farm_time: string;
+            /**
+             * Wall Time
+             * Format: date-time
+             */
+            wall_time: string;
+            /**
+             * Revision
+             * @default 1
+             */
+            revision: number;
+            /** Client Message Id */
+            client_message_id?: string | null;
+            /** Mentions */
+            mentions?: ("farm_manager" | "platform_engineer" | "field_ops_manager")[];
+            /**
+             * Correction
+             * @default false
+             */
+            correction: boolean;
+            /** Resolves */
+            resolves?: string[];
+        };
+        /** ChatPage */
+        ChatPage: {
+            /** Context Epoch */
+            context_epoch: number;
+            /** Turns */
+            turns: components["schemas"]["ChatTurn"][];
+            /** Next Before Message Id */
+            next_before_message_id?: string | null;
+        };
+        /** ChatTask */
+        ChatTask: {
+            /** Id */
+            id: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ready" | "running" | "blocked" | "done" | "cancelled";
+            /**
+             * Revision
+             * @default 1
+             */
+            revision: number;
+            /** Caller Id */
+            caller_id: string;
+            /**
+             * Recipient Id
+             * @enum {string}
+             */
+            recipient_id: "farm_manager" | "platform_engineer" | "field_ops_manager";
+            /** Role Revision */
+            role_revision?: string | null;
+            /** Source Ids */
+            source_ids?: string[];
+            /**
+             * Purpose
+             * @enum {string}
+             */
+            purpose: "conversation" | "discussion";
+            /** Deadline */
+            deadline?: string | null;
+            /** Code */
+            code?: string | null;
+            /** Detail */
+            detail?: string | null;
+            /** Stopped By */
+            stopped_by?: string | null;
+        };
+        /** ChatTurn */
+        ChatTurn: {
+            accepted: components["schemas"]["MessageAccepted"];
+            request: components["schemas"]["ChatMessage"];
+            task?: components["schemas"]["ChatTask"] | null;
+            reply?: components["schemas"]["ChatMessage"] | null;
+            runtime_observed?: components["schemas"]["PlatformObserved"] | null;
+            /** Unresolved Correction */
+            unresolved_correction: boolean;
+            /** Revision */
+            revision: number;
         };
         /** Comparison */
         Comparison: {
@@ -1174,7 +1337,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "farm.seeded" | "resources.seeded" | "scenario.state_changed" | "scenario.skipped" | "farm.observed" | "field_ops.run" | "case.opened" | "case.evidence_added" | "case.diagnostic_activity" | "case.inspection_changed" | "case.manager_decision" | "case.verification_registered" | "case.verification_started" | "case.verification_evidence" | "case.verification_window_ready" | "case.verification_window_expired" | "case.verification_window_scenario_ended";
+            kind: "farm.seeded" | "resources.seeded" | "scenario.state_changed" | "scenario.skipped" | "farm.observed" | "field_ops.run" | "case.opened" | "case.evidence_added" | "case.diagnostic_activity" | "case.inspection_changed" | "case.manager_decision" | "conversation.activity" | "case.verification_registered" | "case.verification_started" | "case.verification_evidence" | "case.verification_window_ready" | "case.verification_window_expired" | "case.verification_window_scenario_ended";
             /**
              * Audience
              * @enum {string}
@@ -1184,7 +1347,7 @@ export interface components {
              * Source Id
              * @enum {string}
              */
-            source_id: "farm-topology" | "synthetic-telemetry" | "field-resources" | "field-ops-fixtures" | "inspection-media";
+            source_id: "farm-topology" | "synthetic-telemetry" | "field-resources" | "field-ops-fixtures" | "inspection-media" | "operations-group";
             /** Entity Id */
             entity_id: string;
             /** Entity Revision */
@@ -1202,7 +1365,7 @@ export interface components {
              */
             wall_time: string;
             /** Payload */
-            payload: components["schemas"]["EventPayload"] | components["schemas"]["RecoveryEventPayload"] | components["schemas"]["FieldOpsRun"] | components["schemas"]["CaptureFieldOpsRun"];
+            payload: components["schemas"]["EventPayload"] | components["schemas"]["RecoveryEventPayload"] | components["schemas"]["FieldOpsRun"] | components["schemas"]["CaptureFieldOpsRun"] | components["schemas"]["ChatEvent"];
         };
         /** FarmSnapshot */
         FarmSnapshot: {
@@ -1451,6 +1614,18 @@ export interface components {
             rgb_detail: components["schemas"]["FrameGeometry"];
             ir_wide?: components["schemas"]["FrameGeometry"] | null;
             ir_detail?: components["schemas"]["FrameGeometry"] | null;
+        };
+        /** GroupMember */
+        GroupMember: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "human" | "agent";
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1897,6 +2072,58 @@ export interface components {
             /** Stop Generation */
             stop_generation: string;
         };
+        /** MessageAccepted */
+        MessageAccepted: {
+            /** Client Message Id */
+            client_message_id: string;
+            /** Message Id */
+            message_id: string;
+            /** Task Id */
+            task_id: string;
+            /**
+             * Recipient Id
+             * @enum {string}
+             */
+            recipient_id: "farm_manager" | "platform_engineer" | "field_ops_manager";
+            /** Consultation */
+            consultation?: "unavailable" | null;
+            /** Case Id */
+            case_id?: string | null;
+            /** Case Asset Id */
+            case_asset_id?: string | null;
+            /** Case Task Recipient Id */
+            case_task_recipient_id?: ("farm_manager" | "platform_engineer" | "field_ops_manager") | null;
+            /** Context Epoch */
+            context_epoch: number;
+        };
+        /** MessageCommand */
+        MessageCommand: {
+            /** Client Message Id */
+            client_message_id: string;
+            /** Context Epoch */
+            context_epoch: number;
+            /** Text */
+            text: string;
+            /** Mentions */
+            mentions?: ("farm_manager" | "platform_engineer" | "field_ops_manager")[];
+            /**
+             * Intent
+             * @default question
+             * @enum {string}
+             */
+            intent: "question" | "investigate";
+            /** Case Id */
+            case_id?: string | null;
+            /** Asset Id */
+            asset_id?: string | null;
+            /**
+             * Correction
+             * @default false
+             */
+            correction: boolean;
+            /** Resolves */
+            resolves?: string[];
+        };
         /** MeterReconciliation */
         MeterReconciliation: {
             /** Tick */
@@ -2036,6 +2263,34 @@ export interface components {
             solar_time: string;
             /** Observations */
             observations: components["schemas"]["Observation"][];
+        };
+        /** OperationsGroup */
+        OperationsGroup: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /**
+             * Audience
+             * @default workspace
+             * @constant
+             */
+            audience: "workspace";
+            /** Members */
+            members: components["schemas"]["GroupMember"][];
+        };
+        /** OperatorInvestigationRequest */
+        OperatorInvestigationRequest: {
+            /** Message Id */
+            message_id: string;
+            /** Actor Id */
+            actor_id: string;
+            /** Asset Id */
+            asset_id: string;
+            /** Question */
+            question: string;
+            /** Truncated */
+            truncated: boolean;
         };
         /** OptionEstimate */
         OptionEstimate: {
@@ -2905,6 +3160,11 @@ export interface components {
             last_skip?: components["schemas"]["ReplaySkip"] | null;
             /** Diagnostic Hold Task Id */
             diagnostic_hold_task_id?: string | null;
+            /**
+             * Conversation Inference Held
+             * @default false
+             */
+            conversation_inference_held: boolean;
         };
         /** ReplayCommand */
         ReplayCommand: {
@@ -3024,7 +3284,7 @@ export interface components {
             /** Task Id */
             task_id: string;
             /** Source Ids */
-            source_ids: ("farm-topology" | "synthetic-telemetry" | "field-resources" | "field-ops-fixtures" | "inspection-media")[];
+            source_ids: ("farm-topology" | "synthetic-telemetry" | "field-resources" | "field-ops-fixtures" | "inspection-media" | "operations-group")[];
         };
         /** ServiceComparison */
         ServiceComparison: {
@@ -3813,6 +4073,194 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CaseSummary"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_messages_api_conversations__conversation_id__messages_get: {
+        parameters: {
+            query?: {
+                before_message_id?: string | null;
+                limit?: number;
+                message_ids?: string[] | null;
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatPage"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_message_api_conversations__conversation_id__messages_post: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MessageCommand"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageAccepted"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_reply_api_conversations__conversation_id__tasks__task_id__stop_post: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                conversation_id: string;
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatTask"];
                 };
             };
             /** @description Forbidden */

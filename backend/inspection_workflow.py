@@ -79,7 +79,7 @@ def remaining_root_limits(db, assignment_id, limits):
 
 
 def ready_step(db, clock, limits):
-    if clock.state not in ('running', 'finished') or clock.diagnostic_hold_task_id:
+    if clock.state not in ('running', 'finished') or clock.inference_held:
         return None
     row = db.execute('''
         SELECT t.record, s.assignment_id FROM case_tasks t JOIN inspection_steps s ON s.task_id = t.id

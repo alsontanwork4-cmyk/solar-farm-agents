@@ -17,7 +17,6 @@ from mcp.types import CONNECTION_CLOSED
 from openai import APITimeoutError, AsyncOpenAI
 from openai.types.shared import Reasoning
 
-from .case_store import publish_case_event
 from .field_ops_model import ProxySettings
 from .platform_config import DiagnosisHalt, PlatformLimits
 from .platform_contracts import PlatformAssessment
@@ -29,7 +28,6 @@ from .recovery_contracts import RecoveryInterpretation
 from .recovery_interpretation import validate_interpretation
 from .recovery_platform import RECOVERY_OPERATIONS, REGISTER_RECOVERY
 from .recovery_store import INTERPRETATION_KIND
-from .replay import read_clock, site_for_replay
 from .storage import connect
 
 SOUL = Path(__file__).parent / "agents" / "platform_engineer" / "soul.md"
@@ -77,8 +75,7 @@ class ToolGateway:
             case = self.trace.require_active(db)
             self.trace.check_time()
             update_tool(db, self.scope.root_id, attempt)
-            clock = read_clock(db, site_for_replay(db))
-            publish_case_event(db, self.trace.event_kind, case, clock.farm_time, datetime.now(UTC))
+            self.trace.publish_tools(db, case, [attempt])
         fingerprint = json.dumps([attempt.operation, arguments, result], sort_keys=True, separators=(",", ":"))
         self.fingerprints[fingerprint] += 1
         if self.fingerprints[fingerprint] >= 3:
@@ -129,8 +126,7 @@ class ToolGateway:
                         attempt.detail = "The batch was blocked before execution."
                     update_tool(db, self.scope.root_id, attempt)
             if attempts:
-                clock = read_clock(db, site_for_replay(db))
-                publish_case_event(db, self.trace.event_kind, case, clock.farm_time, datetime.now(UTC))
+                self.trace.publish_tools(db, case, attempts)
         if blocked:
             # The terminal response owns the outcome. Its calls were counted
             # above and never registered for execution.

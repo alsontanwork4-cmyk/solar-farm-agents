@@ -18,6 +18,7 @@ from .replay import read_clock, site_for_replay
 from .storage import connect
 
 OPTIONAL_PREFIX = "Optional older case observations\n"
+OPTIONAL_CHAT_PREFIX = "Optional completed conversation exchanges\n"
 MAX_PARTIAL_CHARS = 15_000
 IMAGE_TOKEN_CEILING = 24_000
 TERMINAL_EVENTS = {"response.completed", "response.failed", "response.incomplete"}
@@ -48,10 +49,11 @@ def optional_item(item):
         return False
     content = item.get("content")
     if isinstance(content, str):
-        return content.startswith(OPTIONAL_PREFIX)
+        return content.startswith((OPTIONAL_PREFIX, OPTIONAL_CHAT_PREFIX))
     return (
         isinstance(content, list) and len(content) == 1 and isinstance(content[0], dict)
-        and content[0].get("type") == "input_text" and content[0]["text"].startswith(OPTIONAL_PREFIX)
+        and content[0].get("type") == "input_text"
+        and content[0]["text"].startswith((OPTIONAL_PREFIX, OPTIONAL_CHAT_PREFIX))
     )
 
 
@@ -96,6 +98,10 @@ class PlatformTrace:
 
     def request_extras(self):
         return {}
+
+    def publish_tools(self, db, owner, attempts):
+        clock = read_clock(db, site_for_replay(db))
+        publish_case_event(db, self.event_kind, owner, clock.farm_time, datetime.now(UTC))
 
     def fail(self, code, detail):
         if self.halt is None:

@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from .ai_spend import AI_SPEND_SCHEMA
-from .case_store import CASE_SCHEMA
+from .case_store import CASE_SCHEMA, CASE_TASKS_SCHEMA
 from .platform_ledger import PLATFORM_SCHEMA
 from .contracts import EventPayload
 from .recovery_store import RECOVERY_SCHEMA
@@ -144,6 +144,7 @@ def initialize(path: Path) -> None:
     with connect(path) as db:
         db.execute("PRAGMA journal_mode = WAL")
         db.executescript(SCHEMA + CASE_SCHEMA + WEATHER_SCHEMA + PLATFORM_SCHEMA + AI_SPEND_SCHEMA + RECOVERY_SCHEMA)
+        allow_conversation_tasks(db)
         with db:
             db.execute("BEGIN IMMEDIATE")
             if db.execute("SELECT 1 FROM farm_state WHERE workspace_id = ?", (WORKSPACE_ID,)).fetchone() is None:
@@ -159,6 +160,24 @@ def initialize(path: Path) -> None:
                     ("platform_engineer", "platform-engineer"),
                     ("field_ops_manager", "field-ops-manager"),
                 ])
+
+
+def allow_conversation_tasks(db: sqlite3.Connection) -> None:
+    if not any(column["name"] == "case_id" and column["notnull"]
+               for column in db.execute("PRAGMA table_info(case_tasks)")):
+        return
+    # Preserve the task IDs, insertion order, and references from the existing ledgers.
+    replacement = CASE_TASKS_SCHEMA.replace("case_tasks", "case_tasks_upgrade", 1)
+    db.execute("PRAGMA foreign_keys = OFF")
+    try:
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute(replacement)
+            db.execute("INSERT INTO case_tasks_upgrade SELECT * FROM case_tasks ORDER BY rowid")
+            db.execute("DROP TABLE case_tasks")
+            db.execute("ALTER TABLE case_tasks_upgrade RENAME TO case_tasks")
+    finally:
+        db.execute("PRAGMA foreign_keys = ON")
 
 
 def seed_events(db: sqlite3.Connection) -> None:

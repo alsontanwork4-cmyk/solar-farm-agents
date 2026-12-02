@@ -249,9 +249,12 @@ def end_open_tools(db, task_id, code):
         JOIN platform_roots r ON r.id = t.root_id WHERE r.task_id = ? AND r.outcome IS NULL
             AND json_extract(t.record, '$.status') = 'running'
     """, (task_id,)).fetchall()
+    cancelled = []
     for row in rows:
         tool = PlatformToolActivity.model_validate_json(row["record"])
         tool.status = "cancelled"
         tool.code = code
         tool.detail = "The diagnostic ended before this read returned."
         update_tool(db, row["root_id"], tool)
+        cancelled.append(tool)
+    return cancelled

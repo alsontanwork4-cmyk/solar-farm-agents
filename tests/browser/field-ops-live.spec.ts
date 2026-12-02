@@ -54,7 +54,7 @@ test('real CLI Proxy streams distinct observations from both selected RGB and IR
   await mkdir(out, { recursive: true });
   await page.setViewportSize({ width: 1440, height: 920 });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Field Ops' }).click();
+  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Field Ops', exact: true }).click();
   const region = page.getByRole('region', { name: 'Field Ops inspection' });
   const fixture = region.getByLabel('Inspection fixture');
   const observation = region.getByRole('article', { name: 'Field Ops observation' });

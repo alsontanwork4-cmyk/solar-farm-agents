@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 test('select the two visible Field Ops fixtures and respect demo persona scope', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Field Ops' }).click();
+  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Field Ops', exact: true }).click();
   const proof = page.getByRole('region', { name: 'Field Ops inspection' });
   const fixture = proof.getByLabel('Inspection fixture');
   await expect(fixture).toHaveValue('F-017');

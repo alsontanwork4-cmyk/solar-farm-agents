@@ -41,14 +41,16 @@ def read_clock(db: sqlite3.Connection, site: Site) -> ReplayClock | None:
     if row is None:
         return None
     hold = db.execute("""
-        SELECT root.task_id FROM platform_clock_hold h JOIN platform_roots root ON root.id = h.root_id
+        SELECT root.task_id, root.playbook FROM platform_clock_hold h JOIN platform_roots root ON root.id = h.root_id
         WHERE h.workspace_id = ? AND h.run_id = ?
     """, (WORKSPACE_ID, row["run_id"])).fetchone()
     idle = db.execute("SELECT * FROM replay_idle WHERE workspace_id = ?", (WORKSPACE_ID,)).fetchone()
+    conversation_hold = hold is not None and hold["playbook"] == "group_chat"
     return ReplayClock(
         **dict(row), farm_time=civil_time(site, row["tick"]), solar_time=solar_time(row["tick"]),
         solar_date=solar_date(row["tick"]),
-        diagnostic_hold_task_id=hold[0] if hold else None,
+        diagnostic_hold_task_id=hold["task_id"] if hold and not conversation_hold else None,
+        conversation_inference_held=conversation_hold,
         **({"mode": idle["mode"], "skipping": idle["trigger"],
             "last_skip": ReplaySkip.model_validate_json(idle["last_skip"]) if idle["last_skip"] else None} if idle else {}),
     )
@@ -69,6 +71,7 @@ class Replay:
         self.inspection_captures = None
         self.platform_enabled = False
         self.manager_enabled = False
+        self.operations_enabled = False
 
     def recover(self) -> None:
         with self._lock, connect(self.path) as db:
@@ -135,14 +138,14 @@ class Replay:
                 if isinstance(request, ReplayModeCommand):
                     if request.mode == current.mode:
                         return current
-                    if current.diagnostic_hold_task_id:
-                        raise ReplayConflict("Playback mode can change after the active case step yields.")
+                    if current.inference_held:
+                        raise ReplayConflict("Playback mode can change after the active agent step yields.")
                     self._finish_skip(db, site, current, ("mode_changed",), now)
                     db.execute("UPDATE replay_idle SET mode = ? WHERE workspace_id = ?", (request.mode, WORKSPACE_ID))
                     db.execute("UPDATE replay_clock SET version = version + 1 WHERE workspace_id = ?", (WORKSPACE_ID,))
                 elif action == "skip":
-                    if current.state != "running" or current.diagnostic_hold_task_id or self._ready_work(db, current):
-                        raise ReplayConflict("Skip requires a running replay with no active or ready case step.")
+                    if current.state != "running" or current.inference_held or self._ready_work(db, current):
+                        raise ReplayConflict("Skip requires a running replay with no active or ready agent step.")
                     if current.skipping:
                         return current
                     self._start_skip(db, current, "manual")
@@ -152,6 +155,10 @@ class Replay:
                     db.execute("UPDATE replay_idle SET last_skip = NULL WHERE workspace_id = ?", (WORKSPACE_ID,))
                     from .platform_store import fence_replay
                     fence_replay(db, current, now)
+                    if self.operations_enabled:
+                        from .operations_tasks import interrupt_replay
+
+                        interrupt_replay(db, current, action)
                     if self.inspection_captures:
                         from .inspection_job_lifecycle import discard_replay_reservations
                         discard_replay_reservations(db, current)
@@ -173,6 +180,11 @@ class Replay:
                 updated = read_clock(db, site)
                 if action == "pause":
                     updated = self._finish_skip(db, site, updated, ("paused",), now)
+                    if self.operations_enabled:
+                        from .operations_tasks import interrupt_replay
+
+                        interrupt_replay(db, updated, action)
+                        updated = read_clock(db, site)
                 if self.platform_enabled and action in ("pause", "resume"):
                     from . import platform_store
                     if action == "pause":
@@ -207,7 +219,7 @@ class Replay:
 
     def _schedule_from_now(self, clock):
         self._next_tick_at = (self.wall_clock() + WALL_SECONDS_PER_TICK
-                              if clock.state == "running" and not clock.diagnostic_hold_task_id else None)
+                              if clock.state == "running" and not clock.inference_held else None)
 
     def case_transaction(self, operation, *, stop_skip=False):
         """Commit the case change and clock barrier under the tick driver's lock."""
@@ -222,11 +234,13 @@ class Replay:
                 updated = read_clock(db, site)
                 if stop_skip and result is not None and db.total_changes > before:
                     updated = self._finish_skip(db, site, updated, ("stopped",), datetime.now(UTC))
-                elif updated.diagnostic_hold_task_id:
+                elif updated.inference_held:
                     updated = self._finish_skip(db, site, updated, ("inference",), datetime.now(UTC))
                 elif cursor is not None and (reasons := attention_since(db, cursor)):
                     updated = self._finish_skip(db, site, updated, tuple(reasons), datetime.now(UTC))
-            if updated.diagnostic_hold_task_id or clock.diagnostic_hold_task_id or clock.skipping != updated.skipping:
+                if updated.state == "running" and clock.conversation_inference_held != updated.conversation_inference_held:
+                    self._publish(db, updated, "farm.observed", datetime.now(UTC))
+            if updated.inference_held or clock.inference_held or clock.skipping != updated.skipping:
                 self._schedule_from_now(updated)
             return result
 
@@ -246,7 +260,7 @@ class Replay:
                 db.execute("BEGIN IMMEDIATE")
                 site = site_for_replay(db)
                 current = read_clock(db, site)
-                if current.state != "running" or current.diagnostic_hold_task_id:
+                if current.state != "running" or current.inference_held:
                     self._next_tick_at = None
                     return False
                 if self._ready_work(db, current):
@@ -269,6 +283,11 @@ class Replay:
             return bool(updated.skipping or self._next_tick_at is not None and now >= self._next_tick_at)
 
     def _ready_work(self, db, clock):
+        if self.operations_enabled:
+            from .operations_tasks import ready_reply
+
+            if ready_reply(db, clock):
+                return True
         if self.platform_enabled:
             from .platform_store import READY_PLATFORM
             from .recovery_store import INTERPRETATION_KIND

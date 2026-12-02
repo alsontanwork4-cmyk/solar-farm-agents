@@ -37,6 +37,11 @@ def with_catalog_evaluation(app, path):
 
 
 first_manager_held = False
+operations_holds = {
+    'Hold the farm clock for this reply.': asyncio.Event(),
+    "Hold older reply for SSE update.": asyncio.Event(),
+    "Hold older reply through reconnect.": asyncio.Event(),
+}
 
 
 async def diagnosis_proxy(request):
@@ -65,6 +70,19 @@ async def diagnosis_proxy(request):
     return answer_response(2, assessment(evidence["evidence_id"]))
 
 
+async def operations_proxy(request):
+    from tests.test_operations import answer, decode_prompt
+    from tests.test_platform_diagnosis import result_from, tool_response
+
+    body = json.loads(request.content)
+    if not any(item.get("type") == "function_call_output" for item in body["input"]):
+        question = decode_prompt(body)["Current attributed request and protected context"]["request"]["text"]
+        if hold := operations_holds.get(question):
+            await hold.wait()
+        return tool_response(1, "get_farm_context")
+    return answer(2, f"{result_from(body)['data']['farm_id']} is the selected farm.")
+
+
 if __name__ == "__main__":
     with TemporaryDirectory() as directory:
         transport = None
@@ -74,10 +92,11 @@ if __name__ == "__main__":
         live_platform = platform_enabled and (
             os.environ.get("SOLAR_LIVE_SOILING" if soiling else "SOLAR_LIVE_MANAGER" if manager_enabled else "SOLAR_LIVE_PLATFORM") == "1"
         )
+        live_operations = os.environ.get("SOLAR_LIVE_OPERATIONS") == "1"
         if os.environ.get("SOLAR_LIVE_VISION") != "1":
             from tests.test_field_ops import held_proxy
 
-            if not live_platform:
+            if not live_platform and not live_operations:
                 os.environ["OPENAI_API_KEY"] = "browser-test-proxy-key"
                 os.environ["OPENAI_BASE_URL"] = "http://127.0.0.1:8317/v1"
             transport = held_proxy()
@@ -103,11 +122,16 @@ if __name__ == "__main__":
                     asset_id="B02-I03-M04-S01", start_tick=512, end_tick=900, transmission=0.79,
                 ),)})
         recovery_browser = os.environ.get("SOLAR_E2E_RECOVERY") == "1"
+        recovery_scenario_end = recovery_browser and os.environ.get("SOLAR_RECOVERY_SCENARIO_END") == "1"
         if recovery_browser:
             from tests.test_platform_diagnosis import FIXTURE
             from tests.test_replay import WallClock
 
             fixture = FIXTURE
+            if recovery_scenario_end:
+                fixture = FIXTURE.model_copy(update={"inverter_windows": (
+                    InverterWindow(asset_id="B02-I03", start_tick=3400, end_tick=3500, output_fraction=.65),
+                )})
             wall = WallClock()
         path = Path(directory) / "farm.sqlite3"
         legacy_manager = manager_enabled and os.environ.get("SOLAR_MANAGER_FIXTURE") == "legacy"
@@ -130,12 +154,21 @@ if __name__ == "__main__":
             manager_enabled=manager_enabled,
             replay_mode="interactive" if recovery_browser else None,
             platform_transport=httpx.MockTransport(fixture_transport) if platform_enabled and not live_platform else None,
+            operations_transport=None if live_operations else httpx.MockTransport(operations_proxy),
             **({"monotonic": wall} if recovery_browser else {"monotonic": lambda: 8 * monotonic()} if soiling else {}),
         )
+        if not live_operations:
+            @app.post("/__test__/operations/release")
+            async def release_operations(question: str):
+                operations_holds[question].set()
+                return {"released": True}
+
+            # Vite's production mount matches all paths.
+            app.router.routes.insert(0, app.router.routes.pop())
         if recovery_browser:
             from tests.recovery_browser_fixture import with_recovery_evidence
 
-            with_recovery_evidence(app, wall, scenario_end=os.environ.get('SOLAR_RECOVERY_SCENARIO_END') == '1')
+            with_recovery_evidence(app, wall, scenario_end=recovery_scenario_end)
         if os.environ.get("SOLAR_CATALOG_BROWSER_FIXTURE") == "1":
             with_catalog_evaluation(app, path)
         uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("SOLAR_E2E_PORT", "5187")), log_level="warning", timeout_graceful_shutdown=1)

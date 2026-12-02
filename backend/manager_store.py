@@ -263,7 +263,7 @@ def open_manager_inspection(db, case_id):
 
 
 def claim(db, clock, limits):
-    if clock.state not in ("running", "finished") or clock.diagnostic_hold_task_id:
+    if clock.state not in ("running", "finished") or clock.inference_held:
         return None
     row = db.execute(READY_DECISION, (WORKSPACE_ID, clock.run_id)).fetchone()
     if row is None:

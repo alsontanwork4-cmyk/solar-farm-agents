@@ -34,11 +34,9 @@ def with_recovery_evidence(app, wall, *, scenario_end=False):
                             return datetime.fromisoformat(current["farm_time"])
                         await sleep(.03)
 
-            now = await tick(545)
+            now = await tick(3430 if scenario_end else 545)
             case, = (await client.get(QUEUE)).json()["cases"]
             recovery = app.state.recovery
-            if scenario_end:
-                now = await tick(3430)
             registered, post = await to_thread.run_sync(prepare, recovery, case, now)
             contract = registered.contract
             returned = receipt(now)
