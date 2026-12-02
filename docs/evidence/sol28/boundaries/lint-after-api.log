@@ -1,0 +1,6 @@
+
+> solar-farm-agents@0.1.0 lint
+> oxlint --deny-warnings . && uv run --locked ruff check . && node scripts/lint-assets.mjs
+
+All checks passed!
+Checked 4 files in 297ms. No fixes applied.

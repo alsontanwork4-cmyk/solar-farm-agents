@@ -39,7 +39,7 @@ To upload JPEG frames or a short Y4M clip and select the evidence for a Field Op
 
 Field Ops fixture runs use static images and wall time in their own workspace activity. The replay clock runs independently. **Reset** creates a new simulation run and context epoch, and fixture observations stay with their original Field Ops run.
 
-For a shared demo, run the build and server on one machine with persistent storage. Use `--host 0.0.0.0` and have Windows and macOS teammates open the same host URL over the team's private network. Operator Alice and Engineer Bob are selectable demo identities. Anyone who can open the demo can select either one, so keep the server on the controlled team network.
+For a shared demo, follow the [host runbook](docs/shared-demo.md) to start one persistent workspace on the team’s private network. The [SOL-28 acceptance report](docs/evidence/sol28/README.md) records verification and the remaining Windows check.
 
 ## Development and verification
 

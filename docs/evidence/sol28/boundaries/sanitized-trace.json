@@ -1,0 +1,46 @@
+{
+  "source_sha": "f3f6cce20fd924e91c48307b390be0f161ffcac4",
+  "case": {
+    "stop": {
+      "status": "unvalidated",
+      "detail": "Platform output remained unvalidated after one correction.",
+      "recorded_at": "2026-12-02T14:39:20.133545Z",
+      "code": "invalid_output"
+    },
+    "required_change": "Platform diagnostic prerequisite: Platform output remained unvalidated after one correction.",
+    "request_count": 3,
+    "tool_attempts": [
+      {
+        "operation": "check_data_quality",
+        "status": "ok",
+        "code": null,
+        "evidence_id": "2f66aa701403441e8d87a28c1fba6489:read:1"
+      }
+    ],
+    "root_model_limit": 12,
+    "root_tool_limit": 24,
+    "accounted_microusd": 19350,
+    "unconfirmed_microusd": 0,
+    "partial_output_retained": true,
+    "prior_unvalidated_outputs_retained": 1
+  },
+  "conversation": {
+    "stop": "output_limit",
+    "detail": "The provider exhausted the reserved output tokens.",
+    "request_count": 2,
+    "tool_attempts": [
+      {
+        "operation": "get_farm_context",
+        "status": "ok",
+        "code": null,
+        "evidence_id": "chat_0504616b19504c8eb46cf4999f75f944:read:1"
+      }
+    ],
+    "root_model_limit": 12,
+    "root_tool_limit": 24,
+    "accounted_microusd": 12900,
+    "unconfirmed_microusd": 0,
+    "partial_output_retained": true,
+    "prior_unvalidated_outputs_retained": 0
+  }
+}
