@@ -8,9 +8,10 @@ import { FarmMap, assetHref } from './FarmMap';
 import { FieldOps } from './FieldOps';
 import { Portfolio, usePortfolio } from './Portfolio';
 import { ReplayPanel } from './ReplayPanel';
+import { RecordedPlayback, recordingLabel } from './RecordedPlayback';
 import { SolarOperations } from './SolarOperations';
-import { loadBootstrap, loadCase, loadCaseQueue, loadSnapshot } from './api';
-import type { Bootstrap, CaseDetail, CaseQueueData, FarmSnapshot } from './api';
+import { loadBootstrap, loadCase, loadCaseQueue, loadRecordings, loadSnapshot } from './api';
+import type { Bootstrap, CaseDetail, CaseQueueData, FarmSnapshot, RecordingSummary } from './api';
 import { useWorkspaceEvents } from './useWorkspaceEvents';
 
 function selection() {
@@ -65,7 +66,9 @@ function Workspace({ persona, asset, caseId, changePersona }: {
   const [conversationOpen, setConversationOpen] = useState(false);
   const [activeThread, setActiveThread] = useState('solar-operations');
   const [visitedThreads, setVisitedThreads] = useState(new Set(['solar-operations']));
-  const stream = useWorkspaceEvents(persona, !!bootstrap);
+  const [recording, setRecording] = useState(() => new URLSearchParams(window.location.search).get('recording') ?? '');
+  const [recordings, setRecordings] = useState<RecordingSummary[]>([]);
+  const stream = useWorkspaceEvents(persona, !!bootstrap && !recording);
   const { reconnects, revision, scopeChanges } = stream;
   const importScope = `${asset ?? ''}:${reconnects}:${scopeChanges}:${request}`;
   const canInspectFrames = bootstrap?.scope.source_ids.includes('field-ops-fixtures');
@@ -75,6 +78,28 @@ function Workspace({ persona, asset, caseId, changePersona }: {
 
   useEffect(() => {
     const controller = new AbortController();
+    void loadRecordings(persona, controller.signal).then((items) => {
+      if (!controller.signal.aborted) setRecordings(items);
+    }).catch(() => undefined);
+    return () => controller.abort();
+  }, [persona]);
+
+  function selectRecording(id: string) {
+    const url = new URL(window.location.href);
+    if (id) {
+      stream.close();
+      url.searchParams.set('recording', id);
+    } else {
+      url.searchParams.delete('recording');
+      retry((version) => version + 1);
+    }
+    window.history.replaceState(null, '', url);
+    setRecording(id);
+  }
+
+  useEffect(() => {
+    if (recording) return;
+    const controller = new AbortController();
     loadBootstrap(persona, controller.signal).then((data) => {
       if (controller.signal.aborted) return;
       setBootstrap(data);
@@ -83,9 +108,10 @@ function Workspace({ persona, asset, caseId, changePersona }: {
       if (!controller.signal.aborted) setBootstrapError(error.message);
     });
     return () => controller.abort();
-  }, [persona, request, reconnects, scopeChanges]);
+  }, [persona, request, reconnects, scopeChanges, recording]);
 
   useEffect(() => {
+    if (recording) return;
     const controller = new AbortController();
     setSnapshotError(undefined);
     loadSnapshot(persona, asset, controller.signal)
@@ -97,7 +123,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
       })
       .catch((error: Error) => { if (!controller.signal.aborted) setSnapshotError(error.message); });
     return () => controller.abort();
-  }, [persona, asset, importScope, revision]);
+  }, [persona, asset, importScope, revision, recording]);
 
   const runId = snapshot?.replay?.run_id;
   const queue = caseQueue?.run_id === runId ? caseQueue : undefined;
@@ -117,7 +143,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
   const portfolioActivity = stream.events.reduce((last, { id, kind, payload }) =>
     ((kind === 'portfolio.changed' || kind === 'case.inspection_changed')
       && 'run_id' in payload && payload.run_id === runId) ? id : last, 0);
-  const portfolio = usePortfolio(persona, group ? runId : undefined, portfolioActivity, reconnects + scopeChanges);
+  const portfolio = usePortfolio(persona, group && !recording ? runId : undefined, portfolioActivity, reconnects + scopeChanges);
   const connected = stream.status === 'Connected';
 
   function visit(id: string) {
@@ -132,7 +158,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
   }
 
   useEffect(() => {
-    if (!runId) return;
+    if (!runId || recording) return;
     const controller = new AbortController();
     loadCaseQueue(persona, controller.signal).then((data) => {
       if (controller.signal.aborted) return;
@@ -142,10 +168,10 @@ function Workspace({ persona, asset, caseId, changePersona }: {
       if (!controller.signal.aborted) setCaseError(reason.message);
     });
     return () => controller.abort();
-  }, [persona, runId, revision, reconnects, request]);
+  }, [persona, runId, revision, reconnects, request, recording]);
 
   useEffect(() => {
-    if (!caseId || !runId || selectedRevision === undefined) return;
+    if (!caseId || !runId || selectedRevision === undefined || recording) return;
     const controller = new AbortController();
     loadCase(persona, caseId, controller.signal).then((data) => {
       if (controller.signal.aborted) return;
@@ -155,7 +181,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
       if (!controller.signal.aborted) setDetailError({ caseId, message: reason.message });
     });
     return () => controller.abort();
-  }, [persona, runId, caseId, selectedRevision, caseActivity, reconnects, request, stream.factRevision]);
+  }, [persona, runId, caseId, selectedRevision, caseActivity, reconnects, request, stream.factRevision, recording]);
 
   const error = bootstrapError ?? snapshotError;
 
@@ -164,35 +190,43 @@ function Workspace({ persona, asset, caseId, changePersona }: {
       <aside className="sidebar">
         <div className="brand"><div className="brand-icon"><Sun size={23} /></div><span>Solar Operations</span></div>
         <nav className="workspace-nav" aria-label="Workspace">
-          {destinations.map(({ id, label, Icon }) => (
+          {destinations.filter(({ id }) => !recording || id === 'farm-map' || id === 'case-timeline').map(({ id, label, Icon }) => (
             <button key={id} type="button" onClick={() => visit(id)}>
               <Icon size={17} /> {label}
             </button>
           ))}
-          {group && <button type="button" onClick={() => visit('solar-operations')}><MessageSquare size={17} /> Conversation</button>}
-          {conversations.filter((item) => item.audience === persona).map((item) =>
+          {!recording && group && <button type="button" onClick={() => visit('solar-operations')}><MessageSquare size={17} /> Conversation</button>}
+          {!recording && conversations.filter((item) => item.audience === persona).map((item) =>
             <button className="workspace-dm" key={item.id} type="button" aria-pressed={activeThread === item.id}
               onClick={() => openConversation(item.id)}><MessageSquare size={16} /> {item.label}</button>)}
-          {canInspectFrames && <button type="button" onClick={() => visit('field-ops')}>
+          {!recording && canInspectFrames && <button type="button" onClick={() => visit('field-ops')}>
             <Camera size={17} /> Field Ops
           </button>}
-          {canBrowseCatalog && <button type="button" onClick={() => visit('inspection-media')}>
+          {!recording && canBrowseCatalog && <button type="button" onClick={() => visit('inspection-media')}>
             <Aperture size={17} /> Inspection media
           </button>}
         </nav>
         <div className="sidebar-status">
-          <Radio size={16} /><div><strong>Controlled demo</strong>{canInspectFrames && <span>Field Ops fixture proof available</span>}</div>
+          <Radio size={16} /><div><strong>Controlled demo</strong>{!recording && canInspectFrames && <span>Field Ops fixture proof available</span>}</div>
         </div>
       </aside>
       <main className="workspace">
         <header className="workspace-header">
           <div>
             <p className="workspace-name">{snapshot?.ancestry[0]?.label ?? snapshot?.asset.label ?? 'Solar Demo Farm'}</p>
-            <h1>Farm inspector</h1>
+            <h1>{recording ? 'Recorded execution' : 'Farm inspector'}</h1>
           </div>
           <div className="workspace-actions">
             <span className="demo-label">Simulation demo</span>
-            {bootstrap && <span className="connection" role="status" aria-label="Event connection" data-status={stream.status}>{stream.status}</span>}
+            {!recording && bootstrap && <span className="connection" role="status" aria-label="Event connection" data-status={stream.status}>{stream.status}</span>}
+            {(recording || !!recordings.length) && <label className="persona execution-picker"><span>Execution view</span>
+              <select value={recording} onChange={(event) => selectRecording(event.target.value)}>
+                <option value="">Live workspace</option>
+                {recording && !recordings.some((item) => item.id === recording) &&
+                  <option value={recording}>Selected recording</option>}
+                {recordings.map((item) => <option key={item.id} value={item.id}>{recordingLabel(item.title)}</option>)}
+              </select>
+            </label>}
             {bootstrap && (
               <label className="persona"><span>Demo persona</span>
                 <select value={persona} aria-label="Demo persona" aria-describedby="demo-identity-disclosure" onChange={(event) => {
@@ -208,6 +242,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
         {bootstrap && <p id="demo-identity-disclosure" className="demo-disclosure">
           Anyone with demo access can select Alice or Bob. Production authentication and privacy are unavailable.
         </p>}
+        {recording ? <RecordedPlayback key={recording} id={recording} persona={persona} /> : <>
         {error && (
           <div className="card error" role="alert">
             <p>{error}</p>
@@ -283,6 +318,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
             </div>
           </>
         )}
+        </>}
       </main>
     </div>
   );

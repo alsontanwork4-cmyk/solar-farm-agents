@@ -71,7 +71,7 @@ code { font: 0.8em ui-monospace, SFMono-Regular, Consolas, monospace; overflow-w
 .workspace-header { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-bottom: 22px; }
 .workspace-name { color: var(--muted); font-size: 13px; font-weight: 650; margin-bottom: 4px; }
 h1 { font-size: clamp(29px, 3vw, 42px); letter-spacing: -0.045em; line-height: 1.06; }
-.workspace-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.workspace-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; min-width: 0; max-width: 100%; }
 .demo-label { color: #544383; background: #eeebf7; border-radius: 999px; padding: 6px 10px; font-size: 12px; font-weight: 700; }
 .connection { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
 .connection::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #81788c; }
@@ -546,3 +546,14 @@ h4 { color: var(--ink); font-size: 14px; }
 .recovery-interpretation { margin: 8px 0; font-size: 13px; }
 .recovery-interpretation p { margin: 5px 0; }
 .recovery-interpretation code { display: block; }
+.recorded-controls { padding: 1rem; }
+.recorded-controls > p { overflow-wrap: anywhere; }
+.recorded-scrubber { display: flex; align-items: end; flex-wrap: wrap; gap: .6rem; }
+.recorded-scrubber label { display: grid; gap: .2rem; flex: 1 1 16rem; }
+.recorded-scrubber input { width: 100%; }
+.recorded-provenance { overflow-wrap: anywhere; }
+.recorded-provenance dd { margin: .15rem 0 .5rem; }
+.recorded-evidence { margin: .5rem 0; overflow-wrap: anywhere; }
+.recorded-evidence img { display: block; max-width: min(100%, 32rem); border-radius: .35rem; }
+.execution-picker { min-width: 0; max-width: 100%; }
+.execution-picker select { min-width: 0; width: 20rem; max-width: 100%; }

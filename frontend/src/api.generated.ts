@@ -1,6 +1,74 @@
 // Generated from FastAPI OpenAPI by npm run api:generate.
 
 export interface paths {
+    "/api/recorded-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Recordings */
+        get: operations["list_recordings_api_recorded_runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/recorded-runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Recording */
+        get: operations["get_recording_api_recorded_runs__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/recorded-runs/{run_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Events */
+        get: operations["get_events_api_recorded_runs__run_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/recorded-runs/{run_id}/artifacts/{artifact_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Artifact */
+        get: operations["get_artifact_api_recorded_runs__run_id__artifacts__artifact_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/scenarios/{scenario_id}/history": {
         parameters: {
             query?: never;
@@ -1761,7 +1829,7 @@ export interface components {
             /** Observations */
             observations: components["schemas"]["Observation"][];
             /** Imported Observations */
-            imported_observations: components["schemas"]["ImportedObservation"][];
+            imported_observations?: components["schemas"]["ImportedObservation"][];
             replay?: components["schemas"]["ReplayClock"] | null;
         };
         /** FieldOpsRun */
@@ -3243,6 +3311,98 @@ export interface components {
              */
             assumptions: string[];
         };
+        /** RecordedArtifact */
+        RecordedArtifact: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "case_ledger" | "events" | "image" | "public_history" | "sdk_spans" | "capture_metadata";
+            /** Sha256 */
+            sha256: string;
+            /** Provenance */
+            provenance: string;
+        };
+        /** RecordedLedger */
+        RecordedLedger: {
+            detail: components["schemas"]["CaseDetail"];
+            work: components["schemas"]["RecordedWork"];
+        };
+        /** RecordedRun */
+        RecordedRun: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /**
+             * Provider
+             * @constant
+             */
+            provider: "cli-proxy";
+            /** Source Revision */
+            source_revision: string | null;
+            /** Outcome */
+            outcome: string;
+            /**
+             * Manifest Version
+             * @constant
+             */
+            manifest_version: 1;
+            /** Source Versions */
+            source_versions: {
+                [key: string]: string;
+            };
+            /** Limitations */
+            limitations: string[];
+            /** Artifacts */
+            artifacts: components["schemas"]["RecordedArtifact"][];
+            /** Map */
+            map: components["schemas"]["FarmSnapshot"][];
+            ledger: components["schemas"]["RecordedLedger"];
+            /** Events */
+            events: components["schemas"]["FarmEvent"][];
+        };
+        /** RecordedWork */
+        RecordedWork: {
+            /** Assignments */
+            assignments: components["schemas"]["InspectionAssignment"][];
+            /** Jobs */
+            jobs: components["schemas"]["InspectionJob"][];
+            /** Calendar */
+            calendar: components["schemas"]["ResourceAvailability"][];
+            /** Options */
+            options?: components["schemas"]["InspectionOption"][];
+            /** Case Cap Usd */
+            case_cap_usd: number;
+            /** Replay Cap Usd */
+            replay_cap_usd: number;
+            /** Incurred Case Usd */
+            incurred_case_usd: number;
+            /** Reserved Case Usd */
+            reserved_case_usd: number;
+            /** Remaining Case Usd */
+            remaining_case_usd: number;
+            /** Remaining Replay Usd */
+            remaining_replay_usd: number;
+        };
+        /** RecordingSummary */
+        RecordingSummary: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /**
+             * Provider
+             * @constant
+             */
+            provider: "cli-proxy";
+            /** Source Revision */
+            source_revision: string | null;
+            /** Outcome */
+            outcome: string;
+        };
         /** RecoveryCalculation */
         RecoveryCalculation: {
             /** Id */
@@ -4549,6 +4709,176 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_recordings_api_recorded_runs_get: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordingSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Recording archive unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_recording_api_recorded_runs__run_id__get: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordedRun"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Recording archive unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_events_api_recorded_runs__run_id__events_get: {
+        parameters: {
+            query?: {
+                after?: number;
+                demo_persona_id?: string;
+            };
+            header?: {
+                "last-event-id"?: number | null;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["FarmEvent"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Recording archive unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_artifact_api_recorded_runs__run_id__artifacts__artifact_id__get: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                artifact_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Recording archive unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     get_history_api_scenarios__scenario_id__history_get: {
         parameters: {
             query?: {

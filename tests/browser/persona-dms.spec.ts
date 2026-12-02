@@ -20,6 +20,11 @@ test('two browser sessions scope DM state, evidence, reports and identity stream
       Object.assign(window, { personaConnectionRecords: records });
       const Native = window.EventSource;
       window.EventSource = class extends Native {
+        constructor(url: string | URL, options?: EventSourceInit) {
+          super(url, options);
+          const query = new URL(this.url).searchParams;
+          records.push(`open:${query.get('demo_persona_id')}:${query.get('after')}`);
+        }
         close() {
           records.push(`close:${new URL(this.url).searchParams.get('demo_persona_id')}`);
           super.close();
@@ -68,6 +73,25 @@ test('two browser sessions scope DM state, evidence, reports and identity stream
     expect((await bob.request.get(`/api/evidence/${artifact}/content?demo_persona_id=bob`)).status()).toBe(404);
     expect((await bob.request.get(`${url}?demo_persona_id=bob`)).status()).toBe(404);
 
+    const executionView = page.getByLabel('Execution view');
+    await executionView.selectOption('sol10-accepted');
+    await expect(page.getByRole('heading', { name: 'Recorded execution', exact: true })).toBeVisible();
+    await expect(page.getByRole('status', { name: 'Event connection' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Platform Engineer DM', exact: true })).toHaveCount(0);
+    await expect(page.getByText('Alice evidence marker 18-MEDIA', { exact: true })).toHaveCount(0);
+    await executionView.selectOption('');
+    await expect(page.getByRole('status', { name: 'Event connection' })).toHaveText('Connected');
+    await expect(aliceThread.getByRole('link', { name: 'Case · B03' })).toBeVisible();
+    await expect(aliceThread.getByText('Alice evidence marker 18-MEDIA', { exact: true })).toHaveCount(0);
+    await aliceThread.getByRole('button', { name: 'View private evidence', exact: true }).click();
+    await expect(aliceThread.getByText('Alice evidence marker 18-MEDIA', { exact: true })).toBeVisible();
+    const resumedCursor = await page.evaluate(() => {
+      const records = (window as Window & { personaConnectionRecords?: string[] }).personaConnectionRecords ?? [];
+      const closed = records.lastIndexOf('close:alice');
+      return Number(records.slice(closed + 1).find((record) => record.startsWith('open:alice:'))?.split(':')[2]);
+    });
+    expect(resumedCursor).toBeGreaterThan(0);
+
     await aliceThread.getByRole('button', { name: 'Report crew availability' }).click();
     await aliceThread.getByLabel('Cleaning crew availability').selectOption('unavailable');
     await aliceThread.getByRole('button', { name: 'Share report' }).click();
@@ -87,8 +111,8 @@ test('two browser sessions scope DM state, evidence, reports and identity stream
     await expect(asBob.getByText(privateQuestion)).toHaveCount(0);
     const records = await page.evaluate(() =>
       (window as Window & { personaConnectionRecords?: string[] }).personaConnectionRecords ?? []);
-    expect(records.indexOf('close:alice')).toBeGreaterThanOrEqual(0);
-    expect(records.indexOf('snapshot:bob')).toBeGreaterThan(records.indexOf('close:alice'));
+    expect(records.lastIndexOf('close:alice')).toBeGreaterThanOrEqual(0);
+    expect(records.indexOf('snapshot:bob')).toBeGreaterThan(records.lastIndexOf('close:alice'));
   } finally {
     await second.close();
   }

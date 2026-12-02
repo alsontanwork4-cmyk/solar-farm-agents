@@ -9,15 +9,19 @@ function shortId(asset: Asset) {
   return asset.kind === 'module' || asset.kind === 'string' ? asset.id.split('-').at(-1) : asset.label;
 }
 
-export function FarmMap({ snapshot, selectedCase, affectedBlocks }: {
+export function FarmMap({ snapshot, selectedCase, affectedBlocks, recordedNavigation }: {
   snapshot: FarmSnapshot;
   selectedCase?: CaseSummary;
   affectedBlocks?: string[];
+  recordedNavigation?: { assets: string[]; select: (id: string) => void };
 }) {
   const { asset, ancestry, children, map_peers: peers } = snapshot;
   const display = peers.length ? peers : children;
   const isAffectedAsset = selectedCase?.asset_id === asset.id && selectedCase.category !== 'weather';
   const extent = peers.length ? ancestry.at(-1)?.position ?? asset.position : asset.position;
+  const canSelect = (id: string) => !recordedNavigation || recordedNavigation.assets.includes(id);
+  const navigate = (id: string) => recordedNavigation?.select(id);
+  const jump = display.filter(({ id }) => canSelect(id));
 
   return (
     <section className="card map-card" id="farm-map" aria-labelledby="map-title">
@@ -28,11 +32,13 @@ export function FarmMap({ snapshot, selectedCase, affectedBlocks }: {
       <nav className="breadcrumb" aria-label="Electrical path">
         {ancestry.map((parent) => (
           <span key={parent.id}>
-            <a href={assetHref(parent.id, selectedCase?.id)} title={parent.id}>{parent.label}</a><ChevronRight size={13} />
+            <a href={assetHref(parent.id, selectedCase?.id)} title={parent.id} onClick={(event) => {
+              if (recordedNavigation) { event.preventDefault(); navigate(parent.id); }
+            }}>{parent.label}</a><ChevronRight size={13} />
           </span>
         ))}
         {isAffectedAsset ? (
-          <a className="scope-marker case-stage" href={assetHref(asset.id, selectedCase.id)} aria-current="location">
+          <a className="scope-marker case-stage" href={recordedNavigation ? undefined : assetHref(asset.id, selectedCase.id)} aria-current="location">
             {asset.label} · {asset.id} · {caseStages[selectedCase.stage]}
           </a>
         ) : <span aria-current="page">{asset.label}</span>}
@@ -49,7 +55,11 @@ export function FarmMap({ snapshot, selectedCase, affectedBlocks }: {
               key={child.id}
               className="map-asset"
               data-kind={child.kind}
-              href={assetHref(child.id, selectedCase?.id)}
+              href={canSelect(child.id) ? assetHref(child.id, selectedCase?.id) : undefined}
+              aria-disabled={canSelect(child.id) ? undefined : true}
+              onClick={(event) => {
+                if (recordedNavigation) { event.preventDefault(); if (canSelect(child.id)) navigate(child.id); }
+              }}
               aria-label={`${child.label} · ${child.id}${affected ? ` · ${caseStages[selectedCase.stage]}` : ''}`}
               data-affected={affected ? 'true' : undefined}
               aria-current={active ? 'location' : undefined}
@@ -69,13 +79,16 @@ export function FarmMap({ snapshot, selectedCase, affectedBlocks }: {
       <div className="map-footer">
         {selectedCase && !isAffectedAsset && <span className="map-case-scope"><MapPinned size={14} />{selectedCase.asset_id} · {caseStages[selectedCase.stage]}</span>}
         <span className="legend"><span className="swatch" /> PV equipment</span>
-        {display.length > 0 && (
+        {jump.length > 0 && (
           <label className="asset-jump">
             <Layers3 size={14} />
             <span>Find on map</span>
-            <select value={peers.length ? asset.id : ''} onChange={(e) => { window.location.hash = assetHref(e.target.value, selectedCase?.id); }}>
+            <select value={peers.length ? asset.id : ''} onChange={(e) => {
+              if (recordedNavigation) navigate(e.target.value);
+              else window.location.hash = assetHref(e.target.value, selectedCase?.id);
+            }}>
               {peers.length === 0 && <option value="" disabled>Select asset</option>}
-              {display.map((child) => <option key={child.id} value={child.id}>{child.label} · {child.id}</option>)}
+              {jump.map((child) => <option key={child.id} value={child.id}>{child.label} · {child.id}</option>)}
             </select>
           </label>
         )}

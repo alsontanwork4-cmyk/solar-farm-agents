@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .connector_contracts import ImportedObservation
 from .field_ops_contracts import InspectionRun
@@ -165,7 +165,7 @@ class FarmSnapshot(BaseModel):
     export_meter_id: str
     resources: list[Resource]
     observations: list[Observation]
-    imported_observations: list[ImportedObservation]
+    imported_observations: list[ImportedObservation] = Field(default_factory=list)
     replay: ReplayClock | None = None
 
 
