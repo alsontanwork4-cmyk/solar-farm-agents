@@ -1,7 +1,7 @@
 import json
 from datetime import UTC, datetime
 
-from .ai_spend import reserve_workspace, settle_workspace, workspace_spent
+from .ai_spend import check_workspace_breach, reserve_workspace, settle_workspace, workspace_spent
 from .platform_config import DiagnosisHalt, PlatformLimits
 from .platform_contracts import PlatformObserved, PlatformRequest, PlatformToolActivity
 
@@ -85,9 +85,25 @@ def balances(db, workspace_id, budget_id, limits: PlatformLimits, now: datetime)
     }
 
 
-def check_start(db, workspace_id, budget_id, remaining, limits):
+def check_case_breach(db, workspace_id, budget_id):
+    row = db.execute("""
+        SELECT 1 FROM platform_requests r JOIN platform_roots p ON p.id = r.root_id
+        WHERE p.workspace_id = ? AND p.budget_id = ?
+            AND (json_extract(r.record, '$.usage_over_reserve') OR r.accounted > json_extract(r.record, '$.reserved_microusd'))
+        LIMIT 1
+    """, (workspace_id, budget_id)).fetchone()
+    if row:
+        raise DiagnosisHalt("usage_over_reserve", "Case AI spending is blocked after a provider usage breach.")
+
+
+def check_start(db, workspace_id, budget_id, remaining, limits, now):
+    check_case_breach(db, workspace_id, budget_id)
+    check_workspace_breach(db, workspace_id, now.date().isoformat())
     if remaining["case_starts_remaining"] <= 0 or remaining["case_requests_remaining"] <= 0:
         raise DiagnosisHalt("case_limit", "The original case execution allowance is exhausted.")
+    check_case_tools(remaining)
+    if limits.root_tools <= 0:
+        raise DiagnosisHalt("tool_limit", "The original diagnostic tool-attempt allowance is exhausted.")
     if remaining["case_ai_microusd_remaining"] <= 0:
         raise DiagnosisHalt("case_limit", "The original case AI allowance is exhausted.")
     if remaining["workspace_today_ai_microusd_remaining"] <= 0:
@@ -113,6 +129,9 @@ def reserve_request(db, scope, limits, receipt: PlatformRequest):
         raise DiagnosisHalt("root_limit", "The original diagnostic model-turn allowance is exhausted.")
     if remaining["case_requests_remaining"] <= 0:
         raise DiagnosisHalt("case_limit", "The original case model-request allowance is exhausted.")
+    if original_next == 1:
+        check_case_tools(remaining)
+    check_case_breach(db, scope.workspace_id, scope.budget_id)
     if receipt.reserved_microusd > remaining["case_ai_microusd_remaining"]:
         raise DiagnosisHalt("case_limit", "The next request would exceed the case AI allowance.")
     reserve_workspace(db, scope.workspace_id, scope.root_id, receipt.number, limits, receipt.reserved_microusd, now)
@@ -126,18 +145,30 @@ def update_request(db, scope, receipt: PlatformRequest):
         UPDATE platform_requests SET accounted = ?, record = ? WHERE root_id = ? AND number = ?
     """, (receipt.accounted_microusd, receipt.model_dump_json(), scope.root_id, receipt.number))
     if receipt.usage is not None:
-        settle_workspace(db, scope.workspace_id, scope.root_id, receipt.number, receipt.accounted_microusd)
+        settle_workspace(db, scope.workspace_id, scope.root_id, receipt.number, receipt.accounted_microusd,
+                         breached=receipt.usage_over_reserve)
+
+
+def check_case_tools(remaining):
+    if remaining["case_tools_remaining"] <= 0:
+        raise DiagnosisHalt("case_limit", "The original case tool-attempt allowance is exhausted.")
+
+
+def next_tool_number(db, root_id):
+    return db.execute("SELECT count(*) + 1 FROM platform_tool_attempts WHERE root_id = ?", (root_id,)).fetchone()[0]
+
+
+def check_next_tool(db, scope, limits):
+    number = next_tool_number(db, scope.root_id)
+    if number > limits.root_tools:
+        raise DiagnosisHalt("tool_limit", "The original diagnostic tool-attempt allowance is exhausted.")
+    check_case_tools(balances(db, scope.workspace_id, scope.budget_id, limits, datetime.now(UTC)))
+    return number
 
 
 def begin_tool(db, scope, limits, operation: str) -> PlatformToolActivity:
     now = datetime.now(UTC)
-    number = db.execute("SELECT count(*) + 1 FROM platform_tool_attempts WHERE root_id = ?",
-                        (scope.root_id,)).fetchone()[0]
-    if number > limits.root_tools:
-        raise DiagnosisHalt("tool_limit", "The original diagnostic tool-attempt allowance is exhausted.")
-    remaining = balances(db, scope.workspace_id, scope.budget_id, limits, now)
-    if remaining["case_tools_remaining"] <= 0:
-        raise DiagnosisHalt("case_limit", "The original case tool-attempt allowance is exhausted.")
+    number = check_next_tool(db, scope, limits)
     attempt = PlatformToolActivity(number=number, operation=operation[:80], status="running", recorded_at=now)
     db.execute("INSERT INTO platform_tool_attempts VALUES (?, ?, ?)",
                (scope.root_id, number, attempt.model_dump_json()))

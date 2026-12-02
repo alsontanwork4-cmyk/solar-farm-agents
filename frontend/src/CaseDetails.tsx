@@ -134,6 +134,7 @@ function TaskActivity({ task, persona, refresh }: { task: CaseTask; persona: str
         {observed.requests.map((request) => <p key={request.number}>
           Request {request.number} · {request.model_returned ?? request.model_requested} · {request.input_token_ceiling.toLocaleString()}/
           {request.input_budget.toLocaleString()} estimated input tokens · {request.service_tier_returned ?? 'tier unconfirmed'}
+          {request.usage_over_reserve && <strong className="case-problem"> · Provider usage exceeded reservation</strong>}
         </p>)}
       </details>}
     </article>

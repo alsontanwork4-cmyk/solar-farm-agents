@@ -1,17 +1,18 @@
 import asyncio
 import json
 from contextlib import aclosing
+from dataclasses import replace
 from datetime import UTC, datetime
 from time import monotonic
 
 import httpx
 from agents import OpenAIResponsesModel
 
-from .ai_spend import accounted_usage
+from .ai_spend import accounted_usage, reservation_charge
 from .case_store import publish_case_event
 from .platform_config import DiagnosisHalt
 from .platform_contracts import PlatformRequest, PlatformUsage
-from .platform_ledger import reserve_request, update_request
+from .platform_ledger import check_next_tool, reserve_request, update_request
 from .platform_store import require_active
 from .replay import read_clock, site_for_replay
 from .storage import connect
@@ -19,6 +20,8 @@ from .storage import connect
 OPTIONAL_PREFIX = "Optional older case observations\n"
 MAX_PARTIAL_CHARS = 15_000
 IMAGE_TOKEN_CEILING = 24_000
+TERMINAL_EVENTS = {"response.completed", "response.failed", "response.incomplete"}
+TIMEOUT_DETAIL = "Platform diagnosis exceeded its useful-activity, request or root deadline."
 
 
 def input_ceiling(value) -> tuple[int, int]:
@@ -52,6 +55,18 @@ def optional_item(item):
     )
 
 
+def has_remote_input(item):
+    if isinstance(item, list):
+        return any(has_remote_input(child) for child in item)
+    if isinstance(item, dict):
+        if item.get("type") in ("item_reference", "input_file"):
+            return True
+        if item.get("type") == "input_image" and not (item.get("image_url") or "").startswith("data:image/"):
+            return True
+        return any(has_remote_input(child) for child in item.values())
+    return False
+
+
 class TrimOptional(Exception):
     pass
 
@@ -61,6 +76,8 @@ class PlatformTrace:
         self.path = path
         self.scope = assignment.scope
         self.limits = limits
+        self.root_deadline = assignment.deadline
+        self.io_deadline: float | None = None
         self.requests: list[PlatformRequest] = []
         self.halt: DiagnosisHalt | None = None
         self.output = ""
@@ -75,13 +92,36 @@ class PlatformTrace:
             self.halt = DiagnosisHalt(code, detail)
         return self.halt
 
-    async def outgoing(self, request: httpx.Request):
+    @property
+    def expires_at(self):
+        return min(self.root_deadline, self.io_deadline) if self.io_deadline is not None else self.root_deadline
+
+    def check_time(self):
+        if monotonic() >= self.expires_at:
+            raise self.fail("timeout", TIMEOUT_DETAIL)
         if self.halt:
             raise self.halt
+
+    def tools_available(self, *, can_finish):
+        with connect(self.path) as db:
+            require_active(db, self.scope)
+            try:
+                check_next_tool(db, self.scope, self.limits)
+            except DiagnosisHalt as exc:
+                if not can_finish:
+                    raise self.fail(exc.code, str(exc)) from None
+                return False
+        return True
+
+    async def outgoing(self, request: httpx.Request):
+        self.check_time()
         body = json.loads(request.content)
-        if not body.get("stream") or body.get("max_output_tokens") != self.limits.response_reserve:
+        if (not body.get("stream") or body.get("model") != self.limits.model
+                or body.get("max_output_tokens") != self.limits.response_reserve):
             raise self.fail("provider_error", "The request did not match the configured streaming and output bounds.")
-        if any(body.get(key) for key in ("previous_response_id", "conversation", "prompt")):
+        if (any(body.get(key) for key in ("previous_response_id", "conversation", "prompt"))
+                or has_remote_input(body["input"])
+                or any(tool.get("type") != "function" for tool in body.get("tools", []))):
             raise self.fail("context_limit", "Uncounted remote context is outside this diagnostic's scope.")
         count, images = input_ceiling(body)
         optional = any(optional_item(item) for item in body["input"])
@@ -89,7 +129,7 @@ class PlatformTrace:
             if optional:
                 raise TrimOptional
             raise self.fail("context_limit", "Protected task context exceeds the model input budget.")
-        reserve = count * self.limits.input_usd_per_million + self.limits.response_reserve * self.limits.output_usd_per_million
+        reserve = reservation_charge(self.limits, count, self.limits.response_reserve)
         receipt = PlatformRequest(
             number=len(self.requests) + 1, model_requested=body["model"], effort=body["reasoning"]["effort"],
             service_tier_requested=body.get("service_tier"), input_token_ceiling=count,
@@ -103,6 +143,7 @@ class PlatformTrace:
             with connect(self.path) as db, db:
                 db.execute("BEGIN IMMEDIATE")
                 require_active(db, self.scope)
+                self.check_time()
                 reserve_request(db, self.scope, self.limits, receipt)
         except DiagnosisHalt as exc:
             raise self.fail(exc.code, str(exc)) from None
@@ -124,7 +165,7 @@ class PlatformTrace:
         with connect(self.path) as db, db:
             update_request(db, self.scope, receipt)
 
-    def terminal(self, event):
+    def terminal(self, event, audit_batch):
         response = event.response
         row = self.requests[-1]
         row.response_id = response.id
@@ -140,44 +181,61 @@ class PlatformTrace:
                 reasoning_tokens=getattr(usage.output_tokens_details, "reasoning_tokens", None),
             )
             row.accounted_microusd = amount
+            row.usage_over_reserve = (
+                amount > row.reserved_microusd
+                or usage.input_tokens > row.input_token_ceiling + self.limits.safety_margin
+                or usage.output_tokens > row.response_token_ceiling
+            )
         self.update(row)
+        # A late terminal may reconcile an existing reservation. Its model
+        # output and any proposed tools are accepted only inside the deadlines.
+        self.check_time()
+        breach = None
+        if row.usage_over_reserve:
+            breach = DiagnosisHalt("usage_over_reserve",
+                                   "Provider usage exceeded the reserved allowance. The full known debit was retained.")
+        if event.type == "response.completed":
+            audit_batch((output for output in response.output if output.type == "function_call"), blocked=breach)
+            self.check_time()
+        if breach:
+            raise self.fail(breach.code, str(breach))
         content = [item for output in response.output if output.type == "message" for item in output.content]
         if any(item.type == "refusal" for item in content):
             raise self.fail("provider_refusal", "The provider refused the Platform assignment.")
         text = "".join(item.text for item in content if item.type == "output_text")
         if text:
-            self.output = text[:MAX_PARTIAL_CHARS]
+            self.persist_partial(force=True, output=text[:MAX_PARTIAL_CHARS])
             self.terminal_text = True
-            self.persist_partial(force=True)
             if len(text) > MAX_PARTIAL_CHARS:
                 raise self.fail("output_limit", "The Platform response exceeded the output bound.")
         if event.type != "response.completed":
             if getattr(response.incomplete_details, "reason", None) == "max_output_tokens":
                 raise self.fail("output_limit", "The provider exhausted the reserved output tokens.")
             raise self.fail("provider_error", "The provider ended the Platform response without completion.")
-        return [output for output in response.output if output.type == "function_call"]
 
     def delta(self, value):
         if self.terminal_text:
             return
-        self.output = (self.output + value)[:MAX_PARTIAL_CHARS + 1]
-        if len(self.output) > MAX_PARTIAL_CHARS:
-            self.output = self.output[:MAX_PARTIAL_CHARS]
-            self.persist_partial(force=True)
+        output = (self.output + value)[:MAX_PARTIAL_CHARS + 1]
+        if len(output) > MAX_PARTIAL_CHARS:
+            self.persist_partial(force=True, output=output[:MAX_PARTIAL_CHARS])
             raise self.fail("output_limit", "The Platform response exceeded the output bound.")
-        self.persist_partial()
+        self.persist_partial(output=output)
 
-    def persist_partial(self, *, force=False):
+    def persist_partial(self, *, force=False, output=None):
+        self.check_time()
+        output = self.output if output is None else output
         now = monotonic()
-        if not self.output or (not force and now - self.published < 0.4):
-            return
-        with connect(self.path) as db, db:
-            db.execute("BEGIN IMMEDIATE")
-            case = require_active(db, self.scope)
-            db.execute("UPDATE platform_roots SET partial_output = ? WHERE id = ?", (self.output, self.scope.root_id))
-            clock = read_clock(db, site_for_replay(db))
-            publish_case_event(db, "case.diagnostic_activity", case, clock.farm_time, datetime.now(UTC))
-        self.published = now
+        if output and (force or now - self.published >= 0.4):
+            with connect(self.path) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                case = require_active(db, self.scope)
+                self.check_time()
+                db.execute("UPDATE platform_roots SET partial_output = ? WHERE id = ?", (output, self.scope.root_id))
+                clock = read_clock(db, site_for_replay(db))
+                publish_case_event(db, "case.diagnostic_activity", case, clock.farm_time, datetime.now(UTC))
+            self.published = now
+        self.output = output
 
 
 class PlatformResponses(OpenAIResponsesModel):
@@ -187,41 +245,74 @@ class PlatformResponses(OpenAIResponsesModel):
         self.gateway = gateway
 
     async def stream_response(self, system_instructions, input, model_settings, *args, **kwargs):
-        limits = self.trace.limits
-        loop = asyncio.get_running_loop()
-        async with asyncio.timeout(limits.request_seconds):
+        trace = self.trace
+        limits = trace.limits
+        started = monotonic()
+        hard_deadline = started + limits.request_seconds
+        trace.io_deadline = min(hard_deadline, started + limits.inactivity_seconds)
+        completed_items = set()
+        try:
+            trace.check_time()
+            if not trace.tools_available(can_finish=bool(self.gateway.evidence)):
+                # The final turn can still synthesize existing evidence.
+                model_settings = replace(model_settings, tool_choice="none")
             while True:
+                trace.check_time()
                 current = input
-                if self.trace.trimmed and isinstance(input, list):
+                if trace.trimmed and isinstance(input, list):
                     current = [item for item in input if not optional_item(item)]
                 stream = super().stream_response(system_instructions, current, model_settings, *args, **kwargs)
                 try:
                     async with aclosing(stream):
-                        useful_until = loop.time() + limits.inactivity_seconds
                         while True:
+                            trace.check_time()
                             try:
-                                async with asyncio.timeout_at(useful_until):
+                                async with asyncio.timeout(trace.expires_at - monotonic()):
                                     event = await anext(stream)
                             except StopAsyncIteration:
+                                trace.check_time()
                                 return
-                            if event.type in ("response.completed", "response.failed", "response.incomplete"):
-                                for call in self.trace.terminal(event):
-                                    if not self.gateway.allows(call.name):
-                                        self.gateway.refuse_unknown(call.name)
+                            if event.type in TERMINAL_EVENTS:
+                                trace.terminal(event, self.gateway.audit_batch)
+                                yield event
+                                return
+                            trace.check_time()
                             if event.type == "response.output_text.delta":
-                                self.trace.delta(event.delta)
-                            if useful_activity(event):
-                                useful_until = loop.time() + limits.inactivity_seconds
+                                trace.delta(event.delta)
+                            if useful_activity(event, completed_items):
+                                trace.check_time()
+                                trace.io_deadline = min(hard_deadline, monotonic() + limits.inactivity_seconds)
                             yield event
                 except TrimOptional:
-                    self.trace.trimmed = True
+                    trace.trimmed = True
                     continue
+        except (TimeoutError, asyncio.CancelledError):
+            trace.check_time()
+            raise
+        finally:
+            trace.io_deadline = None
 
 
-def useful_activity(event):
-    if event.type in ("response.output_item.done", "response.completed", "response.failed", "response.incomplete"):
-        return True
+def useful_activity(event, completed_items):
+    if event.type == "response.output_item.done":
+        item = event.item
+        key = getattr(item, "id", None) or getattr(item, "call_id", None)
+        if not key or key in completed_items:
+            return False
+        match item.type:
+            case "message":
+                progress = any((getattr(part, "text", "") or getattr(part, "refusal", "")).strip()
+                               for part in item.content)
+            case "function_call":
+                progress = bool(item.call_id and item.name and item.arguments.strip())
+            case "reasoning":
+                progress = bool(item.encrypted_content or any(part.text.strip() for part in item.summary))
+            case _:
+                progress = False
+        if progress:
+            completed_items.add(key)
+        return progress
     return event.type.startswith(("response.output_text.", "response.function_call_arguments.",
                                   "response.reasoning_text.", "response.reasoning_summary_text.")) and bool(
-        getattr(event, "delta", None),
+        getattr(event, "delta", "").strip(),
     )

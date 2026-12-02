@@ -89,7 +89,7 @@ def create_app(
             platform.cancel_stale()
 
     app.include_router(scenario_router(replay, inspection_scope, cancel_stale_runs))
-    app.include_router(case_router(db_path, inspection_scope, platform))
+    app.include_router(case_router(replay, inspection_scope, platform))
 
     @app.get("/api/bootstrap", responses={403: {"model": ApiError}})
     def get_bootstrap(response: Response, scope: Annotated[FarmReadScope, Depends(inspection_scope)]) -> Bootstrap:

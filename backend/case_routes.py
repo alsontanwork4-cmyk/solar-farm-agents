@@ -1,5 +1,4 @@
 from collections.abc import Callable
-from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -11,14 +10,15 @@ from .demo import FarmReadScope
 from .platform_config import DiagnosisHalt
 from .platform_contracts import DiagnosisStop
 from .platform_runtime import PlatformRuntime
-from .replay import read_clock, site_for_replay
+from .replay import Replay
 from .seed import WORKSPACE_ID
 from .storage import connect
 from .weather_store import WeatherEpisodeNotFound, WeatherRequestConflict, request_investigation, weather_episodes
 
 
-def case_router(path: Path, inspection_scope: Callable[..., FarmReadScope], platform: PlatformRuntime | None) -> APIRouter:
+def case_router(replay: Replay, inspection_scope: Callable[..., FarmReadScope], platform: PlatformRuntime | None) -> APIRouter:
     router = APIRouter(prefix="/api/cases")
+    path = replay.path
 
     def case_scope(scope: Annotated[FarmReadScope, Depends(inspection_scope)]) -> FarmReadScope:
         if not all(scope.allows(WORKSPACE_ID, source) for source in ("synthetic-telemetry", "farm-topology")):
@@ -81,9 +81,7 @@ def case_router(path: Path, inspection_scope: Callable[..., FarmReadScope], plat
         if scope.persona.role != "operator":
             raise HTTPException(403, "Investigating a production drop requires the demo operator")
         response.headers["Cache-Control"] = "no-store"
-        with connect(path) as db, db:
-            db.execute("BEGIN IMMEDIATE")
-            clock = read_clock(db, site_for_replay(db))
+        def investigate(db, clock):
             memory = load_memory(db, clock.run_id)
             try:
                 result = request_investigation(db, clock, memory, episode_id, scope.persona, request)
@@ -93,5 +91,7 @@ def case_router(path: Path, inspection_scope: Callable[..., FarmReadScope], plat
                 raise HTTPException(404, "Production drop not found in this replay") from exc
             save_memory(db, clock.run_id, memory)
             return result
+
+        return replay.case_transaction(investigate)
 
     return router

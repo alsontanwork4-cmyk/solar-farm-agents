@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS operational_cases (
 CREATE UNIQUE INDEX IF NOT EXISTS weather_assessment_per_episode
     ON operational_cases(weather_episode_id) WHERE category = 'weather';
 CREATE INDEX IF NOT EXISTS case_queue ON operational_cases(workspace_id, run_id, last_tick DESC);
+CREATE INDEX IF NOT EXISTS case_replay_lineage ON operational_cases(workspace_id, asset_id, category, onset_tick);
 CREATE TABLE IF NOT EXISTS case_evidence (
     case_id TEXT NOT NULL REFERENCES operational_cases(id),
     tick INTEGER NOT NULL,
@@ -139,6 +140,17 @@ def publish_case_event(db, kind, case, farm_time, wall_time):
               revision, farm_time.isoformat(), wall_time.isoformat(), payload))
 
 
+def previous_replay_budget(db, clock, candidate, onset):
+    # Reset replays the same committed scenario configuration. Match the
+    # observable episode, while keeping case, task and evidence IDs replay-local.
+    row = db.execute("""
+        SELECT json_extract(record, '$.budget_id') FROM operational_cases
+        WHERE workspace_id = ? AND asset_id = ? AND category = ? AND onset_tick = ? AND run_id <> ?
+        ORDER BY rowid LIMIT 1
+    """, (WORKSPACE_ID, candidate.asset_id, candidate.category, onset, clock.run_id)).fetchone()
+    return row[0] if row else None
+
+
 def record_candidate(
     db: sqlite3.Connection, clock: ReplayClock, candidate: Candidate, detected_at: datetime,
     wall_time: datetime, *, actor_id: str = "detector", causation_id: str | None = None,
@@ -170,13 +182,14 @@ def record_candidate(
         case = overlapping
     else:
         case_id = uuid4().hex
+        budget_id = previous_replay_budget(db, clock, candidate, onset) or budget_id or uuid4().hex
         case = CaseSummary(
             id=case_id, run_id=clock.run_id, replay_version=clock.version, asset_id=candidate.asset_id,
             asset_path=asset_path(db, candidate.asset_id), category=candidate.category, stage="triage",
             onset_tick=onset, last_tick=latest.tick, title=CASE_TITLES[candidate.category],
             evidence_quality=quality or "usable", rules_version=RULES_VERSION, reference_version=REFERENCE_VERSION,
             actor_id=actor_id, causation_id=causation_id or f"{clock.run_id}:minute:{latest.tick}",
-            recurrence_of=recurrence_id, budget_id=budget_id or case_id,
+            recurrence_of=recurrence_id, budget_id=budget_id,
             weather_episode_id=candidate.weather_episode_id, milestones=Milestones(detected_at=detected_at),
             created_at=wall_time,
         )

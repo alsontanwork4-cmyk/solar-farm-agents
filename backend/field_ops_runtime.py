@@ -12,7 +12,7 @@ from openai.types.responses import ResponseTextDeltaEvent
 from openai.types.shared import Reasoning
 from pydantic import TypeAdapter
 
-from .ai_spend import accounted_usage, reserve_workspace, settle_workspace
+from .ai_spend import accounted_usage, reservation_charge, reserve_workspace, settle_workspace
 from .events import CURRENT_CAPTURE_EVENT
 from .field_ops_contracts import CaptureFieldOpsRun, FieldOpsRun, FieldOpsUsage, InspectionRun, RunStatus
 from .field_ops_media import FIELD_OPS, FIELD_OPS_SOURCE, FIXTURES, FixtureID, MissingFrame
@@ -207,8 +207,7 @@ class FieldOpsRuntime:
             self.publish(scope.workspace_id, run)
 
         def reserve(number, request):
-            estimate = (request.input_token_ceiling * self.limits.input_usd_per_million
-                        + request.max_output_tokens * self.limits.output_usd_per_million)
+            estimate = reservation_charge(self.limits, request.input_token_ceiling, request.max_output_tokens)
             try:
                 with connect(self.path) as db, db:
                     db.execute("BEGIN IMMEDIATE")
@@ -223,8 +222,13 @@ class FieldOpsRuntime:
         def reconcile(number, request):
             amount = accounted_usage(self.limits, request.input_tokens, request.output_tokens, request.total_tokens)
             if amount is not None:
+                breached = (request.input_tokens > request.input_token_ceiling + self.limits.safety_margin
+                            or request.output_tokens > request.max_output_tokens)
                 with connect(self.path) as db, db:
-                    settle_workspace(db, scope.workspace_id, run.id, number, amount)
+                    exceeded = settle_workspace(db, scope.workspace_id, run.id, number, amount, breached=breached)
+                if exceeded:
+                    record_trace()
+                    raise VisionFailure("Provider usage exceeded the reserved allowance. The full known debit was retained.")
 
         status: RunStatus = "failed"
         problem = None

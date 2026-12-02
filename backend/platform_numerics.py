@@ -8,7 +8,7 @@ from statistics import median, quantiles
 from .contracts import Observation, Site
 from .detector import number, usable
 
-FIT_VERSION = "aligned-ac-archive-median-v2"
+FIT_VERSION = "aligned-ac-archive-median-v3"
 REFERENCE_VERSION = "independent-ghi-plane-projection-v2"
 FIT_MIN_IRRADIANCE = 300
 HEADROOM = 0.95

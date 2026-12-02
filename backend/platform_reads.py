@@ -25,6 +25,7 @@ from .storage import connect
 
 PLAYBOOK_DIR = Path(__file__).parent / "playbooks"
 SNAPSHOT_MINUTES = 5
+MIN_PEER_OVERLAP = 2
 # Fixed archive slice spans morning measurements into the approach to clipping.
 ARCHIVE_START = 480
 ARCHIVE_END = 720
@@ -176,26 +177,33 @@ class PlatformFarmReads:
         exclude = {item.asset_id for item in scoped}
         peers = sorted((item for item in targets if item.side == focal.side and item.asset_id not in exclude),
                        key=lambda item: (item.block_id != focal.block_id, item.asset_id))[:3]
-        history = self.live([*(item.asset_id for item in [*scoped, *peers]), WEATHER_ID, CONTROLLER_ID])
-        ratios = {item.asset_id: [] for item in [*scoped, *peers]}
+        compared = [*scoped, *peers]
+        history = self.live([*(item.asset_id for item in compared), WEATHER_ID, CONTROLLER_ID])
+        ratios = {item.asset_id: {} for item in compared}
         for frame in history.frames:
             data = by_asset(frame)
             refs, _ = references(site, frame, data[WEATHER_ID])
-            for item in [*scoped, *peers]:
+            for item in compared:
                 row = power_observation(data, refs, item)
                 values = row.values()
                 if values and row.controller.value == "Normal" and row.state.value in ("Operating", "Tripped"):
                     ac, poa = values
                     if ac < 0.95 * item.ac_kw:
-                        ratios[item.asset_id].append(ac / (item.dc_kw * poa / 1000))
+                        ratios[item.asset_id][frame.tick] = ac / (item.dc_kw * poa / 1000)
+        overlap = sorted(set.intersection(*(set(minutes) for minutes in ratios.values()))) if peers else []
+        comparable = len(overlap) >= MIN_PEER_OVERLAP
         return {
             "dataset": history.dataset_id, "ticks": [frame.tick for frame in history.frames],
-            "method": "Same-side peers, same block preferred. AC divided by DC nameplate and corroborated POA/1000.",
+            "version": "shared-minute-ac-peers-v2",
+            "status": "comparable" if comparable else "inconclusive",
+            "overlap_ticks": overlap, "minimum_overlap_minutes": MIN_PEER_OVERLAP,
+            "method": "Same-side peers, same block preferred. AC divided by DC nameplate and corroborated POA/1000. "
+                      "All medians use only the minutes shared by every listed asset.",
             "assets": [{
                 "asset_id": item.asset_id, "role": "case" if item.asset_id in exclude else "peer",
-                "ac_per_unit_median": round(median(ratios[item.asset_id]), 4) if ratios[item.asset_id] else None,
-                "eligible_minutes": len(ratios[item.asset_id]), "sample_id": f"{item.asset_id}:ac_power",
-            } for item in [*scoped, *peers]],
+                "ac_per_unit_median": round(median(ratios[item.asset_id][tick] for tick in overlap), 4) if comparable else None,
+                "eligible_ticks": sorted(ratios[item.asset_id]), "sample_id": f"{item.asset_id}:ac_power",
+            } for item in compared],
         }
 
     def expected(self, scoped, site):
@@ -206,8 +214,11 @@ class PlatformFarmReads:
         assets = [*(target.asset_id for target in scoped), WEATHER_ID, CONTROLLER_ID]
         archive = read_history(self.path, "calibration", assets, None, ARCHIVE_START, ARCHIVE_END,
                                ARCHIVE_END - ARCHIVE_START + 1)
-        archive_rows = power_rows(archive, scoped, site)
-        fits = {item.asset_id: fit_expected_ac(item, [rows[item.asset_id] for _, rows in archive_rows]) for item in scoped}
+        archive_by_inverter = {item.asset_id: [] for item in scoped}
+        for _, rows in power_rows(archive, scoped, site):
+            for asset_id, row in rows.items():
+                archive_by_inverter[asset_id].append(row)
+        fits = {item.asset_id: fit_expected_ac(item, archive_by_inverter[item.asset_id]) for item in scoped}
         live = self.live(assets)
         minutes = []
         for tick, rows in power_rows(live, scoped, site):

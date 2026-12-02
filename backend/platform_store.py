@@ -102,7 +102,7 @@ def claim(db, clock, limits: PlatformLimits) -> Assignment | None:
     now = datetime.now(UTC)
     remaining = balances(db, WORKSPACE_ID, case.budget_id, limits, now)
     try:
-        check_start(db, WORKSPACE_ID, case.budget_id, remaining, limits)
+        check_start(db, WORKSPACE_ID, case.budget_id, remaining, limits, now)
     except DiagnosisHalt as exc:
         complete(db, clock, case, task, exc.code, str(exc))
         return None
@@ -204,18 +204,34 @@ def complete(db, clock, case, task, code, detail, assessment=None, actor_id=PLAT
     )
     db.execute("INSERT OR IGNORE INTO case_tasks VALUES (?, ?, ?, ?, ?)",
                (decision.id, case.id, decision.kind, decision.state, decision.model_dump_json()))
-    save_case(db, case, clock, "decision_ready" if validated else case.stage)
+    return save_case(db, case, clock, "decision_ready" if validated else case.stage)
+
+
+def supersede_snapshot(db, clock, task_id, root_id=None):
+    """Settle the current replay's obsolete assignment only while it owns the hold."""
+    row = db.execute("""
+        SELECT c.*, t.record AS task_record FROM platform_clock_hold h
+        JOIN platform_roots p ON p.id = h.root_id
+        JOIN case_tasks t ON t.id = p.task_id
+        JOIN operational_cases c ON c.id = t.case_id AND c.workspace_id = h.workspace_id AND c.run_id = h.run_id
+        WHERE h.workspace_id = ? AND h.run_id = ? AND t.id = ? AND t.kind = 'diagnostic'
+            AND t.state = 'running' AND p.outcome IS NULL AND (? IS NULL OR p.id = ?)
+    """, (WORKSPACE_ID, clock.run_id, task_id, root_id, root_id)).fetchone()
+    if row is None:
+        return None
+    task = CaseTask.model_validate_json(row["task_record"])
+    case = complete(db, clock, case_summary(row), task, "superseded",
+                    "Case evidence changed during Platform diagnosis. The previous snapshot was superseded.")
+    terminate_root(db, task.id, "superseded")
+    return case
 
 
 def finish(db, clock, scope, code, detail, assessment=None):
     try:
         case = require_active(db, scope)
     except DiagnosisHalt:
-        # Reset and Stop committed the task state and released this barrier already.
-        # A same-replay supersession can still own the old barrier.
-        db.execute("DELETE FROM platform_clock_hold WHERE root_id = ?", (scope.root_id,))
-        db.execute("UPDATE platform_roots SET outcome = 'superseded' WHERE id = ? AND outcome IS NULL",
-                   (scope.root_id,))
+        # Stop and Reset have already settled and released their tasks.
+        supersede_snapshot(db, clock, scope.task_id, scope.root_id)
         return
     task = read_record(CaseTask, db.execute("SELECT record FROM case_tasks WHERE id = ?", (scope.task_id,)).fetchone())
     complete(db, clock, case, task, code, detail, assessment)

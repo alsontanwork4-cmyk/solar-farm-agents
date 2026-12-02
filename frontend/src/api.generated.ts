@@ -1373,6 +1373,11 @@ export interface components {
             /** Service Tier Returned */
             service_tier_returned?: string | null;
             usage?: components["schemas"]["PlatformUsage"] | null;
+            /**
+             * Usage Over Reserve
+             * @default false
+             */
+            usage_over_reserve: boolean;
         };
         /** PlatformToolActivity */
         PlatformToolActivity: {
@@ -1561,7 +1566,7 @@ export interface components {
              */
             recorded_at: string;
             /** Code */
-            code?: ("validated" | "missing_input" | "invalid_output" | "provider_refusal" | "provider_unavailable" | "context_limit" | "output_limit" | "timeout" | "root_limit" | "tool_limit" | "case_limit" | "workspace_limit" | "failure_breaker" | "repeat_limit" | "out_of_scope" | "stopped" | "superseded" | "interrupted" | "provider_error") | null;
+            code?: ("validated" | "missing_input" | "invalid_output" | "provider_refusal" | "provider_unavailable" | "context_limit" | "output_limit" | "timeout" | "root_limit" | "tool_limit" | "case_limit" | "workspace_limit" | "failure_breaker" | "repeat_limit" | "out_of_scope" | "stopped" | "superseded" | "interrupted" | "provider_error" | "usage_over_reserve") | null;
         };
         /** ValidationError */
         ValidationError: {
