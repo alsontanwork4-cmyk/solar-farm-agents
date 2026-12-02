@@ -2,6 +2,8 @@
 
 The worktree started from `5d9cc1d`, with SOL-09's accepted residual verification at `5c19b23` integrated. GitHub #9 was closed on December 2 at 08:32:43 UTC. The bound replay, case, job, source and request IDs in the traces are demonstration data.
 
+The subsequent runtime and numerical acceptance fixes have their own red and green checks and a fresh successful CLI Proxy run. [Acceptance review evidence](acceptance-95b5861/README.md)
+
 ## Replay and boundaries
 
 Use `SOLAR_DEMO_SCENARIO=soiling` on a fresh local `SOLAR_DB_PATH` and start the replay in the existing app. The seeded deployment sets original simulated USD 2,000 case and USD 10,000 replay allowances before case creation. Other deployments keep USD 800 and USD 2,400. Reset retains the case's original allowance and incurred costs using the existing logical budget identity and releases unfinished reservations. Physical reservations, charges and AI allowance are recorded separately.

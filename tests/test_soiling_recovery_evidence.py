@@ -53,8 +53,13 @@ def test_missing_east_poa_excludes_west_fallback_from_scoped_cleaning_verdict(tm
         weather = {row["channel"]: row for row in missing["observations"]}
         sample = next(row for row in samples if row["sample"]["farm_time"] == missing["farm_time"])
         assert weather["poa_east"]["quality"] == "missing"
-        assert sample["sample"]["poa_wm2"] == weather["poa_west"]["value"] == 674.177116
+        west = weather["poa_west"]
+        assert sample["sample"]["poa_wm2"] == west["value"] == 674.177116
         assert sample["sample"]["poa_reference_id"] == "poa_west"
+        assert sample["sample"]["poa_origin"] == {
+            "observation_id": west["id"], "source_id": west["source_id"], "provenance": west["provenance"],
+            "quality": west["quality"], "observed_at_farm": west["observed_at_farm"],
+        }
         assert sample["sample"]["expected"] is None and sample["pi"] is None
         assert "poa_reference_mismatch" in sample["reasons"]
         accepted = [row["sample"] for row in samples if row["pi"] is not None]
@@ -63,6 +68,7 @@ def test_missing_east_poa_excludes_west_fallback_from_scoped_cleaning_verdict(tm
             observed_east = next(row for row in frame["observations"] if row["channel"] == "poa_east")
             match = next(row for row in accepted if row["farm_time"] == frame["farm_time"])
             assert match["poa_wm2"] == observed_east["value"]
+            assert match["poa_origin"]["observation_id"] == observed_east["id"]
         assert accepted[-1]["farm_time"].endswith("16:39:00+08:00")
 
 

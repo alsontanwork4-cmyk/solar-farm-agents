@@ -92,7 +92,8 @@ def test_pause_releases_unbooked_cleaning_and_resumes_original_task(tmp_path, mo
                     while not release.is_set():
                         await asyncio.sleep(.02)
                 except asyncio.CancelledError:
-                    pass
+                    while not release.is_set():
+                        await asyncio.sleep(.02)
                 returned.set()
                 return tool_response(91, "request_inspection", json.dumps(intent(body, action_id="stale-order")))
         return await original(request)
@@ -104,15 +105,18 @@ def test_pause_releases_unbooked_cleaning_and_resumes_original_task(tmp_path, mo
         task_id = original_grant["id"] + ":inspection_order"
         read_order = lambda: next(task for task in client.get(path).json()["tasks"] if task["id"] == task_id)
         first = read_order()
-        paused = command(client, "pause", clock(client)).json()
-        assert paused.get("diagnostic_hold_task_id") is None
-        pending = read_order()
-        assert pending["state"] == "waiting"
-        assert pending["checkpoint"] == first["checkpoint"] and pending["deadline"] == first["deadline"]
+        try:
+            paused = command(client, "pause", clock(client)).json()
+            assert paused.get("diagnostic_hold_task_id") is None
+            pending = read_order()
+            assert pending["state"] == "waiting"
+            assert pending["checkpoint"] == first["checkpoint"] and pending["deadline"] == first["deadline"]
+            assert len(work()["jobs"]) == 1 and work()["reserved_case_usd"] == 1000
+            assert command(client, "resume", paused).status_code == 200
+            assert not returned.is_set()
+        finally:
+            release.set()
         assert returned.wait(4)
-        assert len(work()["jobs"]) == 1 and work()["reserved_case_usd"] == 1000
-        assert command(client, "resume", paused).status_code == 200
-        release.set()
         order = eventually(read_order, lambda item: item["state"] in ("waiting", "blocked") and
                            (item["state"] == "blocked" or not item["inspection_resume_pending"]))
         assert order["state"] == "waiting", order["last_outcome"]
