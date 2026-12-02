@@ -40,7 +40,7 @@ def test_service_catalog_quotes_exact_inverter_units():
         assert (quote.farm_minutes, quote.cost_usd, quote.resource, quote.isolation) == (minutes, price, "crew", True)
 
 
-def controlled_policy(action="inverter_cooling_service"):
+def controlled_policy(action="inverter_cooling_service", *, try_close=False):
     import json
 
     from tests.test_inspection_jobs import intent
@@ -60,9 +60,11 @@ def controlled_policy(action="inverter_cooling_service"):
             facts = json.loads(body["input"][0]["content"])
             if verification := facts.get("verification"):
                 return answer_response(2, decision_reply(
-                    body, "close" if verification["verdict"] == "recovered" else "request_evidence",
+                    body, "close" if try_close or verification["verdict"] == "recovered" else "request_evidence",
                     evidence_ids=verification["evidence_ids"][:1],
                 ))
+            if facts.get("holds") or facts.get("inspection_synthesis") and not facts.get("recovery_contract"):
+                return answer_response(2, decision_reply(body, "request_evidence"))
             chosen = action if facts.get("recovery_contract") else "ground_visual"
             estimate = data["data"]
             option = next(row for row in estimate["options"] if row["id"] == f"{chosen}:{INVERTER}")
@@ -89,7 +91,7 @@ def controlled_policy(action="inverter_cooling_service"):
             if instructions.startswith("INSPECTION SYNTHESIS"):
                 if len(outputs) == 1:
                     return tool_response(7, "get_recovery_inputs")
-                if len(outputs) == 2:
+                if len(outputs) == 2 and data["data"]["drafts"]:
                     draft = next(row for row in data["data"]["drafts"] if row["service_target"]["action"] == action)
                     return tool_response(8, "register_recovery_contract", json.dumps(draft))
                 assert data["status"] == "ok", data
@@ -363,17 +365,13 @@ def test_uninformative_post_window_stays_inconclusive(tmp_path, monkeypatch, res
             assert any(row["sample"]["clipped"] for row in verdict["window"]["post_evidence"])
 
 
-def test_parent_stop_fences_late_service_and_reset_inherits_hold(tmp_path, monkeypatch):
+def delayed_service_order(entered, release, returned):
     import asyncio
     import json
-    from threading import Event
 
-    from backend.replay_fixture import inverter_trip_demo
-    from tests.test_inspection_jobs import eventually, intent
+    from tests.test_inspection_jobs import intent
     from tests.test_platform_diagnosis import tool_response
-    from tests.test_replay import command
 
-    entered, release, returned = Event(), Event(), Event()
     normal = controlled_policy()
 
     async def delayed_order(request):
@@ -390,6 +388,17 @@ def test_parent_stop_fences_late_service_and_reset_inherits_hold(tmp_path, monke
             return tool_response(18, "request_inspection", json.dumps(intent(body)))
         return await normal(request)
 
+    return delayed_order
+
+
+def test_parent_stop_fences_late_service_and_reset_inherits_hold(tmp_path, monkeypatch):
+    from threading import Event
+
+    from backend.replay_fixture import inverter_trip_demo
+    from tests.test_replay import command
+
+    entered, release, returned = Event(), Event(), Event()
+    delayed_order = delayed_service_order(entered, release, returned)
     app, wall = service_window(tmp_path, monkeypatch, inverter_trip_demo(), "inverter_cooling_service",
                                transport=delayed_order)
     with TestClient(app) as client:
@@ -419,3 +428,68 @@ def test_parent_stop_fences_late_service_and_reset_inherits_hold(tmp_path, monke
         assert any(hold["id"].endswith(":inspection-stop") and hold["released_at"] is None for hold in new["holds"])
         fresh = client.get(f"/api/cases/{case['id']}/inspections").json()
         assert fresh["remaining_case_usd"] == fresh["case_cap_usd"] - 60 and fresh["jobs"] == []
+
+
+@pytest.mark.parametrize("trip_tick", (625, 900))
+def test_committed_trip_during_settling_or_before_selected_pi_holds_recovery(tmp_path, monkeypatch, trip_tick):
+    from backend.replay_fixture import InverterFault, inverter_trip_demo
+    from tests.test_inspection_jobs import eventually
+
+    window, = inverter_trip_demo().inverter_faults
+    fixture = inverter_trip_demo(power_noise=0, inverter_faults=(
+        window.model_copy(update={"end_tick": trip_tick}),
+        InverterFault(asset_id=INVERTER, start_tick=trip_tick, end_tick=trip_tick + 1, condition="component_defect"),
+    ))
+    app, wall = service_window(tmp_path, monkeypatch, fixture, "inverter_cooling_service",
+                               transport=controlled_policy(try_close=True))
+    with TestClient(app) as client:
+        detail, work = ground_visit(client, wall)
+        job = return_job(client, wall, work)
+        assert clock(client)["tick"] == 624 and job["charged_usd"] == 250
+        wall.seconds += 942 - clock(client)["tick"]
+        settled = eventually(detail, lambda view: view["recovery"][0].get("interpretation"), seconds=15)
+        trip, = [row for row in settled["evidence"] if row["tick"] == trip_tick and row["rule"] == "alarm"]
+        assert "Conversion protection trip" in trip["summary"]
+        window = settled["recovery"][0]["verdict"]["window"]
+        assert window["calculation"]["pi_after"] == pytest.approx(1)
+        assert window["status"] == "inconclusive"
+        assert any(trip["id"] in note for note in window["limitations"])
+        decision = eventually(detail, lambda view: any(
+            (task.get("last_outcome") or {}).get("code") == "closure_held" for task in view["tasks"]
+        ))
+        assert decision["stage"] != "resolved"
+
+
+@pytest.mark.parametrize("gap", ("missing", "stale"))
+@pytest.mark.parametrize("boundary", ("ground", "return"))
+def test_inverter_service_preserves_ac_gaps_and_requires_an_aligned_diagnostic_basis(
+    tmp_path, monkeypatch, gap, boundary,
+):
+    from backend.replay_fixture import InverterGap, inverter_trip_demo
+    from tests.test_inspection_jobs import eventually
+
+    tick = 533 if boundary == "ground" else 624
+    fixture = inverter_trip_demo(power_noise=0, inverter_gaps=(
+        InverterGap(asset_id=INVERTER, channel="ac_power", start_tick=tick, end_tick=tick + 1, quality=gap),
+    ))
+    app, wall = service_window(tmp_path, monkeypatch, fixture, "inverter_cooling_service")
+    with TestClient(app) as client:
+        detail, work = ground_visit(client, wall)
+        if boundary == "ground":
+            result = eventually(detail, lambda view: len(view["decisions"]) >= 2, seconds=10)
+            assert result["decisions"][-1]["chosen"]["kind"] == "request_evidence"
+            job, = work()["jobs"]
+            assert job["charged_usd"] == 60 and not result["recovery"]
+        else:
+            job = return_job(client, wall, work)
+            assert job["charged_usd"] == 250
+        ac = next(row for row in job["evidence"]["conditions"] if row["channel"] == "Delivered AC power")
+        actual = observations(client, INVERTER)["ac_power"]
+        assert ac["value"] == actual["value"]
+        assert ac["quality"] == "unavailable" and ac["source_quality"] == actual["quality"] == gap
+        assert ac.get("observed_at_farm") == actual.get("observed_at_farm")
+        assert len(job["evidence"]["readings"]) >= 2
+        if boundary == "return":
+            wall.seconds += 942 - clock(client)["tick"]
+            closed = eventually(detail, lambda view: view["stage"] == "resolved", seconds=15)
+            assert closed["recovery"][0]["verdict"]["window"]["status"] == "recovered"

@@ -1,11 +1,13 @@
 """Scoped inverter evidence and service integration with the shared replay."""
 
+from datetime import timedelta
 from statistics import median
 
 from .cleaning_replay import committed_readings, trusted_poa
-from .detector import number
+from .case_contracts import CaseEvidence
+from .detector import number, usable
 from .inspection_job_evidence import signal
-from .inspection_jobs_contracts import InspectionEvidence
+from .inspection_jobs_contracts import InspectionEvidence, InspectionReading
 from .inverter_physics import COMPONENT, COOLING, RESET, TRIP_ALARMS, operating_fault
 from .inverter_protocol import AIRFLOW, CALIBRATION, CONVERSION, PROTOCOLS, RESET_SCREEN
 from .recovery_contracts import RecoveryDraft, RecoveryIrradianceOrigin, RecoveryObservation, RecoveryServiceTarget, RecoverySource
@@ -40,6 +42,14 @@ def panel_checks(model, tick, asset_id):
     return {AIRFLOW: airflow, CONVERSION: conversion, RESET_SCREEN: min(airflow, conversion)}
 
 
+def telemetry_condition(row):
+    return InspectionReading(
+        asset_id=row.asset_id, channel=row.label, unit=row.unit, value=row.value,
+        quality='usable' if usable(row) else 'unavailable', source_quality=row.quality,
+        observed_at_farm=row.observed_at_farm,
+    )
+
+
 def ground_evidence(db, model, clock, job, evidence):
     unit = unit_for(model, job.target_id)
     frame = committed_readings(db, model, clock.run_id, clock.tick)
@@ -48,7 +58,7 @@ def ground_evidence(db, model, clock, job, evidence):
              if item.block_id == unit.block_id and item.asset_id != unit.asset_id]
     healthy = [other for other in peers if other['state'].value == 'Operating'
                and other['alarm'].value == 'None reported'
-               and all(number(other[key]) is not None for key in ('temperature', 'dc_power'))]
+               and all(usable(other[key]) for key in ('state', 'alarm', 'temperature', 'dc_power', 'ac_power'))]
     selected = trusted_poa(frame, unit.side)
     controller = public_readings(frame, CONTROLLER_ID)
     evidence.covered_asset_ids = [unit.asset_id]
@@ -59,12 +69,12 @@ def ground_evidence(db, model, clock, job, evidence):
         'Sunlight, electrical load and reflections limit any surface comparison.',
     ]
     evidence.conditions = [
-        signal(row.asset_id, row.label, row.unit, row.value, 'usable' if row.quality == 'good' else 'unavailable')
+        telemetry_condition(row)
         for row in (local['dc_power'], local['ac_power'], local['temperature'], local['state'], local['alarm'],
                     controller['state'], controller['export_limit'])
     ]
     if selected:
-        evidence.conditions.append(signal(selected.asset_id, 'Trusted POA', selected.unit, selected.value))
+        evidence.conditions.append(telemetry_condition(selected).model_copy(update={'channel': 'Trusted POA'}))
     if len(healthy) >= 3:
         evidence.conditions.extend([
             signal(unit.asset_id, 'Matched healthy peer temperature median', '°C',
@@ -92,11 +102,20 @@ def service_choices(db, case, *, current=None):
                            for claim in report.claims)):
             continue
         readings = {row.channel: row.value for row in evidence.readings if row.quality == 'usable'}
-        conditions = {row.channel: row.value for row in evidence.conditions if row.quality == 'usable'}
+        conditions = {row.channel: row.value for row in evidence.conditions if row.quality == 'usable'
+                      and row.value is not None
+                      and (row.source_quality is None or row.source_quality == 'good'
+                           and row.observed_at_farm == evidence.captured_at_farm)}
+        required = {'Delivered DC power', 'Delivered AC power', 'Operating state', 'Active alarm',
+                    'Controller state', 'Export limit', 'Trusted POA'}
+        if not required <= conditions.keys() or not {AIRFLOW, CONVERSION} <= readings.keys():
+            return
         dc = conditions.get('Delivered DC power')
         expected = conditions.get('Matched healthy peer DC median')
         observed_gap = (conditions.get('Trusted POA', 0) >= 300 and expected and dc is not None
-                        and dc < .9 * expected and conditions.get('Controller state') == 'Normal')
+                        and dc < .9 * expected and conditions['Controller state'] == 'Normal'
+                        and conditions['Export limit'] > 0
+                        and conditions['Operating state'] in ('Tripped', 'Operating', 'Normal', 'Derating'))
         if observed_gap:
             local_temp = conditions.get('Inverter temperature')
             peer_temp = conditions.get('Matched healthy peer temperature median')
@@ -199,7 +218,7 @@ def apply_service(db, site, clock, job):
     evidence = InspectionEvidence(
         id=f'{job.id}:evidence', source_id='synthetic-telemetry', captured_at_farm=clock.farm_time,
         quality='usable', covered_asset_ids=[job.target_id],
-        conditions=[signal(job.target_id, readings[key].label, readings[key].unit, readings[key].value) for key in channels],
+        conditions=[telemetry_condition(readings[key]) for key in channels],
         readings=[signal(job.target_id, check, 'ratio', value)
                   for check, value in panel_checks(model, clock.tick, job.target_id).items()],
         limitations=['The job returned the scoped inverter from simulated isolation. Sustained comparable production '
@@ -217,3 +236,35 @@ def pre_effect_evidence(db, site, clock, contract):
     return assess_pre_effect(contract, clock.farm_time, (
         observation(frame_for_source(db, model, source, row[0]), source) for row in minutes
     ))
+
+
+def post_return_trip(db, clock, record):
+    """Find a committed trip independently of production sample eligibility."""
+    contract = record.contract
+    if contract.draft.calibration != CALIBRATION or not record.service:
+        return None
+    from .replay import site_for_replay
+
+    returned = record.service.returned_to_service_at
+    first_tick = clock.tick - int((clock.farm_time - returned) / timedelta(minutes=1))
+    rows = db.execute("""
+        SELECT e.tick, e.record FROM case_evidence e
+        JOIN replay_ticks t ON t.run_id = ? AND t.tick = e.tick
+        WHERE e.case_id = ? AND e.asset_id = ? AND e.rule = 'alarm'
+          AND e.tick BETWEEN ? AND ? ORDER BY e.tick
+    """, (contract.run_id, contract.case_id, contract.draft.asset_id, first_tick, clock.tick))
+    model = None
+    for row in rows:
+        evidence = CaseEvidence.model_validate_json(row['record'])
+        if evidence.quality != 'usable':
+            continue
+        if model is None:
+            model = replay_model(db, site_for_replay(db))
+        frame = committed_readings(db, model, contract.run_id, row['tick'])
+        if frame.farm_time != evidence.farm_time or frame.farm_time < returned:
+            continue
+        readings = public_readings(frame, contract.draft.asset_id)
+        state, alarm = readings['state'], readings['alarm']
+        if (usable(state) and state.value == 'Tripped') or (usable(alarm) and alarm.value in TRIP_ALARMS):
+            return evidence
+    return None

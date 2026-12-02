@@ -109,6 +109,10 @@ class InspectionReading(BaseModel):
     unit: str
     value: float | str | None
     quality: Literal['usable', 'inconclusive', 'unavailable'] = 'usable'
+    source_quality: Literal['good', 'fixture', 'stale', 'missing', 'not_instrumented'] | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+    )
+    observed_at_farm: datetime | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class SurveyViews(BaseModel):

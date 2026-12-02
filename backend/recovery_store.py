@@ -549,6 +549,13 @@ def evaluate(db, clock, case, record, *, expires=False, evidence_changed=False, 
             ))
             recovery_event(db, clock, case, contract.id, "case.verification_evidence")
         return
+    from .inverter_replay import post_return_trip
+
+    if trip := post_return_trip(db, clock, record):
+        window = window.model_copy(update={
+            "status": "inconclusive" if window.status == "recovered" else window.status,
+            "limitations": (*window.limitations, f"Unresolved inverter trip after return ({trip.id}). {trip.summary}"),
+        })
     if contract.episode_onset_at is None:
         window = window.model_copy(update={
             "status": "inconclusive",
@@ -656,7 +663,10 @@ def closure_gate(db, clock, decision):
         return ClosureGate(allowed=False, reasons=("A current immutable recovery verdict is required.",))
     contract, verdict = record.contract, record.verdict
     from .cleaning_replay import LEGACY_CALIBRATION, legacy_pre_effect
+    from .inverter_replay import post_return_trip
 
+    if trip := post_return_trip(db, clock, record):
+        reasons.append(f"An unresolved inverter trip after return prevents closure ({trip.id}).")
     if contract.episode_onset_at is None:
         reasons.append("Closure requires a contract with committed episode evidence.")
     if contract.draft.asset_id != case.asset_id:

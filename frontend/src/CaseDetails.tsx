@@ -30,8 +30,8 @@ const metrics: Record<string, string> = {
   irradiance_match_difference: 'Power and irradiance difference',
 };
 
-export function CaseDetails({ detail, persona, refresh, clock, canBrowse, inspectionActivity }: {
-  detail: CaseDetail; persona: string; refresh: () => void; clock?: ReplayClock; canBrowse: boolean; inspectionActivity: number;
+export function CaseDetails({ detail, persona, refresh, clock, canBrowse, operator, inspectionActivity }: {
+  detail: CaseDetail; persona: string; refresh: () => void; clock?: ReplayClock; canBrowse: boolean; operator: boolean; inspectionActivity: number;
 }) {
   const latest = [...detail.evidence].reverse();
   const loss = latest.find((item) => item.asset_id === detail.asset_id && (item.rule === 'loss' || item.rule === 'unexpected_zero')
@@ -86,7 +86,7 @@ export function CaseDetails({ detail, persona, refresh, clock, canBrowse, inspec
         <EvidenceReferences label="Contrary evidence" ids={hypothesis.evidence_against} />
       </details>)}
       {clock?.run_id === detail.run_id && <CaseInspections detail={detail} persona={persona} clock={clock}
-        canBrowse={canBrowse} activity={inspectionActivity} refresh={refresh} />}
+        canBrowse={canBrowse} operator={operator} activity={inspectionActivity} refresh={refresh} />}
       <h3>Evidence</h3>
       <p className="case-rule-note">Proposed demo rules · {evidenceQuality[detail.evidence_quality]}</p>
       <ol className="case-evidence">

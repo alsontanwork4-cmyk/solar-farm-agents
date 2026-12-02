@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { assetHref } from './FarmMap';
 import {
-  captureFrameUrl, controlInspection, loadCase, loadInspections, queueInspection,
+  captureFrameUrl, loadCase, loadInspections, queueInspection, resumeInspection, stopInspection,
   type CaseDetail, type CaseTask, type InspectionCase, type InspectionDemoRequest, type InspectionJob, type ReplayClock,
 } from './api';
 
@@ -11,6 +11,7 @@ type Props = {
   clock: ReplayClock;
   activity: number;
   canBrowse: boolean;
+  operator: boolean;
   refresh: () => void;
 };
 
@@ -22,7 +23,7 @@ const stepLabels = {
   inspection_order: 'Inspection order', inspection_interpretation: 'Field interpretation', inspection_synthesis: 'Case synthesis',
 };
 
-export function CaseInspections({ detail, persona, clock, activity, canBrowse, refresh }: Props) {
+export function CaseInspections({ detail, persona, clock, activity, canBrowse, operator, refresh }: Props) {
   const [view, setView] = useState<InspectionCase>();
   const [selected, setSelected] = useState('');
   const [queueIfBusy, setQueueIfBusy] = useState(false);
@@ -32,7 +33,6 @@ export function CaseInspections({ detail, persona, clock, activity, canBrowse, r
   const [changed, setChanged] = useState(0);
   const [pendingCommand, setPendingCommand] = useState<InspectionDemoRequest>();
   const steps = detail.tasks.filter((task) => task.kind in stepLabels);
-  const order = steps.find((task) => task.kind === 'inspection_order');
   const stopGeneration = detail.holds?.find((hold) => hold.id === `${detail.id}:inspection-stop` && !hold.released_at)?.stop_generation;
   const holds = detail.holds?.some((hold) => !hold.released_at && hold.affects?.includes('field_work'));
   const ready = detail.tasks.some((task) => task.kind === 'diagnostic' && task.last_outcome?.status === 'validated_success');
@@ -78,11 +78,11 @@ export function CaseInspections({ detail, persona, clock, activity, canBrowse, r
     }
   }
 
-  async function control(task: CaseTask, action: 'stop' | { stopGeneration: string }) {
+  async function control(action: () => Promise<void>) {
     setBusy(true);
     setError(undefined);
     try {
-      await controlInspection(persona, task, clock, action);
+      await action();
       setChanged((value) => value + 1);
       refresh();
     } catch (reason) {
@@ -118,8 +118,8 @@ export function CaseInspections({ detail, persona, clock, activity, canBrowse, r
       </button>
       <small>{ready ? 'Authorize each quoted unit separately.' : 'Available after a validated Platform diagnosis.'}</small>
     </div>}
-    {canBrowse && stopGeneration && order && <button type="button" disabled={busy}
-      onClick={() => void control(order, { stopGeneration })}>
+    {canBrowse && operator && stopGeneration && <button type="button" disabled={busy}
+      onClick={() => void control(() => resumeInspection(persona, detail.id, clock, stopGeneration))}>
       Resume case work
     </button>}
     {view && <dl className="case-milestones inspection-calendar" aria-label="Shared resource calendar">
@@ -146,10 +146,10 @@ export function CaseInspections({ detail, persona, clock, activity, canBrowse, r
           {' · Expires '}{localTime(assignment.expires_at_farm)} farm time</p>
         {job && <JobCard job={job} before={before} persona={persona} />}
         {steps.filter((task) => task.causation_id === assignment.id).map((task) => <StepCard key={task.id} task={task}
-          disabled={busy} stop={() => void control(task, 'stop')} />)}
+          disabled={busy} stop={() => void control(() => stopInspection(persona, task, clock))} />)}
       </article>;
     })}
-    {!canBrowse && steps.map((task) => <StepCard key={task.id} task={task} disabled={busy} stop={() => void control(task, 'stop')} />)}
+    {!canBrowse && steps.map((task) => <StepCard key={task.id} task={task} disabled={busy} stop={() => void control(() => stopInspection(persona, task, clock))} />)}
   </section>;
 }
 
@@ -221,7 +221,8 @@ function JobCard({ job, before, persona }: { job: InspectionJob; before?: Survey
         </div>)}
       </dl>}
       {!!evidence.conditions?.length && <p className="case-rule-note">{evidence.conditions.map((condition) =>
-        `${condition.channel} ${condition.value ?? 'unavailable'}${condition.unit === 'state' ? '' : ` ${condition.unit}`}`).join(' · ')}</p>}
+        `${condition.channel} ${condition.value ?? 'unavailable'}${condition.unit === 'state' ? '' : ` ${condition.unit}`}` +
+        (condition.source_quality && condition.source_quality !== 'good' ? ` (${condition.source_quality})` : '')).join(' · ')}</p>}
       {evidence.limitations.map((limitation) => <p key={limitation}>{limitation}</p>)}
       {!!evidence.covered_asset_ids.length && <details>
         <summary>Exact coverage · {evidence.covered_asset_ids.length} assets</summary>

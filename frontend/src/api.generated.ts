@@ -2520,6 +2520,10 @@ export interface components {
              * @enum {string}
              */
             quality: "usable" | "inconclusive" | "unavailable";
+            /** Source Quality */
+            source_quality?: ("good" | "fixture" | "stale" | "missing" | "not_instrumented") | null;
+            /** Observed At Farm */
+            observed_at_farm?: string | null;
         };
         /** InspectionRepeatBasis */
         InspectionRepeatBasis: {
