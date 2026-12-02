@@ -9,7 +9,7 @@ test('an operator queues a drone survey and a clamp test and reads the attribute
   const live = process.env.SOLAR_LIVE_PLATFORM === '1';
   test.setTimeout(live ? 385_000 : 70_000);
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto(url);
+  await page.goto(url + '/?view=farm');
   await page.getByRole('button', { name: 'Start', exact: true }).click();
   await page.getByRole('link', { name: /Production concern.*B02-I03/ }).first().click();
   const panel = page.getByRole('region', { name: 'Assigned inspections' });
@@ -82,7 +82,7 @@ test('an operator queues a drone survey and a clamp test and reads the attribute
 
 test('inspection Resume sends the current Bob Stop generation', async ({ page }) => {
   test.skip(process.env.SOLAR_LIVE_PLATFORM === '1', 'Uses the controlled inspection provider.');
-  await page.goto(url);
+  await page.goto(url + '/?view=farm');
   await page.getByRole('button', { name: 'Reset', exact: true }).click();
   await page.getByRole('button', { name: 'Start', exact: true }).click();
   await page.getByRole('link', { name: /Production concern.*B02-I03/ }).first().click();

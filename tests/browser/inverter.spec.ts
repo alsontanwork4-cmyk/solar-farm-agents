@@ -9,7 +9,7 @@ test.skip(process.env.SOLAR_TEST_INVERTER !== '1', 'Requires the isolated invert
 test('shows a scoped inverter trip, local checks, paid work and independent verification', async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1440, height: 1050 });
-  await page.goto(url);
+  await page.goto(url + '/?view=farm');
   await expect(page.getByText('Inverter trip replay', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Start', exact: true }).click();
   await page.getByRole('link', { name: new RegExp(`Production concern.*${inverter}`) }).first().click();

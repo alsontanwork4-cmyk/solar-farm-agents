@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, MessageSquare, SendHorizontal } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpRight, HardHat, Monitor, SendHorizontal, SlidersHorizontal, Sun } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { AgentProfilePanel } from './AgentProfilePanel';
@@ -50,6 +50,7 @@ type Props = {
   operator: boolean;
   portfolio?: ReactNode;
   openCase: (id: string, assetId: string) => void;
+  openReplay: () => void;
 };
 
 function clientMessageId() {
@@ -65,7 +66,7 @@ type ToolActivity = NonNullable<ChatTurn['runtime_observed']>['tools'][number];
 
 export function SolarOperations({
   group, persona, epoch, farmTime, factRevision, caseProgressRevision, roles, subscribeConversation, reconnects,
-  scopeChanges, connected, epochConfirmed, selectedCase, replay, assetId, canStartCase, canSelectInspection, operator, openCase, portfolio,
+  scopeChanges, connected, epochConfirmed, selectedCase, replay, assetId, canStartCase, canSelectInspection, operator, openCase, openReplay, portfolio,
 }: Props) {
   const [turns, setTurns] = useState<CachedTurn[]>([]);
   const loadedTurns = useRef(new Map<string, CachedTurn>());
@@ -114,6 +115,15 @@ export function SolarOperations({
     ? frameSelection.ids.filter((id) => captures.some((capture) => capture.frames.some((frame) => frame.id === id))) : [];
   const staleFrames = !!frameSelection?.ids.length && selectedFrames.length !== frameSelection.ids.length;
   const today = farmTime.slice(0, 10);
+  const agentId = group.members.find((member) => member.kind === 'agent')?.id;
+  const AgentIcon = !isDM ? Sun : agentId === 'platform_engineer' ? Monitor : agentId === 'field_ops_manager' ? HardHat : Sun;
+  const agentDescription = !isDM ? 'One conversation. Three specialists.' : agentId === 'platform_engineer'
+    ? 'Production analysis & recovery verification' : agentId === 'field_ops_manager'
+      ? 'Inspection evidence & field operations' : 'Your farm coordinator';
+  const suggestions = !isDM ? ['Where are we losing output?', 'What should we investigate next?', 'Explain how the team works']
+    : agentId === 'platform_engineer' ? ['Compare output with expected production', 'What evidence would confirm recovery?']
+      : agentId === 'field_ops_manager' ? ['What can a drone inspection tell us?', 'Which cleaning method fits this farm?']
+        : ['Summarize the current farm situation', 'Help me prioritize the open cases'];
   const currentFact = !connected || epochConfirmed
     ? sharedFacts.find((fact) => fact.valid_from.slice(0, 10) === today) : undefined;
 
@@ -348,7 +358,9 @@ export function SolarOperations({
   return (
     <section className="operations card" aria-labelledby={`${group.id}-title`}>
       <header className="operations-header">
-        <h2 id={`${group.id}-title`}><MessageSquare size={17} aria-hidden="true" />{group.label}</h2>
+        <div className="thread-heading"><span className="thread-avatar"><AgentIcon size={19} strokeWidth={1.6} /></span>
+          <div><h2 id={`${group.id}-title`}>{group.label}</h2><p>{agentDescription}</p></div>
+        </div>
         <details className="operations-members" open>
           <summary>Members</summary>
           <ul aria-label={`${group.label} members`}>
@@ -367,7 +379,7 @@ export function SolarOperations({
         caseId={selectedCase?.id} assetId={assetId} connected={connected} epoch={epoch} operator={operator} close={closeProfile}
         caseRevision={selectedCase?.revision} caseProgressRevision={caseProgressRevision} subscribeConversation={subscribeConversation}
         correct={selectMemory} openCase={openCase} />}
-      {portfolio}
+      {portfolio && <details className="conversation-actions"><summary><SlidersHorizontal size={13} /> Farm reports & priorities</summary>{portfolio}</details>}
       <div className="operations-thread" ref={scroll} aria-label="Conversation messages" tabIndex={0}
         onScroll={({ currentTarget: list }) => setFollow(list.scrollHeight - list.clientHeight - list.scrollTop < 24)}>
         {!!sharedFacts.length && <details className="operations-facts" open>
@@ -385,9 +397,16 @@ export function SolarOperations({
         {before && <button className="operations-load" type="button" disabled={loadingOlder} onClick={loadOlder}>
           <ArrowUp size={14} aria-hidden="true" /> Earlier messages
         </button>}
-        {loaded && !turns.length && <p className="operations-empty">
-          {isDM ? 'Start a private conversation with this agent.' : 'Ask about the farm or mention an agent for a direct reply.'}
-        </p>}
+        {loaded && !turns.length && <div className="conversation-welcome">
+          <span className="welcome-symbol"><AgentIcon size={34} strokeWidth={1.1} /></span>
+          <p className="welcome-eyebrow">{isDM ? group.label.replace(/ DM$/, '') : 'SOLAR OPERATIONS'}</p>
+          <h3>{isDM ? 'Let’s take a closer look.' : 'Your farm. Working together.'}</h3>
+          <p className="operations-empty">{isDM ? 'Ask a question, follow the evidence, and work through the next step.'
+            : 'Understand production, investigate losses, and coordinate field work with your agent team.'}</p>
+          <div className="conversation-starters">{suggestions.map((prompt) => <button key={prompt} type="button" onClick={() => {
+            setText(prompt); composer.current?.focus();
+          }}>{prompt}<ArrowUpRight size={14} /></button>)}</div>
+        </div>}
         {visibleTurns.map((turn) => (
           <Turn key={turn.request.id} turn={turn} labels={labels} persona={persona}
             scopeChanges={generation} stop={stop} openCase={openCase}
@@ -435,6 +454,8 @@ export function SolarOperations({
         });
       }}>
         {problem && <p role="alert" className="operations-problem">{problem}</p>}
+        {replay.state === 'paused' && <div className="conversation-paused"><span>Farm paused · New replies wait for Resume.</span>
+          <button type="button" onClick={openReplay}>Replay controls <ArrowUpRight size={12} /></button></div>}
         {failed && <div className="operations-controls">
           <button type="button" disabled={sending} onClick={() => void submit(failed)}>Retry same message</button>
           <button type="button" disabled={sending} onClick={() => {
@@ -474,12 +495,8 @@ export function SolarOperations({
               }>@{member.label}</button>;
             })}
           </div>}
-          {isDM && <button className="operations-inline operations-preference" type="button" onClick={() =>
-            selectMemory({ role: group.members.find((member) => member.kind === 'agent')!.id as AgentID,
-              scope: 'private', id: '', revision: 0, text: '' })
-          }>Private preference</button>}
-          <textarea ref={composer} aria-label="Message" placeholder={purpose === 'investigate' ? 'What should the case investigate?' : `Message ${group.label}…`}
-            value={text} maxLength={16000} rows={3} onChange={(event) => setText(event.target.value)} required />
+          <textarea ref={composer} aria-label="Message" placeholder={purpose === 'investigate' ? 'What should the case investigate?' : `Message ${group.label.replace(/ DM$/, '')}…`}
+            value={text} maxLength={16000} rows={2} onChange={(event) => setText(event.target.value)} required />
           {staleFrames && <p role="status">The inspection selection is no longer current.{' '}
             <button type="button" onClick={() => setFrameSelection(undefined)}>Clear selected frames</button></p>}
           {canAttachFrames && <InspectionFrameChoices captures={captures} selected={selectedFrames}
@@ -513,13 +530,19 @@ export function SolarOperations({
             </label>}
             {selectedCase && purpose !== 'steer' && <label><input type="checkbox" checked={!!linkedCase} onChange={(event) =>
               setLinkedCaseId(event.target.checked ? selectedCase.id : undefined)} /> Link selected case</label>}
-            {purpose === 'question' && <label><input type="checkbox" checked={correction}
-              onChange={(event) => setCorrection(event.target.checked)} /> Keep as correction</label>}
+            <details className="composer-options"><summary><SlidersHorizontal size={14} /> Options</summary><div>
+              {isDM && <button className="operations-inline operations-preference" type="button" onClick={() =>
+                selectMemory({ role: group.members.find((member) => member.kind === 'agent')!.id as AgentID,
+                  scope: 'private', id: '', revision: 0, text: '' })
+              }>Private preference</button>}
+              {purpose === 'question' && <label><input type="checkbox" checked={correction}
+                onChange={(event) => setCorrection(event.target.checked)} /> Keep as correction</label>}
             {resolution && <button type="button" onClick={() => setResolution(undefined)}>Clear correction resolution</button>}
             {isDM && persona === 'alice' && <button type="button" aria-expanded={!!report}
               onClick={() => setReport((active) => active ? undefined : { revision: currentFact?.revision, availability: '' })}>
               Report crew availability
             </button>}
+            </div></details>
             <button className="operations-send" type="submit"
               disabled={!text.trim() || staleFrames || (purpose === 'steer' && (!direction || !selectedCase))}>
               <SendHorizontal size={14} aria-hidden="true" /> Send
@@ -541,6 +564,7 @@ export function SolarOperations({
           </div>}
         </fieldset>}
       </form>
+      <p className="composer-caption">{isDM ? 'Private to your demo persona' : 'Farm Manager coordinates · @mention a specialist for a direct reply'}</p>
     </section>
   );
 }

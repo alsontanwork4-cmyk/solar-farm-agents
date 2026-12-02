@@ -10,7 +10,7 @@ test.skip(process.env.SOLAR_TEST_STRING_FAULT !== '1', 'Requires the isolated st
 test('shows the tested circuit, separate image uncertainty and scoped verification', async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1440, height: 1050 });
-  await page.goto(url);
+  await page.goto(url + '/?view=farm');
   await page.getByRole('button', { name: 'Start', exact: true }).click();
   await page.getByRole('link', { name: new RegExp(`Production concern.*${input}`) }).first().click();
   const queue = await (await page.request.get(url + '/api/cases')).json() as CaseQueueData;

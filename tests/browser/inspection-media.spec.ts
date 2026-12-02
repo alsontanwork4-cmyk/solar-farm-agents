@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { navigate } from './navigation';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer } from 'node:net';
 import { once } from 'node:events';
@@ -29,8 +30,7 @@ test.afterAll(async () => {
 });
 
 test('browse the bound RGB and IR pairs with simulator provenance and qualified readings', async ({ page }) => {
-  await page.goto(`${base}/#asset=B02-I03-M04-S01`);
-  await page.getByRole('button', { name: 'Inspection media', exact: true }).click();
+  await page.goto(`${base}/?view=inspection#asset=B02-I03-M04-S01`);
   const viewer = page.getByRole('region', { name: 'Inspection media' });
   await viewer.getByRole('button', { name: 'Capture selected string' }).click();
   await expect(viewer.getByRole('link', { name: 'B02-I03-M04-S01' })).toBeVisible();
@@ -60,21 +60,23 @@ test('browse the bound RGB and IR pairs with simulator provenance and qualified 
 
 test('show reflection as inconclusive and clear old captures when the replay resets', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(`${base}/#asset=B02-I03-M05-S01`);
+  await page.goto(`${base}/?view=inspection#asset=B02-I03-M05-S01`);
   const viewer = page.getByRole('region', { name: 'Inspection media' });
   await viewer.getByRole('button', { name: 'Capture selected string' }).click();
   await expect(viewer.getByText('Inconclusive', { exact: true })).toBeVisible();
   await expect(viewer.getByText('Radiometry unavailable', { exact: true })).toBeVisible();
   await expect(viewer.getByText(/Reflection obscures the target/)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await navigate(page, 'Farm workspace');
   await page.getByRole('button', { name: 'Reset', exact: true }).click();
+  await navigate(page, 'Field Ops');
   await expect(viewer.getByRole('img')).toHaveCount(0);
   await expect(viewer.getByText('No captures in this simulation run.')).toBeVisible();
 });
 
 test('reload an active inspection of an older capture and keep paging and reset scoped', async ({ page }) => {
   const asset = 'B02-I03-M04-S01';
-  await page.goto(`${base}/#asset=${asset}`);
+  await page.goto(`${base}/?view=inspection#asset=${asset}`);
   const snapshot = await page.request.get(`${base}/api/farm/snapshot`);
   expect(snapshot.ok()).toBeTruthy();
   const { replay } = await snapshot.json() as FarmSnapshot;
@@ -118,7 +120,9 @@ test('reload an active inspection of an older capture and keep paging and reset 
   await viewer.getByRole('button', { name: 'Stop inspection' }).click();
   await expect(report.getByText('Stopped', { exact: true })).toBeVisible();
   await expect(saved).toHaveValue(oldest!.capture_id);
+  await navigate(page, 'Farm workspace');
   await page.getByRole('button', { name: 'Reset', exact: true }).click();
+  await navigate(page, 'Field Ops');
   await expect(viewer.getByText('No captures in this simulation run.')).toBeVisible();
   await expect(viewer.getByRole('img')).toHaveCount(0);
   await expect(viewer.getByText('A visible patch', { exact: true })).toHaveCount(0);

@@ -29,7 +29,7 @@ npm run build
 uv run --locked uvicorn backend.api:app --host 127.0.0.1 --port 8000
 ```
 
-Open [the inspector](http://127.0.0.1:8000) in a browser and select **Start** in **Healthy day replay**. FastAPI serves the built UI, [API docs](http://127.0.0.1:8000/docs) and the event stream on the same origin. The replay continues in the backend when the browser closes. See [replay controls, measurements and model assumptions](docs/healthy-replay.md).
+Open [Solar Operations](http://127.0.0.1:8000) in a browser. **Team chat** is the landing view; the sidebar opens individual agents, **Farm overview**, cases, inspections and connectors. In **Farm overview**, select **Start** in **Healthy day replay**. FastAPI serves the built UI, [API docs](http://127.0.0.1:8000/docs) and the event stream on the same origin. The replay continues in the backend when the browser closes. See [replay controls, measurements and model assumptions](docs/healthy-replay.md).
 
 The first startup seeds `data/workspaces/solar-demo/farm.sqlite3`. Later startups reuse that file. Set `SOLAR_DB_PATH` in the server environment to choose a different SQLite file. The farm inspector and frame previews work without a provider key.
 

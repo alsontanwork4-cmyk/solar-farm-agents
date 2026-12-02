@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Request } from '@playwright/test';
+import { navigate } from './navigation';
 
 test('Alice previews a snapshot, grants scoped agent evidence, and can disable and remove it', async ({ page }) => {
   await page.goto('/#asset=GRID-01');
@@ -33,8 +34,10 @@ test('Alice previews a snapshot, grants scoped agent evidence, and can disable a
   await connector.getByRole('checkbox', { name: 'Platform Engineer · Operator Alice', exact: true }).check();
   await connector.getByRole('button', { name: 'Enable connector' }).click();
   await expect(connector.getByText('Enabled', { exact: true })).toBeVisible();
+  await navigate(page, 'Farm workspace');
   await expect(page.getByRole('region', { name: 'Asset details' }).getByText('2.75 kW', { exact: true })).toBeVisible();
 
+  await navigate(page, 'Connectors');
   const sourceId = await connector.getAttribute('data-source-id');
   expect(sourceId).toMatch(/^snapshot-/);
   await page.getByRole('button', { name: 'Platform Engineer DM', exact: true }).click();
@@ -52,9 +55,13 @@ test('Alice previews a snapshot, grants scoped agent evidence, and can disable a
   const audit = await page.request.get((await evidence.getAttribute('href'))!);
   expect(await audit.json()).toMatchObject({ value: 2.75, unit: 'kW', source_id: sourceId });
 
+  await navigate(page, 'Connectors');
   await connector.getByRole('button', { name: 'Disable', exact: true }).click();
+  await navigate(page, 'Farm workspace');
   await expect(page.getByRole('region', { name: 'Asset details' }).getByText('2.75 kW', { exact: true })).toHaveCount(0);
+  await navigate(page, 'Platform Engineer DM');
   await expect(turn).toHaveCount(0);
+  await navigate(page, 'Connectors');
   await connector.getByRole('button', { name: 'Remove', exact: true }).click();
   await connector.getByRole('button', { name: 'Remove connector', exact: true }).click();
   await expect(connector).toHaveCount(0);
@@ -120,6 +127,7 @@ test('recorded playback suspends connector reads and revalidates grants before s
     release();
   }
   await expect(page.getByRole('status', { name: 'Event connection' })).toHaveText('Connected');
+  await navigate(page, 'Connectors');
   await expect(page.getByRole('article', { name: 'Playback scope sample' }).getByText('Disabled', { exact: true })).toBeVisible();
   const exact = await page.request.get(`/api/evidence/${preview.observations[0].id}/content`);
   expect(exact.status()).toBe(404);

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
+import { navigate } from './navigation';
 
 const asset = 'B02-I03-M04-S01';
 const fixture = 'backend/media/inspection_catalog/img_07586dca95151ed8.jpg';
@@ -11,6 +12,7 @@ test('a mapped import previews and analyzes the selected image, then disappears 
   await page.goto(`/#asset=${asset}`);
   await expect(page.getByRole('status', { name: 'Event connection' })).toHaveText('Connected');
   const registry = page.getByRole('region', { name: 'Connectors' });
+  await navigate(page, 'Connectors');
   await registry.getByRole('button', { name: '+ Add connector' }).click();
   await registry.getByLabel('Connector type').selectOption('inspection_media');
   await registry.getByLabel('Connector name').fill('Inspection sample');
@@ -40,6 +42,7 @@ test('a mapped import previews and analyzes the selected image, then disappears 
   await card.getByRole('button', { name: 'Enable connector' }).click();
   await expect(card.getByText('Enabled', { exact: true })).toBeVisible();
   const gallery = page.getByRole('region', { name: 'Imported inspection snapshots' });
+  await navigate(page, 'Field Ops');
   await expect(gallery.getByText(/2026-11-23T13:14:15\+08:00/)).toBeVisible();
   const available = await page.request.get((await gallery.getByRole('img').getAttribute('src'))!);
   expect(createHash('sha256').update(await available.body()).digest('hex')).toBe(digest);
@@ -58,21 +61,29 @@ test('a mapped import previews and analyzes the selected image, then disappears 
   await conversation.getByText('Select inspection frames', { exact: true }).click();
   await conversation.getByRole('checkbox', { name: /Colorized IR detail/ }).check();
   await conversation.getByRole('textbox', { name: 'Message', exact: true }).fill('A second observation.');
+  await navigate(page, 'Connectors');
   await card.getByRole('button', { name: 'Agent access' }).click();
   await card.getByRole('checkbox', { name: 'Field Ops Manager · Operator Alice' }).uncheck();
   await card.getByRole('button', { name: 'Save access' }).click();
+  await navigate(page, 'Field Ops Manager DM');
   await expect(conversation.getByText('The inspection selection is no longer current.')).toBeVisible();
   await expect(conversation.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+  await navigate(page, 'Connectors');
   await expect(card.getByText('None selected', { exact: true })).toBeVisible();
   await card.getByText(/Last test · Passed/).click();
   await expect(card.getByRole('img')).toHaveCount(0);
+  await navigate(page, 'Field Ops');
   await expect(gallery).toHaveCount(0);
+  await navigate(page, 'Field Ops Manager DM');
   await expect(turn).toHaveCount(0);
+  await navigate(page, 'Connectors');
   await card.getByRole('button', { name: 'Disable', exact: true }).click();
   await expect(card.getByRole('img')).toHaveCount(0);
   await expect(gallery).toHaveCount(0);
   await expect(turn).toHaveCount(0);
   expect((await page.request.get(available.url())).status()).toBe(404);
+  await navigate(page, 'Field Ops Manager DM');
+  await expect(turn).toHaveCount(0);
 });
 
 test('video setup previews only the selected source offsets and retains the original', async ({ page }) => {
@@ -83,6 +94,7 @@ test('video setup previews only the selected source offsets and retains the orig
   await page.goto(`/#asset=${asset}`);
   await expect(page.getByRole('status', { name: 'Event connection' })).toHaveText('Connected');
   const registry = page.getByRole('region', { name: 'Connectors' });
+  await navigate(page, 'Connectors');
   await registry.getByRole('button', { name: '+ Add connector' }).click();
   await registry.getByLabel('Connector type').selectOption('inspection_media');
   await registry.getByLabel('Connector name').fill('Three-frame video');
@@ -126,6 +138,7 @@ test('video setup previews only the selected source offsets and retains the orig
   await card.getByRole('button', { name: 'Enable connector' }).click();
   const gallery = page.getByRole('region', { name: 'Imported inspection snapshots' });
   const original = gallery.getByRole('link', { name: 'Download source Y4M' });
+  await navigate(page, 'Field Ops');
   await expect(original).toBeVisible();
   await expect(gallery.getByRole('img')).toHaveCount(2);
   const source = await page.request.get((await original.getAttribute('href'))!);

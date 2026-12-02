@@ -44,6 +44,7 @@ test('two browser sessions scope DM state, evidence, reports and identity stream
     await bob.setViewportSize({ width: 1440, height: 950 });
     await Promise.all([page.goto('/'), bob.goto('/?persona=bob')]);
     await expect(page.getByRole('status', { name: 'Event connection' })).toHaveText('Connected');
+    await bob.getByText('About this demo', { exact: true }).click();
     await expect(bob.getByText(/Anyone with demo access can select Alice/)).toBeVisible();
     const aliceThread = await openDM(page, 'Platform Engineer');
     const bobThread = await openDM(bob, 'Platform Engineer');
@@ -92,6 +93,7 @@ test('two browser sessions scope DM state, evidence, reports and identity stream
     });
     expect(resumedCursor).toBeGreaterThan(0);
 
+    await aliceThread.getByText('Options', { exact: true }).click();
     await aliceThread.getByRole('button', { name: 'Report crew availability' }).click();
     await aliceThread.getByLabel('Cleaning crew availability').selectOption('unavailable');
     await aliceThread.getByRole('button', { name: 'Share report' }).click();

@@ -9,7 +9,7 @@ test('shows Platform analysis with attributed hypotheses and scoped evidence', a
   const live = process.env.SOLAR_LIVE_PLATFORM === '1';
   test.setTimeout(live ? 330_000 : 30_000);
   await page.setViewportSize({ width: 1440, height: 1050 });
-  await page.goto(platformURL);
+  await page.goto(platformURL + '/?view=farm');
   await page.getByRole('button', { name: 'Start', exact: true }).click();
   const caseRow = page.getByRole('link', {
     name: dataGap ? /Telemetry coverage concern.*B02-I03/ : /Production concern.*B02-I03/,

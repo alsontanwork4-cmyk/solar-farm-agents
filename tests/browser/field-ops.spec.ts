@@ -5,6 +5,7 @@ test('select the two visible Field Ops fixtures and respect demo persona scope',
   await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Field Ops', exact: true }).click();
   const proof = page.getByRole('region', { name: 'Field Ops inspection' });
   const fixture = proof.getByLabel('Inspection fixture');
+  await fixture.selectOption('F-017');
   await expect(fixture).toHaveValue('F-017');
   const rgb = proof.getByRole('img', { name: 'RGB evidence' });
   const ir = proof.getByRole('img', { name: 'IR evidence' });
@@ -18,5 +19,5 @@ test('select the two visible Field Ops fixtures and respect demo persona scope',
 
   await page.getByLabel('Demo persona').selectOption('bob');
   await expect(proof).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Farm inspector' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Inspections', exact: true })).toBeVisible();
 });

@@ -8,7 +8,7 @@ test('shows blocked prerequisites, partial output and runtime allowances in the 
   test.skip(process.env.SOLAR_BOUNDED_FAILURE_BROWSER !== '1', 'Controlled bounded failure fixture');
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 1440, height: 1050 });
-  await page.goto('/');
+  await page.goto('/?view=farm');
   await page.getByRole('button', { name: 'Start', exact: true }).click();
   await page.getByRole('link', { name: /Production concern.*B02-I03/ }).first().click({ timeout: 20_000 });
   const timeline = page.getByRole('region', { name: 'Case timeline' });
@@ -23,6 +23,7 @@ test('shows blocked prerequisites, partial output and runtime allowances in the 
   await expect(diagnostic.getByText(/AI allowance used/)).toBeVisible();
 
   const question = 'Explain the incomplete farm reading.';
+  await page.getByRole('button', { name: 'Conversation', exact: true }).click();
   const conversation = page.getByRole('region', { name: 'Solar Operations' });
   await conversation.getByRole('textbox', { name: 'Message' }).fill(question);
   await conversation.getByRole('button', { name: 'Send', exact: true }).click();

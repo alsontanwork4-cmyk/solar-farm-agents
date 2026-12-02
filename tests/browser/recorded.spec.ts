@@ -13,7 +13,7 @@ test('recorded selection, scrub, failures and reconnect leave live execution unt
     if (pathname.startsWith('/api/') &&
       (request.method() !== 'GET' || (recording && !pathname.startsWith('/api/recorded-runs')))) forbidden.push(pathname);
   });
-  await page.goto('/');
+  await page.goto('/?view=farm');
   await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeEnabled();
   const picker = page.getByLabel('Execution view');
   await picker.selectOption('sol10-accepted');

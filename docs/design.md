@@ -10,6 +10,14 @@ Use the approved mockup as the visual reference for chat and agent settings. The
 
 Use the sampled Linear palette: sidebar `#EFEFF0`, workspace `#F9F9FA`, selected row `#E1E1E2`, primary text `#2F2F31`, secondary text `#59595B` and primary action `#6E78D5`. Use Inter or the system sans-serif with regular labels and medium-weight headings. Align settings values to the right and keep agent replies on the same reading line as their evidence.
 
+### Implemented workspace navigation
+
+The default landing view is **Team chat**, with a full-height transcript and a composer anchored at the bottom. The sidebar separates the shared conversation, three agent DMs, farm overview, cases, inspections and connectors. These are distinct views rather than scroll targets on one long dashboard. Switching views preserves each mounted thread's draft and reading position; switching demo personas discards the previous persona's state.
+
+The optional desktop context panel shows current farm capacity, selected asset/case and replay state. Case links open the farm investigation view. Agent profiles open at the right edge for instructions, memory and grants. Reports and priorities sit behind one disclosure above the transcript; preferences and corrections are in composer Options. Suggested prompts fill the draft and never send automatically. On small screens navigation uses a drawer and the conversation occupies the available height.
+
+The URL preserves the selected `view` and `thread`. An asset deep link without an explicit view opens farm inspection. Farm overview retains the existing map, replay controls, queue, timeline and evidence tools.
+
 ## What to borrow from OpenMausBot
 
 | Observed in the upstream design or source | Application to Solar Operations |

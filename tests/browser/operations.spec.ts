@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import type { ChatTurn, FarmEvent } from '../../frontend/src/api';
+import { navigate } from './navigation';
 
 test('routes explicit mentions, keeps one reply across reconnect, and opens conversation on mobile', async ({ page, context }) => {
   test.skip(process.env.SOLAR_LIVE_OPERATIONS === '1', 'Controlled Responses browser fixture');
@@ -28,10 +29,10 @@ test('routes explicit mentions, keeps one reply across reconnect, and opens conv
   await page.getByLabel('Demo persona').selectOption('bob');
   await expect(turn.getByText('Operator Alice', { exact: true })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: 'Conversation', exact: true }).click();
+  await navigate(page, 'Conversation');
   await conversation.getByRole('textbox', { name: 'Message' }).fill('A mobile draft.');
-  await page.getByRole('button', { name: 'Farm workspace', exact: true }).click();
-  await page.getByRole('button', { name: 'Conversation', exact: true }).click();
+  await navigate(page, 'Farm workspace');
+  await navigate(page, 'Conversation');
   await expect(conversation.getByRole('textbox', { name: 'Message' })).toHaveValue('A mobile draft.');
   const replay = (await (await page.request.get('/api/farm/snapshot')).json()).replay;
   const caseRequest = await page.request.post('/api/conversations/solar-operations/messages', { data: {

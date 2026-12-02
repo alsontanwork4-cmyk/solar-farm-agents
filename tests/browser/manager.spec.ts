@@ -13,7 +13,7 @@ test('shows the attributed Manager decision, economics and actual inspection out
   test.skip(stopControl || legacyControl, 'This fixture exercises Manager workflow controls.');
   test.setTimeout(live ? 460_000 : 85_000);
   await page.setViewportSize({ width: 1440, height: 1050 });
-  await page.goto(url);
+  await page.goto(url + '/?view=farm');
   await page.getByRole('button', { name: 'Start', exact: true }).click();
   await page.getByRole('link', {
     name: waiting ? /Telemetry coverage concern.*B02-I03/ : /Production concern.*B02-I03/,
@@ -86,7 +86,7 @@ test('shows the attributed Manager decision, economics and actual inspection out
 
 test('Bob can stop Manager and only Alice can explicitly resume the case', async ({ page }) => {
   test.skip(!stopControl, 'Run with SOLAR_MANAGER_FIXTURE=stop.');
-  await page.goto(url);
+  await page.goto(url + '/?view=farm');
   await page.getByRole('button', { name: 'Start', exact: true }).click();
   await page.getByRole('link', { name: /Production concern.*B02-I03/ }).first().click();
   const role = page.getByLabel('Demo persona');
@@ -122,7 +122,7 @@ test('Bob can stop Manager and only Alice can explicitly resume the case', async
 
 test('upgraded failed-prerequisite wait exposes the original diagnosis and operator action', async ({ page }) => {
   test.skip(!legacyControl, 'Run with SOLAR_MANAGER_FIXTURE=legacy.');
-  await page.goto(url);
+  await page.goto(url + '/?view=farm');
   await page.getByRole('link', { name: /Production concern.*B02-I03/ }).first().click();
   const historical = page.getByRole('article', { name: 'Farm Manager decision record' });
   await expect(historical).toContainText('Wait');

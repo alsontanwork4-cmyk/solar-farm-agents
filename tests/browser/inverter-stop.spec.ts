@@ -19,7 +19,7 @@ test('an inherited inspection Stop requires an explicit operator Resume with no 
     expect(result.ok()).toBeTruthy();
   };
 
-  await page.goto('/');
+  await page.goto('/?view=farm');
   await page.getByRole('button', { name: 'Start', exact: true }).click();
   await expect.poll(async () => (await queue()).length).toBe(1);
   const original = (await queue())[0]!;

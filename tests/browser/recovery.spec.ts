@@ -5,7 +5,7 @@ const recoveryURL = `http://127.0.0.1:${Number(process.env.SOLAR_E2E_PORT ?? '51
 test('inspects frozen verification evidence and the original verdict after a revision', async ({ page }) => {
   test.skip(process.env.SOLAR_RECOVERY_SCENARIO_END === '1', 'Uses the verification revision fixture');
   await page.setViewportSize({ width: 1440, height: 1300 });
-  await page.goto(recoveryURL);
+  await page.goto(recoveryURL + '/?view=farm');
   await page.getByRole('link', { name: /Production concern.*B02-I03/ }).first().click();
   const panel = page.getByRole('region', { name: 'Recovery verification' });
   await expect(panel).toContainText('Version 2');
@@ -45,7 +45,7 @@ test('inspects frozen verification evidence and the original verdict after a rev
 
 test('shows an inconclusive result when the scenario ends before the deadline', async ({ page }) => {
   test.skip(process.env.SOLAR_RECOVERY_SCENARIO_END !== '1', 'Uses the late service fixture');
-  await page.goto(recoveryURL);
+  await page.goto(recoveryURL + '/?view=farm');
   await page.getByRole('link', { name: /Production concern.*B02-I03/ }).first().click();
   const panel = page.getByRole('region', { name: 'Recovery verification' });
   await expect(panel).toContainText('Inconclusive');

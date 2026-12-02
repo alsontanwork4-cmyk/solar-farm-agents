@@ -4,7 +4,7 @@ const caseURL = `http://127.0.0.1:${Number(process.env.SOLAR_E2E_PORT ?? '5187')
 test.use({ baseURL: caseURL });
 
 test('follow live triage to the affected inverter and request one cloud assessment', async ({ page, context }) => {
-  await page.goto('/');
+  await page.goto('/?view=farm');
   const replay = page.getByRole('region', { name: 'Healthy day replay' });
   const queue = page.getByRole('region', { name: 'Case queue' });
   const map = page.getByRole('region', { name: 'Farm map' });

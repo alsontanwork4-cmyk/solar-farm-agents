@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { navigate } from './navigation';
 
 test('opens the authored profile and records a private correction from chat', async ({ page }) => {
   await page.goto('/');
@@ -13,6 +14,7 @@ test('opens the authored profile and records a private correction from chat', as
   await page.keyboard.press('Escape');
   await expect(opener).toBeFocused();
 
+  await thread.getByText('Options', { exact: true }).click();
   await thread.getByRole('button', { name: 'Private preference', exact: true }).click();
   await thread.getByRole('textbox', { name: 'Preference ID' }).fill('units');
   await thread.getByRole('textbox', { name: 'Preference', exact: true }).fill('Show energy in kWh.');
@@ -87,6 +89,7 @@ test('keeps an open profile current through scoped task and case activity', asyn
   await expect(page.getByRole('status', { name: 'Event connection' })).toHaveText('Connected');
   const timeline = page.getByRole('region', { name: 'Case timeline' });
   await expect(timeline.getByText('Solar Demo Farm › Southwest block · B03', { exact: true })).toBeVisible();
+  await navigate(page, 'Conversation');
   await opener.click();
   await profile.getByText('Case checkpoint', { exact: true }).click();
   await expect(profile.getByText(new RegExp('B03 · triage · revision ' + initial.revision))).toBeVisible();

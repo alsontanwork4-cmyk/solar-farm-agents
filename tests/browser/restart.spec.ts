@@ -5,6 +5,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
+import { navigate } from './navigation';
 
 async function portForFixture() {
   const listener = createServer().listen(0, '127.0.0.1');
@@ -87,7 +88,7 @@ test('reconnect after restart shows retained work and requires operator action',
     expect(enabled.ok()).toBe(true);
     const connectorRevision = (await enabled.json()).revision;
     const persona = page.getByRole('combobox', { name: 'Demo persona' });
-    const openDm = () => page.getByRole('button', { name: 'Platform Engineer DM', exact: true }).click();
+    const openDm = () => navigate(page, 'Platform Engineer DM');
     await openDm();
     const dm = page.getByRole('region', { name: 'Platform Engineer DM', exact: true });
     await dm.getByRole('textbox', { name: 'Message', exact: true }).fill('An unrelated conversation.');
@@ -99,7 +100,9 @@ test('reconnect after restart shows retained work and requires operator action',
     const reply = dm.getByText(/Grid snapshot evidence measured 2.775 kW/);
     const reading = page.getByRole('region', { name: 'Asset details' }).getByText('2.775 kW', { exact: true });
     await expect(reply).toBeVisible();
+    await navigate(page, 'Farm workspace');
     await expect(reading).toBeVisible();
+    await openDm();
 
     await stop();
     await expect(eventConnection).toHaveText('Reconnecting');
@@ -107,13 +110,16 @@ test('reconnect after restart shows retained work and requires operator action',
     await setClock(10_004);
     await start();
     await expect(eventConnection).toHaveText('Connected');
+    await navigate(page, 'Farm workspace');
     await expect(state).toHaveText('Paused');
     await expect(page.getByRole('heading', { name: 'Backend restarted' })).toBeVisible();
     await expect(page.getByText(/String-current clamp · scheduled · \$80 reserved · \$0 charged/i)).toBeVisible();
     expect(await clock()).toMatchObject({ tick: 514, run_id: now.run_id, restart_pending: true });
+    await openDm();
     await expect(reply).toBeVisible();
     expect((await api.patch(connectorUrl, { data: { revision: connectorRevision, enabled: false } })).ok()).toBe(true);
     await expect(reply).toHaveCount(0);
+    await navigate(page, 'Farm workspace');
     await expect(reading).toHaveCount(0);
     expect((await api.get(`/api/evidence/${sourceId}-r1-1/content`)).status()).toBe(404);
 
@@ -133,6 +139,7 @@ test('reconnect after restart shows retained work and requires operator action',
       run_id: paused.run_id, replay_version: paused.version,
     } });
     expect(stopped.status()).toBe(204);
+    await navigate(page, 'Farm workspace');
     await expect(page.getByText('Hold · Inspection workflow stopped by user.')).toBeVisible();
     await expect(page.getByText(/String-current clamp · cancelled/i)).toBeVisible();
     await page.getByRole('button', { name: 'Resume', exact: true }).click();

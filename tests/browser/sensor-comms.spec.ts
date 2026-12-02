@@ -6,7 +6,7 @@ test.skip(process.env.SOLAR_TEST_SENSOR_COMMS !== '1', 'Requires the sensor and 
 
 test('shows the instrument work, measurement verdict and separate inverter coverage gap', async ({ page }) => {
   test.setTimeout(90_000);
-  await page.goto(url);
+  await page.goto(url + '/?view=farm');
   await expect(page.getByRole('status', { name: 'Event connection' })).toHaveText('Connected');
   await page.getByRole('button', { name: 'Start', exact: true }).click();
   const queue = page.getByRole('region', { name: 'Case queue' });

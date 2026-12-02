@@ -4,6 +4,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer } from 'node:net';
 import { once } from 'node:events';
 import type { ChatTurn, FarmEvent } from '../../frontend/src/api';
+import { navigate } from './navigation';
 
 let server: ChildProcess | undefined;
 let base: string;
@@ -48,6 +49,7 @@ test('publishes a bounded, attributed farm report from the operations pane', asy
   });
   await page.goto(base);
   const group = page.getByRole('region', { name: 'Solar Operations' });
+  await group.getByText('Farm reports & priorities', { exact: true }).click();
   await group.getByRole('button', { name: 'Generate farm report' }).click();
   const article = group.getByRole('article').filter({ hasText: 'Prepare the simulated farm report.' });
   const saved = async () => {
@@ -81,10 +83,11 @@ test('publishes a bounded, attributed farm report from the operations pane', asy
     await group.screenshot({ path: `${directory}/group-report.png` });
   }
   await page.getByLabel('Demo persona').selectOption('bob');
+  await group.getByText('Farm reports & priorities', { exact: true }).click();
   await expect(group.getByText('On-demand farm report')).toBeVisible();
   await expect(article.getByText('Farm Manager', { exact: true })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: 'Conversation', exact: true }).click();
+  await navigate(page, 'Conversation');
   await expect(group.getByRole('button', { name: 'Generate farm report' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
@@ -93,6 +96,7 @@ test('open conversation removes and restores a source-dependent report excerpt',
   test.skip(process.env.SOLAR_LIVE_OPERATIONS === '1', 'Controlled history provider');
   await page.goto(base);
   const group = page.getByRole('region', { name: 'Solar Operations' });
+  await group.getByText('Farm reports & priorities', { exact: true }).click();
   await group.getByRole('button', { name: 'Generate farm report' }).click();
   await expect(group.getByText('Simulated field charges are USD 0.', { exact: true }).last()).toBeVisible();
   const textbox = group.getByRole('textbox', { name: 'Message' });

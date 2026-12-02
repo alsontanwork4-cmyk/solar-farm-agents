@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
+import { navigate } from './navigation';
 
 test('inspect a physical module and follow its electrical parents', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/?view=farm');
   await expect(page.getByRole('heading', { name: 'Farm inspector' })).toBeVisible();
   await expect(page.getByText('9.984 MWdc')).toBeVisible();
   await expect(page.getByText('8 MWac')).toBeVisible();
@@ -62,7 +63,7 @@ test('resume the workspace timeline without duplicate transitions or cross-perso
 });
 
 test('run the healthy day, pause, reconnect without a browser and reset', async ({ page, context }) => {
-  await page.goto('/');
+  await page.goto('/?view=farm');
   const replay = page.getByRole('region', { name: 'Healthy day replay' });
   const state = replay.getByRole('status', { name: 'Replay state' });
   const time = replay.getByLabel('Local solar time', { exact: true });
@@ -95,7 +96,7 @@ test('run the healthy day, pause, reconnect without a browser and reset', async 
   }).toBeGreaterThanOrEqual(whenClosed.tick + 2);
 
   const reopened = await context.newPage();
-  await reopened.goto('/');
+  await reopened.goto('/?view=farm');
   const controls = reopened.getByRole('region', { name: 'Healthy day replay' });
   await expect(controls.getByRole('status', { name: 'Replay state' })).toHaveText('Running');
   const westTrace = controls.getByRole('img', { name: 'Irradiance over local solar time' })
@@ -130,12 +131,14 @@ test('reset the replay during a standalone Field Ops stream and stop only that i
   await expect(observation.getByRole('status')).toHaveText('Inspecting');
   await expect(observation.getByText('A visible patch')).toBeVisible();
   await expect(fixture).toBeDisabled();
+  await navigate(page, 'Farm workspace');
   await expect(time).not.toHaveText(initial.solar_time);
   const inspection = await (await page.request.get('/api/field-ops/runs/latest')).json();
 
   await controls.getByRole('button', { name: 'Reset', exact: true }).click();
   await expect(state).toHaveText('Ready');
   await expect(time).toHaveText(initial.solar_time);
+  await navigate(page, 'Field Ops');
   await expect(observation.getByRole('status')).toHaveText('Inspecting');
   await expect(observation.getByText('A visible patch')).toBeVisible();
   await proof.getByRole('button', { name: 'Stop', exact: true }).click();
@@ -143,11 +146,14 @@ test('reset the replay during a standalone Field Ops stream and stop only that i
   await expect(observation.getByText('A visible patch')).toBeVisible();
 
   await page.reload();
+  await navigate(page, 'Farm workspace');
   await expect(state).toHaveText('Ready');
+  await navigate(page, 'Field Ops');
   await expect(fixture).toBeEnabled();
   await expect(fixture).toHaveValue('F-041');
   await expect(observation.getByRole('status')).toHaveText('Stopped');
   await expect(observation.getByText('A visible patch')).toBeVisible();
+  await navigate(page, 'Farm workspace');
   await expect(page.getByRole('region', { name: 'Asset details' }).getByRole('heading', { name: 'Module 01', exact: true })).toBeVisible();
   const timeline = page.getByRole('region', { name: 'Case timeline' });
   await expect(timeline.getByText('Field Ops fixture proof', { exact: true })).toHaveCount(1);
@@ -160,7 +166,7 @@ test('reset the replay during a standalone Field Ops stream and stop only that i
 });
 
 test('skip stops at an observable event and reconnect restores the skipped range', async ({ page, context }) => {
-  await page.goto('/');
+  await page.goto('/?view=farm');
   const farm = page.getByRole('region', { name: 'Healthy day replay' });
   const mode = farm.getByRole('combobox', { name: 'Clock mode' });
   await expect(mode).toHaveValue('adaptive');
@@ -200,4 +206,7 @@ test('skip stops at an observable event and reconnect restores the skipped range
   await expect(skips).toHaveCount(2);
   await expect(skips.first()).toContainText('New detector case');
   await expect(skips.last()).toContainText('Sunrise');
+  // Return the shared browser fixture to a runnable epoch for the next workflow.
+  await farm.getByRole('button', { name: 'Reset', exact: true }).click();
+  await expect(farm.getByRole('status', { name: 'Replay state' })).toHaveText('Ready');
 });

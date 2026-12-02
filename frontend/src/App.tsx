@@ -1,4 +1,4 @@
-import { Aperture, Cable, Camera, ClipboardList, Clock3, MapPinned, MessageSquare, Radio, SquareStack, Sun } from 'lucide-react';
+import { ArrowUpRight, Cable, Camera, ChevronDown, ChevronRight, ClipboardList, HardHat, Menu, MessageSquare, Monitor, PanelRight, Sun, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { AssetDetails } from './AssetDetails';
 import { CaseQueue } from './CaseQueue';
@@ -14,20 +14,21 @@ import { SolarOperations } from './SolarOperations';
 import { loadBootstrap, loadCase, loadCaseQueue, loadRecordings, loadSnapshot } from './api';
 import type { Bootstrap, CaseDetail, CaseQueueData, FarmSnapshot, RecordingSummary, ReplayClock } from './api';
 import { useWorkspaceEvents } from './useWorkspaceEvents';
+import { FarmContext } from './FarmContext';
 
 function selection() {
   const location = new URLSearchParams(window.location.hash.slice(1));
   return { asset: location.get('asset') ?? undefined, caseId: location.get('case') ?? undefined };
 }
 
-const destinations = [
-  { id: 'healthy-replay', label: 'Farm replay', Icon: Clock3 },
-  { id: 'farm-map', label: 'Farm map', Icon: MapPinned },
-  { id: 'asset-details', label: 'Asset details', Icon: SquareStack },
-  { id: 'case-queue', label: 'Case queue', Icon: ClipboardList },
-  { id: 'case-timeline', label: 'Case timeline', Icon: ClipboardList },
-  { id: 'connectors', label: 'Connectors', Icon: Cable },
-];
+type WorkspaceView = 'chat' | 'farm' | 'inspection' | 'connectors';
+const agentIcons = { farm_manager: Sun, platform_engineer: Monitor, field_ops_manager: HardHat };
+
+function initialView(): WorkspaceView {
+  const view = new URLSearchParams(window.location.search).get('view');
+  return view === 'chat' || view === 'farm' || view === 'inspection' || view === 'connectors'
+    ? view : selection().asset ? 'farm' : 'chat';
+}
 
 export function App() {
   const [persona, setPersona] = useState(() => new URLSearchParams(window.location.search).get('persona') ?? 'alice');
@@ -69,11 +70,27 @@ function Workspace({ persona, asset, caseId, changePersona }: {
   const [caseScope, setCaseScope] = useState(-1);
   const [detailError, setDetailError] = useState<{ caseId: string; message: string }>();
   const [request, retry] = useState(0);
-  const [conversationOpen, setConversationOpen] = useState(false);
-  const [activeThread, setActiveThread] = useState('solar-operations');
-  const [visitedThreads, setVisitedThreads] = useState(new Set(['solar-operations']));
+  const [view, setView] = useState<WorkspaceView>(initialView);
+  const [navigationOpen, setNavigationOpen] = useState(false);
+  const [contextOpen, setContextOpen] = useState(true);
+  const [activeThread, setActiveThread] = useState(() => new URLSearchParams(window.location.search).get('thread') ?? 'solar-operations');
+  const [visitedThreads, setVisitedThreads] = useState(() => new Set(['solar-operations', activeThread]));
   const [recording, setRecording] = useState(() => new URLSearchParams(window.location.search).get('recording') ?? '');
   const [recordings, setRecordings] = useState<RecordingSummary[]>([]);
+  useEffect(() => {
+    const restoreLocation = () => {
+      setView(initialView());
+      const thread = new URLSearchParams(window.location.search).get('thread') ?? 'solar-operations';
+      setActiveThread(thread);
+      setVisitedThreads((current) => new Set(current).add(thread));
+    };
+    window.addEventListener('hashchange', restoreLocation);
+    window.addEventListener('popstate', restoreLocation);
+    return () => {
+      window.removeEventListener('hashchange', restoreLocation);
+      window.removeEventListener('popstate', restoreLocation);
+    };
+  }, []);
   const stream = useWorkspaceEvents(persona, !!bootstrap && !recording);
   const { reconnects, revision, scopeChanges } = stream;
   const accessGeneration = reconnects + scopeChanges;
@@ -154,20 +171,30 @@ function Workspace({ persona, asset, caseId, changePersona }: {
     ? caseDetail : undefined;
   const conversations = bootstrap?.conversations ?? [];
   const group = conversations.find((item) => item.audience === 'workspace');
+  const visibleThread = conversations.some((item) => item.id === activeThread) ? activeThread : group?.id;
   const portfolioActivity = stream.events.reduce((last, { id, kind, payload }) =>
     ((kind === 'portfolio.changed' || kind === 'case.inspection_changed')
       && 'run_id' in payload && payload.run_id === runId) ? id : last, 0);
   const portfolio = usePortfolio(persona, group && !recording ? runId : undefined, portfolioActivity, reconnects + scopeChanges);
 
   function visit(id: string) {
-    setConversationOpen(id === 'solar-operations');
-    requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView());
+    const next: WorkspaceView = id === 'solar-operations' ? 'chat' : id === 'connectors' ? 'connectors'
+      : id === 'field-ops' || id === 'inspection-media' ? 'inspection' : 'farm';
+    setView(next);
+    setNavigationOpen(false);
+    const url = new URL(window.location.href);
+    url.searchParams.set('view', next);
+    window.history.replaceState(null, '', url);
+    if (next !== 'chat') requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ block: 'start' }));
   }
 
   function openConversation(id: string) {
     setActiveThread(id);
     setVisitedThreads((current) => new Set(current).add(id));
     visit('solar-operations');
+    const url = new URL(window.location.href);
+    url.searchParams.set('thread', id);
+    window.history.replaceState(null, '', url);
   }
 
   useEffect(() => {
@@ -201,40 +228,58 @@ function Workspace({ persona, asset, caseId, changePersona }: {
   const error = bootstrapError ?? snapshotError;
 
   return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <div className="brand"><div className="brand-icon"><Sun size={23} /></div><span>Solar Operations</span></div>
+    <div className="app-shell" data-view={recording ? 'recording' : view} data-navigation-open={navigationOpen}>
+      {navigationOpen && <button className="navigation-scrim" aria-label="Close navigation" onClick={() => setNavigationOpen(false)} />}
+      <aside className="sidebar" aria-label="Workspace sidebar">
+        <div className="brand"><div className="brand-icon"><Sun size={20} strokeWidth={1.7} /></div><span>Solar Operations<small>Team workspace</small></span><ChevronDown size={14} /></div>
         <nav className="workspace-nav" aria-label="Workspace">
-          {destinations.filter(({ id }) => !recording || id === 'farm-map' || id === 'case-timeline').map(({ id, label, Icon }) => (
-            <button key={id} type="button" onClick={() => visit(id)}>
-              <Icon size={17} /> {label}
-            </button>
-          ))}
-          {!recording && group && <button type="button" onClick={() => openConversation(group.id)}><MessageSquare size={17} /> Conversation</button>}
+          <span className="nav-label">Workspace</span>
+          {!recording && group && <button type="button" aria-label="Conversation" aria-pressed={view === 'chat' && visibleThread === group.id}
+            onClick={() => openConversation(group.id)}><MessageSquare size={17} /> Team chat <span className="nav-shortcut">3 agents</span></button>}
+          <button type="button" aria-label="Farm workspace" aria-pressed={!recording && view === 'farm'} onClick={() => visit('farm-map')}>
+            <Sun size={17} /> Farm overview
+          </button>
+          {!recording && <button type="button" aria-label="Case queue" onClick={() => visit('case-queue')}>
+            <ClipboardList size={17} /> Cases <span className="nav-count">{queue?.cases.length ?? 0}</span>
+          </button>}
+          {!recording && <span className="nav-label nav-label-agents">Your agents <span>3</span></span>}
           {!recording && conversations.filter((item) => item.audience === persona).map((item) =>
-            <button className="workspace-dm" key={item.id} type="button" aria-pressed={activeThread === item.id}
-              onClick={() => openConversation(item.id)}><MessageSquare size={16} /> {item.label}</button>)}
-          {!recording && canInspectFrames && <button type="button" onClick={() => visit('field-ops')}>
-            <Camera size={17} /> Field Ops
+            <button className="workspace-dm" key={item.id} type="button" aria-label={item.label} aria-pressed={view === 'chat' && visibleThread === item.id}
+              onClick={() => openConversation(item.id)}>
+              {(() => { const Icon = agentIcons[item.members.find((member) => member.kind === 'agent')?.id as keyof typeof agentIcons] ?? MessageSquare;
+                return <Icon size={17} strokeWidth={1.7} />; })()}
+              {item.label.replace(/ DM$/, '')}
+            </button>)}
+          {!recording && <span className="nav-label nav-label-agents">Resources</span>}
+          {!recording && (canInspectFrames || canBrowseCatalog) && <button type="button" aria-label="Field Ops" aria-pressed={view === 'inspection'} onClick={() => visit('field-ops')}>
+            <Camera size={17} /> Inspections
           </button>}
-          {!recording && canBrowseCatalog && <button type="button" onClick={() => visit('inspection-media')}>
-            <Aperture size={17} /> Inspection media
-          </button>}
+          {!recording && <button type="button" aria-pressed={view === 'connectors'} onClick={() => visit('connectors')}><Cable size={17} /> Connectors</button>}
         </nav>
-        <div className="sidebar-status">
-          <Radio size={16} /><div><strong>Controlled demo</strong>{!recording && canInspectFrames && <span>Field Ops fixture proof available</span>}</div>
+        <div className="sidebar-footer">
+          <div className="sidebar-farm"><span className="farm-dot" /><span>Solar Demo Farm<small>Utility-scale · Simulation</small></span><ArrowUpRight size={14} /></div>
+          {bootstrap && <label className="persona persona-footer"><span className="persona-avatar">{persona === 'alice' ? 'AL' : 'BO'}</span>
+            <span className="operations-sr">Demo persona</span>
+            <select value={persona} aria-label="Demo persona" aria-describedby="demo-identity-disclosure" onChange={(event) => {
+              stream.close(); changePersona(event.target.value);
+            }}>{bootstrap.personas.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</select>
+          </label>}
+          <details className="demo-disclosure"><summary>About this demo</summary><p id="demo-identity-disclosure">
+            Anyone with demo access can select Alice or Bob. Production authentication and privacy are unavailable.
+          </p></details>
         </div>
       </aside>
       <main className="workspace">
         <header className="workspace-header">
-          <div>
-            <p className="workspace-name">{snapshot?.ancestry[0]?.label ?? snapshot?.asset.label ?? 'Solar Demo Farm'}</p>
-            <h1>{recording ? 'Recorded execution' : 'Farm inspector'}</h1>
+          <div className="workspace-heading">
+            <button className="icon-button mobile-navigation" aria-label={navigationOpen ? 'Close navigation' : 'Open navigation'} aria-expanded={navigationOpen}
+              onClick={() => setNavigationOpen((open) => !open)}>{navigationOpen ? <X size={18} /> : <Menu size={18} />}</button>
+            <span className="workspace-name">Solar Demo Farm</span><ChevronRight size={13} className="workspace-separator" />
+            <h1>{recording ? 'Recorded execution' : view === 'chat' ? 'Agent workspace' : view === 'farm' ? 'Farm inspector' : view === 'inspection' ? 'Inspections' : 'Connectors'}</h1>
           </div>
           <div className="workspace-actions">
-            <span className="demo-label">Simulation demo</span>
             {!recording && bootstrap && <span className="connection" role="status" aria-label="Event connection" data-status={stream.status}>{stream.status}</span>}
-            {(recording || !!recordings.length) && <label className="persona execution-picker"><span>Execution view</span>
+            {(recording || !!recordings.length) && <label className="persona execution-picker"><span className="operations-sr">Execution view</span>
               <select value={recording} onChange={(event) => selectRecording(event.target.value)}>
                 <option value="">Live workspace</option>
                 {recording && !recordings.some((item) => item.id === recording) &&
@@ -242,22 +287,11 @@ function Workspace({ persona, asset, caseId, changePersona }: {
                 {recordings.map((item) => <option key={item.id} value={item.id}>{recordingLabel(item.title)}</option>)}
               </select>
             </label>}
-            {bootstrap && (
-              <label className="persona"><span>Demo persona</span>
-                <select value={persona} aria-label="Demo persona" aria-describedby="demo-identity-disclosure" onChange={(event) => {
-                  stream.close();
-                  changePersona(event.target.value);
-                }}>
-                  {bootstrap.personas.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
-                </select>
-              </label>
-            )}
+            {!recording && view === 'chat' && <button className="icon-button context-toggle" type="button" aria-label="Farm context" aria-pressed={contextOpen}
+              onClick={() => setContextOpen((open) => !open)}><PanelRight size={17} /></button>}
           </div>
         </header>
-        {bootstrap && <p id="demo-identity-disclosure" className="demo-disclosure">
-          Anyone with demo access can select Alice or Bob. Production authentication and privacy are unavailable.
-        </p>}
-        {recording ? <RecordedPlayback key={recording} id={recording} persona={persona} /> : <>
+        {recording ? <div className="surface-scroll"><RecordedPlayback key={recording} id={recording} persona={persona} /></div> : <>
         {error && (
           <div className="card error" role="alert">
             <p>{error}</p>
@@ -268,7 +302,8 @@ function Workspace({ persona, asset, caseId, changePersona }: {
         )}
         {!snapshot && !error && <p role="status" className="loading">Loading the canonical farm…</p>}
         {snapshot && (!snapshotError || snapshot.asset.id === (asset ?? bootstrap?.farm_id)) && (
-          <>
+          <div className="workspace-body" data-context-open={contextOpen && view === 'chat'}>
+            <div className="farm-workflow surface-scroll" hidden={view !== 'farm'}>
             {replay && (
               <ReplayPanel
                 clock={replay}
@@ -284,8 +319,6 @@ function Workspace({ persona, asset, caseId, changePersona }: {
               />
             )}
             <FarmSummary snapshot={snapshot} />
-            <div className="operations-workspace" data-conversation-open={conversationOpen} data-has-conversation={!!group}>
-              <div className="farm-workflow">
                 <div className="inspector-grid">
                   <div className="map-and-asset">
                     <FarmMap snapshot={snapshot} selectedCase={selectedCase} affectedBlocks={affectedBlocks} />
@@ -308,21 +341,25 @@ function Workspace({ persona, asset, caseId, changePersona }: {
                   clock={replay ?? undefined} canBrowse={!!canBrowseCatalog}
                   operator={bootstrap?.selected.role === 'operator'} inspectionActivity={caseActivity + reconnects}
                 />
+            </div>
+            <div className="inspection-workflow surface-scroll" hidden={view !== 'inspection'}>
+                {connected && bootstrapScope === accessGeneration && !canInspectFrames && !canBrowseCatalog &&
+                  <div className="view-empty"><Camera size={26} strokeWidth={1.3} /><h2>No inspection sources available</h2>
+                    <p>This demo persona has no inspection source access. Select another workspace view from the sidebar.</p></div>}
                 {(canInspectFrames || canBrowseCatalog) && <FieldOps
                   persona={persona} events={stream.events} showFixture={!!canInspectFrames}
                   clock={canBrowseCatalog ? replay ?? undefined : undefined} asset={snapshot.asset} reconnects={reconnects}
                 />}
                 {canBrowseCatalog && (snapshot.asset.kind === 'string' || selectedCase) &&
                   <ImportedInspectionGallery persona={persona} asset={snapshot.asset.id} generation={accessGeneration} />}
+            </div>
+            <div className="connectors-workflow surface-scroll" hidden={view !== 'connectors'}>
                 {bootstrap && <Connectors persona={persona} connected={connected} operator={bootstrap.selected.role === 'operator'}
                   scopeChanges={scopeChanges + reconnects} refreshFarm={() => retry((version) => version + 1)} />}
               </div>
-              {group && replay && <div className="operations-column" id="solar-operations">
-                <button className="operations-back" type="button" onClick={() => visit('farm-map')}>Farm workspace</button>
-                {activeThread !== group.id && <button className="operations-group-link" type="button"
-                  onClick={() => openConversation(group.id)}>Solar Operations group</button>}
+              {group && replay && <div className="operations-column" id="solar-operations" hidden={view !== 'chat'}>
                 {conversations.filter((item) => visitedThreads.has(item.id)).map((item) =>
-                  <div key={item.id} hidden={item.id !== activeThread}>
+                  <div key={item.id} hidden={item.id !== visibleThread}>
                     <SolarOperations key={replay.context_epoch} group={item} persona={persona} epoch={replay.context_epoch}
                       roles={bootstrap?.roles} scopeChanges={scopeChanges} connected={connected}
                       epochConfirmed={epochConfirmed}
@@ -337,11 +374,12 @@ function Workspace({ persona, asset, caseId, changePersona }: {
                       openCase={(id, assetId) => {
                         window.location.hash = assetHref(assetId, id);
                         visit('case-timeline');
-                      }} />
+                      }} openReplay={() => visit('healthy-replay')} />
                   </div>)}
               </div>}
-            </div>
-          </>
+              {view === 'chat' && contextOpen && replay && <FarmContext snapshot={snapshot} replay={replay}
+                selectedCase={selectedCase} cases={queue?.cases.length ?? 0} visit={visit} />}
+          </div>
         )}
         </>}
       </main>

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { CaseDetail } from '../../frontend/src/api';
+import { navigate } from './navigation';
 
 test.use({ baseURL: `http://127.0.0.1:${Number(process.env.SOLAR_E2E_PORT ?? '5187') + 11}` });
 
@@ -26,7 +27,7 @@ test('Bob and Alice route competing group and private directions through the sha
     expect(created.status()).toBe(202);
     const { case_id: caseId } = await created.json();
     await Promise.all([page.setViewportSize({ width: 1440, height: 950 }), bob.setViewportSize({ width: 1440, height: 950 })]);
-    await Promise.all([page.goto('/'), bob.goto('/?persona=bob')]);
+    await Promise.all([page.goto('/?view=farm'), bob.goto('/?view=farm&persona=bob')]);
     for (const identity of [page, bob]) {
       await expect(identity.getByRole('status', { name: 'Event connection' })).toHaveText('Connected');
       await identity.getByRole('region', { name: 'Case queue' }).getByRole('link', { name: /Production concern.*B04/ }).click();
@@ -39,6 +40,7 @@ test('Bob and Alice route competing group and private directions through the sha
     });
     await direction(bob, 'Solar Operations', 'clean', 'Clean this block when authorized.');
     await refreshed;
+    await navigate(bob, 'Farm workspace');
     const controls = page.getByRole('region', { name: 'Case controls' });
     const bobControls = bob.getByRole('region', { name: 'Case controls' });
     await expect(controls.getByText(/Assignment revision/)).toHaveCount(0);
@@ -46,6 +48,7 @@ test('Bob and Alice route competing group and private directions through the sha
     const getCase = async (): Promise<CaseDetail> => (await page.request.get('/api/cases/' + caseId)).json();
     const privateWords = 'Wait. Private crew marker SOL20-BROWSER.';
     await direction(page, 'Field Ops Manager DM', 'wait', privateWords);
+    await navigate(page, 'Farm workspace');
     await expect(controls.getByText('Waiting for Operator Alice')).toBeVisible();
     await expect(bobControls.getByText('Waiting for Operator Alice')).toBeVisible();
     await expect(bobControls.getByText(/Engineer Bob requested cleaning/)).toBeVisible();

@@ -6,7 +6,7 @@ test('investigates a production drop from the map and closes after a passive wea
   test.skip(process.env.SOLAR_TEST_WEATHER !== '1', 'Requires the isolated weather drop fixture');
   await page.setViewportSize({ width: 1440, height: 1000 });
   const url = `http://127.0.0.1:${port + 12}`;
-  await page.goto(url);
+  await page.goto(url + '/?view=farm');
   await expect(page.getByText('Weather drop replay', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Start', exact: true }).click();
   const request = page.getByRole('button', { name: 'Investigate this production drop' });

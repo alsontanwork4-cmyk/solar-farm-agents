@@ -1,12 +1,13 @@
 import { expect, test } from '@playwright/test';
 import type { ChatTurn } from '../../frontend/src/api';
+import { navigate } from './navigation';
 
 const messages = '/api/conversations/solar-operations/messages';
 
 test('Investigate clears mentions and displays the actual case task receipt', async ({ page }) => {
   test.skip(process.env.SOLAR_LIVE_OPERATIONS === '1', 'Controlled browser fixture');
   await page.setViewportSize({ width: 1440, height: 950 });
-  await page.goto('/#asset=B03');
+  await page.goto('/?view=chat#asset=B03');
   const group = page.getByRole('region', { name: 'Solar Operations' });
   const mention = group.getByRole('button', { name: '@Field Ops Manager', exact: true });
   await mention.click();
@@ -128,19 +129,23 @@ test('loaded older replies settle through SSE and reconcile on reconnect', async
 
 test('the farm skip control waits for an active Operations reply', async ({ page }) => {
   test.skip(process.env.SOLAR_LIVE_OPERATIONS === '1', 'Controlled Responses fixture');
-  await page.goto('/');
+  await page.goto('/?view=farm');
   const farm = page.getByRole('region', { name: 'Healthy day replay' });
   await farm.getByRole('button', { name: 'Start', exact: true }).click();
   const skip = farm.getByRole('button', { name: 'Skip to next event' });
   await expect(skip).toBeEnabled();
+  await navigate(page, 'Conversation');
   const group = page.getByRole('region', { name: 'Solar Operations' });
   const question = 'Hold the farm clock for this reply.';
   await group.getByRole('textbox', { name: 'Message' }).fill(question);
   await group.getByRole('button', { name: 'Send', exact: true }).click();
+  await navigate(page, 'Farm workspace');
   await expect(farm.getByText('Farm time held while an agent is working.')).toBeVisible();
   await expect(skip).toBeDisabled();
   const turn = group.getByRole('article').filter({ hasText: question });
+  await navigate(page, 'Conversation');
   await turn.getByRole('button', { name: 'Stop reply' }).click();
+  await navigate(page, 'Farm workspace');
   await expect(farm.getByText('Farm time held while an agent is working.')).toHaveCount(0);
   await expect(skip).toBeEnabled();
   await farm.getByRole('button', { name: 'Reset', exact: true }).click();

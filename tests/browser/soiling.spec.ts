@@ -9,7 +9,7 @@ const live = process.env.SOLAR_LIVE_SOILING === '1';
 test('soiling passes through the map, attributed field work and verified outcome', async ({ page }) => {
   test.setTimeout(live ? 570_000 : 150_000);
   await page.setViewportSize({ width: 1440, height: 1050 });
-  await page.goto(url);
+  await page.goto(url + '/?view=farm');
   await page.getByRole('button', { name: 'Start', exact: true }).click();
   await page.getByRole('link', { name: /Production concern.*B02/ }).first().click();
   const queue = await (await page.request.get(url + '/api/cases')).json() as CaseQueueData;
@@ -45,6 +45,7 @@ test('soiling passes through the map, attributed field work and verified outcome
     await expect(milestones.locator('time')).toHaveCount(5);
     await expect(page.getByRole('article', { name: 'Platform Engineer interpretation' })).toContainText('Done');
     if (!live) {
+      await page.getByRole('button', { name: 'Conversation', exact: true }).click();
       await page.getByRole('button', { name: 'Farm Manager profile', exact: true }).click();
       const profile = page.getByRole('dialog', { name: 'Farm Manager profile' });
       await profile.getByText('B02 · cleaning block · recovered · verified', { exact: true }).click();

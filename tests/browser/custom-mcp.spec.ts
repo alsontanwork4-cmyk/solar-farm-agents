@@ -1,5 +1,6 @@
 import { readFileSync, statSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
+import { navigate } from './navigation';
 
 test('Alice reconnects, enables and revokes an independent read-only MCP source', async ({ page }) => {
   const endpoint = process.env.SOLAR_DEMO_MCP_URL;
@@ -61,7 +62,9 @@ test('Alice reconnects, enables and revokes an independent read-only MCP source'
   expect(await (await page.request.get(evidence)).json()).toMatchObject({ value: 17.25, quality: 'synthetic' });
   expect(await page.evaluate(() => JSON.stringify({ local: { ...localStorage }, session: { ...sessionStorage } }))).not.toContain(secret);
 
+  await navigate(page, 'Connectors');
   const id = await card.getAttribute('data-source-id');
+  await navigate(page, 'Platform Engineer DM');
   const storedResponse = await page.request.get('/api/connectors');
   const raw = await storedResponse.text();
   expect(raw).not.toContain(secret);
