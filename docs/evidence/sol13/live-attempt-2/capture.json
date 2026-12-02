@@ -1,0 +1,177 @@
+{
+  "source_revision": "d988dae9876bf115d70e95ad8d14a0745f5bb311",
+  "source_versions": {
+    "backend/agents/farm_manager/soul.md": "ab5c748ad2d0d1428739aba98542d481a0736e1d7e9e60980908eceae7bad00b",
+    "backend/agents/platform_engineer/soul.md": "6ae998e4743f76a92619c31634f0660da181580269f2f0e1b959e8e7325471d8",
+    "backend/agents/platform_engineer/inspection.md": "87c0a0120323851f940ff2a51ec6745572099376fd07b35ddd1d4ab77214524b",
+    "backend/agents/field_ops_manager/soul.md": "9e84585be983ec054eb3a0e02206dce533bf8672c99bf418683ee04fb233c48a",
+    "backend/agents/field_ops_manager/inspection.md": "4029fe1d9be5c16393f87b75b76a220254abe7c097dd1d28d9faadc3ff08a6a6",
+    "backend/playbooks/soiling.md": "f61505431e924e8a9ccfa5b1167922820f4a982821f1ae1290ad22f64202c5a8",
+    "backend/playbooks/weather.md": "b5db65a215d4b70060ce5bd3d728b5467c8ec2b237029e495772a930a0f9b8e6",
+    "backend/playbooks/coverage.md": "95dbcf533940363efc909ae3916e10af69948d532df882e74137315bd1f627e7",
+    "backend/playbooks/inverter.md": "da250e9642abfa40f31b20529c3f7c3b3f1f45ddf28205face38cad3bc84b43e",
+    "backend/playbooks/string-mppt.md": "aca977d0e0f27a268fc445c72ade65671d5fd7f2f37faaa794eaaf62e925771b",
+    "backend/inspection_jobs_catalog.py": "d7e75dd02015e14d7bfba263ba1c5b46656195530d5a67b6f52f1dd5e94cb90d",
+    "backend/media/inspection_catalog/manifest.json": "99baec3b5e670415f597e4b9b33a477fedc347a42854b4a664df67156a1e2fed",
+    "backend/platform_config.py": "4d3f8c43125f3686e0d87fd2c8c2e90c2ac414682b24c8fba22d44a6fdee24dd",
+    "backend/solar_day.py": "3005df00944a2a5c4b6159db2ad55bf1cab33cc112fb1070cbe9da76606a2f25",
+    "uv.lock": "fb898b1cbe474e54477616c65d5037d59041a1ea51874d51419295ea511083c1",
+    "backend/string_fault_replay.py": "b2ee68135e4899f80ff55f6b631765f97d5ad756b19e37e68cd6144c5946d6e8",
+    "backend/replay_fixture.py": "8efe0a18be0ba1c9ac258d14e39c463139d5469f0bc203f28c803b527fd057cd"
+  },
+  "outcome": "resolved",
+  "clock": "Interactive replay advanced to public attention events with an injected wall clock and HTTP Skip",
+  "clock_start_tick": 510,
+  "clock_last_observed_tick": 892,
+  "wait_wall_seconds": 203.834,
+  "captured_at": "2026-12-02T11:35:27.171113+00:00",
+  "requests": {
+    "request_receipts": 28,
+    "completed": 28,
+    "receipts_with_usage": 28,
+    "tokens": 97174,
+    "configured_debit_usd": 1.880235,
+    "configured_unconfirmed_usd": 0.0,
+    "model_requested": [
+      "gpt-6.2-sol"
+    ],
+    "model_returned": [
+      "gpt-6.2-sol"
+    ],
+    "requested_effort": [
+      "high"
+    ],
+    "service_tier_requested": [
+      "fast"
+    ],
+    "service_tier_returned": [
+      "default"
+    ],
+    "actual_provider_billing_usd": null
+  },
+  "images": [
+    {
+      "view": "rgb_wide",
+      "capture": {
+        "capture_id": "cap_973c54fc0e294f678d945c437be0a164",
+        "quality": "inconclusive",
+        "asset_ids": [
+          "B02-I01-M04-S01"
+        ],
+        "reference_asset_id": "B02-I01-M04-S02",
+        "captured_at_farm": "2026-12-02T10:39:00+08:00",
+        "target_footprint": {
+          "x": 156.0,
+          "y": 19.75,
+          "width": 5.5,
+          "height": 5.25
+        },
+        "reference_footprint": {
+          "x": 161.75,
+          "y": 19.75,
+          "width": 5.5,
+          "height": 5.25
+        },
+        "views": {
+          "rgb_wide": "img_3242887f698d4fff94267cf63d5f285a",
+          "rgb_detail": "img_825f847b2cbe4daf8adbed4a395303ab",
+          "ir_wide": null,
+          "ir_detail": null
+        },
+        "frame_geometry": {
+          "rgb_wide": {
+            "modality": "RGB",
+            "media_type": "image/jpeg",
+            "width_px": 960,
+            "height_px": 544,
+            "target_roi": [
+              62,
+              131,
+              472,
+              381
+            ],
+            "reference_roi": [
+              478,
+              117,
+              888,
+              367
+            ],
+            "target_module_ids": [
+              "B02-I01-M04-S01-P01",
+              "B02-I01-M04-S01-P02",
+              "B02-I01-M04-S01-P03",
+              "B02-I01-M04-S01-P04",
+              "B02-I01-M04-S01-P05",
+              "B02-I01-M04-S01-P06",
+              "B02-I01-M04-S01-P07",
+              "B02-I01-M04-S01-P08",
+              "B02-I01-M04-S01-P09",
+              "B02-I01-M04-S01-P10",
+              "B02-I01-M04-S01-P11",
+              "B02-I01-M04-S01-P12",
+              "B02-I01-M04-S01-P13",
+              "B02-I01-M04-S01-P14",
+              "B02-I01-M04-S01-P15",
+              "B02-I01-M04-S01-P16",
+              "B02-I01-M04-S01-P17",
+              "B02-I01-M04-S01-P18",
+              "B02-I01-M04-S01-P19",
+              "B02-I01-M04-S01-P20",
+              "B02-I01-M04-S01-P21",
+              "B02-I01-M04-S01-P22",
+              "B02-I01-M04-S01-P23",
+              "B02-I01-M04-S01-P24",
+              "B02-I01-M04-S01-P25",
+              "B02-I01-M04-S01-P26"
+            ]
+          },
+          "rgb_detail": {
+            "modality": "RGB",
+            "media_type": "image/jpeg",
+            "width_px": 720,
+            "height_px": 480,
+            "target_roi": [
+              61,
+              115,
+              659,
+              365
+            ],
+            "reference_roi": null,
+            "target_module_ids": [
+              "B02-I01-M04-S01-P04",
+              "B02-I01-M04-S01-P05",
+              "B02-I01-M04-S01-P06",
+              "B02-I01-M04-S01-P07",
+              "B02-I01-M04-S01-P08",
+              "B02-I01-M04-S01-P09",
+              "B02-I01-M04-S01-P10"
+            ]
+          }
+        },
+        "media_provenance": "generated",
+        "radiometry_provenance": "unavailable",
+        "radiometry_scope": null,
+        "radiometry_roi": null,
+        "radiometry_asset_ids": null,
+        "t_min_c": null,
+        "t_max_c": null,
+        "t_ref_median_c": null,
+        "delta_t_c": null,
+        "emissivity": null,
+        "thermal_operating_point": null,
+        "quality_caveats": [
+          "Representative synthetic RGB imagery.",
+          "Reflection obscures the mapped surface."
+        ]
+      },
+      "receipt": {
+        "evidence_id": "img_3242887f698d4fff94267cf63d5f285a",
+        "media_type": "image/jpeg",
+        "sha256": "df5074a18e0d6377522c99f36433365514b49050bad53a517bf8c714639c0e42",
+        "byte_count": 134537
+      }
+    }
+  ],
+  "original_case_ai_starts": 22,
+  "original_case_ai_allowance_usd": 5.0
+}

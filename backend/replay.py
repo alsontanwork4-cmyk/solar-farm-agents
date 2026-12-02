@@ -365,7 +365,8 @@ class Replay:
             eligible = False
             if self.inspection_captures:
                 eligible = collect_cleaning_samples(db, clock, model)
-                eligible = collect_repair_samples(db, clock, model) or eligible
+                if model.repairs:
+                    eligible = collect_repair_samples(db, clock, model) or eligible
             expire_windows(db, clock, scenario_ended=finished)
             manager_due = self.manager_enabled and advance_due(db, clock)
             self._notify_portfolio(db, previous, clock)

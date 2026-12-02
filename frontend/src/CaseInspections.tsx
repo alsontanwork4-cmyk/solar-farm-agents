@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { assetHref } from './FarmMap';
 import {
   captureFrameUrl, controlInspection, loadCase, loadInspections, queueInspection,
   type CaseDetail, type CaseTask, type InspectionCase, type InspectionDemoRequest, type InspectionJob, type ReplayClock,
@@ -173,7 +174,7 @@ function JobCard({ job, before, persona }: { job: InspectionJob; before?: Survey
   const cleaning = job.quote.inspection_type.startsWith('cleaning_');
   const comparison = job.service_comparison;
   return <section className="inspection-job" aria-label={`${job.quote.label} job`}>
-    <header><strong>{cleaning ? 'Simulated cleaning · ' : service ? 'Simulated service · ' : ''}{job.quote.label} · {job.target_id}</strong><span role="status">{job.status}</span></header>
+    <header><strong>{cleaning ? 'Simulated cleaning · ' : service ? 'Simulated service · ' : ''}{job.quote.label} · <a href={assetHref(job.target_id, job.case_id)}>{job.target_id}</a></strong><span role="status">{job.status}</span></header>
     <p>Field Ops Manager · {job.quote.resource} · ${job.reserved_usd} reserved · ${job.charged_usd} charged (simulated)</p>
     {service && <p className="case-rule-note">Quote <code>{job.quote.id}</code> · {job.quantity} unit · Recovery contract v{job.recovery_contract_version}
       {job.quote.isolation && ` · ${job.quote.farm_minutes} farm min of scoped string downtime`}</p>}

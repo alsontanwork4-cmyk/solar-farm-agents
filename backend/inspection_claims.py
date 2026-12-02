@@ -114,6 +114,13 @@ def describe(claim, job):
         values = ' and '.join(f'{reading.value:.4f} A on {reading.asset_id}' for reading in readings)
         prefix = 'Current differed in the comparable snapshot' if claim.kind == 'current_difference' else 'Recorded current'
         return f'{prefix}. {values}.'
+    if claim.kind in ('iv_readings', 'insulation_readings'):
+        channels = ('Open-circuit voltage', 'Short-circuit current', 'Peak sweep power') if claim.kind == 'iv_readings' else (
+            'Insulation resistance', 'Leakage current',
+        )
+        observations = [f'{reading.channel} {reading.value:g} {reading.unit}' for reading in evidence.readings
+                        if reading.asset_id in assets and reading.channel in channels and reading.value is not None]
+        return f'{LABELS[claim.kind]} for {location}. {", ".join(observations)}.'
     if claim.kind in ('connector_seating', 'module_test_readings'):
         channel = COLLAR_GAP if claim.kind == 'connector_seating' else MODULE_CURRENT
         reading = next(reading for reading in evidence.readings if reading.asset_id in assets and reading.channel == channel)

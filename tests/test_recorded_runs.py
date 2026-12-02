@@ -155,3 +155,28 @@ def test_hash_matching_but_invalid_archive_returns_only_typed_503(tmp_path, monk
             assert response.status_code == 503, path
             assert response.headers["content-type"] == "application/json"
             assert response.json() == {"detail": "Recording artifact is unavailable."}
+
+
+def test_string_recordings_preserve_attempts_and_authorized_pixels(tmp_path):
+    with TestClient(create_app(tmp_path / "solar.sqlite3")) as client:
+        opened = {}
+        for attempt in (1, 2):
+            path = f"/api/recorded-runs/sol13-attempt-{attempt}"
+            response = client.get(path)
+            assert response.status_code == 200
+            run = opened[attempt] = response.json()
+            image, = [item for item in run["artifacts"] if item["kind"] == "image"]
+            frame = client.get(path + "/artifacts/" + image["id"])
+            assert frame.status_code == 200 and sha256(frame.content).hexdigest() == image["sha256"]
+            assert any(snapshot["asset"]["id"] == "B02-I01-M04-S01" for snapshot in run["map"])
+            assert client.get(path + "/artifacts/frozen.v1.json").status_code == 404
+        assert opened[1]["ledger"]["detail"]["recovery"] == []
+        accepted = opened[2]["ledger"]["detail"]
+        assert accepted["stage"] == "resolved"
+        assert accepted["recovery"][0]["contract"]["draft"]["asset_id"] == "B02-I01-M04"
+        assert accepted["recovery"][0]["verdict"]["window"]["status"] == "recovered"
+        transitions = [event["payload"].get("inspection_transition") for event in opened[2]["events"]
+                       if event["payload"].get("inspection_job_id") == accepted["recovery"][0]["service"]["id"]]
+        assert [step for step in transitions if step in {"attending", "completed", "returned"}] == [
+            "attending", "completed", "returned",
+        ]

@@ -53,5 +53,10 @@ export default defineConfig({
     env: { SOLAR_E2E_PORT: String(port + 7), SOLAR_LIVE_VISION: '0' },
     reuseExistingServer: false,
     gracefulShutdown: { signal: 'SIGTERM', timeout: 2_000 },
-  }],
+  }, ...(process.env.SOLAR_TEST_STRING_FAULT === '1' ? [{
+    command: 'uv run --locked python -m tests.serve_browser',
+    url: `http://127.0.0.1:${port + 8}`,
+    env: { SOLAR_E2E_PORT: String(port + 8), SOLAR_E2E_PLATFORM: '1', SOLAR_E2E_MANAGER: '1', SOLAR_E2E_STRING_FAULT: '1' },
+    reuseExistingServer: false,
+  }] : [])],
 });

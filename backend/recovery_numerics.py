@@ -277,9 +277,10 @@ def assess_qualified_window(
     start, deadline = observation_interval(contract, window_start)
     chosen = eligible(post)
     required = set(contract.component_checks)
+    check_start = window_start if draft.service_target else start
     accepted = tuple(item for item in checks if isinstance(item, SupportedCheck) and (
         item.receipt.check in required and item.receipt.run_id == contract.run_id
-        and item.receipt.asset_id == draft.asset_id and start <= item.receipt.farm_time <= deadline
+        and item.receipt.asset_id == draft.asset_id and check_start <= item.receipt.farm_time <= deadline
     ))
     accepted_checks = tuple(item.receipt for item in accepted)
     failed = {check.check for check in accepted_checks if check.outcome == "fail"}

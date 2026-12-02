@@ -102,6 +102,7 @@ if __name__ == "__main__":
         platform_enabled = os.environ.get("SOLAR_E2E_PLATFORM") == "1"
         manager_enabled = os.environ.get("SOLAR_E2E_MANAGER") == "1"
         soiling = os.environ.get("SOLAR_E2E_SOILING") == "1"
+        string_fault = os.environ.get("SOLAR_E2E_STRING_FAULT") == "1"
         live_platform = platform_enabled and (
             os.environ.get("SOLAR_LIVE_SOILING" if soiling else "SOLAR_LIVE_MANAGER" if manager_enabled else "SOLAR_LIVE_PLATFORM") == "1"
         )
@@ -162,13 +163,21 @@ if __name__ == "__main__":
 
             fixture = soiling_demo()
             fixture_transport = soiling_proxy([])
+        if string_fault:
+            from backend.platform_config import PlatformLimits
+            from backend.replay_fixture import string_fault_demo
+            from tests.test_string_fault import controlled_policy
+
+            fixture = string_fault_demo()
+            fixture_transport = controlled_policy()
         app = create_app(
             path, vision_transport=transport, replay_fixture=fixture, platform_enabled=platform_enabled,
             manager_enabled=manager_enabled,
             replay_mode="interactive" if recovery_browser else None,
             platform_transport=httpx.MockTransport(fixture_transport) if platform_enabled and not live_platform else None,
             operations_transport=None if live_operations else httpx.MockTransport(operations_proxy),
-            **({"monotonic": wall} if recovery_browser else {"monotonic": lambda: 8 * monotonic()} if soiling else {}),
+            platform_limits=PlatformLimits(case_starts=22) if string_fault else None,
+            **({"monotonic": wall} if recovery_browser else {"monotonic": lambda: 8 * monotonic()} if soiling or string_fault else {}),
         )
         if not live_operations:
             @app.post("/__test__/operations/release")

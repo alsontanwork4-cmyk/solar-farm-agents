@@ -49,8 +49,13 @@ def resolve_window_evidence(db, clock, contract, window_start, post, receipts, s
     allowed = set(contract.component_checks)
     verified = []
     for check in receipts:
+        # Electrical service receipts bind the one-time component check to
+        # return. Production samples still start after the settling interval.
+        if contract.draft.service_target and check.farm_time != window_start:
+            continue
+        earliest = window_start if contract.draft.service_target else start
         if (check.check not in allowed or check.run_id != contract.run_id or check.asset_id != contract.draft.asset_id
-                or not start <= check.farm_time <= min(deadline, clock.farm_time)):
+                or not earliest <= check.farm_time <= min(deadline, clock.farm_time)):
             continue
         if check.check in BUILTIN_CHECKS:
             sample = samples.get(check.evidence_id)

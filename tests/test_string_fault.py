@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from backend.api import create_app
@@ -39,7 +40,7 @@ def test_typed_services_keep_exact_demo_quotes_and_isolation():
     assert (module.farm_minutes, module.cost_usd, module.resource, module.isolation) == (90, 280, "crew", True)
 
 
-def controlled_policy(*, service="connector_repair", pixels=None):
+def controlled_policy(*, service="connector_repair", pixels=None, measure_insulation=False):
     import base64
     import json
 
@@ -72,6 +73,8 @@ def controlled_policy(*, service="connector_repair", pixels=None):
                 action, target = "string_current_clamp", MPPT
             elif service == "module_replace" and "iv_curve_test" not in done:
                 action, target = "iv_curve_test", CIRCUIT
+            elif measure_insulation and "insulation_test" not in done:
+                action, target = "insulation_test", CIRCUIT
             elif "ground_visual" not in done:
                 action, target = "ground_visual", CIRCUIT
             else:
@@ -103,7 +106,7 @@ def controlled_policy(*, service="connector_repair", pixels=None):
                 pixels.extend(base64.b64decode(item["image_url"].split(",", 1)[1])
                               for item in frames if item["type"] == "input_image")
             kind = next(key for key in ("connector_seating", "current_difference", "module_test_readings",
-                                       "iv_readings", "surface_deposit_like", "uncertain") if key in allowed)
+                                       "iv_readings", "insulation_readings", "surface_deposit_like", "uncertain") if key in allowed)
             if instructions.startswith("INSPECTION SYNTHESIS") and any(
                 tool["name"] == "get_recovery_inputs" for tool in body["tools"]
             ):
@@ -185,11 +188,20 @@ def test_connector_repair_uses_ambiguous_pixels_and_exact_affected_scope(tmp_pat
         assert current_job["charged_usd"] == 180 and work()["incurred_case_usd"] == 320
         assert datetime.fromisoformat(current_job["completed_at_farm"]) - datetime.fromisoformat(current_job["attended_at_farm"]) == timedelta(minutes=60)
         assert record["verdict"]["window"]["status"] == "recovered"
-        assert record["verdict"]["window"]["checks"][0]["check"] == "connection-seating"
+        returned_check, = record["verdict"]["window"]["checks"]
+        assert returned_check["check"] == "connection-seating"
+        assert returned_check["farm_time"] == current_job["returned_at_farm"]
         assert record["verdict"]["window"]["calculation"]["restored_fraction"] == pytest.approx(1, abs=.015)
         assert record["interpretation"]["finding"] is not None
         order = next(task for task in closed["tasks"] if task["causation_id"] == job["assignment_id"])
         assert {call["evidence_id"] for call in order["runtime_observed"]["tools"]} == {job["id"]}
+        assert command(client, "reset", clock(client)).status_code == 200
+        replay_to(client, wall, 514)
+        replayed, = client.get("/api/cases").json()["cases"]
+        assert replayed["budget_id"] == closed["budget_id"] and replayed["id"] != closed["id"]
+        reset_work = client.get(f"/api/cases/{replayed['id']}/inspections").json()
+        assert reset_work["incurred_case_usd"] == 320
+        assert all(row["quote"]["inspection_type"] != "connector_repair" for row in reset_work["jobs"])
 
 
 def run_plan(client, wall, expected_actions, *, detection=514):
@@ -210,9 +222,6 @@ def run_plan(client, wall, expected_actions, *, detection=514):
         minutes = (datetime.fromisoformat(job["due_at_farm"]) - datetime.fromisoformat(state["farm_time"])) // timedelta(minutes=1)
         replay_to(client, wall, state["tick"] + minutes)
     return detail, work
-
-
-import pytest
 
 
 @pytest.mark.parametrize(("chosen", "fault", "verdict", "cost"), [
@@ -257,7 +266,6 @@ def test_authorized_service_does_not_clear_a_different_fault(tmp_path, monkeypat
         actions = ("ground_visual", "cleaning_test_section")
     else:
         actions = ("string_current_clamp", "ground_visual", "connector_repair")
-    cost = 80 + 140 + 280 if chosen == "module_replace" else cost
     app = create_app(tmp_path / "farm.sqlite3", monotonic=wall, replay_fixture=fixture, manager_enabled=True,
                      platform_limits=PlatformLimits(case_starts=20),
                      platform_transport=httpx.MockTransport(controlled_policy(service=chosen)))
@@ -305,3 +313,131 @@ def test_ambiguous_overview_and_aggregate_iv_do_not_authorize_a_component(tmp_pa
             refused = client.post(base + "/demo-assignments", json=demo_request(client, state, repair, target))
             assert refused.status_code == 409
         assert work()["incurred_case_usd"] == 280 and len(work()["assignments"]) == 3
+
+
+def test_insulation_scope_and_peer_dc_verify_repair_while_ac_clips(tmp_path, monkeypatch):
+    import httpx
+
+    from backend.platform_config import PlatformLimits
+    from backend.recovery_contracts import RecoveryCriteria
+    from backend.replay_fixture import string_fault_demo
+    from tests.test_inspection_jobs import eventually
+    from tests.test_platform_diagnosis import scope_proxy
+
+    scope_proxy(monkeypatch)
+    wall = WallClock()
+    window, = string_fault_demo().string_windows
+    defect, = window.defects
+    late = window.model_copy(update={"start_tick": 549, "insulation_mohm": 125,
+                                     "defects": (defect.model_copy(update={"current_fraction": .79}),)})
+    fixture = string_fault_demo(string_windows=(late,), export_limits=(), power_noise=0)
+    app = create_app(tmp_path / "farm.sqlite3", monotonic=wall, replay_fixture=fixture, manager_enabled=True,
+                     platform_limits=PlatformLimits(case_starts=22), recovery_criteria=RecoveryCriteria(maximum_poa_difference=350),
+                     platform_transport=httpx.MockTransport(controlled_policy(measure_insulation=True)))
+    with TestClient(app) as client:
+        detail, work = run_plan(
+            client, wall, ("string_current_clamp", "insulation_test", "ground_visual", "connector_repair"), detection=551,
+        )
+        test = work()["jobs"][1]
+        assert (test["target_id"], test["quote"]["farm_minutes"], test["charged_usd"]) == (CIRCUIT, 60, 180)
+        assert test["evidence"]["covered_asset_ids"] == [CIRCUIT]
+        resistance = next(reading for reading in test["evidence"]["readings"] if reading["unit"] == "MΩ")
+        assert resistance["value"] == pytest.approx(125, rel=.03)
+        assert "does not exclude" in test["evidence"]["limitations"][0]
+        inverter = observations(client, "B02-I01")
+        assert inverter["state"]["value"] == "Clipping"
+        assert inverter["ac_power"]["value"] == 250
+        comparison = work()["jobs"][-1]["service_comparison"]
+        assert comparison["physical_dc_delta_kw"] > 2
+        assert 0 <= comparison["delivered_export_delta_kw"] < .5
+        wall.seconds += 70
+        resolved = eventually(detail, lambda case: case["stage"] == "resolved", seconds=10)
+        record, = resolved["recovery"]
+        assert record["contract"]["draft"]["measurement"] == "dc_pi"
+        assert record["contract"]["draft"]["asset_id"] == MPPT
+        window = record["verdict"]["window"]
+        assert window["status"] == "recovered"
+        assert len([row for row in window["post_evidence"] if row["pi"] is not None and row["sample"]["clipped"]]) >= 15
+        assert any(check["outcome"] == "pass" for check in window["checks"])
+
+
+def test_two_percent_gain_is_inconclusive_even_with_passing_component_check():
+    from datetime import timedelta
+
+    from backend.recovery_contracts import RecoveryCheck, RecoveryComponentProtocol, RecoveryServiceTarget
+    from backend.recovery_numerics import SupportedCheck, assess_window, freeze_contract
+    from tests.test_recovery_numerics import AT, RUN, draft, samples, source
+
+    history = source("history", "healthy_history", MPPT, measurement="dc_pi")
+    faulted = source("faulted", "faulted_baseline", MPPT, measurement="dc_pi")
+    post = source("post", "follow_up", MPPT, measurement="dc_pi")
+    component = source("seating", "component_test", MPPT, measurement="dc_pi",
+                       component_protocol=RecoveryComponentProtocol(check="seating-gap", unit="mm", lower=0, upper=.5))
+    proposal = draft(asset_id=MPPT, measurement="dc_pi", required_checks=("seating-gap",), component_source_ids=("seating",),
+                     service_target=RecoveryServiceTarget(action="connector_repair", target_id=CIRCUIT, evidence_ids=("measured",)))
+    contract = freeze_contract(
+        "case-small-input", RUN, 1, AT, proposal, (history, faulted, post, component),
+        samples(history, [.99, 1.01] * 6, AT - timedelta(hours=2)) + samples(faulted, [.979] * 10, AT - timedelta(minutes=15)),
+    )
+    start = AT + timedelta(minutes=5)
+    receipt = SupportedCheck(RecoveryCheck(
+        id="seating-check", check="seating-gap", run_id=RUN, asset_id=MPPT, farm_time=start,
+        outcome="pass", evidence_id="seating-observation",
+    ))
+    window = assess_window(contract, AT, samples(post, [.999] * 15, start), (receipt,), serviced_asset=CIRCUIT)
+    assert window.calculation.gain == pytest.approx(.02)
+    assert window.calculation.minimum_gain == pytest.approx(.03)
+    assert window.status == "inconclusive"
+
+
+def test_stopping_an_unbooked_repair_fences_the_late_order(tmp_path, monkeypatch):
+    import asyncio
+    import json
+    from threading import Event
+
+    import httpx
+
+    from backend.platform_config import PlatformLimits
+    from backend.replay_fixture import string_fault_demo
+    from tests.test_case_queue import replay_to
+    from tests.test_platform_diagnosis import scope_proxy, tool_response
+    from tests.test_inspection_jobs import intent
+
+    scope_proxy(monkeypatch)
+    entered, release, returned = Event(), Event(), Event()
+    wall = WallClock()
+    normal = controlled_policy()
+
+    async def delayed_order(request):
+        body = json.loads(request.content)
+        if body["instructions"].startswith("INSPECTION ORDER") and intent(body)["inspection_type"] == "connector_repair":
+            entered.set()
+            try:
+                while not release.is_set():
+                    await asyncio.sleep(.01)
+            except asyncio.CancelledError:
+                while not release.is_set():
+                    await asyncio.sleep(.01)
+            returned.set()
+            return tool_response(18, "request_inspection", json.dumps(intent(body)))
+        return await normal(request)
+
+    app = create_app(tmp_path / "farm.sqlite3", monotonic=wall, replay_fixture=string_fault_demo(), manager_enabled=True,
+                     platform_limits=PlatformLimits(case_starts=22), platform_transport=httpx.MockTransport(delayed_order))
+    with TestClient(app) as client:
+        detail, work = run_plan(client, wall, ("string_current_clamp", "ground_visual"))
+        try:
+            assert entered.wait(7)
+            assignment = work()["assignments"][-1]
+            assert assignment["allowed_types"] == ["connector_repair"] and work()["reserved_case_usd"] == 180
+            state = clock(client)
+            request = {"run_id": state["run_id"], "replay_version": state["version"]}
+            stop = f"/api/cases/{detail()['id']}/inspections/{assignment['id']}/stop"
+            assert client.post(stop, params={"demo_persona_id": "bob"}, json=request).status_code == 204
+        finally:
+            release.set()
+        assert returned.wait(5)
+        replay_to(client, wall, 650)
+        assert len(work()["jobs"]) == 2 and work()["incurred_case_usd"] == 140 and work()["reserved_case_usd"] == 0
+        assert detail()["recovery"][-1]["state"] == "registered"
+        assert next(task for task in detail()["tasks"] if task["id"] == assignment["id"] + ":inspection_order")["state"] == "cancelled"

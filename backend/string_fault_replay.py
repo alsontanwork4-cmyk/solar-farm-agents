@@ -96,8 +96,9 @@ def observation(frame, source, circuit_boundary):
     peers = [value for asset, value in points.items() if asset != scoped]
     rating = sum(kw for _, kw in inputs[scoped])
     measured = points[scoped] * rating if scoped in points else None
-    expected = median(peers) * rating if len(peers) >= 3 else None
-    quality = 'usable' if measured is not None and expected is not None and expected >= .1 * rating else 'incomplete'
+    expected = median(peers) * rating if len(peers) >= 3 else 0
+    expected = expected if expected >= .1 * rating else None
+    quality = 'usable' if measured is not None and expected is not None else 'incomplete'
     return RecoveryObservation(
         id=f'{source.id}:{frame.tick}', source_id=source.id, run_id=source.run_id, asset_id=scoped,
         farm_time=frame.farm_time, measured=measured, expected=expected, poa_wm2=number(weather),
@@ -173,10 +174,14 @@ def apply_repair(db, site, clock, job):
         measured_at_farm=clock.farm_time, footprint_id=job.target_id,
         physical_dc_delta_kw=round(physical, 6), delivered_export_delta_kw=round(after.grid_kw - before.grid_kw, 6),
     )
+    result = (repaired.collar_gap(clock.tick, circuit) if job.quote.inspection_type == 'connector_repair'
+              else repaired.module_current_fraction(clock.tick, circuit, job.target_id))
+    protocol = PROTOCOLS[job.quote.inspection_type]
     evidence = InspectionEvidence(
         id=f'{job.id}:evidence', source_id='synthetic-telemetry', captured_at_farm=clock.farm_time,
         quality='usable', covered_asset_ids=[job.target_id],
-        readings=[signal(circuit, 'Returned circuit', 'state', 'Returned to simulated service')],
+        readings=[signal(job.target_id, protocol.check, protocol.unit, result),
+                  signal(circuit, 'Returned circuit', 'state', 'Returned to simulated service')],
         limitations=['Work and return are recorded. The independent affected-input verification must still pass.'],
     )
     return evidence, comparison
@@ -192,6 +197,25 @@ def pre_effect_evidence(db, site, clock, contract):
     return assess_pre_effect(contract, clock.farm_time, (
         observation(committed_readings(db, model, clock.run_id, row[0]), source, target) for row in minutes
     ))
+
+
+def record_return_check(db, clock, contract, evidence):
+    target = contract.draft.service_target
+    component = next(item for item in contract.sources if item.kind == 'component_test')
+    protocol = component.component_protocol
+    reading = next(item for item in evidence.readings if item.channel == protocol.check and item.asset_id == target.target_id)
+    test = RecoveryObservation(
+        id=f'{evidence.id}:{protocol.check}', source_id=component.id, run_id=clock.run_id, asset_id=contract.draft.asset_id,
+        farm_time=evidence.captured_at_farm, measured=reading.value, expected=None, poa_wm2=None,
+        poa_reference_id=component.poa_reference_id, poa_quality='missing', quality=reading.quality, regime='normal',
+        correlation_group=f'service-return:{clock.tick}', clipped=False, curtailed=False,
+    )
+    check = RecoveryCheck(
+        id=f'{test.id}:check', check=protocol.check, run_id=clock.run_id, asset_id=test.asset_id,
+        farm_time=test.farm_time, outcome='pass' if protocol.lower <= test.measured <= protocol.upper else 'fail',
+        evidence_id=test.id,
+    )
+    ingest(db, clock, clock.run_id, observations=(test,), checks=(check,), contract_id=contract.id)
 
 
 def collect_repair_samples(db, clock, model):
@@ -212,25 +236,11 @@ def collect_repair_samples(db, clock, model):
         source = next(item for item in contract.sources if item.kind == 'follow_up')
         sample = observation(frame, source, boundary(db, model, source.asset_id))
         eligible, = post_eligibility(contract, record.window_start, (sample,))
-        samples, checks = [sample], []
         if eligible.pi is not None:
-            has_test = db.execute("SELECT 1 FROM recovery_checks WHERE contract_id = ? LIMIT 1", (contract_id,)).fetchone()
-            if not has_test:
-                first_eligible = True
-                component = next(item for item in contract.sources if item.kind == 'component_test')
-                service = contract.draft.service_target
-                circuit = circuit_for(db, service.target_id)
-                measured = (model.collar_gap(clock.tick, circuit) if service.action == 'connector_repair'
-                            else model.module_current_fraction(clock.tick, circuit, service.target_id))
-                test = sample.model_copy(update={'id': f'{component.id}:{clock.tick}', 'source_id': component.id,
-                                                 'measured': measured, 'expected': None})
-                samples.append(test)
-                protocol = component.component_protocol
-                checks.append(RecoveryCheck(
-                    id=f'{test.id}:check', check=protocol.check, run_id=clock.run_id, asset_id=sample.asset_id,
-                    farm_time=clock.farm_time, outcome='pass' if protocol.lower <= measured <= protocol.upper else 'fail',
-                    evidence_id=test.id,
-                ))
-        ingest(db, clock, clock.run_id, observations=samples, checks=checks, contract_id=contract_id,
+            first_eligible |= db.execute("""
+                SELECT 1 FROM recovery_windows w, json_each(w.post_evidence) e
+                WHERE w.contract_id = ? AND json_extract(e.value, '$.pi') IS NOT NULL LIMIT 1
+            """, (contract_id,)).fetchone() is None
+        ingest(db, clock, clock.run_id, observations=(sample,), contract_id=contract_id,
                rejected_minute=(eligible,) if eligible.pi is None else ())
     return first_eligible
