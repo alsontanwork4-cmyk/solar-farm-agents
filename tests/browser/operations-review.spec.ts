@@ -125,3 +125,24 @@ test('loaded older replies settle through SSE and reconcile on reconnect', async
   await expect(group.getByRole('article')).toHaveCount(0);
   expect(await list()).toEqual([]);
 });
+
+test('the farm skip control waits for an active Operations reply', async ({ page }) => {
+  test.skip(process.env.SOLAR_LIVE_OPERATIONS === '1', 'Controlled Responses fixture');
+  await page.goto('/');
+  const farm = page.getByRole('region', { name: 'Healthy day replay' });
+  await farm.getByRole('button', { name: 'Start', exact: true }).click();
+  const skip = farm.getByRole('button', { name: 'Skip to next event' });
+  await expect(skip).toBeEnabled();
+  const group = page.getByRole('region', { name: 'Solar Operations' });
+  const question = 'Hold the farm clock for this reply.';
+  await group.getByRole('textbox', { name: 'Message' }).fill(question);
+  await group.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(farm.getByText('Farm time held while an agent is working.')).toBeVisible();
+  await expect(skip).toBeDisabled();
+  const turn = group.getByRole('article').filter({ hasText: question });
+  await turn.getByRole('button', { name: 'Stop reply' }).click();
+  await expect(farm.getByText('Farm time held while an agent is working.')).toHaveCount(0);
+  await expect(skip).toBeEnabled();
+  await farm.getByRole('button', { name: 'Reset', exact: true }).click();
+  await expect(farm.getByRole('button', { name: 'Start', exact: true })).toBeVisible();
+});

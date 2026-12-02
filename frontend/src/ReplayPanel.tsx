@@ -1,7 +1,7 @@
-import { Clock3, Pause, Play, RotateCcw } from 'lucide-react';
+import { Clock3, Pause, Play, RotateCcw, SkipForward } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { commandReplay, loadReplayHistory } from './api';
-import type { ObservationFrame, ReplayAction, ReplayClock } from './api';
+import { changeReplayMode, commandReplay, loadReplayHistory } from './api';
+import type { ObservationFrame, ReplayAction, ReplayClock, ReplayMode, ReplaySkip } from './api';
 
 const stateLabels: Record<ReplayClock['state'], string> = {
   ready: 'Ready', running: 'Running', paused: 'Paused', finished: 'Finished',
@@ -10,8 +10,36 @@ const actions: Partial<Record<ReplayClock['state'], ReplayAction>> = {
   ready: 'start', running: 'pause', paused: 'resume',
 };
 const actionLabels: Record<ReplayAction, string> = {
-  start: 'Start', pause: 'Pause', resume: 'Resume', reset: 'Reset',
+  start: 'Start', pause: 'Pause', resume: 'Resume', reset: 'Reset', skip: 'Skip to next event',
 };
+const scenarioLabels: Record<ReplayClock['scenario_id'], string> = {
+  'healthy-day': 'Healthy day replay', 'soiling-recovery': 'Soiling recovery replay',
+};
+const modeLabels: Record<ReplayMode, string> = {
+  adaptive: 'Adaptive idle', interactive: 'Interactive',
+};
+const reasonLabels: Record<ReplaySkip['reasons'][number], string> = {
+  detector_case: 'New detector case', resource_event: 'Job or resource updated',
+  operator_decision: 'Operator decision requested', manager_decision: 'Farm Manager decision due',
+  sunrise: 'Sunrise', verification_eligible: 'Verification samples now eligible',
+  verification_ready: 'Verification verdict ready', verification_expired: 'Verification deadline reached',
+  verification_scenario_ended: 'Verification ended with the scenario',
+  scenario_end: 'Scenario ended', inference: 'Agent needs the committed farm snapshot', paused: 'Paused',
+  stopped: 'Case work stopped', reset: 'Replay reset', restarted: 'Server restarted', mode_changed: 'Clock mode changed',
+};
+
+export function ReplaySkipDetails({ skip, civilZone = skip.through_farm_time.slice(-6) }: {
+  skip: ReplaySkip;
+  civilZone?: string;
+}) {
+  return <>
+    <strong>{skip.trigger === 'adaptive' ? 'Adaptive skip' : 'Manual skip'}</strong>{' · '}
+    <time dateTime={skip.from_farm_time}>{skip.from_farm_time.slice(0, 16).replace('T', ' ')}</time>
+    {' → '}<time dateTime={skip.through_farm_time}>{skip.through_farm_time.slice(0, 16).replace('T', ' ')} {civilZone}</time>
+    {' · '}{skip.reasons.map((reason) => reasonLabels[reason]).join(', ')}
+  </>;
+}
+
 const windowMinutes = 60;
 
 type Series = {
@@ -57,12 +85,14 @@ export function ReplayPanel({ snapshotClock, persona, operator, connection, refr
   const primary = actions[clock.state];
   const Icon = primary === 'pause' ? Pause : Play;
   const disabled = pending || connection !== 'Connected';
+  const inferenceHeld = !!(clock.diagnostic_hold_task_id || clock.conversation_inference_held);
+  const mode = clock.mode ?? 'adaptive';
 
-  async function act(action: ReplayAction) {
+  async function act(send: () => Promise<ReplayClock>) {
     setPending(true);
     setActionError(undefined);
     try {
-      setConfirmed(await commandReplay(persona, clock, action));
+      setConfirmed(await send());
     } catch (error) {
       setActionError(error instanceof Error ? error.message : 'Could not change the replay state.');
     } finally {
@@ -71,35 +101,55 @@ export function ReplayPanel({ snapshotClock, persona, operator, connection, refr
     }
   }
 
+  const sendAction = (action: ReplayAction) => act(() => commandReplay(persona, clock, action));
+
   return (
     <section className="card replay-card" id="healthy-replay" aria-labelledby="replay-title">
       <div className="section-top replay-header">
-        <div className="section-title"><Clock3 size={18} /><h2 id="replay-title">Healthy day replay</h2></div>
+        <div className="section-title"><Clock3 size={18} /><h2 id="replay-title">{scenarioLabels[clock.scenario_id]}</h2></div>
         <div className="replay-controls">
           <span className="replay-state" role="status" aria-label="Replay state" data-state={clock.state}>{stateLabels[clock.state]}</span>
           {operator && primary && (
-            <button type="button" className="replay-primary" disabled={disabled} onClick={() => void act(primary)}>
+            <button type="button" className="replay-primary" disabled={disabled} onClick={() => void sendAction(primary)}>
               <Icon size={15} aria-hidden="true" /> {actionLabels[primary]}
             </button>
           )}
           {operator && (
-            <button type="button" disabled={disabled} onClick={() => void act('reset')}>
-              <RotateCcw size={14} aria-hidden="true" /> Reset
-            </button>
+            <>
+              <button type="button" disabled={disabled || clock.state !== 'running' || inferenceHeld || !!clock.skipping}
+                onClick={() => void sendAction('skip')}>
+                <SkipForward size={14} aria-hidden="true" /> {actionLabels.skip}
+              </button>
+              <button type="button" disabled={disabled} onClick={() => void sendAction('reset')}>
+                <RotateCcw size={14} aria-hidden="true" /> Reset
+              </button>
+            </>
           )}
         </div>
       </div>
       <div className="replay-body">
-        {clock.diagnostic_hold_task_id && <p className="case-rule-note" role="status">
-          Farm time held for Platform Engineer diagnosis.
+        {inferenceHeld && <p className="case-rule-note" role="status">
+          Farm time held while an agent is working.
         </p>}
+        {clock.skipping && <p className="case-rule-note" role="status">Advancing one farm minute at a time</p>}
         <dl className="replay-readouts">
-          <div><dt>Local solar time</dt><dd><time aria-label="Local solar time" dateTime={clock.solar_time}>{clock.solar_time}</time></dd></div>
-          <div><dt>Simulated civil time</dt><dd><time dateTime={clock.farm_time}>{clock.farm_time.slice(11, 16)} {civilZone}</time></dd></div>
-          <div><dt>Playback rate</dt><dd>{clock.farm_seconds_per_wall_second}× <small>wall time</small></dd></div>
+          <div><dt>Local solar time</dt><dd><time aria-label="Local solar time" dateTime={clock.solar_date ? `${clock.solar_date}T${clock.solar_time}` : clock.solar_time}>{clock.solar_time}</time>{' '}
+            {clock.solar_date && <small>{clock.solar_date}</small>}</dd></div>
+          <div><dt>Simulated civil time</dt><dd><time dateTime={clock.farm_time}>{clock.farm_time.slice(11, 16)} {civilZone}</time>{' '}
+            <small>{clock.farm_time.slice(0, 10)}</small></dd></div>
+          <div><dt>Clock mode</dt><dd>{operator ? <select aria-label="Clock mode" value={mode}
+            disabled={disabled || inferenceHeld}
+            onChange={(event) => { const selected = event.currentTarget.value as ReplayMode;
+              void act(() => changeReplayMode(persona, clock, selected)); }}>
+            {Object.entries(modeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select> : modeLabels[mode]}</dd></div>
+          <div><dt>Interactive rate</dt><dd>{clock.farm_seconds_per_wall_second}× <small>wall time</small></dd></div>
           <div><dt>Metered energy since Start</dt><dd>{typeof energy?.value === 'number'
             ? <>{displayValue(energy.value, 1)} <small>kWh</small></> : '—'}</dd></div>
         </dl>
+        {clock.last_skip && <p className="replay-skip-range" role="status" aria-label="Last skipped farm time">
+          <ReplaySkipDetails skip={clock.last_skip} civilZone={civilZone} />
+        </p>}
         {actionError && <p className="replay-error" role="alert">{actionError}</p>}
         {historyError && <p className="replay-error" role="status">{historyError}</p>}
         <div className="replay-plots">

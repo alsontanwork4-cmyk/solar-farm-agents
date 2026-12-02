@@ -208,4 +208,4 @@ def on_replay_commit(db, previous, current):
     from .portfolio_store import due_reports
 
     reconsider(db, current)
-    due_reports(db, previous, current)
+    return due_reports(db, previous, current)

@@ -2,6 +2,7 @@ import { ClipboardList, GitCommitHorizontal } from 'lucide-react';
 import { CaseDetails } from './CaseDetails';
 import type { CaseDetail, FarmEvent, ReplayClock } from './api';
 import { assetHref } from './FarmMap';
+import { ReplaySkipDetails } from './ReplayPanel';
 import { eventLabels } from './useWorkspaceEvents';
 
 export function CaseTimeline({ events, revision, detail, hasCases, runId, error, persona, refresh, clock, canBrowse, inspectionActivity }: {
@@ -20,6 +21,7 @@ export function CaseTimeline({ events, revision, detail, hasCases, runId, error,
   const latestByRun = new Map(events.filter((event) => event.kind === 'field_ops.run').map((event) => [event.entity_id, event.id]));
   const activity = events.filter((event) => {
     if (event.kind === 'conversation.activity') return false;
+    if (event.kind === 'scenario.skipped') return 'farm_id' in event.payload && event.payload.replay?.run_id === runId;
     if (event.kind === 'field_ops.run') return latestByRun.get(event.entity_id) === event.id;
     if (event.kind === 'case.evidence_added' || event.kind === 'case.diagnostic_activity' || event.kind === 'case.verification_evidence') return false;
     if (event.kind === 'case.manager_decision' && !('farm_id' in event.payload && event.payload.manager_decision_id)) return false;
@@ -48,11 +50,14 @@ export function CaseTimeline({ events, revision, detail, hasCases, runId, error,
                   <GitCommitHorizontal className="activity-icon" size={18} aria-hidden="true" />
                   {'farm_id' in event.payload ? (<>
                     <div>
-                      <span>{event.payload.replay ? `Replay ${event.payload.replay.state}` : event.payload.inspection_transition
+                      <span>{event.kind === 'scenario.skipped' ? eventLabels[event.kind] : event.payload.replay ? `Replay ${event.payload.replay.state}` : event.payload.inspection_transition
                         ? `Inspection ${event.payload.inspection_transition}` : eventLabels[event.kind]}</span>
                       <a href={assetHref(event.payload.asset_id ?? event.payload.farm_id, event.payload.case_id ?? undefined)}>
                         {event.payload.asset_id ?? event.payload.farm_id}
                       </a>
+                      {event.kind === 'scenario.skipped' && event.payload.replay?.last_skip && (
+                        <div><ReplaySkipDetails skip={event.payload.replay.last_skip} /></div>
+                      )}
                     </div>
                     <time dateTime={event.farm_time} title={`Farm ${event.farm_time} · Committed ${event.wall_time}`}>
                       {event.payload.replay ? `${event.payload.replay.solar_time} solar` : `${event.farm_time.slice(11, 16)} civil`}

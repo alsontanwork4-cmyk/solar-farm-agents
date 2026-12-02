@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from .ai_spend import check_workspace_breach, reserve_workspace, settle_workspace, workspace_spent
@@ -46,9 +47,7 @@ def observed(db, task_id: str) -> PlatformObserved | None:
     """, (task_id,)).fetchone()
     if root is None:
         return None
-    roots = [root]
-    if root["playbook"] in ("manager_decision", "inspection_order", "inspection_interpretation", "inspection_synthesis"):
-        roots = db.execute("SELECT * FROM platform_roots WHERE task_id = ? ORDER BY rowid", (task_id,)).fetchall()
+    roots = db.execute("SELECT * FROM platform_roots WHERE task_id = ? ORDER BY rowid", (task_id,)).fetchall()
     requests, tools = [], []
     for attempt in roots:
         requests.extend(PlatformRequest.model_validate_json(row[0]) for row in db.execute(
@@ -77,10 +76,7 @@ def balances(db, workspace_id, budget_id, limits: PlatformLimits, now: datetime)
         WHERE p.workspace_id = ? AND p.budget_id = ?
     """, args).fetchone()
     starts = db.execute("""
-        SELECT count(DISTINCT CASE WHEN playbook IN (
-            'manager_decision', 'inspection_order', 'inspection_interpretation', 'inspection_synthesis'
-        ) THEN 'task:' || task_id ELSE 'root:' || id END)
-        FROM platform_roots WHERE workspace_id = ? AND budget_id = ?
+        SELECT count(DISTINCT task_id) FROM platform_roots WHERE workspace_id = ? AND budget_id = ?
     """, args).fetchone()[0]
     tools = db.execute("""
         SELECT count(*) FROM platform_tool_attempts t JOIN platform_roots p ON p.id = t.root_id
@@ -106,6 +102,42 @@ def check_case_breach(db, workspace_id, budget_id):
     """, (workspace_id, budget_id)).fetchone()
     if row:
         raise DiagnosisHalt("usage_over_reserve", "Case AI spending is blocked after a provider usage breach.")
+
+
+def remaining_attempt_limits(db, task, limits, now):
+    original = db.execute("SELECT controls FROM platform_roots WHERE task_id = ? ORDER BY rowid LIMIT 1",
+                          (task.id,)).fetchone()
+    if not original:
+        return limits, False
+    budget = json.loads(original["controls"])
+    turns, tools, seconds = db.execute("""
+        SELECT coalesce(sum((SELECT count(*) FROM platform_requests WHERE root_id = p.id)), 0),
+               coalesce(sum((SELECT count(*) FROM platform_tool_attempts WHERE root_id = p.id)), 0),
+               coalesce(sum(json_extract(p.controls, '$.elapsed_reasoning_seconds')), 0)
+        FROM platform_roots p WHERE task_id = ?
+    """, (task.id,)).fetchone()
+    turns = min(limits.root_turns, budget["root_model_limit"]) - turns
+    tools = min(limits.root_tools, budget["root_tool_limit"]) - tools
+    seconds = min(limits.root_seconds, budget["root_seconds"]) - seconds
+    if task.checkpoint and task.deadline:
+        time_until_deadline = (task.deadline - now).total_seconds()
+        if time_until_deadline <= 0:
+            raise DiagnosisHalt("timeout", "The original case step deadline elapsed before Resume.")
+        seconds = min(seconds, time_until_deadline)
+    if min(turns, tools, seconds) <= 0:
+        raise DiagnosisHalt("root_limit", "The original task request, tool or reasoning-time allowance is exhausted.")
+    return replace(limits, root_turns=turns, root_tools=tools, root_seconds=seconds), True
+
+
+def record_elapsed(db, task_id):
+    root = db.execute("SELECT id, controls, started_at FROM platform_roots WHERE task_id = ? AND outcome IS NULL",
+                      (task_id,)).fetchone()
+    if root is None:
+        return
+    limit = json.loads(root["controls"])["root_seconds"]
+    elapsed = (datetime.now(UTC) - datetime.fromisoformat(root["started_at"])).total_seconds()
+    db.execute("UPDATE platform_roots SET controls = json_set(controls, '$.elapsed_reasoning_seconds', ?) WHERE id = ?",
+               (min(limit, elapsed) if elapsed >= 0 else limit, root["id"]))
 
 
 def check_start(db, workspace_id, budget_id, remaining, limits, now, *, resuming=False):

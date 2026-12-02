@@ -180,7 +180,7 @@ def test_preloaded_calibration_is_an_independent_one_minute_archive(tmp_path):
         assert set(history) == {"dataset", "dataset_id", "frames"}
 
 
-def test_curtailment_applies_at_export_and_finished_night_measures_zero(tmp_path):
+def test_curtailment_applies_at_export_and_midnight_measures_zero(tmp_path):
     from backend.replay_fixture import ReplayFixture
 
     wall = WallClock()
@@ -212,14 +212,13 @@ def test_curtailment_applies_at_export_and_finished_night_measures_zero(tmp_path
         assert observations(client, "WX-01")["ghi"]["value"] == 0
         assert observations(client, "B02-I03")["state"]["value"] == "Standby"
 
-        wall.seconds = 1000
-        finished = wait_for_tick(client, 1440)
-        assert finished["state"] == "finished"
-        assert finished["version"] > running["version"]
-        finished_meter = observations(client, "GRID-01")
-        assert finished_meter["energy"]["value"] == at_night["energy"]["value"]
-        assert finished_meter["interval_energy"]["value"] == 0
-        assert command(client, "resume", finished).status_code == 409
+        wall.seconds = 930
+        midnight = wait_for_tick(client, 1440)
+        assert midnight["state"] == "running"
+        assert midnight["version"] == running["version"]
+        meter = observations(client, "GRID-01")
+        assert meter["energy"]["value"] == at_night["energy"]["value"]
+        assert meter["interval_energy"]["value"] == 0
 
 
 def test_pause_and_restart_discard_wall_time_and_fence_old_commands(tmp_path):

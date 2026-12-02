@@ -84,6 +84,14 @@ def app_for(tmp_path, wall, proxy, *, limits=None, fixture=FIXTURE):
                       platform_transport=httpx.MockTransport(proxy), platform_limits=limits)
 
 
+def prepare_checkpoint(tmp_path, wall, fixture, tick):
+    # Prepare the exact public measurement window with dispatch disabled. The
+    # live clock correctly yields at the first actionable detector event.
+    with TestClient(create_app(tmp_path / "farm.sqlite3", monotonic=wall, replay_fixture=fixture,
+                               platform_enabled=False)) as client:
+        assert command(client, "pause", replay_to(client, wall, tick)).status_code == 200
+
+
 def test_detector_dispatches_platform_directly_and_one_validated_assessment_schedules_manager(tmp_path, monkeypatch):
     scope_proxy(monkeypatch)
     requests = []
@@ -179,8 +187,9 @@ def test_reference_read_uses_independent_ghi_when_east_poa_is_low(tmp_path, monk
         return answer_response(2, assessment(result["evidence_id"]))
 
     wall = WallClock()
+    prepare_checkpoint(tmp_path, wall, fixture, 519)
     with TestClient(app_for(tmp_path, wall, proxy, fixture=fixture)) as client:
-        replay_to(client, wall, 519)
+        assert command(client, "resume", clock(client)).status_code == 200
         case = settled(client, current_case(client)["id"])
         assert case["stage"] == "decision_ready", case["tasks"][0]["last_outcome"]
         assert case["category"] == "reference"
@@ -217,8 +226,9 @@ def test_context_guard_trims_earlier_observations_before_protected_checkpoint(tm
 
     wall = WallClock()
     limits = PlatformLimits(context_window=15_900, input_target=30_000, root_turns=1)
+    prepare_checkpoint(tmp_path, wall, FIXTURE, 520)
     with TestClient(app_for(tmp_path, wall, proxy, limits=limits)) as client:
-        replay_to(client, wall, 520)
+        assert command(client, "resume", clock(client)).status_code == 200
         diagnostic = settled(client, current_case(client)["id"])["tasks"][0]
     assert len(requests) == 1
     content = json.dumps(requests[0]["input"])

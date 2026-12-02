@@ -288,7 +288,7 @@ class PlatformRuntime:
                 await asyncio.gather(self.active, return_exceptions=True)
 
     def new_trace(self, assignment):
-        return PlatformTrace(self.path, assignment, self.limits)
+        return PlatformTrace(self.path, assignment, assignment.limits)
 
     def claim_ready(self):
         # An idle queue performs no write transaction and no provider request.
@@ -297,7 +297,8 @@ class PlatformRuntime:
                 SELECT 1 FROM case_tasks t JOIN operational_cases c ON c.id = t.case_id
                 JOIN replay_clock r ON r.run_id = c.run_id AND r.workspace_id = c.workspace_id
                 WHERE t.state = 'ready' AND r.state IN ('running', 'finished')
-                    AND ((t.kind = 'diagnostic' AND c.stage = 'triage')
+                    AND ((t.kind = 'diagnostic' AND (c.stage = 'triage' OR (c.stage = 'investigating'
+                        AND json_extract(t.record, '$.last_outcome.code') = 'paused')))
                         OR (t.kind GLOB ? AND c.stage = 'awaiting_verification')) LIMIT 1
             """, (INTERPRETATION_KIND,)).fetchone()
         return self.replay.case_transaction(lambda db, clock: claim(db, clock, self.limits)) if ready else None
@@ -321,7 +322,7 @@ class PlatformRuntime:
                 self.trace.persist_partial(force=True)
             except DiagnosisHalt:
                 pass
-        task = self.replay.case_transaction(lambda db, clock: stop(db, clock, case_id, request, actor))
+        task = self.replay.case_transaction(lambda db, clock: stop(db, clock, case_id, request, actor), stop_skip=True)
         if active and task and self.active:
             self.active.cancel()
         return task
@@ -358,6 +359,9 @@ class PlatformRuntime:
             try:
                 require_active(db, assignment.scope)
             except DiagnosisHalt:
+                if trace.output:
+                    db.execute("UPDATE platform_roots SET partial_output = ? WHERE id = ? AND outcome = 'paused'",
+                               (trace.output, assignment.scope.root_id))
                 finish(db, clock, assignment.scope, code, detail)
                 return
             outcome_code, outcome_detail, account = code, detail, assessment
@@ -376,7 +380,7 @@ class PlatformRuntime:
         self.replay.case_transaction(commit)
 
     async def run_agent(self, assignment, trace):
-        limits = self.limits
+        limits = assignment.limits
         verification = assignment.verification
         reads = None if verification else PlatformFarmReads(
             self.path, assignment.scope, self.recovery_criteria, trace.check_time,

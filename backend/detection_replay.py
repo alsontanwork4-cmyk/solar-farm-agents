@@ -9,15 +9,16 @@ from .detector_references import assess_references
 from .detector_weather import DROP_WINDOW_MINUTES, farm_production, observe_weather
 from .replay_measurements import CALIBRATION_ID, MinuteSamples, calibration_arrival, calibration_model
 from .seed import CONTROLLER_ID, METER_ID, WEATHER_ID
+from .solar_day import SUNRISE, SUNSET, minute_of_day
 from .weather_store import record_weather_case, save_episode
 
 
-def detect_minutes(db, model, clock, ticks, wall_time):
+def detect_minutes(db, model, clock, ticks, wall_time, *, batch_memory=None):
     targets = [ElectricalTarget(
         inverter.asset_id, inverter.block_id, inverter.side, inverter.dc_kw, inverter.ac_kw,
     ) for inverter in model.inverters]
     targets_by_id = {target.asset_id: target for target in targets}
-    memory = load_memory(db, clock.run_id)
+    memory = load_memory(db, clock.run_id) if batch_memory is None else batch_memory
     archive = calibration_model(model)
     farm_ac_kw = sum(target.ac_kw for target in targets)
 
@@ -106,7 +107,8 @@ def detect_minutes(db, model, clock, ticks, wall_time):
                 if candidate.category == "equipment" and candidate.asset_id in readings:
                     attach_calibration(db, archive, candidate, weather)
                 record_candidate(db, clock, candidate, samples.farm_time, wall_time)
-    save_memory(db, clock.run_id, memory)
+    if batch_memory is None:
+        save_memory(db, clock.run_id, memory)
 
 
 def corroborate_weather_loss(candidate, targets, readings, side_peers):
@@ -136,7 +138,10 @@ def attach_calibration(db, archive, candidate, weather):
         return
     reference = latest.trusted_reference
     live_poa = number(weather[reference])
-    archive_samples = MinuteSamples(db, archive, latest.tick, lambda tick: calibration_arrival(archive, tick))
+    minute = minute_of_day(latest.tick)
+    if not SUNRISE <= minute <= SUNSET:
+        return
+    archive_samples = MinuteSamples(db, archive, minute, lambda tick: calibration_arrival(archive, tick))
     archived_poa = next(sample for sample in archive_samples.read(WEATHER_ID) if sample.channel == reference)
     reference_poa = number(archived_poa)
     if live_poa is None or reference_poa is None or abs(live_poa - reference_poa) > 0.10 * live_poa:

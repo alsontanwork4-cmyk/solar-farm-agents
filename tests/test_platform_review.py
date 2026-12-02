@@ -16,7 +16,8 @@ from backend.replay_fixture import InverterGap, InverterWindow, ReplayFixture
 from tests.test_case_queue import QUEUE, replay_to
 from tests.test_field_ops import response_events
 from tests.test_platform_diagnosis import (
-    FIXTURE, answer_response, app_for, assessment, current_case, result_from, scope_proxy, settled, tool_response,
+    FIXTURE, answer_response, app_for, assessment, current_case, prepare_checkpoint, result_from, scope_proxy, settled,
+    tool_response,
 )
 from tests.test_replay import WallClock, clock, command, wait_for_tick
 
@@ -45,8 +46,10 @@ def test_every_scoped_inverter_gets_an_archive_fit(tmp_path, monkeypatch, blocks
         return answer_response(3, assessment(result_from(requests[-1])["evidence_id"]))
 
     wall = WallClock()
-    with TestClient(app_for(tmp_path, wall, proxy, fixture=fleet_drop(blocks))) as client:
-        replay_to(client, wall, 527)
+    fixture = fleet_drop(blocks)
+    prepare_checkpoint(tmp_path, wall, fixture, 527)
+    with TestClient(app_for(tmp_path, wall, proxy, fixture=fixture)) as client:
+        assert command(client, "resume", clock(client)).status_code == 200
         case = settled(client, current_case(client)["id"])
     assert case["asset_id"] == asset and case["stage"] == "decision_ready"
     assert "output_fraction" not in json.dumps(requests)
@@ -71,8 +74,10 @@ def test_block_fit_does_not_fill_a_missing_live_inverter(tmp_path, monkeypatch):
         return answer_response(2, assessment(result_from(body)["evidence_id"]))
 
     wall = WallClock()
-    with TestClient(app_for(tmp_path, wall, proxy, fixture=fleet_drop((2,), gaps=(gap,)))) as client:
-        replay_to(client, wall, 527)
+    fixture = fleet_drop((2,), gaps=(gap,))
+    prepare_checkpoint(tmp_path, wall, fixture, 527)
+    with TestClient(app_for(tmp_path, wall, proxy, fixture=fixture)) as client:
+        assert command(client, "resume", clock(client)).status_code == 200
         block = next(case for case in client.get(QUEUE).json()["cases"] if case["asset_id"] == "B02")
         case = settled(client, block["id"])
     expected, = case["tasks"][0]["runtime_observed"]["tools"]
@@ -100,8 +105,9 @@ def test_peer_comparison_uses_the_same_minutes_for_every_asset(tmp_path, monkeyp
 
     fixture = ReplayFixture(clouds=False, weather_gaps=(), inverter_gaps=gaps)
     wall = WallClock()
+    prepare_checkpoint(tmp_path, wall, fixture, 513)
     with TestClient(app_for(tmp_path, wall, proxy, fixture=fixture)) as client:
-        replay_to(client, wall, 513)
+        assert command(client, "resume", clock(client)).status_code == 200
         focal_case = next(case for case in client.get(QUEUE).json()["cases"] if case["asset_id"] == "B02-I03")
         case = settled(client, focal_case["id"])
     read, = case["tasks"][0]["runtime_observed"]["tools"]
@@ -267,8 +273,10 @@ def test_operator_weather_evidence_supersedes_active_snapshot_and_releases_clock
         return tool_response(1, "check_data_quality")
 
     wall = WallClock()
-    with TestClient(app_for(tmp_path, wall, proxy, fixture=fleet_drop((1, 2, 3, 4)))) as client:
-        replay_to(client, wall, 527)
+    fixture = fleet_drop((1, 2, 3, 4))
+    prepare_checkpoint(tmp_path, wall, fixture, 527)
+    with TestClient(app_for(tmp_path, wall, proxy, fixture=fixture)) as client:
+        assert command(client, "resume", clock(client)).status_code == 200
         case = current_case(client)
         assert opening.wait(4)
         held = clock(client)
@@ -422,7 +430,7 @@ def test_repeated_resets_keep_same_episode_allowances_without_merging_other_case
             assert client.get(f"{QUEUE}/{first['id']}").status_code == 404
             ids.add(last["id"])
         assert len(requests) == 2
-        replay_to(client, wall, 526)
+        replay_to(client, wall, 525)
         other = next(case for case in client.get(QUEUE).json()["cases"] if case["asset_id"] == "B02-I05")
         result = settled(client, other["id"])
         assert result["budget_id"] != first["budget_id"]
@@ -462,7 +470,7 @@ def test_provider_breach_blocks_workspace_until_utc_rollover_and_remains_on_orig
         replay_to(client, wall, 514)
         first = case_at(client, "B02-I03")
         assert first["tasks"][0]["last_outcome"]["code"] == "usage_over_reserve"
-        replay_to(client, wall, 526)
+        replay_to(client, wall, 525)
         second = case_at(client, "B02-I05")
         assert second["tasks"][0]["last_outcome"]["code"] == "usage_over_reserve"
         assert "workspace" in second["tasks"][0]["last_outcome"]["detail"]
@@ -474,7 +482,7 @@ def test_provider_breach_blocks_workspace_until_utc_rollover_and_remains_on_orig
         replayed = case_at(client, "B02-I03")
         assert replayed["tasks"][0]["last_outcome"]["code"] == "usage_over_reserve"
         assert "Case AI" in replayed["tasks"][0]["last_outcome"]["detail"]
-        replay_to(client, wall, 526)
+        replay_to(client, wall, 525)
         other = case_at(client, "B02-I05")
         assert other["tasks"][0]["last_outcome"]["code"] == "validated"
         assert len(requests) == 4

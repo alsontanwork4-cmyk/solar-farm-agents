@@ -114,6 +114,13 @@ CREATE TABLE IF NOT EXISTS replay_ticks (
     arrived_at TEXT NOT NULL,
     PRIMARY KEY (run_id, tick)
 );
+CREATE TABLE IF NOT EXISTS replay_idle (
+    workspace_id TEXT PRIMARY KEY REFERENCES replay_clock(workspace_id),
+    mode TEXT NOT NULL,
+    trigger TEXT,
+    from_tick INTEGER,
+    last_skip TEXT
+);
 CREATE TABLE IF NOT EXISTS inspection_isolation (
     job_id TEXT PRIMARY KEY REFERENCES inspection_jobs(id),
     run_id TEXT NOT NULL,

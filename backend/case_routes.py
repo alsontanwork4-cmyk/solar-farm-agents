@@ -102,7 +102,7 @@ def case_router(replay: Replay, inspection_scope: Callable[..., FarmReadScope], 
         try:
             task = replay.case_transaction(lambda db, clock: stop_manager(
                 db, clock, load_case(db, clock, case_id), request, scope.persona.id,
-            ))
+            ), stop_skip=True)
         except InspectionRefusal as exc:
             raise HTTPException(exc.status, str(exc)) from exc
         except DiagnosisHalt as exc:

@@ -12,6 +12,7 @@ from tests.test_case_queue import QUEUE, replay_to
 from tests.test_events import replay, serve
 from tests.test_platform_diagnosis import FIXTURE, assessment, answer_response, result_from, scope_proxy, settled as settled_case, tool_response
 from tests.test_field_ops import response_events
+from tests.test_idle_replay import until_clock
 from tests.test_replay import WallClock, clock, command
 
 MESSAGES = "/api/conversations/solar-operations/messages"
@@ -422,3 +423,44 @@ def test_held_chat_is_fenced_without_replay(action, tmp_path, monkeypatch):
             assert turn["task"]["code"] == {"stop": "stopped", "restart": "interrupted", "pause": "paused"}[action]
             assert turn["runtime_observed"]["unconfirmed_microusd"] > 0
     assert len(requests) == 1
+
+
+@pytest.mark.parametrize('action', ['stop', 'timeout'])
+def test_active_operations_reply_holds_shared_clock(tmp_path, monkeypatch, action):
+    import asyncio
+
+    scope_proxy(monkeypatch)
+    wall = WallClock()
+    entered, cancelled = Event(), Event()
+
+    async def proxy(_request):
+        entered.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled.set()
+
+    limits = PlatformLimits(inactivity_seconds=1, request_seconds=2, root_seconds=1 if action == 'timeout' else 10)
+    app = create_app(tmp_path / 'farm.sqlite3', monotonic=wall, operations_transport=httpx.MockTransport(proxy),
+                     replay_mode='adaptive', platform_limits=limits)
+    with TestClient(app) as client:
+        assert command(client, 'start', clock(client)).status_code == 200
+        receipt = send(client, 'clock-hold', mentions=['field_ops_manager']).json()
+        assert entered.wait(3)
+        held = clock(client)
+        assert held['conversation_inference_held'] and 'diagnostic_hold_task_id' not in held
+        assert receipt['task_id'] not in json.dumps(held)
+        assert command(client, 'skip', held).status_code == 409
+        wall.seconds += 120
+        assert clock(client)['tick'] == 510
+        if action == 'stop':
+            assert stop(client, receipt['task_id']).status_code == 200
+        assert cancelled.wait(3)
+        released = until_clock(client, lambda item: not item.get('conversation_inference_held'))
+        assert released['tick'] == 510
+        expected = 'stopped' if action == 'stop' else 'timeout'
+        settled_turn = settled(client, receipt['task_id'])
+        assert settled_turn['task']['code'] == expected
+        assert len(settled_turn['runtime_observed']['requests']) == 1
+        wall.seconds += 1
+        until_clock(client, lambda item: item['tick'] == 511)

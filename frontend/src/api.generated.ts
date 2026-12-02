@@ -35,6 +35,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/scenarios/{scenario_id}/mode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change Mode */
+        put: operations["change_mode_api_scenarios__scenario_id__mode_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cases": {
         parameters: {
             query?: never;
@@ -1483,7 +1500,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "farm.seeded" | "resources.seeded" | "scenario.state_changed" | "farm.observed" | "field_ops.run" | "case.opened" | "case.evidence_added" | "case.diagnostic_activity" | "case.inspection_changed" | "case.manager_decision" | "conversation.activity" | "portfolio.changed" | "case.verification_registered" | "case.verification_started" | "case.verification_evidence" | "case.verification_window_ready" | "case.verification_window_expired";
+            kind: "farm.seeded" | "resources.seeded" | "scenario.state_changed" | "scenario.skipped" | "farm.observed" | "field_ops.run" | "case.opened" | "case.evidence_added" | "case.diagnostic_activity" | "case.inspection_changed" | "case.manager_decision" | "conversation.activity" | "portfolio.changed" | "case.verification_registered" | "case.verification_started" | "case.verification_evidence" | "case.verification_window_ready" | "case.verification_window_expired" | "case.verification_window_scenario_ended";
             /**
              * Audience
              * @enum {string}
@@ -3360,7 +3377,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "registered" | "waiting" | "superseded" | "ready" | "expired";
+            state: "registered" | "waiting" | "superseded" | "ready" | "expired" | "scenario_ended";
             /** Window Start */
             window_start?: string | null;
             /** Expires At */
@@ -3431,7 +3448,7 @@ export interface components {
              * Trigger
              * @enum {string}
              */
-            trigger: "ready" | "expired";
+            trigger: "ready" | "expired" | "scenario_ended";
             /**
              * Verified At
              * Format: date-time
@@ -3463,9 +3480,9 @@ export interface components {
             /**
              * Scenario Id
              * @default healthy-day
-             * @constant
+             * @enum {string}
              */
-            scenario_id: "healthy-day";
+            scenario_id: "healthy-day" | "soiling-recovery";
             /** Run Id */
             run_id: string;
             /** Context Epoch */
@@ -3486,14 +3503,30 @@ export interface components {
             farm_time: string;
             /** Solar Time */
             solar_time: string;
+            /** Solar Date */
+            solar_date?: string | null;
             /**
              * Farm Seconds Per Wall Second
              * @default 60
              * @constant
              */
             farm_seconds_per_wall_second: 60;
+            /**
+             * Mode
+             * @default adaptive
+             * @enum {string}
+             */
+            mode: "adaptive" | "interactive";
+            /** Skipping */
+            skipping?: ("adaptive" | "manual") | null;
+            last_skip?: components["schemas"]["ReplaySkip"] | null;
             /** Diagnostic Hold Task Id */
             diagnostic_hold_task_id?: string | null;
+            /**
+             * Conversation Inference Held
+             * @default false
+             */
+            conversation_inference_held: boolean;
         };
         /** ReplayCommand */
         ReplayCommand: {
@@ -3513,6 +3546,42 @@ export interface components {
             dataset_id: string;
             /** Frames */
             frames: components["schemas"]["ObservationFrame"][];
+        };
+        /** ReplayModeCommand */
+        ReplayModeCommand: {
+            /** Run Id */
+            run_id: string;
+            /** Version */
+            version: number;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "adaptive" | "interactive";
+        };
+        /** ReplaySkip */
+        ReplaySkip: {
+            /**
+             * Trigger
+             * @enum {string}
+             */
+            trigger: "adaptive" | "manual";
+            /** From Tick */
+            from_tick: number;
+            /** Through Tick */
+            through_tick: number;
+            /**
+             * From Farm Time
+             * Format: date-time
+             */
+            from_farm_time: string;
+            /**
+             * Through Farm Time
+             * Format: date-time
+             */
+            through_farm_time: string;
+            /** Reasons */
+            reasons: ("detector_case" | "resource_event" | "operator_decision" | "manager_decision" | "sunrise" | "verification_eligible" | "verification_ready" | "verification_expired" | "verification_scenario_ended" | "scenario_end" | "inference" | "paused" | "stopped" | "reset" | "restarted" | "mode_changed")[];
         };
         /** ReservationChange */
         ReservationChange: {
@@ -4012,13 +4081,77 @@ export interface operations {
             header?: never;
             path: {
                 scenario_id: string;
-                action: "start" | "pause" | "resume" | "reset";
+                action: "start" | "pause" | "resume" | "reset" | "skip";
             };
             cookie?: never;
         };
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ReplayCommand"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplayClock"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_mode_api_scenarios__scenario_id__mode_put: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                scenario_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplayModeCommand"];
             };
         };
         responses: {

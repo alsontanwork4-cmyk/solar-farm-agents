@@ -66,9 +66,10 @@ def inspection_jobs_router(replay, inspection_scope, runtime):
             if assignment.case_id != case.id or assignment.run_id != clock.run_id:
                 raise InspectionRefusal('out_of_scope', 'The assignment does not belong to this case and replay.', status=404)
             stop_assignment(db, clock, case, assignment, scope.persona.id)
+            return True
 
         try:
-            replay.case_transaction(stop)
+            replay.case_transaction(stop, stop_skip=True)
         except InspectionRefusal as exc:
             raise HTTPException(exc.status, str(exc)) from exc
         runtime.cancel_stale()

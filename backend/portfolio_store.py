@@ -13,7 +13,7 @@ from .portfolio_contracts import FarmReport, PortfolioView, PriorityRecord, Sche
 from .portfolio_event import PortfolioEvent
 from .portfolio_reports import report_totals
 from .seed import WORKSPACE_ID
-from .solar_day import END_TICK, START_TICK
+from .solar_day import MINUTES_PER_DAY, START_TICK
 from .storage import connect
 
 SHARED_SOURCES = frozenset({CHAT_SOURCE, "farm-topology", "synthetic-telemetry"})
@@ -133,32 +133,35 @@ def report_now(db, clock, scope, command):
         return prior
     validate_command(clock, command)
     end = clock.farm_time
-    start = end - timedelta(minutes=min(END_TICK - 1, max(0, clock.tick - START_TICK)))
+    start = end - timedelta(minutes=min(MINUTES_PER_DAY - 1, max(0, clock.tick - START_TICK)))
     return make_report(db, clock, scope, record_id, start, end, "on_demand", payload)
 
 
 def due_reports(db, current, updated):
     """Consume crossed replay-day boundaries, including skips, in their commit."""
     if current.run_id != updated.run_id or updated.tick <= current.tick:
-        return
-    boundaries = range((current.tick // END_TICK + 1) * END_TICK, updated.tick + 1, END_TICK)
+        return False
+    boundaries = range((current.tick // MINUTES_PER_DAY + 1) * MINUTES_PER_DAY, updated.tick + 1, MINUTES_PER_DAY)
     if not boundaries or not group_shares_sources(db, WORKSPACE_ID):
-        return
+        return False
     row = db.execute("""
         SELECT p.* FROM demo_personas p JOIN conversation_members m ON m.workspace_id = p.workspace_id
           AND m.member_id = p.id AND m.kind = 'human' AND m.conversation_id = ?
         WHERE p.workspace_id = ? AND p.role = 'operator' ORDER BY p.id LIMIT 1
     """, (GROUP_ID, WORKSPACE_ID)).fetchone()
     if row is None:
-        return
+        return False
     scope = FarmReadScope(WORKSPACE_ID, Persona(**dict(row)), INSPECTION_TASK, SHARED_SOURCES)
+    published = False
     for boundary in boundaries:
-        record_id = f"daily:{boundary // END_TICK}"
+        record_id = f"daily:{boundary // MINUTES_PER_DAY}"
         if prior_record(db, WORKSPACE_ID, updated, record_id):
             continue
         end = updated.farm_time - timedelta(minutes=updated.tick - boundary)
-        start = end - timedelta(minutes=boundary - max(START_TICK, boundary - END_TICK + 1))
+        start = end - timedelta(minutes=boundary - max(START_TICK, boundary - MINUTES_PER_DAY + 1))
         make_report(db, updated, scope, record_id, start, end, "daily")
+        published = True
+    return published
 
 
 def task_record(db, scope):
