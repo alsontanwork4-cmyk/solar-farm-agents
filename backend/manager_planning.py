@@ -42,6 +42,9 @@ SERVICE_BENEFITS = {
 
 
 def catalog_page(db, clock, case, page, authorized_repeat=None):
+    from .inverter_replay import inverter_case
+
+    local_inverter = inverter_case(db, case)
     calendar = {resource: get_available(db, clock, resource) for resource in ("crew", "drone")}
     delays = {resource: next_start_tick(db, clock, resource) - clock.tick for resource in calendar}
     full = {resource for resource in calendar if len(reservations(db, clock, resource)) >= MAX_RESOURCE_RESERVATIONS}
@@ -75,7 +78,11 @@ def catalog_page(db, clock, case, page, authorized_repeat=None):
             id=f"{action}:{target}", label=quote.label, kind="inspection", target_id=target, action=action,
             quote_version=quote.version, quote_usd=quote.cost_usd, duration_minutes=quote.farm_minutes,
             resource_delay_minutes=delay, unavailable_reason=reason,
-            evidence_condition=f"{quote.observes} {quote.limitations}",
+            evidence_condition=(
+                "Read local airflow and conversion self-test under the scoped inverter ground visit. "
+                "The tests cover one enclosure, with installed temperature and aligned operating evidence."
+                if local_inverter and action == "ground_visual" else f"{quote.observes} {quote.limitations}"
+            ),
         ))
     return items, len(scope), calendar
 
@@ -97,9 +104,12 @@ def qualified_loss(db, case, tick):
         if rows:
             row = rows[-1]
             return max(0, row["expected_kw"] - row["actual_kw"]), row["tick"], receipt.evidence_id, "AC"
+    from .inverter_replay import inverter_case
+
+    rules = ("loss", "unexpected_zero") if inverter_case(db, case) else ("loss",)
     eligible = [
         item for item in evidence_window(db, case.id, 30)
-        if item.asset_id == case.asset_id and item.rule in ("loss", "unexpected_zero") and item.quality == "usable"
+        if item.asset_id == case.asset_id and item.rule in rules and item.quality == "usable"
         and item.trusted_reference and item.tick == tick
         and {"expected_kw", "measured_kw"} <= item.metrics.keys()
     ]
@@ -249,7 +259,8 @@ def power_profile(path, db, clock, case, inspections, fleet):
 def measured_branch_share(path, db, clock, case, target, anchor_tick, fleet):
     """Qualify the latest paired clamp against public aggregate readings."""
     from .replay_measurements import mppt_strings
-    from .string_fault_replay import circuit_for, electrical_findings
+    from .electrical_recovery import electrical_findings
+    from .string_fault_replay import circuit_for
 
     clamp = next((job for job, report in electrical_findings(db, case)
                   if job.quote.inspection_type == "string_current_clamp" and job.target_id == case.asset_id), None)

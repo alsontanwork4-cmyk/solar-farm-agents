@@ -117,6 +117,7 @@ if __name__ == "__main__":
         platform_enabled = os.environ.get("SOLAR_E2E_PLATFORM") == "1"
         manager_enabled = os.environ.get("SOLAR_E2E_MANAGER") == "1"
         soiling = os.environ.get("SOLAR_E2E_SOILING") == "1"
+        inverter = os.environ.get("SOLAR_E2E_INVERTER") == "1"
         string_fault = os.environ.get("SOLAR_E2E_STRING_FAULT") == "1"
         live_platform = platform_enabled and (
             os.environ.get("SOLAR_LIVE_SOILING" if soiling else "SOLAR_LIVE_MANAGER" if manager_enabled else "SOLAR_LIVE_PLATFORM") == "1"
@@ -185,6 +186,12 @@ if __name__ == "__main__":
 
             fixture = string_fault_demo()
             fixture_transport = controlled_policy()
+        if inverter:
+            from backend.replay_fixture import inverter_trip_demo
+            from tests.test_inverter_scenario import controlled_policy as inverter_policy
+
+            fixture = inverter_trip_demo(power_noise=0)
+            fixture_transport = inverter_policy()
         app = create_app(
             path, vision_transport=transport, replay_fixture=fixture, platform_enabled=platform_enabled,
             manager_enabled=manager_enabled,
@@ -192,7 +199,7 @@ if __name__ == "__main__":
             platform_transport=httpx.MockTransport(fixture_transport) if platform_enabled and not live_platform else None,
             operations_transport=None if live_operations else httpx.MockTransport(operations_proxy),
             platform_limits=PlatformLimits(case_starts=22) if string_fault else None,
-            **({"monotonic": wall} if recovery_browser else {"monotonic": lambda: 8 * monotonic()} if soiling or string_fault else {}),
+            **({"monotonic": wall} if recovery_browser else {"monotonic": lambda: 8 * monotonic()} if soiling or string_fault or inverter else {}),
         )
         if not live_operations:
             @app.post("/__test__/operations/release")

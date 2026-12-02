@@ -58,5 +58,10 @@ export default defineConfig({
     url: `http://127.0.0.1:${port + 8}`,
     env: { SOLAR_E2E_PORT: String(port + 8), SOLAR_E2E_PLATFORM: '1', SOLAR_E2E_MANAGER: '1', SOLAR_E2E_STRING_FAULT: '1' },
     reuseExistingServer: false,
+  }] : []), ...(process.env.SOLAR_TEST_INVERTER === '1' ? [{
+    command: 'uv run --locked python -m tests.serve_browser',
+    url: `http://127.0.0.1:${port + 9}`,
+    env: { SOLAR_E2E_PORT: String(port + 9), SOLAR_E2E_PLATFORM: '1', SOLAR_E2E_MANAGER: '1', SOLAR_E2E_INVERTER: '1' },
+    reuseExistingServer: false,
   }] : [])],
 });

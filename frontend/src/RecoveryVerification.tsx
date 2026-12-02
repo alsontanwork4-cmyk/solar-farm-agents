@@ -136,7 +136,8 @@ export function RecoveryVerification({ records, caseAsset }: { records: Recovery
         <Milestone label="Attended" time={service?.attended_at} />
         <Milestone label="Work completed" time={service?.work_completed_at} />
         <Milestone label="Returned to service" time={service?.returned_to_service_at} />
-        <Milestone label="Verified outcome" time={verdict?.verified_at} />
+        <Milestone label={contract.draft.service_target?.action.startsWith('inverter_') ? 'Verification result' : 'Verified outcome'}
+          time={verdict?.verified_at} />
       </dl>
       {limitations.length > 0 && <ul className="recovery-limitations">{limitations.map((item) => <li key={item}>{item}</li>)}</ul>}
       {interpretation && <div className="recovery-interpretation">

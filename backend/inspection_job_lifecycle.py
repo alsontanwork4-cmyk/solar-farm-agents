@@ -155,7 +155,7 @@ def complete_restoration(db, site, clock, captures, job, case, arrived_at):
         returned_to_service_at=clock.farm_time,
     ), pre_effect=pre_effect)
     if electrical:
-        from .string_fault_replay import record_return_check
+        from .electrical_recovery import record_return_check
 
         record_return_check(db, clock, returned)
     publish_inspection(db, clock, require_case(db, clock, clock.run_id, case.id), job.assignment_id,

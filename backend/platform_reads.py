@@ -123,16 +123,19 @@ class PlatformFarmReads:
                 }
             if name == "get_farm_context":
                 return self.farm_context(db)
+            from .inverter_replay import inverter_case
+
+            inverter_snapshots = inverter_case(db, case)
             site = site_for_replay(db)
             targets = inverter_ratings(db)
             scoped = scoped_ratings(db, self.scope.asset_id, targets)
         match name:
             case "check_data_quality":
-                return self.quality(scoped)
+                return self.quality(scoped, inverter_snapshots=inverter_snapshots)
             case "reconcile_irradiance":
                 return self.irradiance(site)
             case "compare_peers":
-                return self.peers(targets, scoped, site)
+                return self.peers(targets, scoped, site, inverter_snapshots=inverter_snapshots)
             case "estimate_expected_output" | "estimate_loss":
                 estimates = self.expected(scoped, site)
                 if name == "estimate_loss":
@@ -161,12 +164,14 @@ class PlatformFarmReads:
             )]} if asset["kind"] == "mppt" else {}),
         }
 
-    def quality(self, scoped):
+    def quality(self, scoped, *, inverter_snapshots=False):
         asset_ids = [item.asset_id for item in scoped]
         history = self.live([*asset_ids, WEATHER_ID, CONTROLLER_ID, METER_ID])
         relevant = {
-            "ac_power", "dc_power", "state", "alarm", "temperature", "poa_east", "poa_west", "ghi", "grid_export", "export_limit",
+            "ac_power", "dc_power", "state", "alarm", "poa_east", "poa_west", "ghi", "grid_export", "export_limit",
         }
+        if inverter_snapshots:
+            relevant.add("temperature")
         quality = Counter(row.quality for frame in history.frames for row in frame.observations if row.channel in relevant)
         latest = history.frames[-1]
         gaps = [row for row in latest.observations if row.channel in relevant and not usable(row)]
@@ -205,7 +210,7 @@ class PlatformFarmReads:
             "samples": [f"{WEATHER_ID}:{channel}" for channel in ("poa_east", "poa_west", "ghi")], "minutes": rows,
         }
 
-    def peers(self, targets, scoped, site):
+    def peers(self, targets, scoped, site, *, inverter_snapshots=False):
         if not scoped or len(scoped) == len(targets):
             return {"status": "no_independent_electrical_peer_at_case_scope"}
         focal = scoped[0]
@@ -216,8 +221,9 @@ class PlatformFarmReads:
         history = self.live([*(item.asset_id for item in compared), WEATHER_ID, CONTROLLER_ID])
         ratios = {item.asset_id: {} for item in compared}
         operating = []
-        if len(scoped) == 1 and self.scope.asset_id == focal.asset_id:
-            for frame in history.frames[-5:]:
+        if inverter_snapshots:
+            # Keep the expanded evidence under the shared tool-result cap.
+            for frame in history.frames[-2:]:
                 data = by_asset(frame)
                 ref, _ = references(site, frame, data[WEATHER_ID])
                 poa = ref.for_side(focal.side)

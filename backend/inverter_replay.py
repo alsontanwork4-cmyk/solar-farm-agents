@@ -80,7 +80,7 @@ def ground_evidence(db, model, clock, job, evidence):
 def service_choices(db, case, *, current=None):
     if not inverter_case(db, case):
         return
-    from .string_fault_replay import electrical_findings
+    from .electrical_recovery import electrical_findings
 
     findings = electrical_findings(db, case)
     if current:

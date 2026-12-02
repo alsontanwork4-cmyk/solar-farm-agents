@@ -334,7 +334,7 @@ def claim(db, clock, limits):
                                          "limitations": report.limitations, "next_evidence": report.next_evidence}
         ids.append(report.evidence_id)
     if any(link.sample_id.endswith(":mppt_current") for item in evidence for link in item.samples):
-        from .string_fault_replay import electrical_findings
+        from .electrical_recovery import electrical_findings
 
         facts["circuit_tests"] = [
             {"test": job.quote.inspection_type, "target": job.target_id, "quality": job.evidence.quality,

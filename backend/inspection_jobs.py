@@ -444,9 +444,12 @@ def restoration_contract(db, clock, case, contract_id, target, action):
     if action not in REPAIR_UNITS:
         return cleaning_contract(db, clock, case, contract_id, target)
     from .recovery_store import RecoveryConflict, authorize_restoration
-    from .inverter_replay import service_choices
+    from .inverter_replay import inverter_case, service_choices
     from .string_fault_replay import repair_choices
 
+    if action in INVERTER_UNITS and not inverter_case(db, case):
+        cleaning_contract(db, clock, case, contract_id, target)
+        raise InspectionRefusal('restoration_unavailable', 'Restorative execution is unavailable for this action.')
     choices = service_choices if action in INVERTER_UNITS else repair_choices
     try:
         if not contract_id:

@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from backend.api import create_app
@@ -102,7 +103,13 @@ def controlled_policy(action="inverter_cooling_service"):
                 "evidence_ids": [state["verdict_id"]], "next_test": next(iter(state["allowed_next_tests"]), None),
             })
         if data is None:
-            return tool_response(11, "check_data_quality")
+            return tool_response(11, "compare_peers")
+        snapshot = data["data"]["operating_snapshots"][-1]
+        assert snapshot["controller"]["value"] == "Normal"
+        assert snapshot["export_limit"]["unit"] == "kW"
+        assert {row["sample"].rsplit(":", 1)[1] for row in snapshot["inverters"][INVERTER]} == {
+            "dc_power", "ac_power", "temperature", "state", "alarm",
+        }
         result = assessment(data["evidence_id"])
         result["findings"] = "A single inverter is deficient. Check its scoped panel test and aligned operating point."
         return answer_response(12, result)
@@ -110,16 +117,25 @@ def controlled_policy(action="inverter_cooling_service"):
 
 
 def test_matching_cooling_service_uses_ground_readings_exact_quote_and_independent_verification(tmp_path, monkeypatch):
-    import httpx
-    import pytest
+    from datetime import datetime
 
-    from backend.replay_fixture import inverter_trip_demo
+    import httpx
+
+    from backend.recovery_contracts import RecoveryCheck, RecoveryObservation
+    from backend.recovery_store import RecoveryConflict
+    from backend.replay_fixture import InverterFault, inverter_trip_demo
+    from backend.solar_day import END_TICK
     from tests.test_inspection_jobs import eventually
     from tests.test_platform_diagnosis import scope_proxy
 
     scope_proxy(monkeypatch)
     wall = WallClock()
-    app = create_app(tmp_path / "farm.sqlite3", monotonic=wall, replay_fixture=inverter_trip_demo(power_noise=0),
+    original, = inverter_trip_demo().inverter_faults
+    fixture = inverter_trip_demo(power_noise=0, inverter_faults=(
+        original.model_copy(update={"end_tick": 2500}),
+        InverterFault(asset_id=INVERTER, start_tick=2600, end_tick=END_TICK + 1, condition="component_defect"),
+    ))
+    app = create_app(tmp_path / "farm.sqlite3", monotonic=wall, replay_fixture=fixture,
                      platform_transport=httpx.MockTransport(controlled_policy()), manager_enabled=True)
     with TestClient(app) as client:
         replay_to(client, wall, 512)
@@ -140,6 +156,17 @@ def test_matching_cooling_service_uses_ground_readings_exact_quote_and_independe
         assert freeze["contract"]["draft"]["asset_id"] == INVERTER
         assert freeze["contract"]["pi_before"] == 0
         assert freeze["contract"]["pi_ref"] == pytest.approx(1, abs=.015)
+        contract = freeze["contract"]
+        component = next(row for row in contract["sources"] if row["kind"] == "component_test")
+        reserved_id = f"{job['id']}:evidence:inverter-airflow"
+        substituted = RecoveryObservation(
+            id=reserved_id, source_id=contract["draft"]["post_source_ids"][0], run_id=job["run_id"],
+            asset_id=INVERTER, farm_time=clock(client)["farm_time"], measured=0.42, expected=1.0,
+            poa_wm2=450, poa_reference_id=component["poa_reference_id"], poa_quality="trusted",
+            quality="usable", regime="normal", correlation_group="old-ground-test", clipped=False, curtailed=False,
+        )
+        with pytest.raises(RecoveryConflict, match="committed repair reading"):
+            app.state.recovery.ingest(job["run_id"], observations=(substituted,))
         eventually(lambda: clock(client), lambda item: not item.get("diagnostic_hold_task_id"))
         replay_to(client, wall, 534)
         assert work()["jobs"][-1]["status"] == "attending"
@@ -150,6 +177,15 @@ def test_matching_cooling_service_uses_ground_readings_exact_quote_and_independe
         returned = work()["jobs"][-1]
         assert returned["charged_usd"] == 250 and returned["returned_at_farm"]
         assert detail()["stage"] == "awaiting_verification"
+        ground = work()["jobs"][0]["evidence"]
+        stale = substituted.model_copy(update={
+            "id": ground["id"] + ":inverter-airflow", "source_id": component["id"],
+            "farm_time": datetime.fromisoformat(returned["returned_at_farm"]),
+        })
+        forged = RecoveryCheck(id=stale.id + ":check", check="inverter-airflow", run_id=job["run_id"],
+                               asset_id=INVERTER, farm_time=stale.farm_time, outcome="fail", evidence_id=stale.id)
+        with pytest.raises(RecoveryConflict, match="committed repair reading"):
+            app.state.recovery.ingest(job["run_id"], observations=(stale,), checks=(forged,), contract_id=contract["id"])
         assert observations(client, INVERTER)["temperature"]["value"] == observations(client, PEER)["temperature"]["value"]
         wall.seconds += 2400 - clock(client)["tick"]
         closed = eventually(detail, lambda item: item["stage"] == "resolved", seconds=35)
@@ -161,3 +197,225 @@ def test_matching_cooling_service_uses_ground_readings_exact_quote_and_independe
         assert check["evidence_id"] == f"{job['id']}:evidence:inverter-airflow"
         assert record["interpretation"]["verdict_id"] == record["verdict"]["id"]
         assert work()["incurred_case_usd"] == 310
+        eventually(lambda: clock(client), lambda item: not item.get("diagnostic_hold_task_id"))
+        replay_to(client, wall, 2600)
+        recurrent, = [item for item in client.get("/api/cases").json()["cases"] if item["id"] != case["id"]]
+        assert recurrent["recurrence_of"] == case["id"] and recurrent["run_id"] == case["run_id"]
+        assert recurrent["budget_id"] == case["budget_id"]
+        recurrence_work = client.get(f"/api/cases/{recurrent['id']}/inspections").json()
+        assert recurrence_work["incurred_case_usd"] == 310
+        assert recurrence_work["remaining_case_usd"] <= recurrent["physical_cap_usd"] - 310
+
+
+def ground_visit(client, wall, onset=512):
+    from datetime import datetime
+    from tests.test_inspection_jobs import eventually
+
+    replay_to(client, wall, onset)
+    case, = client.get("/api/cases").json()["cases"]
+    path = f"/api/cases/{case['id']}"
+    detail = lambda: client.get(path).json()
+    work = lambda: client.get(path + "/inspections").json()
+    ground, = eventually(work, lambda item: len(item["jobs"]) == 1)["jobs"]
+    state = eventually(lambda: clock(client), lambda item: not item.get("diagnostic_hold_task_id"))
+    due = int((datetime.fromisoformat(ground["due_at_farm"]) - datetime.fromisoformat(state["farm_time"])).total_seconds() / 60)
+    replay_to(client, wall, state["tick"] + due)
+    return detail, work
+
+
+def service_window(tmp_path, monkeypatch, fixture, action, *, criteria=None, transport=None):
+    import httpx
+    from backend.platform_config import PlatformLimits
+    from tests.test_platform_diagnosis import scope_proxy
+
+    scope_proxy(monkeypatch)
+    wall = WallClock()
+    app = create_app(tmp_path / "farm.sqlite3", monotonic=wall, replay_fixture=fixture, manager_enabled=True,
+                     recovery_criteria=criteria, platform_limits=PlatformLimits(case_starts=18),
+                     platform_transport=httpx.MockTransport(transport or controlled_policy(action)))
+    return app, wall
+
+
+def return_job(client, wall, work):
+    from datetime import datetime
+    from tests.test_inspection_jobs import eventually
+
+    job = eventually(work, lambda item: len(item["jobs"]) == 2)["jobs"][-1]
+    state = eventually(lambda: clock(client), lambda item: not item.get("diagnostic_hold_task_id"))
+    remaining = int((datetime.fromisoformat(job["due_at_farm"]) - datetime.fromisoformat(state["farm_time"])).total_seconds() / 60)
+    replay_to(client, wall, state["tick"] + remaining)
+    return work()["jobs"][-1]
+
+
+def test_reset_retrips_preserving_case_history_budget_and_failed_screen(tmp_path, monkeypatch):
+    from backend.replay_fixture import inverter_trip_demo
+    from tests.test_inspection_jobs import eventually
+    from tests.test_replay import command
+
+    app, wall = service_window(tmp_path, monkeypatch, inverter_trip_demo(power_noise=0, physical_case_cap_usd=300),
+                               "inverter_reset")
+    with TestClient(app) as client:
+        detail, work = ground_visit(client, wall)
+        reset = return_job(client, wall, work)
+        assert reset["charged_usd"] == 50
+        assert observations(client, INVERTER)["state"]["value"] == "Derating"
+        assert observations(client, INVERTER)["ac_power"]["value"] > 0
+        returned = clock(client)["tick"]
+        replay_to(client, wall, returned + 8)
+        assert observations(client, INVERTER)["alarm"]["value"] == "Overtemperature trip"
+        assert observations(client, INVERTER)["ac_power"]["value"] == 0
+        assert any("Trip recurred" in item["summary"] for item in detail()["evidence"])
+        wall.seconds += 60
+        settled = eventually(detail, lambda item: item["recovery"][0].get("interpretation"))
+        case_id, budget = settled["id"], settled["budget_id"]
+        assert settled["stage"] == "decision_ready"
+        window = settled["recovery"][0]["verdict"]["window"]
+        assert window["status"] == "not_recovered"
+        check, = window["checks"]
+        assert (check["check"], check["outcome"]) == ("inverter-return-screen", "fail")
+        assert work()["remaining_case_usd"] == 190
+        eventually(lambda: clock(client), lambda item: not item.get("diagnostic_hold_task_id"))
+        assert command(client, "reset", clock(client)).status_code == 200
+        replay_to(client, wall, 512)
+        again, = client.get("/api/cases").json()["cases"]
+        assert (again["budget_id"], again["recurrence_of"], again["recurrence_from_prior_replay"]) == (budget, case_id, True)
+        assert again["id"] != case_id and again["physical_cap_usd"] == 300
+        balance = client.get(f"/api/cases/{again['id']}/inspections").json()
+        assert balance["incurred_case_usd"] == 110
+        assert balance["remaining_case_usd"] <= 190
+
+
+@pytest.mark.parametrize(("at_diagnosis", "at_return", "action", "cost"), (
+    ("cooling_restriction", "component_defect", "inverter_cooling_service", 250),
+    ("component_defect", "cooling_restriction", "inverter_component_repair", 900),
+    ("component_defect", "component_defect", "inverter_component_repair", 900),
+))
+def test_scoped_service_charges_for_work_and_repairs_only_matching_condition(
+    tmp_path, monkeypatch, at_diagnosis, at_return, action, cost,
+):
+    from backend.replay_fixture import InverterFault, inverter_trip_demo
+    from backend.solar_day import END_TICK
+    from tests.test_inspection_jobs import eventually
+
+    # A changed on-site condition can make the otherwise justified, already
+    # attending service ineffective. The new condition reports Normal.
+    first = InverterFault(asset_id=INVERTER, start_tick=512, end_tick=565, condition=at_diagnosis)
+    second = InverterFault(asset_id=INVERTER, start_tick=565, end_tick=END_TICK + 1, condition=at_return,
+                           trip=False, report_normal=True)
+    matched = at_diagnosis == at_return
+    fixture = inverter_trip_demo(power_noise=0, inverter_faults=(
+        (first.model_copy(update={"end_tick": END_TICK + 1}),) if matched else (first, second)
+    ))
+    app, wall = service_window(tmp_path, monkeypatch, fixture, action)
+    with TestClient(app) as client:
+        detail, work = ground_visit(client, wall)
+        job = return_job(client, wall, work)
+        assert job["charged_usd"] == cost and work()["incurred_case_usd"] == cost + 60
+        target, peer = observations(client, INVERTER), observations(client, PEER)
+        if matched:
+            assert target["dc_power"]["value"] == peer["dc_power"]["value"]
+            assert target["state"]["value"] == peer["state"]["value"]
+        else:
+            assert target["state"]["value"] == "Normal"
+            assert target["dc_power"]["value"] < .7 * peer["dc_power"]["value"]
+            assert target["ac_power"]["value"] < .7 * peer["ac_power"]["value"]
+        wall.seconds += 2400 - clock(client)["tick"]
+        settled = eventually(detail, lambda view: view["recovery"][0].get("interpretation"), seconds=20)
+        record, = settled["recovery"]
+        assert record["verdict"]["window"]["status"] == ("recovered" if matched else "not_recovered")
+        if matched:
+            eventually(detail, lambda view: view["stage"] == "resolved")
+        else:
+            assert settled["stage"] == "decision_ready"
+            assert record["verdict"]["window"]["calculation"]["pi_after"] < .70
+
+
+@pytest.mark.parametrize("restricted", ("curtailment", "clipping", "too_few"))
+def test_uninformative_post_window_stays_inconclusive(tmp_path, monkeypatch, restricted):
+    from backend.recovery_contracts import RecoveryCriteria
+    from backend.replay_fixture import ExportWindow, inverter_trip_demo
+    from backend.solar_day import END_TICK
+    from tests.test_inspection_jobs import eventually
+
+    options = {"export_limits": (ExportWindow(start_tick=620, end_tick=END_TICK, limit_kw=1800),)} if (
+        restricted == "curtailment"
+    ) else {}
+    expiry = 12 if restricted == "too_few" else 230 if restricted == "clipping" else 90
+    criteria = RecoveryCriteria(expiry_minutes=expiry)
+    app, wall = service_window(tmp_path, monkeypatch, inverter_trip_demo(power_noise=0, **options),
+                               "inverter_cooling_service", criteria=criteria)
+    with TestClient(app) as client:
+        detail, work = ground_visit(client, wall)
+        job = return_job(client, wall, work)
+        assert job["charged_usd"] == 250
+        wall.seconds += expiry + 5
+        settled = eventually(detail, lambda view: view["recovery"][0].get("interpretation"), seconds=16)
+        record, = settled["recovery"]
+        verdict = record["verdict"]
+        assert verdict["trigger"] == "expired" and verdict["window"]["status"] == "inconclusive"
+        assert settled["stage"] == "decision_ready"
+        assert settled["milestones"]["verified_outcome_at"] == verdict["verified_at"]
+        assert all(row["pi"] is None for row in verdict["window"]["post_evidence"]
+                   if row["sample"]["clipped"] or row["sample"]["curtailed"])
+        if restricted == "curtailment":
+            assert any(row["sample"]["curtailed"] for row in verdict["window"]["post_evidence"])
+        if restricted == "clipping":
+            assert any(row["sample"]["clipped"] for row in verdict["window"]["post_evidence"])
+
+
+def test_parent_stop_fences_late_service_and_reset_inherits_hold(tmp_path, monkeypatch):
+    import asyncio
+    import json
+    from threading import Event
+
+    from backend.replay_fixture import inverter_trip_demo
+    from tests.test_inspection_jobs import eventually, intent
+    from tests.test_platform_diagnosis import tool_response
+    from tests.test_replay import command
+
+    entered, release, returned = Event(), Event(), Event()
+    normal = controlled_policy()
+
+    async def delayed_order(request):
+        body = json.loads(request.content)
+        if body["instructions"].startswith("INSPECTION ORDER") and intent(body)["inspection_type"] == "inverter_cooling_service":
+            entered.set()
+            try:
+                while not release.is_set():
+                    await asyncio.sleep(.01)
+            except asyncio.CancelledError:
+                while not release.is_set():
+                    await asyncio.sleep(.01)
+            returned.set()
+            return tool_response(18, "request_inspection", json.dumps(intent(body)))
+        return await normal(request)
+
+    app, wall = service_window(tmp_path, monkeypatch, inverter_trip_demo(), "inverter_cooling_service",
+                               transport=delayed_order)
+    with TestClient(app) as client:
+        detail, work = ground_visit(client, wall)
+        try:
+            assert entered.wait(7)
+            assignment = work()["assignments"][-1]
+            assert work()["reserved_case_usd"] == 250
+            state = clock(client)
+            stop = f"/api/cases/{detail()['id']}/inspections/{assignment['id']}/stop"
+            assert client.post(stop, params={"demo_persona_id": "bob"}, json={
+                "run_id": state["run_id"], "replay_version": state["version"],
+            }).status_code == 204
+        finally:
+            release.set()
+        assert returned.wait(5)
+        replay_to(client, wall, 625)
+        assert len(work()["jobs"]) == 1 and work()["incurred_case_usd"] == 60 and work()["reserved_case_usd"] == 0
+        assert detail()["recovery"][0]["state"] == "registered"
+        assert observations(client, INVERTER)["state"]["value"] == "Tripped"
+        past = detail()
+        assert command(client, "reset", clock(client)).status_code == 200
+        replay_to(client, wall, 512)
+        case, = client.get("/api/cases").json()["cases"]
+        new = client.get(f"/api/cases/{case['id']}").json()
+        assert new["budget_id"] == past["budget_id"] and new["recurrence_of"] == past["id"]
+        assert any(hold["id"].endswith(":inspection-stop") and hold["released_at"] is None for hold in new["holds"])
+        fresh = client.get(f"/api/cases/{case['id']}/inspections").json()
+        assert fresh["remaining_case_usd"] == fresh["case_cap_usd"] - 60 and fresh["jobs"] == []
