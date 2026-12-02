@@ -466,6 +466,9 @@ def test_committed_trip_during_settling_or_before_selected_pi_holds_recovery(tmp
             (task.get("last_outcome") or {}).get("code") == "closure_held" for task in view["tasks"]
         ))
         assert decision["stage"] != "resolved"
+        refused = next(task["last_outcome"] for task in decision["tasks"]
+                       if (task.get("last_outcome") or {}).get("code") == "closure_held")
+        assert f"An unresolved inverter trip after return prevents closure ({trip['id']})." in refused["detail"]
         profile = client.get("/api/agents/platform_engineer/profile", params={"case_id": decision["id"]}).raise_for_status().json()
         assert profile["memory"]["facts"] == []
 
