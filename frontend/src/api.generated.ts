@@ -256,6 +256,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cases/{case_id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop Case */
+        post: operations["stop_case_api_cases__case_id__stop_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cases/{case_id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resume Case */
+        post: operations["resume_case_api_cases__case_id__resume_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cases/{case_id}/operator-decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Answer Operator Request */
+        post: operations["answer_operator_request_api_cases__case_id__operator_decisions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cases/{case_id}/cap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Increase Case Cap */
+        post: operations["increase_case_cap_api_cases__case_id__cap_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/agents/{role_id}/profile": {
         parameters: {
             query?: never;
@@ -935,6 +1003,26 @@ export interface components {
             /** Next Discriminating Test */
             next_discriminating_test: string;
         };
+        /** CapIncrease */
+        CapIncrease: {
+            /** Run Id */
+            run_id: string;
+            /** Replay Version */
+            replay_version: number;
+            /** Case Revision */
+            case_revision: number;
+            /** Steering Revision */
+            steering_revision: number;
+            /** Command Id */
+            command_id: string;
+            /**
+             * Ceiling
+             * @enum {string}
+             */
+            ceiling: "physical_usd" | "case_ai_microusd";
+            /** Amount */
+            amount: number;
+        };
         /** Capacity */
         Capacity: {
             /** Dc Kw */
@@ -1111,6 +1199,19 @@ export interface components {
              */
             task_state: "ready" | "running" | "waiting" | "blocked" | "done" | "cancelled";
         };
+        /** CaseControl */
+        CaseControl: {
+            /** Run Id */
+            run_id: string;
+            /** Replay Version */
+            replay_version: number;
+            /** Case Revision */
+            case_revision: number;
+            /** Steering Revision */
+            steering_revision: number;
+            /** Command Id */
+            command_id: string;
+        };
         /** CaseDetail */
         CaseDetail: {
             /** Id */
@@ -1124,6 +1225,20 @@ export interface components {
              * @default 1
              */
             revision: number;
+            /**
+             * Steering Revision
+             * @default 0
+             */
+            steering_revision: number;
+            /**
+             * Assignment Revision
+             * @default 0
+             */
+            assignment_revision: number;
+            /** Operator Direction */
+            operator_direction?: ("clean" | "wait") | null;
+            /** Operator Direction Id */
+            operator_direction_id?: string | null;
             /** Asset Id */
             asset_id: string;
             /** Asset Path */
@@ -1201,6 +1316,14 @@ export interface components {
              * @default false
              */
             manager_available: boolean;
+            /** Instructions */
+            instructions?: components["schemas"]["HumanInstruction"][];
+            /** Operator Requests */
+            operator_requests?: components["schemas"]["OperatorRequest"][];
+            /** Steering Audit */
+            steering_audit?: components["schemas"]["SteeringAudit"][];
+            /** Ai Cap Microusd */
+            ai_cap_microusd?: number | null;
         };
         /** CaseEvidence */
         CaseEvidence: {
@@ -1245,6 +1368,12 @@ export interface components {
         CaseHold: {
             /** Id */
             id: string;
+            /**
+             * Kind
+             * @default evidence
+             * @enum {string}
+             */
+            kind: "user_stop" | "instruction_conflict" | "budget" | "repeated_failure" | "evidence";
             /** Reason */
             reason: string;
             /** Clearing Condition */
@@ -1273,6 +1402,10 @@ export interface components {
             released_at?: string | null;
             /** Stop Generation */
             stop_generation?: string | null;
+            /** Limit Code */
+            limit_code?: string | null;
+            /** Required Microusd */
+            required_microusd?: number | null;
         };
         /** CaseOutcome */
         CaseOutcome: {
@@ -1370,6 +1503,20 @@ export interface components {
              * @default 1
              */
             revision: number;
+            /**
+             * Steering Revision
+             * @default 0
+             */
+            steering_revision: number;
+            /**
+             * Assignment Revision
+             * @default 0
+             */
+            assignment_revision: number;
+            /** Operator Direction */
+            operator_direction?: ("clean" | "wait") | null;
+            /** Operator Direction Id */
+            operator_direction_id?: string | null;
             /** Asset Id */
             asset_id: string;
             /** Asset Path */
@@ -1628,6 +1775,7 @@ export interface components {
             /** Consultations */
             consultations?: components["schemas"]["PeerResult"][];
             case_progress?: components["schemas"]["CaseChatProgress"] | null;
+            steering?: components["schemas"]["HumanInstruction"] | null;
             /** Unresolved Correction */
             unresolved_correction: boolean;
             /** Source Dependent */
@@ -1679,6 +1827,18 @@ export interface components {
             code: string;
             /** Detail */
             detail: string;
+        };
+        /** ControlReceipt */
+        ControlReceipt: {
+            /** Case Id */
+            case_id: string;
+            /** Case Revision */
+            case_revision: number;
+            /** Steering Revision */
+            steering_revision: number;
+            /** Assignment Revision */
+            assignment_revision: number;
+            audit: components["schemas"]["SteeringAudit"];
         };
         /** CrewReport */
         CrewReport: {
@@ -1736,6 +1896,18 @@ export interface components {
             remaining_ai: {
                 [key: string]: number;
             };
+        };
+        /** DecisionOption */
+        DecisionOption: {
+            /**
+             * Id
+             * @enum {string}
+             */
+            id: "clean" | "wait" | "cancel";
+            /** Label */
+            label: string;
+            /** Consequence */
+            consequence: string;
         };
         /** DecisionTrigger */
         DecisionTrigger: {
@@ -1816,6 +1988,10 @@ export interface components {
             manager_task_id?: string | null;
             /** Manager Decision Id */
             manager_decision_id?: string | null;
+            /** Steering Revision */
+            steering_revision?: number | null;
+            /** Assignment Revision */
+            assignment_revision?: number | null;
         };
         /** EvidenceRef */
         EvidenceRef: {
@@ -1865,7 +2041,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "farm.seeded" | "resources.seeded" | "scenario.state_changed" | "scenario.skipped" | "farm.observed" | "field_ops.run" | "case.opened" | "case.evidence_added" | "case.diagnostic_activity" | "case.inspection_changed" | "case.manager_decision" | "conversation.activity" | "farm.operational_fact" | "portfolio.changed" | "case.verification_registered" | "case.verification_started" | "case.verification_evidence" | "case.verification_window_ready" | "case.verification_window_expired" | "case.verification_window_scenario_ended";
+            kind: "farm.seeded" | "resources.seeded" | "scenario.state_changed" | "scenario.skipped" | "farm.observed" | "field_ops.run" | "case.opened" | "case.evidence_added" | "case.diagnostic_activity" | "case.inspection_changed" | "case.manager_decision" | "case.steering_changed" | "case.operator_request" | "conversation.activity" | "farm.operational_fact" | "portfolio.changed" | "case.verification_registered" | "case.verification_started" | "case.verification_evidence" | "case.verification_window_ready" | "case.verification_window_expired" | "case.verification_window_scenario_ended";
             /**
              * Audience
              * @enum {string}
@@ -2239,6 +2415,36 @@ export interface components {
              * @default []
              */
             inverter_recovery: components["schemas"]["InverterRecovery"][];
+        };
+        /** HumanInstruction */
+        HumanInstruction: {
+            /** Id */
+            id: string;
+            /** Actor Id */
+            actor_id: string;
+            /** Asset Id */
+            asset_id: string;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "clean" | "wait" | "clarify";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "pending" | "applied" | "acknowledged" | "rejected" | "superseded";
+            /** Detail */
+            detail: string;
+            /**
+             * Submitted At
+             * Format: date-time
+             */
+            submitted_at: string;
+            /** Submitted Against */
+            submitted_against: number;
+            /** Assignment Revision */
+            assignment_revision?: number | null;
         };
         /** Hypothesis */
         Hypothesis: {
@@ -2978,6 +3184,8 @@ export interface components {
             /** Context Epoch */
             context_epoch: number;
             shared_fact?: components["schemas"]["OperationalFact"] | null;
+            /** Steering Instruction Id */
+            steering_instruction_id?: string | null;
             memory_correction?: components["schemas"]["MemoryAudit"] | null;
             /** Memory Clarification */
             memory_clarification?: string | null;
@@ -3012,6 +3220,7 @@ export interface components {
             /** Attachment */
             attachment?: string | null;
             crew_report?: components["schemas"]["CrewReport"] | null;
+            steering?: components["schemas"]["SteeringInput"] | null;
             /** Memory Correction */
             memory_correction?: (components["schemas"]["SharedCorrection"] | components["schemas"]["PrivateCorrection"]) | null;
         };
@@ -3226,6 +3435,28 @@ export interface components {
             /** Members */
             members: components["schemas"]["GroupMember"][];
         };
+        /** OperatorChoice */
+        OperatorChoice: {
+            /** Run Id */
+            run_id: string;
+            /** Replay Version */
+            replay_version: number;
+            /** Case Revision */
+            case_revision: number;
+            /** Steering Revision */
+            steering_revision: number;
+            /** Command Id */
+            command_id: string;
+            /** Request Id */
+            request_id: string;
+            /** Request Revision */
+            request_revision: number;
+            /**
+             * Choice
+             * @enum {string}
+             */
+            choice: "clean" | "wait" | "cancel";
+        };
         /** OperatorInvestigationRequest */
         OperatorInvestigationRequest: {
             /** Message Id */
@@ -3238,6 +3469,43 @@ export interface components {
             question: string;
             /** Truncated */
             truncated: boolean;
+        };
+        /** OperatorRequest */
+        OperatorRequest: {
+            /** Id */
+            id: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "pending" | "answered" | "cancelled";
+            /** Revision */
+            revision: number;
+            /** Reason */
+            reason: string;
+            /**
+             * Operator Id
+             * @default alice
+             * @constant
+             */
+            operator_id: "alice";
+            /** Options */
+            options: components["schemas"]["DecisionOption"][];
+            /** Instruction Ids */
+            instruction_ids: string[];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Decided At */
+            decided_at?: string | null;
+            /** Decided By */
+            decided_by?: "alice" | null;
+            /** Choice */
+            choice?: ("clean" | "wait" | "cancel") | null;
+            /** Assignment Revision */
+            assignment_revision?: number | null;
         };
         /** OptionEstimate */
         OptionEstimate: {
@@ -4390,6 +4658,10 @@ export interface components {
             manager_task_id?: string | null;
             /** Manager Decision Id */
             manager_decision_id?: string | null;
+            /** Steering Revision */
+            steering_revision?: number | null;
+            /** Assignment Revision */
+            assignment_revision?: number | null;
             /** Recovery Contract Id */
             recovery_contract_id: string;
             /** Recovery Verdict Id */
@@ -5280,6 +5552,70 @@ export interface components {
              * @enum {string}
              */
             fixture_id: "F-017" | "F-041";
+        };
+        /** SteeringAudit */
+        SteeringAudit: {
+            /** Revision */
+            revision: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "instruction_submitted" | "instruction_state" | "operator_request" | "operator_decision" | "cap_increase" | "stop" | "resume";
+            /** Actor Id */
+            actor_id: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Subject Id */
+            subject_id: string;
+            /** Assignment Revision */
+            assignment_revision: number;
+            instruction?: components["schemas"]["HumanInstruction"] | null;
+            request?: components["schemas"]["OperatorRequest"] | null;
+            /** Ceiling */
+            ceiling?: ("physical_usd" | "case_ai_microusd") | null;
+            /** Previous Amount */
+            previous_amount?: number | null;
+            /** Amount */
+            amount?: number | null;
+        };
+        /** SteeringError */
+        SteeringError: {
+            detail: components["schemas"]["SteeringFailure"];
+        };
+        /** SteeringFailure */
+        SteeringFailure: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+            /** Case Revision */
+            case_revision?: number | null;
+            /** Steering Revision */
+            steering_revision?: number | null;
+            /** Replay Version */
+            replay_version?: number | null;
+            /** Hold Ids */
+            hold_ids?: string[];
+        };
+        /** SteeringInput */
+        SteeringInput: {
+            /** Run Id */
+            run_id: string;
+            /** Replay Version */
+            replay_version: number;
+            /** Case Revision */
+            case_revision: number;
+            /** Steering Revision */
+            steering_revision: number;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "clean" | "wait" | "clarify";
         };
         /** SurveyCapture */
         SurveyCapture: {
@@ -6374,6 +6710,262 @@ export interface operations {
             };
         };
     };
+    stop_case_api_cases__case_id__stop_post: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaseControl"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlReceipt"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SteeringError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SteeringError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SteeringError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resume_case_api_cases__case_id__resume_post: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaseControl"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlReceipt"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SteeringError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SteeringError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SteeringError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    answer_operator_request_api_cases__case_id__operator_decisions_post: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OperatorChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlReceipt"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SteeringError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SteeringError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SteeringError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    increase_case_cap_api_cases__case_id__cap_post: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CapIncrease"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlReceipt"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SteeringError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SteeringError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SteeringError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_profile_api_agents__role_id__profile_get: {
         parameters: {
             query?: {
@@ -6550,7 +7142,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiError"];
+                    "application/json": components["schemas"]["ApiError"] | components["schemas"]["SteeringError"];
                 };
             };
             /** @description Validation Error */

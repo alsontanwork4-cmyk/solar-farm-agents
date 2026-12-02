@@ -4,6 +4,7 @@ from uuid import uuid4
 from .case_contracts import INVESTIGATION_QUESTION_LIMIT, CaseEvidence, CaseTask, OperatorInvestigationRequest
 from .case_correlation import CLOSED_STAGES
 from .case_store import case_summary, record_candidate
+from .case_steering import SteeringRefusal, record_instruction
 from .detector import Candidate
 from .manager_contracts import ManagerRequest
 from .manager_store import request_decision
@@ -12,7 +13,7 @@ from .platform_config import DiagnosisHalt
 
 
 def link_case(db, clock, scope, command, message_id, *, manager_enabled, private=False):
-    if not command.case_id and command.intent == "question":
+    if not command.case_id and command.intent == "question" and not command.steering:
         return None, None
     if not all(scope.allows(scope.workspace_id, source) for source in ("synthetic-telemetry", "farm-topology")):
         raise ChatError(403, "Case data is outside this persona's source grants.")
@@ -85,3 +86,16 @@ def link_case(db, clock, scope, command, message_id, *, manager_enabled, private
         raise ChatError(409, "The matching episode has reached a disposition. Ask about its findings.")
     task = db.execute("SELECT record FROM case_tasks WHERE id = ?", (f"{case.id}:diagnostic",)).fetchone()
     return case, CaseTask.model_validate_json(task["record"])
+
+
+def steer_case(db, clock, scope, command, message_id, link_case):
+    case, _ = link_case(db, clock, scope, command, message_id)
+    if case is None:
+        raise SteeringRefusal(404, "case_not_found", "Select an existing investigation for this instruction.")
+    case, instruction = record_instruction(db, clock, case, scope, message_id, command.steering)
+    row = db.execute("""
+        SELECT record FROM case_tasks WHERE case_id = ?
+        ORDER BY CASE state WHEN 'running' THEN 0 WHEN 'ready' THEN 1 WHEN 'waiting' THEN 2 ELSE 3 END,
+        rowid DESC LIMIT 1
+    """, (case.id,)).fetchone()
+    return case, CaseTask.model_validate_json(row["record"]), instruction.id

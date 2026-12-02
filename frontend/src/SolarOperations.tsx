@@ -3,8 +3,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { ReactNode } from 'react';
 import { AgentProfilePanel } from './AgentProfilePanel';
 import type { CorrectionSelection } from './AgentProfilePanel';
-import { loadConversation, loadPrivateEvidence, sendMessage, stopReply } from './api';
-import type { AgentID, CaseSummary, ChatCommand, ChatMessage, ChatTurn, OperationalFact, OperationsGroup } from './api';
+import { caseVersion, loadConversation, loadPrivateEvidence, sendMessage, stopReply } from './api';
+import type { AgentID, CaseSummary, ChatCommand, ChatMessage, ChatTurn, OperationalFact, OperationsGroup, ReplayClock } from './api';
 import { snapshotEvidenceUrl } from './connectorApi';
 import type { ImportedObservation } from './connectorApi';
 import { SnapshotEvidence } from './SnapshotEvidence';
@@ -41,6 +41,7 @@ type Props = {
   connected: boolean;
   epochConfirmed: boolean;
   selectedCase?: CaseSummary;
+  replay: ReplayClock;
   assetId: string;
   canStartCase: boolean;
   operator: boolean;
@@ -61,7 +62,7 @@ type ToolActivity = NonNullable<ChatTurn['runtime_observed']>['tools'][number];
 
 export function SolarOperations({
   group, persona, epoch, farmTime, factRevision, caseProgressRevision, roles, subscribeConversation, reconnects,
-  scopeChanges, connected, epochConfirmed, selectedCase, assetId, canStartCase, operator, openCase, portfolio,
+  scopeChanges, connected, epochConfirmed, selectedCase, replay, assetId, canStartCase, operator, openCase, portfolio,
 }: Props) {
   const [turns, setTurns] = useState<CachedTurn[]>([]);
   const loadedTurns = useRef(new Map<string, CachedTurn>());
@@ -80,7 +81,8 @@ export function SolarOperations({
   const [sharedFacts, setSharedFacts] = useState<OperationalFact[]>([]);
   const [report, setReport] = useState<{ revision?: number; availability: string }>();
   const [mentions, setMentions] = useState<AgentID[]>([]);
-  const [purpose, setPurpose] = useState<NonNullable<ChatCommand['intent']>>('question');
+  const [purpose, setPurpose] = useState<NonNullable<ChatCommand['intent']> | 'steer'>('question');
+  const [direction, setDirection] = useState<NonNullable<ChatCommand['steering']>['direction'] | ''>('');
   const [linkedCaseId, setLinkedCaseId] = useState<string>();
   const [correction, setCorrection] = useState(false);
   const [resolution, setResolution] = useState<string>();
@@ -239,7 +241,7 @@ export function SolarOperations({
   }, [persona, group.id, epoch, generation, merge, subscribeConversation]);
 
   useEffect(() => {
-    if (caseProgressRevision) refreshLoaded.current((turn) => turn.case_progress);
+    if (caseProgressRevision) refreshLoaded.current((turn) => turn.case_progress || turn.steering);
   }, [caseProgressRevision]);
 
   useEffect(() => {
@@ -304,6 +306,7 @@ export function SolarOperations({
         setAttachment('');
         setMentions([]);
         setPurpose('question');
+        setDirection('');
         setCorrection(false);
         setResolution(undefined);
       }
@@ -402,6 +405,15 @@ export function SolarOperations({
           return;
         }
         if (sending || failed || !text.trim()) return;
+        if (purpose === 'steer') {
+          if (!selectedCase || !direction) return;
+          void submit({
+            text, intent: 'question', correction: false, case_id: selectedCase.id,
+            context_epoch: epoch, client_message_id: clientMessageId(),
+            steering: { direction, ...caseVersion(selectedCase, replay) },
+          });
+          return;
+        }
         void submit({
           text, mentions: purpose === 'investigate' ? [] : mentions, intent: purpose, correction,
           case_id: linkedCase?.id, asset_id: linkedCase?.asset_id ?? assetId,
@@ -444,7 +456,7 @@ export function SolarOperations({
           {!isDM && <div className="operations-mentions" role="group" aria-label="Mention agents">
             {group.members.filter((member) => member.kind === 'agent').map((member) => {
               const id = member.id as AgentID;
-              return <button key={id} type="button" disabled={purpose === 'investigate'} aria-pressed={mentions.includes(id)} onClick={() =>
+              return <button key={id} type="button" disabled={purpose !== 'question'} aria-pressed={mentions.includes(id)} onClick={() =>
                 setMentions((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id])
               }>@{member.label}</button>;
             })}
@@ -455,7 +467,7 @@ export function SolarOperations({
           }>Private preference</button>}
           <textarea ref={composer} aria-label="Message" placeholder={purpose === 'investigate' ? 'What should the case investigate?' : `Message ${group.label}…`}
             value={text} maxLength={16000} rows={3} onChange={(event) => setText(event.target.value)} required />
-          {isDM && (linkedCase || purpose === 'investigate') && <details className="operations-tools">
+          {isDM && purpose !== 'steer' && (linkedCase || purpose === 'investigate') && <details className="operations-tools">
             <summary>Attach private evidence note</summary>
             <textarea aria-label="Private evidence note" maxLength={800} rows={2} value={attachment}
               onChange={(event) => setAttachment(event.target.value)} />
@@ -464,15 +476,25 @@ export function SolarOperations({
             <label>
               <span className="operations-sr">Message purpose</span>
               <select value={purpose} onChange={(event) => {
-                const next = event.target.value as NonNullable<ChatCommand['intent']>;
+                const next = event.target.value as typeof purpose;
                 setPurpose(next);
-                if (next === 'investigate') { setMentions([]); setCorrection(false); setResolution(undefined); }
+                if (next !== 'question') { setMentions([]); setCorrection(false); setResolution(undefined); }
               }}>
                 <option value="question">Question</option>
                 {(canStartCase || selectedCase) && <option value="investigate">Investigate</option>}
+                {selectedCase && <option value="steer">Steer case</option>}
               </select>
             </label>
-            {selectedCase && <label><input type="checkbox" checked={!!linkedCase} onChange={(event) =>
+            {purpose === 'steer' && <label>Direction for {selectedCase?.asset_id}
+              <select aria-label="Case direction" required value={direction}
+                onChange={(event) => setDirection(event.target.value as typeof direction)}>
+                <option value="">Select a direction</option>
+                <option value="clean">Consider cleaning</option>
+                <option value="wait">Wait</option>
+                <option value="clarify">Needs clarification</option>
+              </select>
+            </label>}
+            {selectedCase && purpose !== 'steer' && <label><input type="checkbox" checked={!!linkedCase} onChange={(event) =>
               setLinkedCaseId(event.target.checked ? selectedCase.id : undefined)} /> Link selected case</label>}
             {purpose === 'question' && <label><input type="checkbox" checked={correction}
               onChange={(event) => setCorrection(event.target.checked)} /> Keep as correction</label>}
@@ -481,7 +503,8 @@ export function SolarOperations({
               onClick={() => setReport((active) => active ? undefined : { revision: currentFact?.revision, availability: '' })}>
               Report crew availability
             </button>}
-            <button className="operations-send" type="submit" disabled={!text.trim()}>
+            <button className="operations-send" type="submit"
+              disabled={!text.trim() || (purpose === 'steer' && (!direction || !selectedCase))}>
               <SendHorizontal size={14} aria-hidden="true" /> Send
             </button>
           </div>
@@ -521,6 +544,11 @@ function Turn({ turn, labels, persona, scopeChanges, stop, resolve, openCase }: 
   return (
     <article className="operations-turn" aria-label={`Message from ${labels[request.actor_id]}`}>
       <Message message={request} label={labels[request.actor_id]} />
+      {turn.steering && <p className="operations-note" role="status">
+        {turn.steering.state === 'pending' ? 'Queued for next step' : turn.steering.state === 'applied' ? 'Applied' :
+          turn.steering.state === 'acknowledged' ? 'Recorded' :
+          turn.steering.state === 'rejected' ? 'Needs clarification' : 'Superseded'} · {turn.steering.detail}
+      </p>}
       {request.attachment && <EvidenceNote key={scopeChanges} persona={persona} id={request.attachment.id} />}
       {accepted.shared_fact && <p className="operations-note">Shared with Solar Operations</p>}
       {accepted.memory_clarification && <p className="operations-note">{accepted.memory_clarification}</p>}

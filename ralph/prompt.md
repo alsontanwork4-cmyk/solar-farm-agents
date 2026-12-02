@@ -51,8 +51,10 @@ Use TDD to complete the task:
 
 Before committing, run the feedback loops:
 
-- `npm run test`
+- `npm test` (runs the API and browser suites, then lint)
 - `npm run typecheck`
+
+For targeted tests, use the test and lint commands in [AGENTS.md](../AGENTS.md).
 
 If the repo uses different commands, infer them from package scripts, docs, or CI config. If a feedback loop fails, use the error output to fix the code and run it again.
 
@@ -61,9 +63,9 @@ If the repo uses different commands, infer them from package scripts, docs, or C
 After completing, append to `progress.txt`:
 
 - Task completed and PRD reference
+- The failing test, passing commands and acceptance coverage
 - Key decisions made
-- Files changed
-- Blockers or notes for next iteration
+- Commit, and remaining limits or blockers for the next iteration
 - Ensure you commit `progress.txt` with the changed code
 
 # COMMIT

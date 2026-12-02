@@ -4,7 +4,7 @@
 
 **GitHub:** https://github.com/alsontanwork4-cmyk/solar-farm-agents/issues/20
 
-**Status:** open
+**Status:** locally verified after consolidated acceptance fixes
 
 **Blocking issue numbers:** 18
 
@@ -17,16 +17,18 @@ When Alice and Bob give conflicting directions, the case pauses affected new act
 
 ## Acceptance criteria
 
-- [ ] Route competing group/DM instructions to the same case, retain both authors/requests and set an instruction-conflict hold. The latest message cannot silently win.
-- [ ] Provide pending/answered/cancelled operator requests with reasons/options and linked instructions. Only Operator Alice resolves conflicts or raises caps; ordinary authorized simulated work remains autonomous.
-- [ ] Let either demo persona Stop immediately, bypassing queued work and cancelling descendants. Preserve committed effects and prevent future dispatch/late commits.
-- [ ] Keep Stop, conflict, budget, repeated-failure and evidence holds independent, each with a clearing condition. A conflict decision does not clear user Stop; explicit authorized Resume must check all holds and remaining budgets.
-- [ ] Expose steering acknowledgement at a safe model/tool boundary, stale-version errors and honest blocked/partial states. Scenario Pause is distinct from Stop and neither reconnect nor a timer restarts stopped work.
-- [ ] Use version-checked commands and retain an auditable operator decision/assignment revision across agents.
+- [x] Route competing group/DM instructions to the same case, retain both authors/requests and set an instruction-conflict hold. The latest message cannot silently win.
+- [x] Provide pending/answered/cancelled operator requests with reasons/options and linked instructions. Only Operator Alice resolves conflicts or raises caps; ordinary authorized simulated work remains autonomous.
+- [x] Let either demo persona Stop immediately, bypassing queued work and cancelling descendants. Preserve committed effects and prevent future dispatch/late commits.
+- [x] Keep Stop, conflict, budget, repeated-failure and evidence holds independent, each with a clearing condition. A conflict decision does not clear user Stop; explicit authorized Resume must check all holds and remaining budgets.
+- [x] Expose steering acknowledgement at a safe model/tool boundary, stale-version errors and honest blocked/partial states. Scenario Pause is distinct from Stop and neither reconnect nor a timer restarts stopped work.
+- [x] Use version-checked commands and retain an auditable operator decision/assignment revision across agents.
 
 ## Verification
 
 Have Bob request clean and Alice request wait for the same case; test explicit conflict resolution plus Stop/Resume in both orders, steering during a tool request and an old result arriving after Stop.
+
+The initial combined application passed 11 focused and 137 affected backend tests. Eight controlled browser checks passed across the combined run and the scoped inverter Stop retry. The consolidated fixes passed the selected steering and SOL-25 restart regressions across the combined runs and the scoped follow-up. Chromium verified the two-identity conflict, inherited inverter Stop and restart. Generated API, TypeScript, build, lock and lint checks passed. [Verification evidence and exact commands](../../evidence/sol20/README.md)
 
 ## Blocked by
 

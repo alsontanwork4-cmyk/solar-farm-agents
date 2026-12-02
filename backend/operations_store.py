@@ -16,6 +16,7 @@ from .peer_store import PEER_SCHEMA, tree_results
 from .platform_ledger import observed
 from .portfolio_scope import shared_sources_sql
 from .seed import WORKSPACE_ID
+from .steering_contracts import HumanInstruction
 from .storage import connect
 
 GROUP_ID = "solar-operations"
@@ -166,6 +167,7 @@ def read_receipt(raw, audience):
 
 
 def accept(db, clock, scope, conversation_id, command, link_case):
+    from .case_holds import user_stopped
     group = require_conversation(db, scope, conversation_id)
     if command.context_epoch != clock.context_epoch:
         raise ChatError(409, "The replay changed. Review your message before submitting it to the current replay.")
@@ -190,7 +192,7 @@ def accept(db, clock, scope, conversation_id, command, link_case):
         raise ChatError(422, "Mention an agent who belongs to this conversation.")
     private = group.audience != "workspace"
     if command.memory_correction or (
-        command.text and command.intent == "question" and not command.attachment
+        command.text and command.intent == "question" and not command.steering and not command.attachment
         and not command.correction and not command.resolves and MEMORY_REQUEST.match(command.text)
     ):
         return accept_memory_message(db, clock, scope, group, command, agents, private, payload)
@@ -210,7 +212,13 @@ def accept(db, clock, scope, conversation_id, command, link_case):
     )
     if command.attachment is not None and not private:
         raise ChatError(422, "Private evidence requires an agent DM.")
-    case, existing_task = link_case(db, clock, scope, command, message.id, private=private)
+    instruction_id = None
+    if command.steering:
+        from .operations_cases import steer_case
+
+        case, existing_task, instruction_id = steer_case(db, clock, scope, command, message.id, link_case)
+    else:
+        case, existing_task = link_case(db, clock, scope, command, message.id, private=private)
     if command.attachment is not None:
         if not case:
             raise ChatError(422, "Link a case before attaching a private evidence note.")
@@ -232,8 +240,10 @@ def accept(db, clock, scope, conversation_id, command, link_case):
     if existing_task:
         task_id = existing_task.id
     else:
+        stopped = case and user_stopped(db, case.id)
         task = ChatTask(
-            id=f"chat_{uuid4().hex}", caller_id=caller, recipient_id=recipient, state="ready",
+            id=f"chat_{uuid4().hex}", caller_id=caller, recipient_id=recipient, state="blocked" if stopped else "ready",
+            code="stopped" if stopped else None, detail="The linked case requires explicit Alice Resume." if stopped else None,
             purpose="discussion" if consultation else "conversation",
         )
         task_id = task.id
@@ -245,6 +255,7 @@ def accept(db, clock, scope, conversation_id, command, link_case):
         case_asset_id=case.asset_id if case else None, context_epoch=clock.context_epoch,
         case_task_recipient_id=existing_task.recipient if existing_task else None,
         shared_fact=fact,
+        steering_instruction_id=instruction_id,
     )
     db.execute("""
         INSERT INTO conversation_turns (
@@ -351,7 +362,7 @@ def page(db, clock, scope, conversation_id, before, limit, message_ids):
         where += " AND c.rowid < ?"
         params += (anchor[0],)
     rows = db.execute(f"""
-        SELECT c.*, t.kind, t.record AS task, t.state AS task_state, s.stage AS case_stage,
+        SELECT c.*, t.kind, t.record AS task, t.state AS task_state, s.stage AS case_stage, i.record AS instruction,
             json_extract(s.record, '$.revision') AS case_revision,
             (EXISTS (SELECT 1 FROM conversation_source_uses u
                 WHERE u.message_id = c.id AND json_array_length(u.sources) > 0)
@@ -360,9 +371,11 @@ def page(db, clock, scope, conversation_id, before, limit, message_ids):
              OR EXISTS (SELECT 1 FROM memory_dependencies d WHERE d.owner_id = c.id)
              OR json_type(c.request, '$.attachment') = 'object') AS source_dependent
         FROM conversation_turns c JOIN case_tasks t ON t.id = c.task_id
+        LEFT JOIN case_instructions i ON i.message_id = c.id
         LEFT JOIN operational_cases s ON s.id = t.case_id AND s.workspace_id = c.workspace_id AND s.run_id = c.run_id
         WHERE {where} ORDER BY c.rowid DESC LIMIT ?
     """, (*params, limit + 1)).fetchall()
+    case_visible = all(scope.allows(scope.workspace_id, source) for source in ("synthetic-telemetry", "farm-topology"))
     return ChatPage(
         context_epoch=clock.context_epoch,
         turns=[ChatTurn(
@@ -374,8 +387,8 @@ def page(db, clock, scope, conversation_id, before, limit, message_ids):
             consultations=tree_results(db, row["task_id"]) if row["kind"] == CHAT_KIND else [],
             case_progress=CaseChatProgress(
                 stage=row["case_stage"], revision=row["case_revision"], task_state=row["task_state"],
-            ) if row["case_stage"] and scope.allows(scope.workspace_id, "synthetic-telemetry")
-              and scope.allows(scope.workspace_id, "farm-topology") else None,
+            ) if row["case_stage"] and case_visible else None,
+            steering=HumanInstruction.model_validate_json(row["instruction"]) if row["instruction"] and case_visible else None,
             unresolved_correction=bool(row["correction_open"]),
             source_dependent=bool(row["source_dependent"]),
             revision=row["revision"],

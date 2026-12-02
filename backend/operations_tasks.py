@@ -9,6 +9,8 @@ from time import monotonic
 from uuid import uuid4
 
 from .connector_reads import meter_run_receipts, receipt_is_current, snapshot_run_grants, used_snapshots_current
+from .case_holds import no_hold
+from .case_steering import acknowledge_idle, require_boundary
 from .demo import INSPECTION_TASK
 from .memory_context import FACT_POLICY
 from .operations_access import conversation_humans, permitted_sources_sql, source_uses
@@ -41,6 +43,7 @@ SELECT_TURN = """
     FROM conversation_turns c JOIN case_tasks t ON t.id = c.task_id
     WHERE t.kind = 'group_chat'
 """
+UNSTOPPED_CASE = no_hold("json_extract(c.accepted, '$.case_id')", "user_stop")
 
 
 @dataclass(frozen=True)
@@ -61,6 +64,7 @@ class ChatScope:
     asset_id: str
     source_ids: frozenset[str]
     original_deadline: float
+    assignment_revision: int | None = None
     origin_scope: "ChatScope | None" = None
     peer: PeerTask | None = None
 
@@ -96,9 +100,9 @@ def conversation_sources(db, workspace_id, conversation_id):
     return frozenset(item["source_id"] for item in grants)
 
 
-def require_active(db, scope):
+def require_active(db, scope, *, check_steering=True):
     if scope.peer:
-        row = require_active(db, scope.origin_scope)
+        row = require_active(db, scope.origin_scope, check_steering=check_steering)
         require_peer_active(db, scope.peer)
         return row
     row = db.execute(SELECT_TURN + """
@@ -143,6 +147,13 @@ def require_active(db, scope):
         raise DiagnosisHalt("superseded", "A corrected crew report superseded this conversation checkpoint.")
     if (fact := bound_fact(db, scope.task_id)) and read_clock(db, site_for_replay(db)).farm_time >= fact.valid_until:
         raise DiagnosisHalt("superseded", "The crew report in this conversation checkpoint expired.")
+    if scope.case_id and not db.execute("""
+        SELECT 1 FROM operational_cases WHERE id = ? AND workspace_id = ? AND run_id = ?
+        AND coalesce(json_extract(record, '$.assignment_revision'), 0) = ?
+    """, (scope.case_id, scope.workspace_id, scope.run_id, scope.assignment_revision)).fetchone():
+        raise DiagnosisHalt("superseded", "The linked case assignment changed. Read the current operator decision.")
+    if check_steering:
+        require_boundary(db, scope.case_id)
     return row
 
 
@@ -156,8 +167,8 @@ def claim(db, clock, limits):
     ).fetchone()[0]
     if occupied >= MAX_EXECUTING_LEAVES:
         return None
-    row = db.execute(SELECT_TURN + """
-        AND t.state = 'ready' AND NOT EXISTS (
+    row = db.execute(SELECT_TURN + f"""
+        AND t.state = 'ready' AND {UNSTOPPED_CASE} AND NOT EXISTS (
             SELECT 1 FROM conversation_turns running JOIN case_tasks active ON active.id = running.task_id
             WHERE running.workspace_id = c.workspace_id AND running.conversation_id = c.conversation_id
               AND active.kind = 'group_chat' AND active.state = 'running'
@@ -172,16 +183,20 @@ def claim(db, clock, limits):
     receipt = MessageAccepted.model_validate_json(row["accepted"])
     now = datetime.now(UTC)
     budget_id = task.id
+    assignment_revision = None
     try:
         limits, resuming = remaining_attempt_limits(db, task, limits, now, tree_tools=True)
         if receipt.case_id:
             case = db.execute("""
-                SELECT json_extract(record, '$.budget_id') AS budget_id FROM operational_cases
+                SELECT json_extract(record, '$.budget_id') AS budget_id,
+                       coalesce(json_extract(record, '$.assignment_revision'), 0) AS assignment_revision
+                FROM operational_cases
                 WHERE id = ? AND workspace_id = ? AND run_id = ?
             """, (receipt.case_id, row["workspace_id"], row["run_id"])).fetchone()
             if not case or not case["budget_id"]:
                 raise DiagnosisHalt("superseded", "The linked case allowance is unavailable in this replay.")
             budget_id = case["budget_id"]
+            assignment_revision = case["assignment_revision"]
         check_start(db, row["workspace_id"], budget_id, balances(db, row["workspace_id"], budget_id, limits, now),
                     limits, now, resuming=resuming)
         sources = shared_role_sources(db, row)
@@ -219,7 +234,7 @@ def claim(db, clock, limits):
         row["workspace_id"], row["conversation_id"], row["audience"], row["caller_id"], row["recipient_id"],
         row["id"], task.id, root_id, clock.run_id, clock.context_epoch, clock.version, budget_id,
         receipt.case_id, receipt.case_asset_id or json.loads(row["command"])["asset_id"] or FARM_ID, sources,
-        original_deadline,
+        original_deadline, assignment_revision=assignment_revision,
     )
     if resuming:
         db.execute('''INSERT INTO snapshot_run_receipts
@@ -246,7 +261,8 @@ def claim(db, clock, limits):
 
 
 def ready_reply(db, clock):
-    return db.execute(SELECT_TURN + " AND c.run_id = ? AND t.state = 'ready' LIMIT 1", (clock.run_id,)).fetchone() is not None
+    return db.execute(SELECT_TURN + f" AND c.run_id = ? AND t.state = 'ready' AND {UNSTOPPED_CASE} LIMIT 1",
+                      (clock.run_id,)).fetchone() is not None
 
 
 def update_task(db, task, **changes):
@@ -344,4 +360,7 @@ def stop(db, clock, scope, conversation_id, task_id):
         row['state'] == 'blocked' and ChatTask.model_validate_json(row['task']).code == 'interrupted'
     ):
         raise ChatError(409, "This conversation task already completed.")
-    return finish(db, clock, row, "stopped", "Conversation reply stopped by a demo persona.", actor=scope.persona.id)
+    result = finish(db, clock, row, "stopped", "Conversation reply stopped by a demo persona.", actor=scope.persona.id)
+    if case_id := MessageAccepted.model_validate_json(row["accepted"]).case_id:
+        acknowledge_idle(db, clock, case_id)
+    return result

@@ -610,11 +610,14 @@ def test_pending_order_is_neutral_until_success_commits(tmp_path, monkeypatch, p
         result = eventually(lambda: order(refused), lambda task: task["state"] == "blocked")
         assert result["last_outcome"]["code"] == "failure_breaker"
         assert result["runtime_observed"] is None and len(order_calls) == 6
+        failure_hold, = [hold for hold in client.get(detail).json()["holds"] if hold["kind"] == "repeated_failure"]
+        assert failure_hold["released_at"] is None
 
         invalid = False
         replay_to(client, wall, 566 if prior_failure else 540)
         assert job_for(client, base, pending)["status"] == "completed"
         assert order(pending)["last_outcome"]["status"] == "validated_success"
+        assert next(hold for hold in client.get(detail).json()["holds"] if hold["id"] == failure_hold["id"])["released_at"]
         assert wait_synthesis(client, case, pending)["state"] == "done"
         next_order = submit("after-terminal-success", "string_current_clamp", MPPT)
         eventually(lambda: order(next_order), lambda task: task["state"] == "waiting")

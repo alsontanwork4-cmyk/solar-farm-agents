@@ -25,6 +25,7 @@ from .operations_contracts import ChatTask
 from .operations_facts import bound_fact, expired_checkpoint_fact, invalidated_by
 from .operations_store import CHAT_SOURCE, private_artifact, publish
 from .operations_tasks import ROLE_SOURCES, SOULS, ChatRun, require_active
+from .case_steering import committed_direction
 from .operations_tools import FieldMethod
 from .peer_contracts import AssigneeAccount, ConsultPeer, EvidenceScope, PeerTask, SpecialistFinding
 from .peer_store import SELECT, finish_peer, insert_peer, peer_task, require_peer_active, result
@@ -314,6 +315,9 @@ class PeerConsultations:
             "For claims use exact evidence IDs from completed tools. Use an empty claims list when evidence is missing. "
             + FACT_POLICY
         )
+        if scope.case_id and {"synthetic-telemetry", "farm-topology"} <= origin.source_ids:
+            # The pinned case revision already represents assignment changes in the reuse key.
+            fact_context["case_assignment"] = committed_direction(db, scope.case_id)
         return ChatRun(child_scope, instructions, hard_deadline), limits, selected, fact_context, prompt_data(memory)
 
     async def consult(self, parent, trace, reads, arguments, gateway):

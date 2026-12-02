@@ -232,6 +232,10 @@ class Replay:
                     from .manager_store import advance_due
 
                     advance_due(db, updated)
+                if action == "pause":
+                    from .case_steering import acknowledge_idle
+
+                    acknowledge_idle(db, updated)
                 self._publish(db, updated, "scenario.state_changed", now)
                 if action == "start":
                     detect_minutes(db, replay_model(db, site), updated, range(START_TICK, START_TICK + 1), now)
@@ -322,11 +326,9 @@ class Replay:
             from .manager_store import READY_DECISION
             if db.execute(READY_DECISION, (WORKSPACE_ID, clock.run_id)).fetchone():
                 return True
-        return bool(self.inspection_captures and db.execute("""
-            SELECT 1 FROM inspection_steps s JOIN case_tasks t ON t.id = s.task_id
-            JOIN operational_cases c ON c.id = t.case_id
-            WHERE c.workspace_id = ? AND c.run_id = ? AND t.state = 'ready' LIMIT 1
-        """, (WORKSPACE_ID, clock.run_id)).fetchone())
+        from .inspection_workflow import READY_INSPECTION
+
+        return bool(self.inspection_captures and db.execute(READY_INSPECTION, (WORKSPACE_ID, clock.run_id)).fetchone())
 
     def _farm_work(self, db, clock):
         from .inspection_job_lifecycle import pending

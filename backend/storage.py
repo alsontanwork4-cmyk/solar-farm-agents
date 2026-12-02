@@ -149,8 +149,10 @@ def initialize(path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with connect(path) as db:
         db.execute("PRAGMA journal_mode = WAL")
+        from .case_steering import SCHEMA as STEERING_SCHEMA
+
         db.executescript(SCHEMA + CASE_SCHEMA + WEATHER_SCHEMA + PLATFORM_SCHEMA + AI_SPEND_SCHEMA + RECOVERY_SCHEMA
-                         + MEMORY_SCHEMA)
+                         + MEMORY_SCHEMA + STEERING_SCHEMA)
         allow_conversation_tasks(db)
         allow_parallel_conversation_holds(db)
         with db:
