@@ -4,12 +4,14 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from .demo import INSPECTION_TASK, read_inspection_scope
-from .operations_access import SCHEMA as ACCESS_SCHEMA, PRIVATE_EVIDENCE_SOURCES, permitted_sources_sql
+from .memory_corrections import CLARIFICATION, MEMORY_REQUEST, CorrectionError, correct
+from .operations_access import SCHEMA as ACCESS_SCHEMA, PRIVATE_EVIDENCE_SOURCES, permitted_sources_sql, record_sources
 from .operations_contracts import (
     CaseChatProgress, ChatEvent, ChatMessage, ChatPage, ChatTask, ChatTurn, GroupMember, MessageAccepted,
     MessageCommand, OperationsGroup, PrivateArtifact,
 )
 from .operations_facts import SCHEMA as FACT_SCHEMA, FactConflict, invalidated_by, promote, recent_facts
+from .operations_history import SCHEMA as HISTORY_SCHEMA, backfill as backfill_history
 from .peer_store import PEER_SCHEMA, tree_results
 from .platform_ledger import observed
 from .portfolio_scope import shared_sources_sql
@@ -79,8 +81,9 @@ class ChatError(Exception):
 
 def initialize(path):
     with connect(path) as db:
-        db.executescript(SCHEMA + FACT_SCHEMA + ACCESS_SCHEMA + PEER_SCHEMA)
+        db.executescript(SCHEMA + FACT_SCHEMA + ACCESS_SCHEMA + PEER_SCHEMA + HISTORY_SCHEMA)
         with db:
+            backfill_history(db)
             # Retain all request and tool receipts while moving older linked
             # conversation trees to the case's original episode allowance.
             db.execute("""
@@ -169,17 +172,28 @@ def accept(db, clock, scope, conversation_id, command, link_case):
     payload = command.model_dump_json()
     caller = scope.persona.id
     prior = db.execute("""
-        SELECT command, accepted FROM conversation_turns
+        SELECT id, command, accepted FROM conversation_turns
         WHERE workspace_id = ? AND conversation_id = ? AND caller_id = ? AND client_message_id = ?
     """, (scope.workspace_id, group.id, caller, command.client_message_id)).fetchone()
     if prior:
         if MessageCommand.model_validate_json(prior["command"]) != command:
             raise ChatError(409, "This client message ID already identifies a different request.")
-        return read_receipt(prior["accepted"], group.audience)
+        receipt = read_receipt(prior["accepted"], group.audience)
+        if receipt.memory_correction and not db.execute(
+            "SELECT 1 FROM conversation_turns c WHERE c.id = ? AND "
+            + permitted_sources_sql("c.id", "c.workspace_id", "c.conversation_id"), (prior["id"],),
+        ).fetchone():
+            raise ChatError(404, "The correction is no longer available to this audience.")
+        return receipt
     agents = [member.id for member in group.members if member.kind == "agent"]
     if not set(command.mentions) <= set(agents):
         raise ChatError(422, "Mention an agent who belongs to this conversation.")
     private = group.audience != "workspace"
+    if command.memory_correction or (
+        command.text and command.intent == "question" and not command.attachment
+        and not command.correction and not command.resolves and MEMORY_REQUEST.match(command.text)
+    ):
+        return accept_memory_message(db, clock, scope, group, command, agents, private, payload)
     fact = None
     if command.crew_report:
         if not private or caller != "alice" or scope.persona.role != "operator":
@@ -244,6 +258,55 @@ def accept(db, clock, scope, conversation_id, command, link_case):
         db.execute("INSERT INTO conversation_artifacts VALUES (?, ?, ?, ?)",
                    (message.attachment.id, message.id, case.id, command.attachment))
     publish(db, clock, receipt.message_id, caller, message=message, task=None if existing_task else task)
+    return receipt
+
+
+def accept_memory_message(db, clock, scope, group, command, agents, private, payload):
+    from .operations_tasks import shared_role_sources
+
+    if command.memory_correction and not private and len(command.mentions) != 1:
+        raise ChatError(422, "Select exactly one role for a shared fact correction.")
+    recipient = agents[0] if private else command.mentions[0] if len(command.mentions) == 1 else "farm_manager"
+    caller = scope.persona.id
+    now, message_id = datetime.now(UTC), f"msg_{uuid4().hex}"
+    audit, clarification, sources = None, None, set()
+    if command.memory_correction:
+        try:
+            audit, sources = correct(db, command.memory_correction, group, scope, recipient, message_id, now,
+                                     shared_role_sources(db, {
+                                         "workspace_id": scope.workspace_id, "conversation_id": group.id,
+                                         "recipient_id": recipient,
+                                     }))
+        except CorrectionError as exc:
+            raise ChatError(exc.status, str(exc)) from None
+        text = f"Memory correction for {audit.after.id}. Revision {audit.after.revision} recorded."
+    else:
+        text, clarification = command.text, CLARIFICATION
+    request = ChatMessage(
+        id=message_id, actor_id=caller, actor_kind="human", text=text, audience=group.audience,
+        farm_time=clock.farm_time, wall_time=now, client_message_id=command.client_message_id, mentions=command.mentions,
+    )
+    task = ChatTask(
+        id=f"chat_{uuid4().hex}", caller_id=caller, recipient_id=recipient, state="done", purpose="conversation",
+        code="memory_corrected" if audit else "memory_clarification", detail=clarification or text,
+    )
+    receipt = MessageAccepted(
+        client_message_id=command.client_message_id, message_id=message_id, task_id=task.id,
+        recipient_id=recipient, context_epoch=clock.context_epoch, memory_correction=audit,
+        memory_clarification=clarification,
+    )
+    db.execute("INSERT INTO case_tasks VALUES (?, NULL, ?, ?, ?)",
+               (task.id, CHAT_KIND, task.state, task.model_dump_json()))
+    db.execute("""
+        INSERT INTO conversation_turns (
+            id, workspace_id, conversation_id, caller_id, client_message_id, recipient_id, audience,
+            run_id, context_epoch, replay_version, task_id, command, accepted, request, correction_open
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+    """, (message_id, scope.workspace_id, group.id, caller, command.client_message_id, recipient,
+          group.audience, clock.run_id, clock.context_epoch, clock.version, task.id, payload,
+          receipt.model_dump_json(), request.model_dump_json()))
+    record_sources(db, message_id, sources)
+    publish(db, clock, message_id, caller, message=request, task=task)
     return receipt
 
 

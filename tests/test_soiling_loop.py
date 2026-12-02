@@ -204,6 +204,25 @@ def test_cleaning_flows_through_roles_and_verification(tmp_path, monkeypatch, ac
             assert record["verdict"]["verified_at"] > after["returned_at_farm"]
         assert calculation["n_eff_post"] >= 15
         assert len(resolved["decisions"]) == 3
+        profiles = {
+            role: client.get(f"/api/agents/{role}/profile", params={"case_id": case["id"]}).json()
+            for role in ("farm_manager", "platform_engineer", "field_ops_manager")
+        }
+        for role, profile in profiles.items():
+            facts = profile["memory"]["facts"]
+            assert profile["checkpoint"]["case_id"] == case["id"]
+            assert len(facts) == int(full_recovery)
+            projection = (tmp_path / "agents" / role / "memory.md").read_text()
+            if full_recovery:
+                fact, = facts
+                assert (fact["case_id"], fact["asset_id"], fact["action"], fact["cause_status"]) == (
+                    case["id"], "B02", "cleaning_block", "inconclusive",
+                )
+                assert fact["calculation"]["pi_after"] == calculation["pi_after"]
+                assert {record["verdict"]["id"], cleaning["id"]} <= set(fact["evidence_ids"])
+                assert fact["id"] in projection and fact["evidence_ids"][0] in projection
+            else:
+                assert ":memory:" not in projection
         assert work()["jobs"][1]["charged_usd"] == quote
         order = next(task for task in resolved["tasks"] if task["causation_id"] == cleaning["assignment_id"])
         tool_receipts = order["runtime_observed"]["tools"]

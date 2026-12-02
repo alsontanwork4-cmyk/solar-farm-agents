@@ -2,6 +2,7 @@
 
 import json
 
+from .memory_context import inherit_dependencies, valid_dependencies_sql
 from .portfolio_scope import SHARED_SOURCES
 from .storage import connect
 
@@ -45,7 +46,8 @@ def origin_caller_sql(turn):
 def permitted_sources_sql(message, workspace, conversation):
     # A borrowed peer result keeps the originating audience and author's
     # authority, including when it is referenced through another exchange.
-    return f"""({member_sources_sql(message, workspace, conversation)} AND NOT EXISTS (
+    return f"""({member_sources_sql(message, workspace, conversation)}
+    AND {valid_dependencies_sql(message, conversation=True)} AND NOT EXISTS (
         WITH RECURSIVE origins (id) AS (
             SELECT link.origin_message_id FROM conversation_source_origins link WHERE link.message_id = {message}
             UNION
@@ -56,6 +58,7 @@ def permitted_sources_sql(message, workspace, conversation):
            OR (origin.conversation_id <> {conversation} AND origin.audience <> 'workspace')
            OR NOT {origin_caller_sql("origin")}
            OR NOT {member_sources_sql("origin.id", "origin.workspace_id", "origin.conversation_id")}
+           OR NOT {valid_dependencies_sql("origin.id", conversation=True)}
            OR EXISTS (
                 SELECT 1 FROM conversation_members recipient
                 WHERE recipient.workspace_id = {workspace} AND recipient.conversation_id = {conversation}
@@ -72,6 +75,7 @@ def record_peer_origin(db, message_id, origin_message_id):
     if message_id != origin_message_id:
         db.execute("INSERT OR IGNORE INTO conversation_source_origins VALUES (?, ?)", (message_id, origin_message_id))
         record_sources(db, message_id, source_uses(db, origin_message_id))
+        inherit_dependencies(db, message_id, [origin_message_id])
 
 
 def inherit_peer_origins(db, message_id, previous_ids):
@@ -80,6 +84,7 @@ def inherit_peer_origins(db, message_id, previous_ids):
         SELECT ?, source.origin_message_id FROM conversation_source_origins source
         WHERE source.message_id = ? AND source.origin_message_id <> ?
     """, ((message_id, prior, message_id) for prior in previous_ids))
+    inherit_dependencies(db, message_id, previous_ids)
 
 
 def source_uses(db, message_id):
@@ -160,7 +165,7 @@ def backfill(path):
 
 def group_access_stamp(db, scope):
     """Compare current membership and grants without sending either over SSE."""
-    return tuple(map(tuple, db.execute("""
+    grants = tuple(map(tuple, db.execute("""
         SELECT m.conversation_id, m.member_id, g.source_id FROM conversation_members m
         LEFT JOIN demo_personas p ON p.workspace_id = m.workspace_id AND p.id = m.member_id
         LEFT JOIN demo_grants g ON g.workspace_id = p.workspace_id AND g.role = p.role
@@ -172,3 +177,10 @@ def group_access_stamp(db, scope):
         )
         ORDER BY m.conversation_id, m.member_id, g.source_id
     """, (scope.workspace_id, scope.persona.id))))
+    memory = tuple(map(tuple, db.execute("""
+        SELECT role_id, id, revision FROM role_memory WHERE workspace_id = ?
+        UNION ALL
+        SELECT role_id, id, revision FROM private_role_preference WHERE workspace_id = ? AND persona_id = ?
+        ORDER BY role_id, id, revision
+    """, (scope.workspace_id, scope.workspace_id, scope.persona.id))))
+    return grants, memory

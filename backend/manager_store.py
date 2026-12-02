@@ -385,6 +385,9 @@ def require_active(db, scope):
         raise DiagnosisHalt("superseded", "The Manager's case checkpoint is no longer active.")
     if invalidated_by(db, scope.task_id):
         raise DiagnosisHalt("superseded", "A corrected crew report superseded the Manager's checkpoint.")
+    from .memory_context import require_operational_dependencies
+
+    require_operational_dependencies(db, scope)
     return case_summary(row)
 
 
@@ -573,6 +576,8 @@ def validate_restoration(db, clock, case, choice, grant):
 
 
 def close_case(db, clock, case, task, proposal):
+    from .outcome_learning import learn_closed_case
+
     latest = records(db, case.id)
     record = latest[-1] if latest else None
     if not record or not record.verdict:
@@ -587,7 +592,9 @@ def close_case(db, clock, case, task, proposal):
         raise InspectionRefusal("closure_held", " ".join(gate.reasons))
     if task.id != f"{record.contract.id}:decision" or task.parent_id != interpretation_task_id:
         raise InspectionRefusal("closure_held", "Only the active decision dependent on this interpretation can close the case.")
-    return update_case(db, case, "resolved", case.milestones)
+    closed = update_case(db, case, "resolved", case.milestones)
+    learn_closed_case(db, WORKSPACE_ID, closed, record)
+    return closed
 
 
 def commit(db, clock, case, task, result, policy, limits):

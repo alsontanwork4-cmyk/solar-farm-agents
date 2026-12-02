@@ -54,6 +54,9 @@ def require_active(db, scope):
     if row is None:
         raise DiagnosisHalt('superseded', 'The inspection step’s snapshot is no longer active.')
     from .case_contracts import CaseSummary
+    from .memory_context import require_operational_dependencies
+
+    require_operational_dependencies(db, scope)
     return read_record(CaseSummary, row)
 
 

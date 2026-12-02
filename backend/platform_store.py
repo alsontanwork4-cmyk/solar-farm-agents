@@ -189,6 +189,9 @@ def require_active(db, scope):
           scope.workspace_id, scope.run_id, scope.context_epoch, scope.tick, scope.case_id, scope.asset_id)).fetchone()
     if row is None or case_summary(row).revision != scope.case_revision:
         raise DiagnosisHalt("superseded", "The diagnostic snapshot is no longer active.")
+    from .memory_context import require_operational_dependencies
+
+    require_operational_dependencies(db, scope)
     return case_summary(row)
 
 

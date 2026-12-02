@@ -57,7 +57,7 @@ class ChatReads:
             self.add("read_portfolio_record", NoArguments, "Read the frozen output, attributed evidence and its limitations.")
             return
         self.add("search_history", HistoryArguments,
-                 "Retrieve up to four complete earlier exchanges for your role, by exact message ID or text.")
+                 "Retrieve scoped conversation excerpts, historical cases and verified outcome facts by ID or search terms.")
         if "synthetic-telemetry" in scope.source_ids:
             self.add("get_case_evidence", NoArguments,
                      "Read the linked case's committed stage and observed evidence at its actual scope.")
@@ -96,7 +96,7 @@ class ChatReads:
                         raise DiagnosisHalt("evidence_scope", "This ID is outside the pinned consultation evidence.")
                     _, _, data, sources = match
                 elif name == "search_history":
-                    data, sources = search(db, turn, query=args.query, message_id=args.message_id)
+                    data, sources = search(db, turn, self.scope, query=args.query, message_id=args.message_id)
                 else:
                     data = self.read(db, turn, name, args)
                     sources = tool_sources(name, data)

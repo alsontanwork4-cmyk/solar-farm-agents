@@ -16,6 +16,7 @@ from .inspection_claims import validate_report
 from .inspection_job_tools import InspectionTools
 from .inspection_jobs_contracts import InspectionOrderAck, InspectionReportResult
 from .inspection_workflow import ready_step, recover_interrupted, require_active, settle
+from .memory_context import FACT_POLICY, operational_prompt
 from .platform_config import DiagnosisHalt
 from .platform_model import IMAGE_TOKEN_CEILING, PlatformResponses, PlatformTrace, input_ceiling
 from .platform_runtime import PlatformRuntime, ToolGateway, consume, tool_problem
@@ -241,6 +242,9 @@ class InspectionRuntime(PlatformRuntime):
                                              reasoning=Reasoning(effort=limits.effort), extra_body={'service_tier': limits.tier}),
             )
             inputs = [{'role': 'user', 'content': run.checkpoint}]
+            if not order and (memory := operational_prompt(self.path, scope, scope.agent_id, scope.asset_id)):
+                agent.instructions += '\n' + FACT_POLICY
+                inputs.append(memory)
             for correction in (False, True):
                 remaining = limits.root_turns - len(trace.requests)
                 if remaining <= 0:

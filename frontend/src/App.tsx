@@ -185,7 +185,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
               <Icon size={17} /> {label}
             </button>
           ))}
-          {!recording && group && <button type="button" onClick={() => visit('solar-operations')}><MessageSquare size={17} /> Conversation</button>}
+          {!recording && group && <button type="button" onClick={() => openConversation(group.id)}><MessageSquare size={17} /> Conversation</button>}
           {!recording && conversations.filter((item) => item.audience === persona).map((item) =>
             <button className="workspace-dm" key={item.id} type="button" aria-pressed={activeThread === item.id}
               onClick={() => openConversation(item.id)}><MessageSquare size={16} /> {item.label}</button>)}
@@ -295,7 +295,8 @@ function Workspace({ persona, asset, caseId, changePersona }: {
                         persona={persona} clock={replay} connected={connected} /> : undefined}
                       farmTime={replay.farm_time} factRevision={stream.factRevision} caseProgressRevision={stream.caseProgressRevision}
                       subscribeConversation={stream.subscribeConversation} reconnects={reconnects} selectedCase={selectedCase}
-                      assetId={snapshot.asset.id} canStartCase={bootstrap?.selected.role === 'operator'
+                      assetId={snapshot.asset.id} operator={bootstrap?.selected.role === 'operator'}
+                      canStartCase={bootstrap?.selected.role === 'operator'
                         && ['block', 'inverter', 'mppt'].includes(snapshot.asset.kind)}
                       openCase={(id, assetId) => {
                         window.location.hash = assetHref(assetId, id);
