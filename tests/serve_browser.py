@@ -82,18 +82,11 @@ if __name__ == "__main__":
 
             fixture = GAP_FIXTURE if os.environ.get("SOLAR_PLATFORM_FIXTURE") == "data-gap" else FIXTURE
             if manager_enabled:
-                from tests.test_manager_decisions import STRING_FIXTURE
+                from tests.test_manager_decisions import STRING_FIXTURE, SURFACE_FIXTURE
 
                 fixture = GAP_FIXTURE if os.environ.get("SOLAR_MANAGER_FIXTURE") == "wait" else STRING_FIXTURE
                 if live_platform and os.environ.get("SOLAR_MANAGER_FIXTURE") != "wait":
-                    # This authored fixture yields a persistent, observable DC
-                    # and AC deficit within one inverter's array. Only committed
-                    # public observations and the selected capture reach roles.
-                    fixture = ReplayFixture(clouds=False, weather_gaps=(), string_windows=tuple(
-                        StringWindow(asset_id=f"B02-I03-M{mppt:02}-S{string:02}", start_tick=512, end_tick=900,
-                                     transmission=0.52)
-                        for mppt in range(1, 7) for string in (1, 2)
-                    ))
+                    fixture = SURFACE_FIXTURE
             if os.environ.get("SOLAR_E2E_INSPECTIONS") == "1":
                 fixture = FIXTURE.model_copy(update={"string_windows": (StringWindow(
                     asset_id="B02-I03-M04-S01", start_tick=512, end_tick=900, transmission=0.79,

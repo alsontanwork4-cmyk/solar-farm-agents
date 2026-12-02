@@ -9,7 +9,7 @@ from backend.api import create_app
 from backend.manager_contracts import PlanningForecast, PlanningPolicy, PublishedRain
 from backend.platform_config import PlatformLimits
 from backend.recovery_contracts import RecoveryCheck, RecoveryComponentProtocol
-from backend.replay_fixture import StringWindow
+from backend.replay_fixture import ReplayFixture, StringWindow
 from tests.test_case_queue import replay_to
 from tests.test_events import replay, serve
 from tests.test_inspection_jobs import eventually, workflow_proxy
@@ -21,6 +21,13 @@ from tests.test_replay import WallClock, clock, command
 STRING_FIXTURE = FIXTURE.model_copy(update={"string_windows": (
     StringWindow(asset_id="B02-I03-M01-S01", start_tick=512, end_tick=900, transmission=0.79),
 )})
+# Persistent array loss with a healthy neighbor at the canonical viewpoint.
+# These inputs are evaluator-only. Roles see committed readings and captures.
+SURFACE_FIXTURE = ReplayFixture(clouds=False, weather_gaps=(), string_windows=tuple(
+    StringWindow(asset_id=f"B02-I03-M{mppt:02}-S{string:02}", start_tick=512, end_tick=900,
+                 transmission=0.74)
+    for mppt in range(1, 11) for string in (1, 2) if (mppt, string) != (4, 2)
+))
 
 
 def decision_reply(body, option_id="wait", **updates):
@@ -127,6 +134,25 @@ def test_manager_objective_flows_through_scoped_field_ops_then_platform(tmp_path
         assert inspections()["jobs"][0]["evidence"]["readings"][0]["unit"] == "A"
         replay_to(client, wall, 546)
         assert len(detail()["decisions"]) == 1
+
+
+def test_live_surface_fixture_produces_a_compatible_scoped_capture(tmp_path, monkeypatch):
+    scope_proxy(monkeypatch)
+    proxy = use_manager(lambda body: field_reply(body, "ground_visual"))
+    wall = WallClock()
+    with TestClient(create_app(tmp_path / "farm.sqlite3", monotonic=wall, replay_fixture=SURFACE_FIXTURE,
+                               platform_transport=httpx.MockTransport(proxy), manager_enabled=True)) as client:
+        replay_to(client, wall, 514)
+        case_id = client.get("/api/cases").json()["cases"][0]["id"]
+        inspections = lambda: client.get(f"/api/cases/{case_id}/inspections").json()
+        eventually(inspections, lambda view: bool(view["jobs"]))
+        eventually(lambda: clock(client), lambda value: not value.get("diagnostic_hold_task_id"))
+        replay_to(client, wall, 535)
+        job, = inspections()["jobs"]
+        assert job["status"] == "completed", job["problem"]
+        assert job["evidence"]["capture"]["asset_ids"] == ["B02-I03-M04-S01"]
+        assert job["evidence"]["capture"]["reference_asset_id"] == "B02-I03-M04-S02"
+        assert len(job["evidence"]["covered_asset_ids"]) == 26
 
 
 @pytest.mark.parametrize(("action", "changes", "code"), [
