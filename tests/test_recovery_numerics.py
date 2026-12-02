@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from backend.recovery_contracts import RecoveryDraft, RecoveryObservation, RecoverySource
-from backend.recovery_numerics import assess_window, freeze_contract
+from backend.recovery_numerics import SupportedCheck, assess_window, freeze_contract
 
 AT = datetime(2026, 12, 2, 3, tzinfo=UTC)
 ASSET = "B02-I03"
@@ -119,8 +119,10 @@ def test_ac_clipping_and_curtailment_do_not_count_as_gain_evidence():
 def check(name, outcome="pass", asset=ASSET, minute=8):
     from backend.recovery_contracts import RecoveryCheck
 
-    return RecoveryCheck(id=f"test-{name}-{outcome}", check=name, run_id=RUN, asset_id=asset,
-                         farm_time=AT + timedelta(minutes=minute), outcome=outcome, evidence_id=f"proof-{name}")
+    return SupportedCheck(RecoveryCheck(
+        id=f"test-{name}-{outcome}", check=name, run_id=RUN, asset_id=asset,
+        farm_time=AT + timedelta(minutes=minute), outcome=outcome, evidence_id=f"proof-{name}",
+    ))
 
 
 def test_required_component_failure_overrides_apparent_ac_recovery():
@@ -221,3 +223,47 @@ def test_platform_cannot_expand_the_deployed_poa_comparability_band():
     history, pre, post = source("history", "healthy_history"), source("faulted", "faulted_baseline"), source("post", "follow_up")
     with pytest.raises(ValueError, match="POA comparability"):
         freeze_contract("broad-envelope", RUN, 1, AT, draft(max_poa_difference=1700), (history, pre, post), ())
+
+
+@pytest.mark.parametrize(("reference_poa", "expected"), [(450, "inconclusive"), (750, "recovered")])
+def test_selected_faulted_baseline_sets_reference_and_post_poa_anchor(reference_poa, expected):
+    history, faulted, post = source("history", "healthy_history"), source("faulted", "faulted_baseline"), source("post", "follow_up")
+
+    def readings(feed, value, count, start, poa):
+        return tuple(item.model_copy(update={"poa_wm2": poa})
+                     for item in samples(feed, [value] * count, start))
+
+    older = readings(faulted, .70, 10, AT - timedelta(minutes=25), 450)
+    selected = readings(faulted, .70, 10, AT - timedelta(minutes=10), 750)
+    baseline = (*older, *(item.model_copy(update={"id": f"latest-{item.id}"}) for item in selected))
+    contract = freeze_contract(
+        "poa-fixture", RUN, 1, AT, draft(baseline_from=AT - timedelta(minutes=25)), (history, faulted, post),
+        (*readings(history, .96, 12, AT - timedelta(hours=2), reference_poa), *baseline),
+    )
+    result = assess_window(contract, AT, readings(post, .96, 15, AT + timedelta(minutes=5), 750), ())
+    assert result.status == expected
+    assert result.calculation.pi_before == pytest.approx(.70)
+    assert result.calculation.n_eff_pre == 10
+    assert result.calculation.n_eff_post == 15
+    older_rows = [row for row in contract.pre_evidence if row.sample.id in {item.id for item in older}]
+    assert all("incomparable_poa" in row.reasons for row in older_rows)
+    if reference_poa == 450:
+        assert contract.pi_ref is None
+        assert all("incomparable_poa" in row.reasons for row in contract.pre_evidence if row.phase == "reference")
+    else:
+        assert contract.pi_ref == pytest.approx(.96)
+
+
+def test_baseline_selection_recomputes_anchor_after_excluding_an_outlier():
+    history, faulted, post = source("history", "healthy_history"), source("faulted", "faulted_baseline"), source("post", "follow_up")
+    rows = samples(faulted, [.70] * 11, AT - timedelta(minutes=15))
+    # The latest ten center at 650. Removing the outlier and backfilling
+    # from the existing older sample shifts the selected median to 700.
+    poa = (700, 350, 600, 600, 600, 600, 700, 700, 700, 700, 700)
+    baseline = tuple(item.model_copy(update={"poa_wm2": value}) for item, value in zip(rows, poa))
+    reference = tuple(item.model_copy(update={"poa_wm2": 840})
+                      for item in samples(history, [.96] * 12, AT - timedelta(hours=2)))
+    contract = freeze_contract("backfill", RUN, 1, AT, draft(), (history, faulted, post), baseline + reference)
+    assert contract.pi_ref == pytest.approx(.96)
+    assert contract.n_eff_pre == 10
+    assert [row.sample.id for row in contract.pre_evidence if row.phase == "baseline" and row.pi is None] == [rows[1].id]

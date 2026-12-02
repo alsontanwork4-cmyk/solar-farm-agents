@@ -1,17 +1,26 @@
 """Deterministic eligibility and verification at the declared measurement footprint."""
 
+from dataclasses import dataclass
 from datetime import timedelta
 from math import isclose, sqrt
 from statistics import fmean, median, stdev
 
 from .recovery_contracts import (
-    RecoveryCalculation, RecoveryContract, RecoveryCriteria, RecoveryWindow, SampleEligibility,
+    RecoveryCalculation, RecoveryCheck, RecoveryContract, RecoveryCriteria, RecoveryWindow, SampleEligibility,
 )
 
 CONSISTENCY_CHECKS = {
     "reference_consistency": ("independent_reference", "data_quality"),
     "weather_consistency": ("independent_reference", "fault_absence", "follow_up"),
 }
+BUILTIN_CHECKS = frozenset(name for checks in CONSISTENCY_CHECKS.values() for name in checks)
+
+
+@dataclass(frozen=True)
+class SupportedCheck:
+    """A receipt whose claimed outcome was checked against its committed observations."""
+
+    receipt: RecoveryCheck
 
 
 def required_checks(draft):
@@ -23,6 +32,7 @@ def source_roles(draft):
         **dict.fromkeys(draft.reference_source_ids, ("reference", draft.reference_kind)),
         **dict.fromkeys(draft.baseline_source_ids, ("baseline", "faulted_baseline")),
         **dict.fromkeys(draft.post_source_ids, ("post", "follow_up")),
+        **dict.fromkeys(draft.component_source_ids, ("component", "component_test")),
     }
 
 
@@ -83,7 +93,10 @@ def effective_count(rows, criteria):
     return len(groups)
 
 
-def freeze_contract(case_id, run_id, version, registered_at, draft, sources, samples, criteria=None, *, registration_task_id=None):
+def freeze_contract(
+    case_id, run_id, version, registered_at, draft, sources, samples, criteria=None, *,
+    registration_task_id=None, episode_onset_at=None,
+):
     criteria = criteria or RecoveryCriteria()
     if max(draft.reference_until, draft.baseline_until) > registered_at:
         raise ValueError("Reference and baseline must be committed before registration.")
@@ -91,6 +104,9 @@ def freeze_contract(case_id, run_id, version, registered_at, draft, sources, sam
         raise ValueError("The preregistered POA envelope is empty.")
     if draft.max_poa_difference > criteria.maximum_poa_difference:
         raise ValueError("The draft exceeds the deployed POA comparability band.")
+    reserved = set(draft.required_checks) & BUILTIN_CHECKS
+    if reserved - set(CONSISTENCY_CHECKS.get(draft.measurement, ())):
+        raise ValueError("Consistency checks cannot substitute for electrical component tests.")
     roles = source_roles(draft)
     by_id = {source.id: source for source in sources}
     for source_id, (_, kind) in roles.items():
@@ -100,6 +116,10 @@ def freeze_contract(case_id, run_id, version, registered_at, draft, sources, sam
             raise ValueError("Every source must match its declared role, run, measurement and calibration.")
         if (source.asset_id != draft.asset_id) != (kind == "unaffected_peer"):
             raise ValueError("Sources must cover the exact footprint or a distinct unaffected peer.")
+        if source.component_protocol and (
+            source.component_protocol.check not in draft.required_checks or source.component_protocol.check in BUILTIN_CHECKS
+        ):
+            raise ValueError("Component sources must bind a preregistered electrical test.")
 
     def phase_rows(keys, phase, start, end, poa=None):
         return eligibility(
@@ -108,24 +128,16 @@ def freeze_contract(case_id, run_id, version, registered_at, draft, sources, sam
         )
 
     baseline = phase_rows(draft.baseline_source_ids, "baseline", draft.baseline_from, draft.baseline_until)
-    pre = eligible(baseline)
-    if pre:
-        baseline = phase_rows(
-            draft.baseline_source_ids, "baseline", draft.baseline_from, draft.baseline_until,
-            median(row.sample.poa_wm2 for row in pre),
-        )
-        pre = eligible(baseline)
-    reference = phase_rows(
-        draft.reference_source_ids, "reference", draft.reference_from, draft.reference_until,
-        median(row.sample.poa_wm2 for row in pre) if pre else None,
-    )
+    pre, anchor, discarded = select_poa_support(baseline, criteria.pre_samples, draft.max_poa_difference)
+    baseline = mark_poa_support(baseline, pre, anchor, discarded, draft.max_poa_difference)
+    reference = phase_rows(draft.reference_source_ids, "reference", draft.reference_from, draft.reference_until, anchor)
     healthy = eligible(reference)
+    if anchor is None and healthy:
+        healthy, anchor, discarded = select_poa_support(reference, len(healthy), draft.max_poa_difference)
+        reference = mark_poa_support(reference, healthy, anchor, discarded, draft.max_poa_difference)
     n_eff_ref = effective_count(healthy, criteria)
     ref_ok = len(healthy) >= criteria.reference_samples and n_eff_ref >= 2
     pre_ok = len(pre) >= criteria.pre_samples
-    if pre_ok:
-        pre = pre[-criteria.pre_samples:]
-        baseline = mark_extras(baseline, pre)
     limitations = []
     if not ref_ok:
         limitations.append("Insufficient comparable healthy reference observations or independent reference coverage.")
@@ -145,36 +157,83 @@ def freeze_contract(case_id, run_id, version, registered_at, draft, sources, sam
         registered_at=registered_at, draft=draft, criteria=criteria, registration_task_id=registration_task_id,
         registered_by="platform_engineer" if registration_task_id else "trusted_adapter",
         sources=tuple(by_id[source_id] for source_id in roles), component_checks=required_checks(draft),
-        pre_evidence=reference + baseline,
+        pre_evidence=reference + baseline, episode_onset_at=episode_onset_at, calculation_version="d4-matched-mean-v2", poa_anchor_wm2=anchor,
         pi_ref=ref, pi_before=before, deficit=deficit, deficit_noise=deficit_noise,
         healthy_scatter=scatter, n_eff_ref=n_eff_ref, n_eff_pre=n_eff_pre, limitations=tuple(limitations),
     )
 
 
+def select_poa_support(rows, count, maximum_difference):
+    """Choose recent observations, replacing selected outliers until the anchor is stable."""
+    candidates = eligible(rows)
+    discarded = set()
+    while candidates:
+        chosen = candidates[-count:]
+        anchor = median(row.sample.poa_wm2 for row in chosen)
+        outliers = {row.sample.id for row in chosen if abs(row.sample.poa_wm2 - anchor) > maximum_difference}
+        if not outliers:
+            return chosen, anchor, discarded
+        discarded.update(outliers)
+        candidates = [row for row in candidates if row.sample.id not in outliers]
+    return [], None, discarded
+
+
+def mark_poa_support(rows, chosen, anchor, discarded, maximum_difference):
+    qualified = []
+    for row in rows:
+        if row.pi is not None:
+            if anchor is not None and abs(row.sample.poa_wm2 - anchor) > maximum_difference:
+                row = reject(row, "incomparable_poa")
+            elif row.sample.id in discarded:
+                row = reject(row, "outside_selected_poa_support")
+        qualified.append(row)
+    return mark_extras(qualified, chosen)
+
+
+def reject(row, reason):
+    return SampleEligibility(sample=row.sample, phase=row.phase, reasons=(reason,))
+
+
 def mark_extras(rows, chosen):
     selected_ids = {row.sample.id for row in chosen}
-    return tuple(row if row.pi is None or row.sample.id in selected_ids else SampleEligibility(
-        sample=row.sample, phase=row.phase, reasons=("outside_selected_sample_count",),
-    ) for row in rows)
+    return tuple(
+        row if row.pi is None or row.sample.id in selected_ids else reject(row, "outside_selected_sample_count")
+        for row in rows
+    )
+
+
+def observation_interval(contract, window_start):
+    settling = 0 if contract.draft.measurement == "weather_consistency" else contract.criteria.settling_minutes
+    return window_start + timedelta(minutes=settling), window_start + timedelta(minutes=contract.criteria.expiry_minutes)
+
+
+def post_eligibility(contract, window_start, samples):
+    draft, criteria = contract.draft, contract.criteria
+    start, deadline = observation_interval(contract, window_start)
+    anchor = contract.poa_anchor_wm2
+    if contract.calculation_version == "d4-matched-mean-v1":
+        # Older records retain their original calculation recipe.
+        pre = eligible(contract.pre_evidence)
+        baseline = [row.sample.poa_wm2 for row in pre if row.phase == "baseline"]
+        support = baseline or [row.sample.poa_wm2 for row in pre if row.phase == "reference"]
+        anchor = median(support) if support else None
+    post = eligibility(
+        samples, {s.id: s for s in contract.sources if s.kind == "follow_up"}, contract.run_id,
+        draft, criteria, "post", start, deadline, anchor,
+    )
+    return mark_extras(post, eligible(post)[:criteria.post_samples])
 
 
 def assess_window(
     contract, window_start, samples, checks, *, serviced_asset=None, expired=False, case_contradiction=False,
 ):
     draft, criteria = contract.draft, contract.criteria
-    start = window_start + timedelta(minutes=0 if draft.measurement == "weather_consistency" else criteria.settling_minutes)
-    deadline = window_start + timedelta(minutes=criteria.expiry_minutes)
-    pre_poa = [row.sample.poa_wm2 for row in eligible(contract.pre_evidence) if row.phase == "baseline"]
-    ref_poa = [row.sample.poa_wm2 for row in eligible(contract.pre_evidence) if row.phase == "reference"]
-    matched_poa = pre_poa or ref_poa
-    post = eligibility(
-        samples, {s.id: s for s in contract.sources if s.kind == "follow_up"}, contract.run_id,
-        draft, criteria, "post", start, deadline, median(matched_poa) if matched_poa else None,
-    )
-    chosen = eligible(post)[:criteria.post_samples]
-    post = mark_extras(post, chosen)
+    start, deadline = observation_interval(contract, window_start)
+    post = post_eligibility(contract, window_start, samples)
+    chosen = eligible(post)
     required = set(contract.component_checks)
-    accepted_checks = tuple(check for check in checks if (
+    receipts = (item.receipt for item in checks if isinstance(item, SupportedCheck))
+    accepted_checks = tuple(check for check in receipts if (
         check.check in required and check.run_id == contract.run_id and check.asset_id == draft.asset_id
         and start <= check.farm_time <= deadline
     ))

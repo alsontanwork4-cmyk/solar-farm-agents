@@ -20,6 +20,9 @@ test('inspects frozen verification evidence and the original verdict after a rev
   await panel.getByText(/Rejected samples/).click();
   await expect(panel.getByText('AC clipping', { exact: true })).toBeVisible();
   await expect(panel.getByText('post-0', { exact: true })).toBeVisible();
+  await panel.getByText('Frozen contract · version 1').click();
+  await expect(panel.getByText('Matched POA anchor 540 W/m²')).toBeVisible();
+  await expect(panel.getByText(/Observed episode onset/)).toBeVisible();
   const evidenceDir = process.env.SOLAR_RECOVERY_EVIDENCE_DIR;
   if (evidenceDir) {
     await panel.screenshot({ path: `${evidenceDir}/recovered.png` });

@@ -38,6 +38,7 @@ const rejectionLabels: Record<string, string> = {
   untrusted_poa: 'Untrusted POA',
   poa_outside_envelope: 'POA outside operating envelope',
   incomparable_poa: 'Incomparable POA',
+  outside_selected_poa_support: 'Outside the selected comparable set',
   incomparable_operating_regime: 'Incomparable operating regime',
   missing_measurement: 'Missing measurement',
   ac_clipping: 'AC clipping',
@@ -118,16 +119,21 @@ export function RecoveryVerification({ records, caseAsset }: { records: Recovery
         <p>Registered <FarmTime time={contract.registered_at} />{record.expires_at && <> · Expires <FarmTime time={record.expires_at} /></>}</p>
         <p>Reference <FarmTime time={draft.reference_from} /> to <FarmTime time={draft.reference_until} />
           {' · '}{draft.reference_kind === 'healthy_history' ? 'Healthy history' : 'Calibrated unaffected peers'}</p>
-        <p>Faulted baseline <FarmTime time={draft.baseline_from} /> to <FarmTime time={draft.baseline_until} /></p>
+        {contract.episode_onset_at && <p>Observed episode onset <FarmTime time={contract.episode_onset_at} /></p>}
+        {draft.baseline_source_ids.length > 0 && <p>Faulted baseline <FarmTime time={draft.baseline_from} /> to <FarmTime time={draft.baseline_until} /></p>}
         <p>{criteria.pre_samples} pre samples · {criteria.post_samples} post samples · {criteria.settling_minutes} farm minutes settling
           {' · '}{criteria.expiry_minutes} farm minutes to expiry</p>
         <p>POA {criteria.minimum_poa}–{draft.max_poa} W/m² · within {draft.max_poa_difference} W/m² of matched observations · {draft.regime} operating regime</p>
+        {contract.poa_anchor_wm2 != null && <p>Matched POA anchor {contract.poa_anchor_wm2.toFixed(0)} W/m²</p>}
         <p>Calibration <code>{draft.calibration}</code> · Calculator <code>{contract.calculation_version}</code></p>
         <p>Effective samples <code>{contract.effective_sample_recipe}</code> · {criteria.independence_minutes} farm-minute buckets</p>
         <p>Contract <code>{contract.id}</code>{verdict && <> · Verdict <code>{verdict.id}</code></>}</p>
         <p>Required checks {contract.component_checks.length ? contract.component_checks.join(', ') : 'None registered'}</p>
         <ul>{contract.sources.map((source) => <li key={source.id}>
-          <code>{source.id}</code> · {source.kind.replaceAll('_', ' ')} · {source.asset_id} · POA <code>{source.poa_reference_id}</code>
+          <code>{source.id}</code> · {source.kind.replaceAll('_', ' ')} · {source.asset_id}
+          {source.component_protocol
+            ? <> · {source.component_protocol.check} · {source.component_protocol.lower}–{source.component_protocol.upper} {source.component_protocol.unit}</>
+            : <> · POA <code>{source.poa_reference_id}</code></>}
         </li>)}</ul>
         <p>Proposed synthetic tolerances · {criteria.version}</p>
         <p>{(100 * criteria.minimum_restored).toFixed(0)}% deficit restoration · {(100 * criteria.reference_residual_fraction).toFixed(0)}% reference

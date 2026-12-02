@@ -90,8 +90,10 @@ def ingest(db, clock, run_id, *, sources=(), observations=(), checks=(), contrac
         if (sample.run_id != run_id or source is None or sample.farm_time > clock.farm_time
                 or not in_scope(db, FARM_ID, sample.asset_id)):
             raise RecoveryConflict("Observation source, scope or timestamp is outside committed recovery inputs.")
-        insert_immutable(db, "recovery_samples", "run_id", run_id, sample, source_id=source.id)
-        if contract_id is not None:
+        created = insert_immutable(db, "recovery_samples", "run_id", run_id, sample, source_id=source.id)
+        if contract_id is not None and source.kind == "component_test":
+            linked = linked or (created and source.id in record.contract.draft.component_source_ids)
+        elif contract_id is not None:
             inserted = db.execute("INSERT OR IGNORE INTO recovery_post_samples VALUES (?, ?, ?)",
                                   (contract_id, run_id, sample.id)).rowcount
             linked = linked or bool(inserted)

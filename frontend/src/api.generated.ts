@@ -1494,6 +1494,17 @@ export interface components {
             /** Evidence Id */
             evidence_id: string;
         };
+        /** RecoveryComponentProtocol */
+        RecoveryComponentProtocol: {
+            /** Check */
+            check: string;
+            /** Unit */
+            unit: string;
+            /** Lower */
+            lower: number;
+            /** Upper */
+            upper: number;
+        };
         /** RecoveryContract */
         RecoveryContract: {
             /** Id */
@@ -1521,9 +1532,13 @@ export interface components {
             /**
              * Calculation Version
              * @default d4-matched-mean-v1
-             * @constant
+             * @enum {string}
              */
-            calculation_version: "d4-matched-mean-v1";
+            calculation_version: "d4-matched-mean-v1" | "d4-matched-mean-v2";
+            /** Poa Anchor Wm2 */
+            poa_anchor_wm2?: number | null;
+            /** Episode Onset At */
+            episode_onset_at?: string | null;
             /**
              * Effective Sample Recipe
              * @default one-per-correlation-group-and-time-bucket-v1
@@ -1656,6 +1671,11 @@ export interface components {
             baseline_source_ids: string[];
             /** Post Source Ids */
             post_source_ids: string[];
+            /**
+             * Component Source Ids
+             * @default []
+             */
+            component_source_ids: string[];
             /**
              * Reference From
              * Format: date-time
@@ -1836,7 +1856,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "healthy_history" | "unaffected_peer" | "faulted_baseline" | "follow_up";
+            kind: "healthy_history" | "unaffected_peer" | "faulted_baseline" | "follow_up" | "component_test";
             /**
              * Measurement
              * @enum {string}
@@ -1846,6 +1866,7 @@ export interface components {
             calibration: string;
             /** Poa Reference Id */
             poa_reference_id: string;
+            component_protocol?: components["schemas"]["RecoveryComponentProtocol"] | null;
         };
         /** RecoveryVerdict */
         RecoveryVerdict: {

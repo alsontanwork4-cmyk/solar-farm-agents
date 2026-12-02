@@ -4,14 +4,17 @@ from datetime import UTC, datetime, timedelta
 
 from pydantic import TypeAdapter
 
-from .case_contracts import CaseEvidence, CaseHold, CaseTask, TaskOutcome
+from .case_contracts import CaseEvidence, CaseHold, CaseTask, TaskOutcome, WeatherEpisode
 from .case_store import case_summary, publish_case_event
 from .contracts import RecoveryEventPayload
+from .recovery_checks import supported_checks
 from .recovery_contracts import (
     ClosureGate, RecoveryCheck, RecoveryContract, RecoveryInterpretation, RecoveryObservation,
     RecoveryRecord, RecoveryServiceReceipt, RecoverySource, RecoveryVerdict, SampleEligibility,
 )
-from .recovery_numerics import CONSISTENCY_CHECKS, assess_window, freeze_contract, source_roles, strictly_greater
+from .recovery_numerics import (
+    BUILTIN_CHECKS, CONSISTENCY_CHECKS, assess_window, freeze_contract, source_roles, strictly_greater,
+)
 from .seed import FARM_ID, WORKSPACE_ID
 
 RECOVERY_SCHEMA = """
@@ -160,12 +163,34 @@ def validate_measurement(db, case, draft, sources):
             raise RecoveryConflict("Reference consistency requires a separate trusted reference.")
 
 
+def observed_episode_start(db, clock, case):
+    onset = clock.farm_time - timedelta(minutes=clock.tick - case.onset_tick)
+    rows = db.execute("""
+        SELECT e.record FROM case_evidence e JOIN replay_ticks t ON t.tick = e.tick AND t.run_id = ?
+        WHERE e.case_id = ? AND e.tick = ?
+    """, (case.run_id, case.id, case.onset_tick))
+    if not any(read_model(CaseEvidence, row["record"]).farm_time == onset for row in rows):
+        raise RecoveryConflict("The case has no committed observable episode onset.")
+    return onset
+
+
+def validate_episode_windows(clock, case, draft, onset):
+    if draft.baseline_source_ids:
+        if draft.baseline_from < onset:
+            raise RecoveryConflict("The faulted baseline starts before the current observed episode onset.")
+        observed_through = clock.farm_time - timedelta(minutes=clock.tick - case.last_tick)
+        if draft.baseline_until > observed_through:
+            raise RecoveryConflict("The faulted baseline extends beyond the current case's observed evidence.")
+    if draft.reference_source_ids and draft.reference_kind == "healthy_history" and draft.reference_until >= onset:
+        raise RecoveryConflict("Healthy history must precede the current observed episode onset.")
+
+
 def register(db, clock, case, draft, criteria, *, registration_task_id=None):
     if case.stage in ("awaiting_work", "work_in_progress", "resolved", "closed_unresolved"):
         raise RecoveryConflict("Register the contract before restorative work on an open case.")
     versions = records(db, case.id)
     latest = versions[-1] if versions else None
-    if latest and latest.contract.draft == draft and latest.contract.criteria == criteria:
+    if latest and latest.contract.episode_onset_at and latest.contract.draft == draft and latest.contract.criteria == criteria:
         return latest
     if draft.supersedes_id != (latest.contract.id if latest else None):
         raise RecoveryConflict("A criteria revision must name the current contract.")
@@ -177,13 +202,19 @@ def register(db, clock, case, draft, criteria, *, registration_task_id=None):
         raise RecoveryConflict("Verification footprint is outside the affected case.")
     if draft.measurement == "dc_pi" and not draft.required_checks:
         raise RecoveryConflict("Preregister a required electrical component check for a DC contract.")
+    onset = observed_episode_start(db, clock, case)
+    validate_episode_windows(clock, case, draft, onset)
+    committed_ticks = {row[0] for row in db.execute(
+        "SELECT tick FROM replay_ticks WHERE run_id = ? AND tick BETWEEN ? AND ?",
+        (case.run_id, case.onset_tick, case.last_tick),
+    )} if draft.baseline_source_ids else set()
     sources, samples = [], []
     for source_id, (phase, _) in source_roles(draft).items():
         source = source_by_id(db, clock.run_id, source_id)
         if source is None:
             raise RecoveryConflict("Source does not belong to this replay or is unavailable.")
         sources.append(source)
-        if phase != "post":
+        if phase in ("baseline", "reference"):
             lower, upper = (draft.reference_from, draft.reference_until) if phase == "reference" else (
                 draft.baseline_from, draft.baseline_until,
             )
@@ -191,12 +222,15 @@ def register(db, clock, case, draft, criteria, *, registration_task_id=None):
                                   (clock.run_id, source_id)):
                 sample = read_model(RecoveryObservation, row["record"])
                 if lower <= sample.farm_time <= upper:
+                    minutes = (sample.farm_time - onset) / timedelta(minutes=1)
+                    if phase == "baseline" and (not minutes.is_integer() or case.onset_tick + int(minutes) not in committed_ticks):
+                        raise RecoveryConflict("Faulted samples must correspond to committed minutes of this case episode.")
                     samples.append(sample)
     validate_measurement(db, case, draft, sources)
     try:
         contract = freeze_contract(
             case.id, clock.run_id, len(versions) + 1, clock.farm_time, draft, sources, samples, criteria,
-            registration_task_id=registration_task_id,
+            registration_task_id=registration_task_id, episode_onset_at=onset,
         )
     except ValueError as error:
         raise RecoveryConflict(str(error)) from error
@@ -219,6 +253,8 @@ def begin_non_fault(db, clock, run_id, contract_id):
 
 
 def start_window(db, clock, case, contract, start, service=None):
+    if contract.episode_onset_at is None:
+        raise RecoveryConflict("Register a revised contract with committed episode evidence before starting a new window.")
     if db.execute("""
         SELECT 1 FROM case_tasks WHERE case_id = ? AND
             ((kind GLOB ? AND state IN ('ready', 'running')) OR (kind = 'diagnostic' AND state = 'running'))
@@ -307,12 +343,17 @@ def authorize_restoration(db, clock, run_id, contract_id, asset_id):
     if (record != latest or record.state != "registered" or case.stage not in ("decision_ready", "awaiting_work")
             or contract.draft.asset_id != asset_id or contract.draft.measurement == "weather_consistency"):
         raise RecoveryConflict("Restoration requires the current unused contract for that exact footprint.")
+    if contract.episode_onset_at is None:
+        raise RecoveryConflict("Restore under a revised contract with committed episode evidence.")
     if not contract.draft.post_source_ids or contract.pi_ref is None or (
         contract.draft.measurement in ("ac_pi", "dc_pi") and (
             contract.deficit is None or not strictly_greater(contract.deficit, contract.deficit_noise)
         )
     ):
         raise RecoveryConflict("The contract needs a comparable baseline, trusted reference and follow-up source.")
+    supported = {source.component_protocol.check for source in contract.sources if source.component_protocol}
+    if set(contract.component_checks) - BUILTIN_CHECKS - supported:
+        raise RecoveryConflict("Required electrical tests need preregistered component evidence sources.")
     if has_hold(db, case.id, "field_work"):
         raise RecoveryConflict("Field work is held for this case.")
     return contract
@@ -349,6 +390,61 @@ def checks_for_window(db, contract_id):
     ))
 
 
+def weather_episode(db, case):
+    row = db.execute(
+        "SELECT record FROM weather_episodes WHERE id = ? AND run_id = ? AND workspace_id = ?",
+        (case.weather_episode_id, case.run_id, WORKSPACE_ID),
+    ).fetchone()
+    return read_model(WeatherEpisode, row["record"]) if row else None
+
+
+def related_weather_faults(db, clock, case, record):
+    """Find unresolved equipment observations in this episode's affected footprint."""
+    if record.contract.draft.measurement != "weather_consistency":
+        return ()
+    episode = weather_episode(db, case)
+    if episode is None:
+        return ()
+    episode_end = min(episode.ended_at or clock.farm_time, clock.farm_time)
+    window_end = min(record.expires_at, clock.farm_time)
+    nearby = db.execute("""
+        SELECT c.id, e.record FROM operational_cases c
+        JOIN case_evidence e ON e.case_id = c.id
+        JOIN replay_ticks t ON t.run_id = c.run_id AND t.tick = e.tick
+        WHERE c.workspace_id = ? AND c.run_id = ? AND c.category = 'equipment' AND c.stage <> 'resolved'
+            AND e.rule IN ('loss', 'unexpected_zero', 'alarm') AND e.tick BETWEEN ? AND ?
+        ORDER BY e.tick, c.id, e.asset_id
+    """, (WORKSPACE_ID, case.run_id, episode.onset_tick, clock.tick))
+    related = set()
+    for row in nearby:
+        evidence = read_model(CaseEvidence, row["record"])
+        if evidence.quality != "usable":
+            continue
+        observed_at = clock.farm_time - timedelta(minutes=clock.tick - evidence.tick)
+        in_episode = episode.started_at <= observed_at <= episode_end
+        in_window = record.window_start <= observed_at <= window_end
+        if evidence.farm_time == observed_at and (in_episode or in_window) and any(
+            in_scope(db, block, evidence.asset_id) for block in episode.affected_blocks
+        ):
+            related.add((row["id"], evidence.asset_id))
+    return tuple(sorted(related))
+
+
+def resolved_checks(db, clock, case, record, post):
+    contract = record.contract
+    episode = weather_episode(db, case) if contract.draft.measurement == "weather_consistency" else None
+
+    def sample_by_id(sample_id):
+        row = db.execute("SELECT record FROM recovery_samples WHERE run_id = ? AND id = ?",
+                         (contract.run_id, sample_id)).fetchone()
+        return read_model(RecoveryObservation, row["record"]) if row else None
+
+    return supported_checks(
+        db, clock, contract, record.window_start, post, checks_for_window(db, contract.id), sample_by_id,
+        affected_blocks=episode.affected_blocks if episode else (),
+    )
+
+
 def update_task(db, id, state, outcome, wait_condition=None):
     task = task_record(db, id)
     if task is None:
@@ -366,11 +462,20 @@ def evaluate(db, clock, case, record, *, expires=False, evidence_changed=False):
     if record.state != "waiting":
         return
     contract = record.contract
+    post = samples_for_window(db, contract.id)
+    related = related_weather_faults(db, clock, case, record)
     window = assess_window(
-        contract, record.window_start, samples_for_window(db, contract.id), checks_for_window(db, contract.id),
+        contract, record.window_start, post, resolved_checks(db, clock, case, record, post),
         serviced_asset=record.service.asset_id if record.service else None, expired=expires,
-        case_contradiction=contract.draft.measurement == "weather_consistency" and has_counterevidence(db, case.id),
+        case_contradiction=bool(related) or (
+            contract.draft.measurement == "weather_consistency" and has_counterevidence(db, case.id)
+        ),
     )
+    if related:
+        window = window.model_copy(update={"limitations": (*window.limitations, *(
+            f"Unresolved equipment evidence at {asset} (case {id}) overlaps the weather episode or verification window."
+            for id, asset in related
+        ))})
     if not window.ready and not expires:
         if evidence_changed:
             db.execute("UPDATE recovery_windows SET post_evidence = ? WHERE contract_id = ?", (
@@ -378,6 +483,11 @@ def evaluate(db, clock, case, record, *, expires=False, evidence_changed=False):
             ))
             recovery_event(db, clock, case, contract.id, "case.verification_evidence")
         return
+    if contract.episode_onset_at is None:
+        window = window.model_copy(update={
+            "status": "inconclusive",
+            "limitations": (*window.limitations, "This contract predates committed episode validation."),
+        })
     trigger = "expired" if expires else "ready"
     verified_at = record.expires_at if expires else clock.farm_time
     verdict = RecoveryVerdict(
@@ -464,6 +574,8 @@ def closure_gate(db, clock, decision):
     if record is None or record.contract.id != decision.contract_id or record.verdict is None:
         return ClosureGate(allowed=False, reasons=("A current immutable recovery verdict is required.",))
     contract, verdict = record.contract, record.verdict
+    if contract.episode_onset_at is None:
+        reasons.append("Closure requires a contract with committed episode evidence.")
     if contract.draft.asset_id != case.asset_id:
         reasons.append("The verified footprint covers only part of the affected case.")
     required_status = "consistent" if contract.draft.measurement in CONSISTENCY_CHECKS else "recovered"
@@ -482,18 +594,17 @@ def closure_gate(db, clock, decision):
         reasons.append("A Manager closure decision must cite the current validated interpretation and verdict.")
     if has_hold(db, case.id, "closure"):
         reasons.append("The case has an active closure hold.")
+    if related_weather_faults(db, clock, case, record):
+        reasons.append("Unresolved related equipment evidence contradicts weather closure.")
     evidence_cutoff = None if contract.draft.measurement == "weather_consistency" else max(
         (row.sample.farm_time for row in verdict.window.post_evidence if row.pi is not None), default=verdict.verified_at,
     )
+    post = samples_for_window(db, contract.id)
     if has_counterevidence(db, case.id, evidence_cutoff) or any(
         row.source_id in contract.draft.post_source_ids and row.run_id == contract.run_id
         and row.asset_id == contract.draft.asset_id and row.farm_time >= record.window_start
         and row.quality == "contradictory"
-        for row in samples_for_window(db, contract.id)
-    ) or any(
-        check.check in contract.component_checks and check.asset_id == contract.draft.asset_id
-        and check.run_id == contract.run_id and check.farm_time >= record.window_start and check.outcome == "fail"
-        for check in checks_for_window(db, contract.id)
-    ):
+        for row in post
+    ) or any(item.receipt.outcome == "fail" for item in resolved_checks(db, clock, case, record, post)):
         reasons.append("Contradictory evidence remains in the case or verification window.")
     return ClosureGate(allowed=not reasons, reasons=tuple(reasons))

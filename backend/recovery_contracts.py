@@ -6,7 +6,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validato
 Identifier = Annotated[str, Field(min_length=1, max_length=200)]
 Measure = Literal["ac_pi", "dc_pi", "reference_consistency", "weather_consistency"]
 ReferenceKind = Literal["healthy_history", "unaffected_peer"]
-SourceKind = Literal["healthy_history", "unaffected_peer", "faulted_baseline", "follow_up"]
+SourceKind = Literal["healthy_history", "unaffected_peer", "faulted_baseline", "follow_up", "component_test"]
 VerdictStatus = Literal["recovered", "not_recovered", "inconclusive", "consistent"]
 
 
@@ -46,6 +46,7 @@ class RecoveryDraft(FrozenRecord):
     reference_source_ids: tuple[Identifier, ...] = Field(max_length=12)
     baseline_source_ids: tuple[Identifier, ...] = Field(max_length=12)
     post_source_ids: tuple[Identifier, ...] = Field(max_length=12)
+    component_source_ids: tuple[Identifier, ...] = Field(default=(), max_length=12)
     reference_from: AwareDatetime
     reference_until: AwareDatetime
     baseline_from: AwareDatetime
@@ -60,7 +61,7 @@ class RecoveryDraft(FrozenRecord):
 
     @model_validator(mode="after")
     def distinct_windows_and_sources(self):
-        ids = self.reference_source_ids + self.baseline_source_ids + self.post_source_ids
+        ids = self.reference_source_ids + self.baseline_source_ids + self.post_source_ids + self.component_source_ids
         if len(set(ids)) != len(ids) or len(set(self.required_checks)) != len(self.required_checks):
             raise ValueError("Source IDs and required check IDs must be distinct.")
         if self.reference_from > self.reference_until or self.baseline_from > self.baseline_until:
@@ -72,6 +73,19 @@ class RecoveryDraft(FrozenRecord):
         return self
 
 
+class RecoveryComponentProtocol(FrozenRecord):
+    check: Identifier
+    unit: Identifier
+    lower: float = Field(ge=0, le=1e12)
+    upper: float = Field(ge=0, le=1e12)
+
+    @model_validator(mode="after")
+    def ordered_limits(self):
+        if self.upper < self.lower:
+            raise ValueError("Component test limits must be ordered.")
+        return self
+
+
 class RecoverySource(FrozenRecord):
     id: Identifier
     run_id: Identifier
@@ -80,6 +94,13 @@ class RecoverySource(FrozenRecord):
     measurement: Measure
     calibration: Identifier
     poa_reference_id: Identifier
+    component_protocol: RecoveryComponentProtocol | None = None
+
+    @model_validator(mode="after")
+    def bind_component_protocol(self):
+        if (self.kind == "component_test") != (self.component_protocol is not None):
+            raise ValueError("A component source requires its test protocol.")
+        return self
 
 
 class RecoveryObservation(FrozenRecord):
@@ -141,7 +162,9 @@ class RecoveryContract(FrozenRecord):
     registration_task_id: Identifier | None = None
     draft: RecoveryDraft
     criteria: RecoveryCriteria
-    calculation_version: Literal["d4-matched-mean-v1"] = "d4-matched-mean-v1"
+    calculation_version: Literal["d4-matched-mean-v1", "d4-matched-mean-v2"] = "d4-matched-mean-v1"
+    poa_anchor_wm2: float | None = None
+    episode_onset_at: AwareDatetime | None = None
     effective_sample_recipe: Literal["one-per-correlation-group-and-time-bucket-v1"] = "one-per-correlation-group-and-time-bucket-v1"
     sources: tuple[RecoverySource, ...]
     component_checks: tuple[Identifier, ...]
