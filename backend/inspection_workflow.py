@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from .case_contracts import CaseTask
 from .case_control import settle_at_boundary
-from .case_holds import limit_hold, no_hold
+from .case_holds import limit_hold, no_hold, user_stopped
 from .case_steering import require_boundary
 from .inspection_job_lifecycle import advance_manager_case, advance_step, block_dependents, escalate_manager_case, step, task_outcome
 from .inspection_jobs import (
@@ -112,6 +112,8 @@ def ready_step(db, clock, limits):
     now = datetime.now(UTC)
     prior = step(db, assignment.id, 'inspection_interpretation').inspection_account if task.kind == 'inspection_synthesis' else None
     try:
+        if task.inspection_resume_pending:
+            require_field_work(db, case)
         if any(not validated(db, dependency) for dependency in task.dependency_ids):
             raise InspectionRefusal('failed_prerequisite', 'A validated predecessor is required.')
         if task.kind == 'inspection_synthesis' and (prior is None or not prior.claims):
@@ -218,14 +220,12 @@ def pause_active(db, clock):
 def resume_paused(db, clock):
     rows = db.execute("""
         SELECT t.record, s.assignment_id FROM case_tasks t JOIN inspection_steps s ON s.task_id = t.id
-        WHERE t.state = 'waiting' AND json_extract(t.record, '$.run_id') = ?
+        WHERE t.state IN ('waiting', 'blocked') AND json_extract(t.record, '$.run_id') = ?
           AND json_extract(t.record, '$.inspection_resume_pending') IS 1
     """, (clock.run_id,)).fetchall()
     for row in rows:
         task = read_record(CaseTask, row)
         case = load_case(db, clock, task.case_id)
-        from .case_holds import user_stopped
-
         if user_stopped(db, case.id):
             continue
         try:
@@ -319,6 +319,9 @@ def settle(db, clock, run, trace, code, detail, report):
 
 
 def recover_interrupted(db, clock):
+    from .case_contracts import TaskOutcome
+    from .replay_recovery import RESTART_DETAIL
+
     db.execute("""
         UPDATE case_holds AS h SET record = json_set(record, '$.stop_generation', lower(hex(randomblob(16))))
         WHERE EXISTS (SELECT 1 FROM operational_cases c
@@ -337,9 +340,10 @@ def recover_interrupted(db, clock):
         task = read_record(CaseTask, row)
         if row['root_id'] is not None:
             account_interrupted_time(db, row)
-        job = assignment_job(db, row['assignment_id'])
-        if task.kind == 'inspection_order' and job:
-            mark_waiting(db, task, job)
-        else:
-            case = load_case(db, clock, task.case_id)
-            block_step(db, clock, case, task, row['assignment_id'], 'interrupted', 'Server restarted during the inspection step.')
+        save_task(db, task.model_copy(update={
+            'state': 'blocked', 'wait_condition': RESTART_DETAIL, 'inspection_resume_pending': True,
+            'last_outcome': TaskOutcome(status='cancelled', code='interrupted', detail=RESTART_DETAIL,
+                                        recorded_at=datetime.now(UTC)),
+        }))
+        terminate_root(db, task.id, 'interrupted')
+        publish_inspection(db, clock, load_case(db, clock, task.case_id), row['assignment_id'], 'reasoning')

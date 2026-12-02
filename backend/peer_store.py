@@ -73,12 +73,14 @@ def insert_peer(db, task, origin_message_id, key, budget_id, limits):
     ))
 
 
-def finish_peer(db, task, code, detail, account=None):
+def finish_peer(db, task, code, detail, account=None, *, cancel_interrupted=False):
     state = {"validated": "done", "stopped": "cancelled", "superseded": "cancelled",
-             "interrupted": "cancelled", "paused": "cancelled"}.get(code, "blocked")
+             "paused": "cancelled"}.get(code, "blocked")
     task = task.model_copy(update={"state": state, "code": code, "detail": detail, "revision": task.revision + 1})
-    changed = db.execute("UPDATE case_tasks SET state = ?, record = ? WHERE id = ? AND state = 'running'",
-                         (task.state, task.model_dump_json(), task.id)).rowcount
+    changed = db.execute('''
+        UPDATE case_tasks SET state = ?, record = ? WHERE id = ? AND (state = 'running' OR (?
+            AND state = 'blocked' AND json_extract(record, '$.code') = 'interrupted'))
+    ''', (task.state, task.model_dump_json(), task.id, cancel_interrupted)).rowcount
     if not changed:
         return None, []
     if account is not None:
@@ -87,7 +89,9 @@ def finish_peer(db, task, code, detail, account=None):
     return task, terminate_root(db, task.id, code)
 
 
-def active_peers(db, root_task_id):
+def active_peers(db, root_task_id, *, include_interrupted=False):
     return [peer_task(row) for row in db.execute(
-        SELECT + " WHERE p.root_task_id = ? AND t.state = 'running' ORDER BY p.rowid DESC", (root_task_id,),
+        SELECT + ''' WHERE p.root_task_id = ? AND (t.state = 'running'
+            OR (? AND t.state = 'blocked' AND json_extract(t.record, '$.code') = 'interrupted'))
+            ORDER BY p.rowid DESC''', (root_task_id, include_interrupted),
     )]

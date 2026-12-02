@@ -464,6 +464,11 @@ def test_registry_survives_restart_and_simulator_actions_require_an_assignment(t
         assert {grant["role"]: bool(grant["assigned_actions"]) for grant in simulator["grants"]} == {
             "farm_manager": False, "platform_engineer": False, "field_ops_manager": True,
         }
+        from tests.test_replay import clock, command
+
+        recovered = clock(client)
+        assert (recovered['state'], recovered['tick']) == ('paused', snapshot['replay']['tick'])
+        assert command(client, 'resume', recovered).json()['state'] == 'ready'
         thread = dm(client, "alice", "field_ops_manager")
         receipt = send(client, "alice", thread, "no-assignment", "Schedule a simulated inspection from this chat.",
                        asset_id="GRID-01").json()
@@ -475,8 +480,9 @@ def test_registry_survives_restart_and_simulator_actions_require_an_assignment(t
         assert turn["runtime_observed"]["tools"][0]["code"] == "out_of_scope"
         assert client.get("/api/cases").json()["cases"] == []
         after = client.get("/api/farm/snapshot").json()
-        assert {key: value for key, value in after.items() if key != "revision"} == {
-            key: value for key, value in snapshot.items() if key != "revision"
+        assert after['replay'] == {**snapshot['replay'], 'version': snapshot['replay']['version'] + 2}
+        assert {key: value for key, value in after.items() if key not in ('revision', 'replay')} == {
+            key: value for key, value in snapshot.items() if key not in ('revision', 'replay')
         }
 
 

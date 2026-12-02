@@ -69,6 +69,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/scenarios/{scenario_id}/recovery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Recovery */
+        get: operations["get_recovery_api_scenarios__scenario_id__recovery_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/scenarios/{scenario_id}/history": {
         parameters: {
             query?: never;
@@ -453,6 +470,23 @@ export interface paths {
         };
         /** Inspect Case */
         get: operations["inspect_case_api_cases__case_id__inspections_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cases/{case_id}/inspections/jobs/by-action/{action_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Job */
+        get: operations["read_job_api_cases__case_id__inspections_jobs_by_action__action_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1025,7 +1059,7 @@ export interface components {
              * @default running
              * @enum {string}
              */
-            status: "running" | "stopping" | "completed" | "failed" | "stopped" | "timed_out";
+            status: "running" | "stopping" | "completed" | "failed" | "blocked" | "stopped" | "timed_out";
             /**
              * Started At
              * Format: date-time
@@ -1370,6 +1404,8 @@ export interface components {
             stop_generation?: string | null;
             /** Limit Code */
             limit_code?: string | null;
+            /** Required Microusd */
+            required_microusd?: number | null;
         };
         /** CaseOutcome */
         CaseOutcome: {
@@ -2144,7 +2180,7 @@ export interface components {
              * @default running
              * @enum {string}
              */
-            status: "running" | "stopping" | "completed" | "failed" | "stopped" | "timed_out";
+            status: "running" | "stopping" | "completed" | "failed" | "blocked" | "stopped" | "timed_out";
             /**
              * Started At
              * Format: date-time
@@ -2397,7 +2433,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "pending" | "applied" | "rejected" | "superseded";
+            state: "pending" | "applied" | "acknowledged" | "rejected" | "superseded";
             /** Detail */
             detail: string;
             /**
@@ -2705,6 +2741,8 @@ export interface components {
             evidence?: components["schemas"]["InspectionEvidence"] | null;
             /** Problem */
             problem?: string | null;
+            /** Recovery Problem */
+            recovery_problem?: string | null;
             /** Recovery Contract Id */
             recovery_contract_id?: string | null;
             /** Recovery Contract Version */
@@ -4908,6 +4946,11 @@ export interface components {
              * @default false
              */
             conversation_inference_held: boolean;
+            /**
+             * Restart Pending
+             * @default false
+             */
+            restart_pending: boolean;
         };
         /** ReplayCommand */
         ReplayCommand: {
@@ -4939,6 +4982,15 @@ export interface components {
              * @enum {string}
              */
             mode: "adaptive" | "interactive";
+        };
+        /** ReplayRecovery */
+        ReplayRecovery: {
+            /** Run Id */
+            run_id: string;
+            /** Version */
+            version: number;
+            /** Cases */
+            cases: components["schemas"]["RetainedCase"][];
         };
         /** ReplaySkip */
         ReplaySkip: {
@@ -5068,6 +5120,36 @@ export interface components {
             reservations: components["schemas"]["ReservationSlot"][];
             /** Truncated */
             truncated: boolean;
+        };
+        /** RetainedCase */
+        RetainedCase: {
+            /** Id */
+            id: string;
+            /** Asset Id */
+            asset_id: string;
+            /** Title */
+            title: string;
+            /** Jobs */
+            jobs: components["schemas"]["RetainedJob"][];
+            /** Holds */
+            holds: string[];
+            /** Interrupted Steps */
+            interrupted_steps: string[];
+        };
+        /** RetainedJob */
+        RetainedJob: {
+            /** Action Id */
+            action_id: string;
+            /** Label */
+            label: string;
+            /** Status */
+            status: string;
+            /** Reserved Usd */
+            reserved_usd: number;
+            /** Charged Usd */
+            charged_usd: number;
+            /** Problem */
+            problem?: string | null;
         };
         /** Rework */
         Rework: {
@@ -5612,7 +5694,7 @@ export interface components {
              */
             recorded_at: string;
             /** Code */
-            code?: ("validated" | "missing_input" | "invalid_output" | "provider_refusal" | "provider_unavailable" | "context_limit" | "output_limit" | "timeout" | "root_limit" | "tool_limit" | "case_limit" | "workspace_limit" | "failure_breaker" | "repeat_limit" | "out_of_scope" | "stopped" | "superseded" | "interrupted" | "paused" | "provider_error" | "usage_over_reserve") | ("assignment_expired" | "failed_prerequisite" | "resource_busy" | "action_conflict" | "logical_action_conflict" | "case_hold" | "case_closed" | "replay_not_running" | "replay_ending" | "quote_invalid" | "physical_budget" | "invalid_arguments" | "assignment_missing" | "invalid_read" | "read_result_limit" | "transient_read" | "recovery_contract_required" | "restoration_unavailable" | "closure_held" | "assignment_conflict" | "repeat_without_new_basis") | null;
+            code?: ("validated" | "missing_input" | "invalid_output" | "provider_refusal" | "provider_unavailable" | "context_limit" | "output_limit" | "timeout" | "root_limit" | "tool_limit" | "case_limit" | "workspace_limit" | "failure_breaker" | "repeat_limit" | "out_of_scope" | "stopped" | "superseded" | "interrupted" | "paused" | "provider_error" | "usage_over_reserve") | ("assignment_expired" | "failed_prerequisite" | "resource_busy" | "action_conflict" | "logical_action_conflict" | "case_hold" | "case_closed" | "replay_not_running" | "replay_ending" | "quote_invalid" | "physical_budget" | "invalid_arguments" | "assignment_missing" | "invalid_read" | "read_result_limit" | "transient_read" | "recovery_contract_required" | "restoration_unavailable" | "closure_held" | "assignment_conflict" | "repeat_without_new_basis" | "unresolved_job") | null;
         };
         /** ThermalOperatingPoint */
         ThermalOperatingPoint: {
@@ -5900,6 +5982,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_recovery_api_scenarios__scenario_id__recovery_get: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                scenario_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplayRecovery"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -7343,6 +7476,67 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InspectionCaseView"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_job_api_cases__case_id__inspections_jobs_by_action__action_id__get: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                case_id: string;
+                action_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InspectionJob"];
                 };
             };
             /** @description Forbidden */

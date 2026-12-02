@@ -5,12 +5,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.concurrency import run_in_threadpool
 
 from .contracts import ApiError, ReplayHistory
-from .demo import FarmReadScope
-from .replay import SCENARIO_ID, Replay, ReplayConflict
-from .replay_contracts import ReplayAction, ReplayClock, ReplayCommand, ReplayModeCommand
+from .demo import CASE_SOURCES, FarmReadScope
+from .replay import SCENARIO_ID, Replay, ReplayConflict, read_clock, site_for_replay
+from .replay_contracts import ReplayAction, ReplayClock, ReplayCommand, ReplayModeCommand, ReplayRecovery
+from .replay_recovery import retained_work
 from .replay_history import HistoryAssetNotFound, HistoryDataset, read_history
 from .solar_day import END_TICK
 from .seed import WORKSPACE_ID
+from .storage import connect
 
 
 def scenario_router(
@@ -22,6 +24,19 @@ def scenario_router(
         # Keep the original route available to existing clients and recordings.
         if scenario_id not in (SCENARIO_ID, replay.scenario_id):
             raise HTTPException(404, "Unknown replay scenario")
+
+    @router.get('/{scenario_id}/recovery', responses={code: {'model': ApiError} for code in (403, 404)})
+    def get_recovery(scenario_id: str, response: Response,
+                     scope: Annotated[FarmReadScope, Depends(inspection_scope)]) -> ReplayRecovery:
+        require_scenario(scenario_id)
+        if not all(scope.allows(WORKSPACE_ID, source) for source in CASE_SOURCES):
+            raise HTTPException(403, 'Retained case work is outside this persona’s source scope.')
+        response.headers['Cache-Control'] = 'no-store'
+        with connect(replay.path) as db, db:
+            db.execute('BEGIN')
+            return retained_work(db, read_clock(db, site_for_replay(db)), can_read_jobs=all(
+                scope.allows(WORKSPACE_ID, source) for source in ('inspection-media', 'field-resources')
+            ))
 
     @router.get("/{scenario_id}/history", responses={status: {"model": ApiError} for status in (403, 404, 409)})
     def get_history(

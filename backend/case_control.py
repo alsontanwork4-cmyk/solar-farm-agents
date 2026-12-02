@@ -116,11 +116,16 @@ def stop(db, clock, case, actor, command):
     apply_hold(db, case.id, hold)
     for row in db.execute(f"""
         SELECT conversation_turns.task_id FROM conversation_turns JOIN case_tasks t ON t.id = conversation_turns.task_id
-        WHERE {LINKED_CHAT} = ? AND t.kind = 'group_chat' AND t.state IN ('running', 'ready')
+        WHERE {LINKED_CHAT} = ? AND t.kind = 'group_chat' AND (
+            t.state IN ('running', 'ready') OR t.state = 'blocked' AND json_extract(t.record, '$.code') = 'interrupted'
+        )
     """, (case.id,)).fetchall():
         close_chat_root(db, clock, row[0], "stopped", detail, actor)
     tasks = db.execute("""
-        SELECT record FROM case_tasks WHERE case_id = ? AND state IN ('running', 'ready', 'waiting')
+        SELECT record FROM case_tasks WHERE case_id = ? AND (
+            state IN ('running', 'ready', 'waiting')
+            OR state = 'blocked' AND json_extract(record, '$.last_outcome.code') = 'interrupted'
+        )
     """, (case.id,)).fetchall()
     for row in tasks:
         task = read_record(CaseTask, row)

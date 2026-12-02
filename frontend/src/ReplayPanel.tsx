@@ -1,7 +1,8 @@
 import { Clock3, Pause, Play, RotateCcw, SkipForward } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { changeReplayMode, commandReplay, loadReplayHistory } from './api';
-import type { ObservationFrame, ReplayAction, ReplayClock, ReplayMode, ReplaySkip } from './api';
+import { changeReplayMode, commandReplay, loadReplayHistory, loadReplayRecovery } from './api';
+import type { ObservationFrame, ReplayAction, ReplayClock, ReplayMode, ReplayRecovery, ReplaySkip } from './api';
+import { assetHref } from './FarmMap';
 
 const stateLabels: Record<ReplayClock['state'], string> = {
   ready: 'Ready', running: 'Running', paused: 'Paused', finished: 'Finished',
@@ -68,18 +69,17 @@ function displayValue(value: number, digits: number) {
   return value.toLocaleString('en-US', { maximumFractionDigits: digits, minimumFractionDigits: digits });
 }
 
-export function ReplayPanel({ snapshotClock, persona, operator, connection, refresh, civilZone }: {
-  snapshotClock: ReplayClock;
+export function ReplayPanel({ clock, persona, operator, connection, onChange, authorization, civilZone }: {
+  clock: ReplayClock;
   persona: string;
   operator: boolean;
   connection: string;
-  refresh: () => void;
+  onChange: (clock?: ReplayClock) => void;
+  authorization: number;
   civilZone: string;
 }) {
-  const [confirmed, setConfirmed] = useState<ReplayClock>();
   const [pending, setPending] = useState(false);
   const [actionError, setActionError] = useState<string>();
-  const clock = confirmed && confirmed.version > snapshotClock.version ? confirmed : snapshotClock;
   const { frames, historyError } = useHistory(persona, clock, connection);
   const latest = frames.at(-1);
   const energy = reading(latest, 'energy');
@@ -93,11 +93,11 @@ export function ReplayPanel({ snapshotClock, persona, operator, connection, refr
     setPending(true);
     setActionError(undefined);
     try {
-      setConfirmed(await send());
+      onChange(await send());
     } catch (error) {
       setActionError(error instanceof Error ? error.message : 'Could not change the replay state.');
+      onChange();
     } finally {
-      refresh();
       setPending(false);
     }
   }
@@ -129,6 +129,11 @@ export function ReplayPanel({ snapshotClock, persona, operator, connection, refr
         </div>
       </div>
       <div className="replay-body">
+        {clock.restart_pending && <RecoveryNotice clock={clock} persona={persona} operator={operator}
+          connection={connection} authorization={authorization} />}
+        {clock.state === 'ready' && clock.context_epoch > 1 && <p className="case-rule-note" role="status">
+          A new replay is ready. {operator ? 'Select Start to begin.' : 'Waiting for the operator to start.'}
+        </p>}
         {inferenceHeld && <p className="case-rule-note" role="status">
           Farm time held while an agent is working.
         </p>}
@@ -160,6 +165,50 @@ export function ReplayPanel({ snapshotClock, persona, operator, connection, refr
       </div>
     </section>
   );
+}
+
+function RecoveryNotice({ clock, persona, operator, connection, authorization }: {
+  clock: ReplayClock;
+  persona: string;
+  operator: boolean;
+  connection: string;
+  authorization: number;
+}) {
+  const [view, setView] = useState<{ key: string; report?: ReplayRecovery; error?: string }>();
+  const key = `${clock.run_id}:${clock.version}:${authorization}`;
+  useEffect(() => {
+    if (connection !== 'Connected') return;
+    const controller = new AbortController();
+    loadReplayRecovery(persona, clock.scenario_id, controller.signal).then((report) => {
+      if (!controller.signal.aborted && report.run_id === clock.run_id && report.version === clock.version) {
+        setView({ key, report });
+      }
+    }).catch((error: Error) => {
+      if (!controller.signal.aborted) setView({ key, error: error.message });
+    });
+    return () => controller.abort();
+  }, [clock.run_id, clock.scenario_id, clock.version, connection, key, persona]);
+  const current = connection === 'Connected' && view?.key === key ? view : undefined;
+  return <section className="replay-recovery" aria-labelledby="replay-recovery-title">
+    <h3 id="replay-recovery-title">Backend restarted</h3>
+    <p role="status">Replay paused at the saved farm time. {operator
+      ? 'Review retained work, then choose Resume or Reset.' : 'Waiting for the operator to choose Resume or Reset.'}</p>
+    {current?.error && <p className="replay-error">{current.error}</p>}
+    {current?.report && (current.report.cases.length ? <details open>
+      <summary>Retained case work</summary>
+      <ul>{current.report.cases.map((item) => <li key={item.id}>
+        <a href={assetHref(item.asset_id, item.id)}>{item.title}</a>
+        {item.interrupted_steps.map((step, index) => <p key={`${step}:${index}`}>
+          Blocked step · {step.replaceAll('_', ' ')}
+        </p>)}
+        {item.jobs.map((job) => <p key={job.action_id}>
+          {job.label} · {job.status} · ${job.reserved_usd} reserved · ${job.charged_usd} charged
+          {job.problem && ` · ${job.problem}`}
+        </p>)}
+        {item.holds.map((hold, index) => <p key={`${hold}:${index}`}>Hold · {hold}</p>)}
+      </li>)}</ul>
+    </details> : <p>No retained case work needs review.</p>)}
+  </section>;
 }
 
 function useHistory(persona: string, clock: ReplayClock, connection: string) {

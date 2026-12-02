@@ -24,7 +24,7 @@ from .platform_contracts import PlatformAssessment
 from .platform_ledger import begin_tool, update_tool
 from .platform_model import OPTIONAL_PREFIX, TIMEOUT_DETAIL, PlatformResponses, PlatformTrace
 from .platform_reads import PlatformFarmReads, playbook_text
-from .platform_store import READY_PLATFORM, claim, finish, recover_interrupted, require_active, stop
+from .platform_store import READY_PLATFORM, claim, finish, require_active, stop
 from .case_control import settle_at_boundary
 from .seed import WORKSPACE_ID
 from .recovery_contracts import RecoveryInterpretation
@@ -180,6 +180,8 @@ class ToolGateway:
                         raise self.trace.fail(outcome["code"], outcome["detail"])
                     if not outcome.get("retryable") or self.allowance.retried or not self.can_retry(operation):
                         return reply
+                    if not self.trace.spend_step_allowance('transient_read_retry'):
+                        return reply
                     self.allowance.retried = True
                     attempt = self.begin(operation)
             finally:
@@ -276,9 +278,6 @@ class PlatformRuntime:
         self.active = None
         self.assignment = None
         self.trace = None
-
-    def recover(self):
-        self.replay.case_transaction(recover_interrupted)
 
     async def run(self):
         try:
@@ -459,7 +458,7 @@ class PlatformRuntime:
                         raise trace.halt from None
                     if isinstance(exc, ModelBehaviorError) and not trace.terminal_text:
                         raise
-                    if correction:
+                    if correction or not trace.spend_step_allowance('structured_output_correction'):
                         raise DiagnosisHalt("invalid_output", "Platform output remained unvalidated after one correction.") from None
                     reason = str(exc) if isinstance(exc, ValueError) else "The response did not match the required JSON contract."
                     repair = {

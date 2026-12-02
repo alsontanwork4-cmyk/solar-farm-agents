@@ -154,7 +154,7 @@ def committed_direction(db, case_id):
 
 
 def pending_request(db, case_id):
-    # The inverter replay inherits the hold's original request ID.
+    # A matching episode can inherit the hold's original request ID.
     return next((request for request in operator_requests(db, case_id) if request.state == "pending"), None)
 
 
@@ -263,21 +263,23 @@ def detect_conflict(db, clock, case):
 
 
 def apply_instructions(db, clock, case):
-    rows = pending_rows(db, case.id)
-    if not rows:
+    items = [HumanInstruction.model_validate_json(row[0]) for row in pending_rows(db, case.id)]
+    if not items:
         return case
     conflict = pending_request(db, case.id)
-    if not conflict:
-        case = save_case(db, case, assignment_revision=case.assignment_revision + 1, revision=case.revision + 1)
-    for row in rows:
-        item = HumanInstruction.model_validate_json(row[0])
-        if item.actor_id == "alice" and not conflict:
-            case = save_case(db, case, operator_direction=item.direction, operator_direction_id=item.id)
+    effective = next((item for item in items if item.actor_id == "alice"), None) if not conflict else None
+    if effective:
+        case = save_case(db, case, assignment_revision=case.assignment_revision + 1, revision=case.revision + 1,
+                         operator_direction=effective.direction, operator_direction_id=effective.id)
+    for item in items:
+        if item == effective:
             case = change_instruction(db, clock, case, item, "applied",
                                       "Committed at a safe boundary. Existing assignment and verification requirements apply.")
         else:
-            case = change_instruction(db, clock, case, item, "acknowledged", "Recorded for Operator Alice’s decision.")
-    if conflict:
+            detail = ("Recorded for Operator Alice’s decision." if conflict else
+                      "Direction recorded. The current assignment remains in effect.")
+            case = change_instruction(db, clock, case, item, "acknowledged", detail)
+    if effective is None:
         return case
     from .case_control import retire_unbooked_orders
 

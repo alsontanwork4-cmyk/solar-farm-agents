@@ -74,10 +74,14 @@ def test_reconnect_replays_only_new_permitted_events_after_restart(tmp_path, mon
         assert replay(port, "bob") == first[:1]
 
     with serve(create_app(path)) as port:
-        assert replay(port) == first
-        assert replay(port, last_id=1) == first[1:]
-        assert replay(port, last_id=2) == []
-        assert replay(port, "bob", last_id=1) == []
+        recovered, = replay(port, last_id=2)
+        assert recovered['kind'] == 'scenario.state_changed'
+        clock = recovered['payload']['replay']
+        assert (clock['state'], clock['tick'], clock['restart_pending']) == ('paused', 510, True)
+        assert replay(port) == [*first, recovered]
+        assert replay(port, last_id=1) == [first[1], recovered]
+        assert replay(port, 'bob', last_id=1) == [recovered]
+        assert replay(port, last_id=recovered['id']) == []
 
 
 def test_sse_replays_committed_replay_minutes_and_state_transitions(tmp_path):
@@ -98,15 +102,18 @@ def test_sse_replays_committed_replay_minutes_and_state_transitions(tmp_path):
         events = replay(port, last_id=2)
         assert [event["kind"] for event in events] == [
             "scenario.state_changed", "farm.observed", "scenario.state_changed", "scenario.state_changed",
+            "scenario.state_changed",
         ]
         assert [event["payload"]["replay"]["state"] for event in events] == [
-            "running", "running", "paused", "ready",
+            "running", "running", "paused", "ready", "paused",
         ]
         assert events[1]["payload"]["replay"] == observed
-        assert events[-1]["payload"]["replay"] == reset
+        assert events[-2]["payload"]["replay"] == reset
+        assert events[-1]['payload']['replay'] == {**reset, 'state': 'paused', 'version': reset['version'] + 1,
+                                                  'restart_pending': True}
         assert events[1]["farm_time"] == observed["farm_time"]
         assert all(event["source_id"] == "synthetic-telemetry" for event in events)
-        assert [event["workspace_revision"] for event in events] == [2, 3, 4, 5]
+        assert [event["workspace_revision"] for event in events] == [2, 3, 4, 5, 6]
         assert replay(port, "bob", last_id=events[1]["id"]) == events[2:]
         assert replay(port, last_id=events[-1]["id"]) == []
 

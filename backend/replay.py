@@ -46,12 +46,15 @@ def read_clock(db: sqlite3.Connection, site: Site) -> ReplayClock | None:
         WHERE h.workspace_id = ? AND h.run_id = ?
     """, (WORKSPACE_ID, row["run_id"])).fetchone()
     idle = db.execute("SELECT * FROM replay_idle WHERE workspace_id = ?", (WORKSPACE_ID,)).fetchone()
+    recovery = db.execute("SELECT 1 FROM replay_recovery WHERE workspace_id = ? AND run_id = ?",
+                          (WORKSPACE_ID, row["run_id"])).fetchone()
     conversation_hold = hold is not None and hold["playbook"] == "group_chat"
     return ReplayClock(
         **dict(row), farm_time=civil_time(site, row["tick"]), solar_time=solar_time(row["tick"]),
         solar_date=solar_date(row["tick"]),
         diagnostic_hold_task_id=hold["task_id"] if hold and not conversation_hold else None,
         conversation_inference_held=conversation_hold,
+        restart_pending=recovery is not None,
         **({"mode": idle["mode"], "skipping": idle["trigger"],
             "last_skip": ReplaySkip.model_validate_json(idle["last_skip"]) if idle["last_skip"] else None} if idle else {}),
     )
@@ -109,15 +112,18 @@ class Replay:
                     ).fetchone() is not None
                     if current.state != "ready" and not detection_exists:
                         detect_minutes(db, model, current, range(START_TICK, current.tick + 1), now)
-                    if current.state == "running" or current.state == "finished" and current.tick == MINUTES_PER_DAY:
-                        db.execute(
-                            "UPDATE replay_clock SET state = 'paused', version = version + 1 WHERE workspace_id = ?",
-                            (WORKSPACE_ID,),
-                        )
-                        self._finish_skip(db, site, read_clock(db, site), ("restarted",), now)
-                        self._publish(db, read_clock(db, site), "scenario.state_changed", now)
-                    elif current.state == "finished":
-                        expire_windows(db, current, scenario_ended=True)
+                    db.execute("INSERT OR IGNORE INTO replay_recovery VALUES (?, ?, ?)",
+                               (WORKSPACE_ID, current.run_id, current.state))
+                    db.execute("UPDATE replay_clock SET state = 'paused', version = version + 1 WHERE workspace_id = ?",
+                               (WORKSPACE_ID,))
+                    from .replay_recovery import interrupt
+
+                    recovered = read_clock(db, site)
+                    interrupt(db, recovered)
+                    if current.state == 'finished' and current.tick != MINUTES_PER_DAY:
+                        expire_windows(db, recovered, scenario_ended=True)
+                    recovered = self._finish_skip(db, site, read_clock(db, site), ("restarted",), now)
+                    self._publish(db, recovered, "scenario.state_changed", now)
                 db.execute("INSERT OR IGNORE INTO replay_idle (workspace_id, mode) VALUES (?, ?)",
                            (WORKSPACE_ID, self._default_mode))
             self._next_tick_at = None
@@ -155,6 +161,7 @@ class Replay:
                 elif action == "reset":
                     self._finish_skip(db, site, current, ("reset",), now)
                     db.execute("UPDATE replay_idle SET last_skip = NULL WHERE workspace_id = ?", (WORKSPACE_ID,))
+                    db.execute("DELETE FROM replay_recovery WHERE workspace_id = ?", (WORKSPACE_ID,))
                     from .platform_store import fence_replay
                     fence_replay(db, current, now)
                     if self.operations_enabled:
@@ -175,11 +182,23 @@ class Replay:
                     state = transitions.get((current.state, action))
                     if state is None:
                         raise ReplayConflict(f"Cannot {action} a {current.state} replay.")
+                    if action == "resume" and current.restart_pending:
+                        previous = db.execute("DELETE FROM replay_recovery WHERE workspace_id = ? RETURNING previous_state",
+                                              (WORKSPACE_ID,)).fetchone()[0]
+                        if previous == "ready":
+                            state = "ready"
+                        elif previous == "finished" and current.tick == END_TICK:
+                            state = "finished"
                     db.execute("""
                         UPDATE replay_clock SET state = ?, version = version + 1 WHERE workspace_id = ?
                     """, (state, WORKSPACE_ID))
 
                 updated = read_clock(db, site)
+                if action == "resume" and current.restart_pending:
+                    from .replay_recovery import resume_committed_work
+
+                    resume_committed_work(db, updated)
+                    updated = read_clock(db, site)
                 if action == "pause":
                     updated = self._finish_skip(db, site, updated, ("paused",), now)
                     if self.operations_enabled:
@@ -318,7 +337,9 @@ class Replay:
         return (pending(db, clock.run_id) or db.execute("""
             SELECT 1 FROM recovery_windows w JOIN recovery_contracts c ON c.id = w.contract_id
             JOIN operational_cases o ON o.id = c.case_id AND o.run_id = ? AND o.workspace_id = ?
-            LEFT JOIN recovery_verdicts v ON v.contract_id = c.id WHERE v.contract_id IS NULL LIMIT 1
+            LEFT JOIN recovery_verdicts v ON v.contract_id = c.id
+            LEFT JOIN inspection_jobs j ON j.id = w.service_id
+            WHERE v.contract_id IS NULL AND json_extract(j.record, '$.recovery_problem') IS NULL LIMIT 1
         """, (clock.run_id, WORKSPACE_ID)).fetchone()
             or self.manager_enabled and next_decision_tick(db, clock, END_TICK + 1) <= END_TICK)
 

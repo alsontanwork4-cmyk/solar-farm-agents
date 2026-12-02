@@ -238,8 +238,10 @@ def cleaning_drafts(db, site, clock, case, capture, criteria, task_id):
 def waiting_for_cleaning_samples(db, clock):
     return tuple(row[0] for row in db.execute("""
         SELECT w.contract_id FROM recovery_windows w JOIN cleaning_effects e ON e.job_id = w.service_id
+        JOIN inspection_jobs j ON j.id = e.job_id
         LEFT JOIN recovery_verdicts v ON v.contract_id = w.contract_id
-        WHERE e.run_id = ? AND v.contract_id IS NULL ORDER BY w.contract_id
+        WHERE e.run_id = ? AND v.contract_id IS NULL AND json_extract(j.record, '$.recovery_problem') IS NULL
+        ORDER BY w.contract_id
     """, (clock.run_id,)))
 
 
