@@ -223,6 +223,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/portfolio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** View */
+        get: operations["view_api_portfolio_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/portfolio/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Report */
+        post: operations["report_api_portfolio_reports_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/portfolio/priorities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Priority */
+        post: operations["priority_api_portfolio_priorities_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/portfolio/schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Schedule */
+        post: operations["schedule_api_portfolio_schedule_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cases/{case_id}/inspections": {
         parameters: {
             query?: never;
@@ -951,6 +1019,79 @@ export interface components {
             /** Stop Generation */
             stop_generation?: string | null;
         };
+        /** CaseOutcome */
+        CaseOutcome: {
+            /** Case Id */
+            case_id: string;
+            /** Asset Id */
+            asset_id: string;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "triage" | "investigating" | "decision_ready" | "awaiting_work" | "work_in_progress" | "awaiting_verification" | "resolved" | "closed_unresolved";
+            /** Lost Energy Kwh */
+            lost_energy_kwh?: number | null;
+            /** Loss Boundary */
+            loss_boundary?: ("AC" | "DC") | null;
+            /**
+             * Lost Minutes
+             * @default 0
+             */
+            lost_minutes: number;
+            /** Loss Window Minutes */
+            loss_window_minutes?: number | null;
+            /** Recovered Energy Kwh */
+            recovered_energy_kwh?: number | null;
+            /** Recovery Asset Id */
+            recovery_asset_id?: string | null;
+            /** Recovery Boundary */
+            recovery_boundary?: ("AC" | "DC") | null;
+            /**
+             * Recovered Minutes
+             * @default 0
+             */
+            recovered_minutes: number;
+            /** Restored Fraction */
+            restored_fraction?: number | null;
+            /** Export Comparison Asset Id */
+            export_comparison_asset_id?: string | null;
+            /** Measured Incremental Export Kw */
+            measured_incremental_export_kw?: number | null;
+            /** Evidence */
+            evidence?: components["schemas"]["EvidenceRef"][];
+        };
+        /** CasePriority */
+        CasePriority: {
+            /** Case Id */
+            case_id: string;
+            /** Asset Id */
+            asset_id: string;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "triage" | "investigating" | "decision_ready" | "awaiting_work" | "work_in_progress" | "awaiting_verification" | "resolved" | "closed_unresolved";
+            /** Budget Id */
+            budget_id: string;
+            /** Cap Usd */
+            cap_usd: number;
+            /** Incurred Usd */
+            incurred_usd: number;
+            /** Reserved Usd */
+            reserved_usd: number;
+            /** Remaining Usd */
+            remaining_usd: number;
+            /** Next Trigger */
+            next_trigger?: string | null;
+            /** Next Trigger At Farm */
+            next_trigger_at_farm?: string | null;
+            /**
+             * Evidence Ids
+             * @default []
+             */
+            evidence_ids: string[];
+        };
         /** CaseQueue */
         CaseQueue: {
             /** Run Id */
@@ -1342,6 +1483,11 @@ export interface components {
              * @default 120
              */
             expires_in_farm_minutes: number;
+            /**
+             * Queue If Busy
+             * @default false
+             */
+            queue_if_busy: boolean;
         };
         /** DiagnosisStop */
         DiagnosisStop: {
@@ -1364,7 +1510,7 @@ export interface components {
             /** Asset Id */
             asset_id?: string | null;
             /** Inspection Transition */
-            inspection_transition?: ("assigned" | "scheduled" | "attending" | "completed" | "cancelled" | "failed" | "reasoning" | "stopped" | "resumed") | null;
+            inspection_transition?: ("assigned" | "scheduled" | "rescheduled" | "attending" | "completed" | "cancelled" | "failed" | "reasoning" | "stopped" | "resumed") | null;
             /** Inspection Job Id */
             inspection_job_id?: string | null;
             /** Inspection Assignment Id */
@@ -1373,6 +1519,27 @@ export interface components {
             manager_task_id?: string | null;
             /** Manager Decision Id */
             manager_decision_id?: string | null;
+        };
+        /** EvidenceRef */
+        EvidenceRef: {
+            /** Id */
+            id: string;
+            /**
+             * Source Id
+             * @enum {string}
+             */
+            source_id: "synthetic-telemetry" | "field-ledger" | "manager-ledger" | "operations-group" | "operator-ledger";
+            /** Evidence Kind */
+            evidence_kind?: ("operator_report" | "simulated_observation" | "ledger_record") | null;
+            /** Author Id */
+            author_id: string;
+            /** Asset Id */
+            asset_id: string;
+            /**
+             * Farm Time
+             * Format: date-time
+             */
+            farm_time: string;
         };
         /** FarmEvent */
         FarmEvent: {
@@ -1384,7 +1551,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "farm.seeded" | "resources.seeded" | "scenario.state_changed" | "scenario.skipped" | "farm.observed" | "field_ops.run" | "case.opened" | "case.evidence_added" | "case.diagnostic_activity" | "case.inspection_changed" | "case.manager_decision" | "conversation.activity" | "farm.operational_fact" | "case.verification_registered" | "case.verification_started" | "case.verification_evidence" | "case.verification_window_ready" | "case.verification_window_expired" | "case.verification_window_scenario_ended";
+            kind: "farm.seeded" | "resources.seeded" | "scenario.state_changed" | "scenario.skipped" | "farm.observed" | "field_ops.run" | "case.opened" | "case.evidence_added" | "case.diagnostic_activity" | "case.inspection_changed" | "case.manager_decision" | "conversation.activity" | "farm.operational_fact" | "portfolio.changed" | "case.verification_registered" | "case.verification_started" | "case.verification_evidence" | "case.verification_window_ready" | "case.verification_window_expired" | "case.verification_window_scenario_ended";
             /**
              * Audience
              * @enum {string}
@@ -1412,7 +1579,65 @@ export interface components {
              */
             wall_time: string;
             /** Payload */
-            payload: components["schemas"]["EventPayload"] | components["schemas"]["RecoveryEventPayload"] | components["schemas"]["FieldOpsRun"] | components["schemas"]["CaptureFieldOpsRun"] | components["schemas"]["ChatEvent"] | components["schemas"]["OperationalFactEvent"];
+            payload: components["schemas"]["EventPayload"] | components["schemas"]["RecoveryEventPayload"] | components["schemas"]["FieldOpsRun"] | components["schemas"]["CaptureFieldOpsRun"] | components["schemas"]["ChatEvent"] | components["schemas"]["OperationalFactEvent"] | components["schemas"]["PortfolioEvent"];
+        };
+        /** FarmReport */
+        FarmReport: {
+            /** Id */
+            id: string;
+            /** Run Id */
+            run_id: string;
+            /** Context Epoch */
+            context_epoch: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "daily" | "on_demand";
+            /**
+             * Farm Time
+             * Format: date-time
+             */
+            farm_time: string;
+            /**
+             * Wall Time
+             * Format: date-time
+             */
+            wall_time: string;
+            /** Actor Id */
+            actor_id: string;
+            /**
+             * Audience
+             * @default workspace
+             * @constant
+             */
+            audience: "workspace";
+            /** Explanation Task Id */
+            explanation_task_id?: string | null;
+            /**
+             * From Farm
+             * Format: date-time
+             */
+            from_farm: string;
+            /**
+             * Through Farm
+             * Format: date-time
+             */
+            through_farm: string;
+            /** Unresolved Count */
+            unresolved_count: number;
+            /** Case Count */
+            case_count: number;
+            /** Case Outcomes */
+            case_outcomes: components["schemas"]["CaseOutcome"][];
+            /** Charged Work Usd */
+            charged_work_usd: number;
+            /** Charged Job Count */
+            charged_job_count: number;
+            /** Work Evidence */
+            work_evidence: components["schemas"]["WorkCharge"][];
+            /** Limitations */
+            limitations: string[];
         };
         /** FarmSnapshot */
         FarmSnapshot: {
@@ -1778,6 +2003,11 @@ export interface components {
             expires_at_farm: string;
             /** Objective */
             objective: string;
+            /**
+             * Queue If Busy
+             * @default false
+             */
+            queue_if_busy: boolean;
             /** Case Revision */
             case_revision?: number | null;
             /** Replay Version */
@@ -2645,6 +2875,57 @@ export interface components {
             /** Reasoning Tokens */
             reasoning_tokens: number | null;
         };
+        /** PortfolioCommand */
+        PortfolioCommand: {
+            /** Command Id */
+            command_id: string;
+            /** Run Id */
+            run_id: string;
+            /** Replay Version */
+            replay_version: number;
+        };
+        /** PortfolioEvent */
+        PortfolioEvent: {
+            /** Conversation Id */
+            conversation_id: string;
+            /** Run Id */
+            run_id: string;
+            /** Context Epoch */
+            context_epoch: number;
+            /** Record Id */
+            record_id: string;
+            /**
+             * Record Kind
+             * @enum {string}
+             */
+            record_kind: "priority" | "daily" | "on_demand" | "schedule";
+            /** Actor Id */
+            actor_id: string;
+        };
+        /** PortfolioView */
+        PortfolioView: {
+            /** Run Id */
+            run_id: string;
+            /**
+             * Farm Time
+             * Format: date-time
+             */
+            farm_time: string;
+            priority?: components["schemas"]["PriorityRecord"] | null;
+            /**
+             * Priority Stale
+             * @default false
+             */
+            priority_stale: boolean;
+            /** Reports */
+            reports: components["schemas"]["FarmReport"][];
+            /** Schedule Changes */
+            schedule_changes: components["schemas"]["ScheduleRecord"][];
+            /** Recent Cases */
+            recent_cases: components["schemas"]["CaseSummary"][];
+            /** Calendar */
+            calendar?: components["schemas"]["ResourceCalendar"][] | null;
+        };
         /** Position */
         Position: {
             /** X */
@@ -2657,6 +2938,67 @@ export interface components {
             height: number;
             /** Row Id */
             row_id: string | null;
+        };
+        /** PriorityRecord */
+        PriorityRecord: {
+            /** Id */
+            id: string;
+            /** Run Id */
+            run_id: string;
+            /** Context Epoch */
+            context_epoch: number;
+            /**
+             * Kind
+             * @default priority
+             * @constant
+             */
+            kind: "priority";
+            /**
+             * Farm Time
+             * Format: date-time
+             */
+            farm_time: string;
+            /**
+             * Wall Time
+             * Format: date-time
+             */
+            wall_time: string;
+            /** Actor Id */
+            actor_id: string;
+            /**
+             * Audience
+             * @default workspace
+             * @constant
+             */
+            audience: "workspace";
+            /** Explanation Task Id */
+            explanation_task_id?: string | null;
+            /**
+             * Trigger
+             * @enum {string}
+             */
+            trigger: "material_evidence" | "cadence" | "schedule" | "operator";
+            /**
+             * Next Review At Farm
+             * Format: date-time
+             */
+            next_review_at_farm: string;
+            /** Case Count */
+            case_count: number;
+            /** Cases */
+            cases: components["schemas"]["CasePriority"][];
+            /** Ranked Options */
+            ranked_options: components["schemas"]["RankedOption"][];
+            /** Ranked Reservations */
+            ranked_reservations: components["schemas"]["RankedOption"][];
+            /** Other Options */
+            other_options: components["schemas"]["RankedOption"][];
+            /** Original Replay Cap Usd */
+            original_replay_cap_usd: number;
+            /** Remaining Replay Usd */
+            remaining_replay_usd: number;
+            /** Limitations */
+            limitations: string[];
         };
         /** PrivateArtifact */
         PrivateArtifact: {
@@ -2689,6 +3031,37 @@ export interface components {
                 number,
                 number
             ];
+        };
+        /** RankedOption */
+        RankedOption: {
+            /** Case Id */
+            case_id: string;
+            /** Asset Id */
+            asset_id: string;
+            /** Estimate Id */
+            estimate_id?: string | null;
+            /** Estimate Issued At Farm */
+            estimate_issued_at_farm?: string | null;
+            /** Option Id */
+            option_id: string;
+            /** Label */
+            label: string;
+            economics?: components["schemas"]["OptionEstimate"] | null;
+            /** Delay Minutes */
+            delay_minutes?: number | null;
+            /** Benefit Hours */
+            benefit_hours?: number | null;
+            /** Comparison Horizon Hours */
+            comparison_horizon_hours?: number | null;
+            /** Comparison Version */
+            comparison_version?: string | null;
+            /** Blocked Reason */
+            blocked_reason?: string | null;
+            /**
+             * Assumptions
+             * @default []
+             */
+            assumptions: string[];
         };
         /** RecoveryCalculation */
         RecoveryCalculation: {
@@ -2993,7 +3366,7 @@ export interface components {
             /** Asset Id */
             asset_id?: string | null;
             /** Inspection Transition */
-            inspection_transition?: ("assigned" | "scheduled" | "attending" | "completed" | "cancelled" | "failed" | "reasoning" | "stopped" | "resumed") | null;
+            inspection_transition?: ("assigned" | "scheduled" | "rescheduled" | "attending" | "completed" | "cancelled" | "failed" | "reasoning" | "stopped" | "resumed") | null;
             /** Inspection Job Id */
             inspection_job_id?: string | null;
             /** Inspection Assignment Id */
@@ -3335,6 +3708,65 @@ export interface components {
             /** Reasons */
             reasons: ("detector_case" | "resource_event" | "operator_decision" | "manager_decision" | "sunrise" | "verification_eligible" | "verification_ready" | "verification_expired" | "verification_scenario_ended" | "scenario_end" | "inference" | "paused" | "stopped" | "reset" | "restarted" | "mode_changed")[];
         };
+        /** ReservationChange */
+        ReservationChange: {
+            /** Job Id */
+            job_id: string;
+            /** Case Id */
+            case_id: string;
+            /**
+             * Old Start Farm
+             * Format: date-time
+             */
+            old_start_farm: string;
+            /**
+             * Old Due Farm
+             * Format: date-time
+             */
+            old_due_farm: string;
+            /**
+             * Start Farm
+             * Format: date-time
+             */
+            start_farm: string;
+            /**
+             * Due Farm
+             * Format: date-time
+             */
+            due_farm: string;
+            /** Estimate Id */
+            estimate_id?: string | null;
+            before_economics?: components["schemas"]["OptionEstimate"] | null;
+            after_economics?: components["schemas"]["OptionEstimate"] | null;
+        };
+        /** ReservationSlot */
+        ReservationSlot: {
+            /** Job Id */
+            job_id: string;
+            /** Case Id */
+            case_id: string;
+            /** Asset Id */
+            asset_id: string;
+            /** Action */
+            action: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "scheduled" | "attending";
+            /**
+             * Starts At Farm
+             * Format: date-time
+             */
+            starts_at_farm: string;
+            /**
+             * Due At Farm
+             * Format: date-time
+             */
+            due_at_farm: string;
+            /** Reserved Usd */
+            reserved_usd: number;
+        };
         /** Resource */
         Resource: {
             /** Id */
@@ -3361,6 +3793,25 @@ export interface components {
             next_available_at_farm: string;
             /** Scheduled Job Id */
             scheduled_job_id?: string | null;
+        };
+        /** ResourceCalendar */
+        ResourceCalendar: {
+            /**
+             * Resource
+             * @enum {string}
+             */
+            resource: "crew" | "drone";
+            /** Revision */
+            revision: number;
+            /**
+             * Next Available At Farm
+             * Format: date-time
+             */
+            next_available_at_farm: string;
+            /** Reservations */
+            reservations: components["schemas"]["ReservationSlot"][];
+            /** Truncated */
+            truncated: boolean;
         };
         /** Role */
         Role: {
@@ -3392,6 +3843,68 @@ export interface components {
             observed_at: string | null;
             /** Scheduled At */
             scheduled_at: string | null;
+        };
+        /** ScheduleCommand */
+        ScheduleCommand: {
+            /** Command Id */
+            command_id: string;
+            /** Run Id */
+            run_id: string;
+            /** Replay Version */
+            replay_version: number;
+            /**
+             * Resource
+             * @enum {string}
+             */
+            resource: "crew" | "drone";
+            /** Expected Revision */
+            expected_revision: number;
+            /** First Job Id */
+            first_job_id: string;
+        };
+        /** ScheduleRecord */
+        ScheduleRecord: {
+            /** Id */
+            id: string;
+            /** Run Id */
+            run_id: string;
+            /** Context Epoch */
+            context_epoch: number;
+            /**
+             * Kind
+             * @default schedule
+             * @constant
+             */
+            kind: "schedule";
+            /**
+             * Farm Time
+             * Format: date-time
+             */
+            farm_time: string;
+            /**
+             * Wall Time
+             * Format: date-time
+             */
+            wall_time: string;
+            /** Actor Id */
+            actor_id: string;
+            /**
+             * Audience
+             * @default workspace
+             * @constant
+             */
+            audience: "workspace";
+            /** Explanation Task Id */
+            explanation_task_id?: string | null;
+            /**
+             * Resource
+             * @enum {string}
+             */
+            resource: "crew" | "drone";
+            /** Revision */
+            revision: number;
+            /** Changes */
+            changes: components["schemas"]["ReservationChange"][];
         };
         /** Scope */
         Scope: {
@@ -3599,6 +4112,34 @@ export interface components {
             version: number;
             /** Command Id */
             command_id: string;
+        };
+        /** WorkCharge */
+        WorkCharge: {
+            /** Id */
+            id: string;
+            /**
+             * Source Id
+             * @enum {string}
+             */
+            source_id: "synthetic-telemetry" | "field-ledger" | "manager-ledger" | "operations-group" | "operator-ledger";
+            /** Evidence Kind */
+            evidence_kind?: ("operator_report" | "simulated_observation" | "ledger_record") | null;
+            /** Author Id */
+            author_id: string;
+            /** Asset Id */
+            asset_id: string;
+            /**
+             * Farm Time
+             * Format: date-time
+             */
+            farm_time: string;
+            /** Charged Usd */
+            charged_usd: number;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "completed" | "failed" | "cancelled" | "scheduled" | "attending";
         };
         /** Workspace */
         Workspace: {
@@ -4435,6 +4976,251 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChatTask"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    view_api_portfolio_get: {
+        parameters: {
+            query?: {
+                asset_id?: string | null;
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioView"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    report_api_portfolio_reports_post: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PortfolioCommand"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FarmReport"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    priority_api_portfolio_priorities_post: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PortfolioCommand"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriorityRecord"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    schedule_api_portfolio_schedule_post: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScheduleCommand"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleRecord"];
                 };
             };
             /** @description Forbidden */

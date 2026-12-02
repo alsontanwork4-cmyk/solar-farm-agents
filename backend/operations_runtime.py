@@ -7,10 +7,13 @@ from agents.exceptions import MaxTurnsExceeded
 from openai import APITimeoutError, AsyncOpenAI
 from openai.types.shared import Reasoning
 
+from .operations_access import record_sources
 from .operations_context import inputs
 from .operations_store import publish
 from .operations_tasks import ROLES, SELECT_TURN, claim, finish, recover, require_active, write_reply
 from .operations_tools import ChatReads
+from .portfolio_scope import SHARED_SOURCES
+from .portfolio_store import task_record as portfolio_task_record
 from .platform_config import DiagnosisHalt
 from .platform_model import MAX_PARTIAL_CHARS, PlatformResponses, PlatformTrace, input_ceiling
 from .platform_runtime import PlatformRuntime, ToolGateway, consume
@@ -137,11 +140,25 @@ class OperationsRuntime(PlatformRuntime):
 
     async def run_agent(self, run, trace):
         limits = self.limits
-        with connect(self.path) as db:
-            db.execute("BEGIN")
+        with connect(self.path) as db, db:
+            db.execute("BEGIN IMMEDIATE")
             row = require_active(db, run.scope)
-            messages = inputs(db, row, run.scope, limits.input_budget)
-        reads = ChatReads(self.path, run.scope, trace.check_time)
+            portfolio = db.execute("SELECT 1 FROM portfolio_records WHERE task_id = ?", (run.scope.task_id,)).fetchone()
+            if portfolio and not portfolio_task_record(db, run.scope):
+                raise DiagnosisHalt("out_of_scope", "The portfolio record is outside the role's shared grants.")
+            if portfolio:
+                messages, sources = "Read the committed portfolio record and explain its outcome.", SHARED_SOURCES
+            else:
+                messages, sources = inputs(db, row, run.scope, limits.input_budget)
+            record_sources(db, row["id"], sources)
+        reads = ChatReads(self.path, run.scope, trace.check_time, portfolio=bool(portfolio))
+        instructions = run.instructions
+        if portfolio:
+            instructions += (
+                "\nThis is a bounded portfolio explanation. First call read_portfolio_record exactly once. "
+                "Summarize the audited result and its limits. Quote only values and IDs from this tool. "
+                "Never calculate totals, turn estimates into measured export, or request work."
+            )
         async with httpx.AsyncClient(
             transport=self.transport, timeout=limits.inactivity_seconds, trust_env=False,
             event_hooks={"request": [trace.outgoing], "response": [trace.incoming]},
@@ -149,11 +166,14 @@ class OperationsRuntime(PlatformRuntime):
             client = AsyncOpenAI(base_url=self.proxy.base_url, api_key=self.proxy.key, http_client=http, max_retries=0)
             gateway = ToolGateway(trace, mcp, reads.operations)
             agent = Agent(
-                name=ROLES[run.scope.agent_id], instructions=run.instructions,
+                name=ROLES[run.scope.agent_id], instructions=instructions,
                 tools=await gateway.sdk_tools(), model=PlatformResponses(client, trace, gateway),
                 model_settings=ModelSettings(
                     parallel_tool_calls=False, max_tokens=limits.response_reserve, store=False,
                     reasoning=Reasoning(effort=limits.effort), extra_body={"service_tier": limits.tier},
                 ),
             )
-            return await consume(agent, messages, run.scope, limits.root_turns, trace)
+            reply = await consume(agent, messages, run.scope, min(2, limits.root_turns) if portfolio else limits.root_turns, trace)
+            if portfolio and len(gateway.evidence) != 1:
+                raise DiagnosisHalt("invalid_output", "The explanation needs one completed portfolio read.")
+            return reply

@@ -7,6 +7,7 @@ from .inspection_jobs_catalog import CATALOG, CLEANING_UNITS, cleaning_options, 
 from .inspection_jobs_contracts import (
     InspectionAssignment, InspectionCaseView, InspectionJob, InspectionOption, InspectionRepeatBasis, ResourceAvailability,
 )
+from .manager_contracts import INSPECTION_AUTHORIZATION_MINUTES
 from .operations_facts import invalidated_by
 from .platform_store import read_record
 from .seed import WORKSPACE_ID
@@ -16,6 +17,15 @@ from .storage import connect
 FIELD_OPS = 'field_ops_manager'
 WORKSPACE_PHYSICAL_CAP_USD = 2400
 WORK_KINDS = ('inspection_order', 'inspection_interpretation', 'inspection_synthesis')
+MAX_RESOURCE_RESERVATIONS = 8
+RESERVATION_TABLE = '''
+CREATE TABLE IF NOT EXISTS inspection_reservations (
+    workspace_id TEXT NOT NULL,
+    run_id TEXT NOT NULL,
+    resource TEXT NOT NULL,
+    job_id TEXT PRIMARY KEY REFERENCES inspection_jobs(id)
+);
+'''
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS inspection_assignments (
     id TEXT PRIMARY KEY,
@@ -66,14 +76,14 @@ CREATE TABLE IF NOT EXISTS cleaning_effects (
     effective_tick INTEGER NOT NULL,
     fraction REAL NOT NULL CHECK(fraction BETWEEN 0 AND 1)
 );
-CREATE TABLE IF NOT EXISTS inspection_reservations (
+CREATE TABLE IF NOT EXISTS inspection_calendar_versions (
     workspace_id TEXT NOT NULL,
     run_id TEXT NOT NULL,
     resource TEXT NOT NULL,
-    job_id TEXT NOT NULL UNIQUE REFERENCES inspection_jobs(id),
+    revision INTEGER NOT NULL,
     PRIMARY KEY(workspace_id, run_id, resource)
 );
-'''
+''' + RESERVATION_TABLE
 
 
 class InspectionRefusal(Exception):
@@ -87,6 +97,44 @@ class InspectionRefusal(Exception):
 def initialize(path):
     with connect(path) as db:
         db.executescript(SCHEMA)
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            if any(row["name"] == "resource" and row["pk"] for row in db.execute(
+                "PRAGMA table_info(inspection_reservations)"
+            )):
+                db.execute("ALTER TABLE inspection_reservations RENAME TO single_inspection_reservations")
+                db.execute(RESERVATION_TABLE)
+                db.execute("INSERT INTO inspection_reservations SELECT * FROM single_inspection_reservations")
+                db.execute("DROP TABLE single_inspection_reservations")
+            db.execute("""CREATE INDEX IF NOT EXISTS inspection_reservations_by_resource
+                          ON inspection_reservations(workspace_id, run_id, resource)""")
+
+
+def calendar_revision(db, clock, resource):
+    row = db.execute("""SELECT revision FROM inspection_calendar_versions
+                        WHERE workspace_id = ? AND run_id = ? AND resource = ?""",
+                     (WORKSPACE_ID, clock.run_id, resource)).fetchone()
+    return row[0] if row else 0
+
+
+def change_calendar(db, run_id, resource):
+    return db.execute("""
+        INSERT INTO inspection_calendar_versions VALUES (?, ?, ?, 1)
+        ON CONFLICT(workspace_id, run_id, resource) DO UPDATE SET revision = revision + 1 RETURNING revision
+    """, (WORKSPACE_ID, run_id, resource)).fetchone()[0]
+
+
+def reservations(db, clock, resource):
+    return db.execute("""
+        SELECT j.* FROM inspection_reservations r JOIN inspection_jobs j ON j.id = r.job_id
+        WHERE r.workspace_id = ? AND r.run_id = ? AND r.resource = ?
+        ORDER BY j.starts_tick, j.id
+    """, (WORKSPACE_ID, clock.run_id, resource)).fetchall()
+
+
+def next_start_tick(db, clock, resource):
+    rows = reservations(db, clock, resource)
+    return max(clock.tick, rows[-1]["due_tick"] if rows else clock.tick) + 1
 
 
 def publish_inspection(db, clock, case, assignment_id, transition, *, job_id=None, at=None):
@@ -197,16 +245,13 @@ def changed_inspection_conditions(db, clock, job):
 
 
 def get_available(db, clock, resource):
-    row = db.execute('''
-        SELECT j.record FROM inspection_reservations r JOIN inspection_jobs j ON j.id = r.job_id
-        WHERE r.workspace_id = ? AND r.run_id = ? AND r.resource = ?
-    ''', (WORKSPACE_ID, clock.run_id, resource)).fetchone()
-    job = read_record(InspectionJob, row) if row else None
+    rows = reservations(db, clock, resource)
+    job = read_record(InspectionJob, rows[-1]) if rows else None
     return ResourceAvailability(resource=resource, next_available_at_farm=job.due_at_farm if job else clock.farm_time,
                                 scheduled_job_id=job.id if job else None)
 
 
-def physical_balances(db, clock, case, *, except_assignment=None):
+def physical_balances(db, clock, case=None, *, except_assignment=None):
     total, same_case, incurred = db.execute('''
         WITH costs AS (
             SELECT j.run_id, json_extract(c.record, '$.budget_id') AS budget_id,
@@ -227,8 +272,8 @@ def physical_balances(db, clock, case, *, except_assignment=None):
         ) SELECT coalesce(sum(reserved + charged) FILTER (WHERE run_id = :run), 0),
                  coalesce(sum(reserved + charged) FILTER (WHERE budget_id = :budget), 0),
                  coalesce(sum(charged) FILTER (WHERE budget_id = :budget), 0) FROM costs
-    ''', {'workspace': WORKSPACE_ID, 'run': clock.run_id, 'budget': case.budget_id, 'excluded': except_assignment}).fetchone()
-    return case.physical_cap_usd - same_case, replay_physical_cap(db) - total, incurred
+    ''', {'workspace': WORKSPACE_ID, 'run': clock.run_id, 'budget': case.budget_id if case else None, 'excluded': except_assignment}).fetchone()
+    return (case.physical_cap_usd - same_case if case else None), replay_physical_cap(db) - total, incurred
 
 
 def replay_physical_cap(db):
@@ -274,7 +319,7 @@ def create_demo_assignment(db, clock, case_id, actor, request):
     case = load_case(db, clock, case_id)
     if request.run_id != clock.run_id:
         raise InspectionRefusal('stale_replay', 'Refresh the current replay.')
-    payload = request.model_dump_json()
+    payload = request.model_dump_json(exclude=None if request.queue_if_busy else {"queue_if_busy"})
     if prior := command_assignment(db, clock, case, 'controlled_demo', request.command_id, payload, actor):
         return prior
     if request.replay_version != clock.version or request.case_revision != case.revision:
@@ -297,7 +342,7 @@ def create_demo_assignment(db, clock, case_id, actor, request):
     assignment = InspectionAssignment(
         id=f'asg_{uuid4().hex}', authorized_by=actor, case_id=case.id, run_id=clock.run_id,
         context_epoch=clock.context_epoch, target_ids=(request.target_id,), allowed_types=(request.inspection_type,),
-        quantity_cap=1, cost_cap_usd=quote.cost_usd, expires_at_farm=clock.farm_time + timedelta(minutes=request.expires_in_farm_minutes),
+        quantity_cap=1, cost_cap_usd=quote.cost_usd, queue_if_busy=request.queue_if_busy, expires_at_farm=clock.farm_time + timedelta(minutes=request.expires_in_farm_minutes),
         objective=f'Submit one {quote.label.lower()} for {request.target_id}, then interpret the scoped evidence and hand it to Platform.',
     )
     return persist_assignment(db, clock, case, request.command_id, payload, assignment, predecessor)
@@ -321,7 +366,7 @@ def authorize_manager_inspection(db, clock, case, decision_task, option, grant):
             or grant.target_id != option.target_id):
         raise InspectionRefusal('out_of_scope', 'The field objective requires an exact catalog unit.')
     contract = cleaning_contract(db, clock, case, grant.recovery_contract_id, grant.target_id) if restorative else None
-    if not restorative and (grant.recovery_contract_id is not None or grant.expires_in_farm_minutes > 120):
+    if not restorative and (grant.recovery_contract_id is not None or grant.expires_in_farm_minutes > INSPECTION_AUTHORIZATION_MINUTES):
         raise InspectionRefusal('out_of_scope', 'The inspection requires an exact catalog evidence objective.')
     quote = CATALOG[option.action]
     if grant.quantity != 1 or quote.version != grant.quote_version or quote.cost_usd != grant.cost_cap_usd:
@@ -333,8 +378,9 @@ def authorize_manager_inspection(db, clock, case, decision_task, option, grant):
                                 'Repeating this completed inspection requires changed operating evidence or explicit operator authorization.')
     if min(physical_balances(db, clock, case)[:2]) < quote.cost_usd:
         raise InspectionRefusal('physical_budget', 'The simulated physical allowance would be exceeded.')
-    if get_available(db, clock, quote.resource).scheduled_job_id:
-        raise InspectionRefusal('resource_busy', 'The resource is already reserved. Reconsider when it is available.')
+    if len(reservations(db, clock, quote.resource)) >= MAX_RESOURCE_RESERVATIONS:
+        raise InspectionRefusal('resource_busy', 'The resource queue is full.')
+    delay = next_start_tick(db, clock, quote.resource) - clock.tick
     pending_order = db.execute('''
         SELECT 1 FROM inspection_steps s JOIN case_tasks t ON t.id = s.task_id
         JOIN inspection_assignments a ON a.id = s.assignment_id
@@ -348,12 +394,12 @@ def authorize_manager_inspection(db, clock, case, decision_task, option, grant):
     ).fetchone()
     if pending_order:
         raise InspectionRefusal('resource_busy', 'A field objective is already waiting to book this resource.')
-    if grant.expires_in_farm_minutes < 1 + quote.farm_minutes:
+    if grant.expires_in_farm_minutes < delay + quote.farm_minutes:
         raise InspectionRefusal('assignment_expired', 'This unit cannot complete within the authorized expiry.')
-    if clock.tick + 1 + quote.farm_minutes > END_TICK:
+    if clock.tick + delay + quote.farm_minutes > END_TICK:
         raise InspectionRefusal('replay_ending', 'This unit cannot complete within the current replay.')
     assignment = InspectionAssignment(
-        id=f'asg_{uuid4().hex}', origin='farm_manager', authorized_by='farm_manager', case_id=case.id, run_id=clock.run_id,
+        id=f'asg_{uuid4().hex}', queue_if_busy=True, origin='farm_manager', authorized_by='farm_manager', case_id=case.id, run_id=clock.run_id,
         context_epoch=clock.context_epoch, target_ids=(grant.target_id,), allowed_types=(quote.inspection_type,),
         quantity_cap=grant.quantity, cost_cap_usd=grant.cost_cap_usd, case_revision=case.revision + 1,
         replay_version=clock.version, quote_version=quote.version,
@@ -449,15 +495,17 @@ def reserve_job(db, clock, case, assignment, order):
     if (quote.version != order.quote_version or assignment.quote_version not in (None, quote.version)
             or order.quantity > assignment.quantity_cap or quote.cost_usd > assignment.cost_cap_usd):
         raise InspectionRefusal('quote_invalid', 'The quoted unit exceeds the authorized allowance.')
-    starts = clock.tick + 1
+    starts = next_start_tick(db, clock, quote.resource) if assignment.queue_if_busy else clock.tick + 1
     due = starts + quote.farm_minutes
-    goal_time = clock.farm_time + timedelta(minutes=1 + quote.farm_minutes)
+    goal_time = clock.farm_time + timedelta(minutes=due - clock.tick)
     if goal_time > assignment.expires_at_farm:
         raise InspectionRefusal('assignment_expired', 'The assignment expires before this unit could complete.')
     if due > END_TICK:
         raise InspectionRefusal('replay_ending', 'This unit cannot complete within the current replay.')
     calendar = get_available(db, clock, quote.resource)
-    if calendar.scheduled_job_id:
+    if calendar.scheduled_job_id and (
+        not assignment.queue_if_busy or len(reservations(db, clock, quote.resource)) >= MAX_RESOURCE_RESERVATIONS
+    ):
         raise InspectionRefusal('resource_busy', f'The shared {quote.resource} is reserved until {calendar.next_available_at_farm.isoformat()}.',
                                 next_available=calendar.next_available_at_farm)
     if min(physical_balances(db, clock, case, except_assignment=assignment.id)[:2]) < quote.cost_usd:
@@ -465,7 +513,7 @@ def reserve_job(db, clock, case, assignment, order):
     job = InspectionJob(
         id=f'job_{uuid4().hex}', case_id=case.id, run_id=clock.run_id, assignment_id=assignment.id,
         action_id=order.action_id, target_id=order.target_id, quote=quote, reserved_usd=quote.cost_usd,
-        starts_at_farm=clock.farm_time + timedelta(minutes=1), due_at_farm=goal_time,
+        starts_at_farm=clock.farm_time + timedelta(minutes=starts - clock.tick), due_at_farm=goal_time,
         recovery_contract_id=assignment.recovery_contract_id, recovery_contract_version=assignment.recovery_contract_version,
         quantity=order.quantity, assignment_version=order.assignment_version,
         case_revision=case.revision, replay_version=clock.version,
@@ -476,5 +524,6 @@ def reserve_job(db, clock, case, assignment, order):
         quote.resource, starts, due, job.model_dump_json(),
     ))
     db.execute('INSERT INTO inspection_reservations VALUES (?, ?, ?, ?)', (WORKSPACE_ID, clock.run_id, quote.resource, job.id))
+    change_calendar(db, clock.run_id, quote.resource)
     publish_inspection(db, clock, case, assignment.id, 'scheduled', job_id=job.id)
     return job

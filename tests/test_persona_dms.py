@@ -182,8 +182,12 @@ def test_private_evidence_uses_current_caller_grants_at_http_and_mcp(tmp_path, m
             return eventually(lambda: read_turn(client, thread, receipt),
                               lambda turn: turn["task"]["state"] in ("done", "blocked"))
 
-        assert settle(ask("authorized", "Read the authorized note."))["task"]["state"] == "done"
+        authorized = ask("authorized", "Read the authorized note.")
+        permitted_turn = settle(authorized)
+        assert permitted_turn["task"]["state"] == "done"
         assert results["Read the authorized note."]["data"]["content"] == marker
+        derived = ask("derived-from-note", "Summarize the earlier exchange.")
+        assert settle(derived)["task"]["state"] == "done"
         assert command(client, "start", clock(client)).status_code == 200
         paused = command(client, "pause", clock(client))
         assert paused.status_code == 200
@@ -195,6 +199,9 @@ def test_private_evidence_uses_current_caller_grants_at_http_and_mcp(tmp_path, m
             db.execute("DELETE FROM demo_grants WHERE role = 'operator' AND task_id = 'farm-inspection' "
                        "AND source_id = 'farm-topology'")
         assert client.get(artifact_url).status_code == 404
+        assert client.get(path(thread), params={"message_ids": [
+            authorized["message_id"], derived["message_id"],
+        ]}).json()["turns"] == []
         assert command(client, "resume", paused.json()).status_code == 200
         refused = settle(queued)
         assert refused["task"]["code"] == "out_of_scope"
@@ -205,6 +212,11 @@ def test_private_evidence_uses_current_caller_grants_at_http_and_mcp(tmp_path, m
         assert "Read the revoked note." not in results
         assert settle(shared)["task"]["state"] == "done"
         assert results["Check shared case evidence."]["data"]["case_id"] == case_id
+        with connect(database) as db, db:
+            db.execute("INSERT INTO demo_grants SELECT workspace_id, role, 'farm-inspection', 'farm-topology' "
+                       "FROM demo_personas WHERE id = 'alice'")
+        assert client.get(artifact_url).text == marker
+        assert read_turn(client, thread, authorized) == permitted_turn
 
 
 def test_typed_crew_report_corrects_shared_context_without_republishing_the_dm(tmp_path, monkeypatch):

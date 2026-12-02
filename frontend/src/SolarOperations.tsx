@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowUp, MessageSquare, SendHorizontal } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { loadConversation, loadPrivateEvidence, sendMessage, stopReply } from './api';
 import type { AgentID, CaseSummary, ChatCommand, ChatMessage, ChatTurn, OperationalFact, OperationsGroup } from './api';
 import { assetHref } from './FarmMap';
@@ -9,6 +10,7 @@ import './operations.css';
 const MAX_MESSAGE_IDS = 30;
 
 const toolLabels: Record<string, string> = {
+  read_portfolio_record: 'Read portfolio record',
   get_farm_context: 'Read farm context',
   get_case_evidence: 'Read case evidence',
   get_field_method: 'Read field method',
@@ -26,9 +28,11 @@ type Props = {
   roles?: Array<{ id: string; label: string }>;
   subscribeConversation: SubscribeConversation;
   reconnects: number;
+  scopeChanges: number;
   selectedCase?: CaseSummary;
   assetId: string;
   canStartCase: boolean;
+  portfolio?: ReactNode;
   openCase: (id: string, assetId: string) => void;
 };
 
@@ -42,11 +46,13 @@ function awaitingReply(turn: ChatTurn) {
 
 export function SolarOperations({
   group, persona, epoch, farmTime, factRevision, caseProgressRevision, roles, subscribeConversation, reconnects,
-  selectedCase, assetId, canStartCase, openCase,
+  scopeChanges, selectedCase, assetId, canStartCase, openCase, portfolio,
 }: Props) {
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const loadedTurns = useRef(new Map<string, ChatTurn>());
   const refreshLoaded = useRef<(select: (turn: ChatTurn) => unknown) => void>(() => {});
+  const loadedIds = useRef(new Set<string>());
+  const accessGeneration = useRef(scopeChanges);
   const [before, setBefore] = useState<string | null>();
   const [reload, setReload] = useState(0);
   const [loaded, setLoaded] = useState(false);
@@ -75,9 +81,16 @@ export function SolarOperations({
   const today = farmTime.slice(0, 10);
   const currentFact = sharedFacts.find((fact) => fact.valid_from.slice(0, 10) === today);
 
-  const merge = useCallback((items: ChatTurn[]) => {
+  const merge = useCallback((items: ChatTurn[], reconciledIds: string[] = []) => {
     const byId = loadedTurns.current;
+    if (reconciledIds.length) {
+      const visible = new Set(items.map((item) => item.request.id));
+      for (const id of reconciledIds) {
+        if (!visible.has(id)) byId.delete(id);
+      }
+    }
     for (const item of items) {
+      loadedIds.current.add(item.request.id);
       const previous = byId.get(item.request.id);
       if (previous && item.revision < previous.revision) continue;
       byId.set(item.request.id, {
@@ -97,10 +110,16 @@ export function SolarOperations({
     if (pendingIds.size) refreshLoaded.current((turn) => pendingIds.has(turn.request.id) && awaitingReply(turn));
   }, [merge]);
 
+  useLayoutEffect(() => {
+    accessGeneration.current = scopeChanges;
+    setBefore(undefined);
+  }, [scopeChanges]);
+
   useEffect(() => {
     const controller = new AbortController();
+    const generation = accessGeneration.current;
     loadConversation(persona, group.id, { signal: controller.signal }).then((page) => {
-      if (controller.signal.aborted || page.context_epoch !== epoch) return;
+      if (controller.signal.aborted || page.context_epoch !== epoch || generation !== accessGeneration.current) return;
       mergeTranscriptPage(page.turns);
       setSharedFacts((current) => (page.shared_facts?.[0]?.revision ?? 0) >= (current[0]?.revision ?? 0)
         ? page.shared_facts ?? [] : current);
@@ -110,7 +129,7 @@ export function SolarOperations({
       if (!controller.signal.aborted) setProblem(error.message);
     });
     return () => controller.abort();
-  }, [persona, group.id, epoch, reconnects, reload, mergeTranscriptPage, factRevision]);
+  }, [persona, group.id, epoch, reconnects, scopeChanges, reload, mergeTranscriptPage, factRevision]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -138,8 +157,13 @@ export function SolarOperations({
         while (pending.size && !controller.signal.aborted) {
           const messageIds = [...pending].slice(0, MAX_MESSAGE_IDS);
           messageIds.forEach((id) => pending.delete(id));
-          const result = await loadConversation(persona, group.id, { messageIds, signal: controller.signal });
-          if (!controller.signal.aborted && result.context_epoch === epoch) merge(result.turns);
+          try {
+            const result = await loadConversation(persona, group.id, { messageIds, signal: controller.signal });
+            if (!controller.signal.aborted && result.context_epoch === epoch) merge(result.turns, messageIds);
+          } catch (error) {
+            if (!controller.signal.aborted) merge([], messageIds);
+            throw error;
+          }
         }
       } catch (error) {
         if (!controller.signal.aborted) setProblem(error instanceof Error ? error.message : 'Could not refresh conversation replies.');
@@ -165,15 +189,16 @@ export function SolarOperations({
       }
       if (pending.size) schedule();
     };
-    if (reconnects) {
-      refreshLoaded.current((turn) => awaitingReply(turn) || turn.unresolved_correction || turn.case_progress);
+    if (reconnects || scopeChanges) {
+      for (const id of loadedIds.current) pending.add(id);
+      if (pending.size) schedule();
     }
     return () => {
       unsubscribe();
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [persona, group.id, epoch, reconnects, merge, subscribeConversation]);
+  }, [persona, group.id, epoch, reconnects, scopeChanges, merge, subscribeConversation]);
 
   useEffect(() => {
     if (caseProgressRevision) refreshLoaded.current((turn) => turn.case_progress);
@@ -209,8 +234,9 @@ export function SolarOperations({
     if (!before) return;
     setLoadingOlder(true);
     try {
+      const generation = accessGeneration.current;
       const page = await loadConversation(persona, group.id, { before });
-      if (page.context_epoch !== epoch) return;
+      if (page.context_epoch !== epoch || generation !== accessGeneration.current) return;
       setBefore(page.next_before_message_id ?? null);
       if (scroll.current) olderHeight.current = scroll.current.scrollHeight - scroll.current.scrollTop;
       mergeTranscriptPage(page.turns);
@@ -273,6 +299,7 @@ export function SolarOperations({
           </ul>
         </details>
       </header>
+      {portfolio}
       <div className="operations-thread" ref={scroll} aria-label="Conversation messages" tabIndex={0}
         onScroll={({ currentTarget: list }) => setFollow(list.scrollHeight - list.clientHeight - list.scrollTop < 24)}>
         {!!sharedFacts.length && <details className="operations-facts" open>
@@ -294,7 +321,8 @@ export function SolarOperations({
           {isDM ? 'Start a private conversation with this agent.' : 'Ask about the farm or mention an agent for a direct reply.'}
         </p>}
         {turns.map((turn) => (
-          <Turn key={turn.request.id} turn={turn} labels={labels} persona={persona} stop={stop} openCase={openCase}
+          <Turn key={turn.request.id} turn={turn} labels={labels} persona={persona}
+            scopeChanges={scopeChanges} stop={stop} openCase={openCase}
             resolve={turn.unresolved_correction && turn.request.actor_id === persona ? () => {
               setPurpose('question');
               setResolution(turn.request.id);
@@ -387,10 +415,11 @@ export function SolarOperations({
   );
 }
 
-function Turn({ turn, labels, persona, stop, resolve, openCase }: {
+function Turn({ turn, labels, persona, scopeChanges, stop, resolve, openCase }: {
   turn: ChatTurn;
   labels: Record<string, string>;
   persona: string;
+  scopeChanges: number;
   stop: (taskId: string) => Promise<void>;
   resolve?: () => void;
   openCase: Props['openCase'];
@@ -402,7 +431,7 @@ function Turn({ turn, labels, persona, stop, resolve, openCase }: {
   return (
     <article className="operations-turn" aria-label={`Message from ${labels[request.actor_id]}`}>
       <Message message={request} label={labels[request.actor_id]} />
-      {request.attachment && <EvidenceNote persona={persona} id={request.attachment.id} />}
+      {request.attachment && <EvidenceNote key={scopeChanges} persona={persona} id={request.attachment.id} />}
       {accepted.shared_fact && <p className="operations-note">Shared with Solar Operations</p>}
       {resolve && <button className="operations-inline" type="button" onClick={resolve}>Resolve correction</button>}
       {caseId && caseAssetId && <p className="operations-note">

@@ -76,12 +76,24 @@ async def operations_proxy(request):
     from tests.test_platform_diagnosis import result_from, tool_response
 
     body = json.loads(request.content)
+    if any(tool.get("name") == "read_portfolio_record" for tool in body["tools"]):
+        if not any(item.get("type") == "function_call_output" for item in body["input"]):
+            return tool_response(1, "read_portfolio_record")
+        report = result_from(body)["data"]
+        return answer(2, f"Simulated field charges are USD {report['charged_work_usd']}.")
     if not any(item.get("type") == "function_call_output" for item in body["input"]):
         question = decode_prompt(body)["Current attributed request and protected context"]["request"]["text"]
         if hold := operations_holds.get(question):
             await hold.wait()
+        if question == "Find the earlier report text.":
+            return tool_response(1, "search_history", json.dumps({"query": "Prepare the simulated farm report."}))
+        if question == "An unrelated conversation.":
+            return answer(2, "The unrelated conversation is visible.")
         return tool_response(1, "get_farm_context")
-    return answer(2, f"{result_from(body)['data']['farm_id']} is the selected farm.")
+    data = result_from(body)["data"]
+    if "matches" in data:
+        return answer(2, "Earlier report excerpt: " + data["matches"][0][-1]["text"])
+    return answer(2, f"{data['farm_id']} is the selected farm.")
 
 
 if __name__ == "__main__":
@@ -164,8 +176,25 @@ if __name__ == "__main__":
                 operations_holds[question].set()
                 return {"released": True}
 
-            # Vite's production mount matches all paths.
             app.router.routes.insert(0, app.router.routes.pop())
+            if os.environ.get("SOLAR_PORTFOLIO_ACCESS_FIXTURE") == "1":
+                @app.put("/__test__/operations/telemetry-grant")
+                def telemetry_grant(allowed: bool):
+                    from backend.storage import connect
+
+                    with connect(path) as db, db:
+                        if allowed:
+                            db.execute("""
+                                INSERT OR IGNORE INTO demo_grants
+                                SELECT workspace_id, 'engineer', 'farm-inspection', 'synthetic-telemetry'
+                                FROM demo_personas WHERE id = 'bob'
+                            """)
+                        else:
+                            db.execute("DELETE FROM demo_grants WHERE role = 'engineer' AND source_id = 'synthetic-telemetry'")
+                    return {"allowed": allowed}
+
+                app.router.routes.insert(0, app.router.routes.pop())
+
         if recovery_browser:
             from tests.recovery_browser_fixture import with_recovery_evidence
 

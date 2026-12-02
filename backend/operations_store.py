@@ -4,12 +4,14 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from .demo import INSPECTION_TASK, read_inspection_scope
+from .operations_access import SCHEMA as ACCESS_SCHEMA, PRIVATE_EVIDENCE_SOURCES, permitted_sources_sql
 from .operations_contracts import (
     CaseChatProgress, ChatEvent, ChatMessage, ChatPage, ChatTask, ChatTurn, GroupMember, MessageAccepted,
     MessageCommand, OperationsGroup, PrivateArtifact,
 )
 from .operations_facts import SCHEMA as FACT_SCHEMA, FactConflict, invalidated_by, promote, recent_facts
 from .platform_ledger import observed
+from .portfolio_scope import shared_sources_sql
 from .seed import WORKSPACE_ID
 from .storage import connect
 
@@ -76,7 +78,7 @@ class ChatError(Exception):
 
 def initialize(path):
     with connect(path) as db:
-        db.executescript(SCHEMA + FACT_SCHEMA)
+        db.executescript(SCHEMA + FACT_SCHEMA + ACCESS_SCHEMA)
         with db:
             db.execute("INSERT OR IGNORE INTO conversations VALUES (?, ?, 'Solar Operations', 'workspace')",
                        (WORKSPACE_ID, GROUP_ID))
@@ -249,6 +251,9 @@ def publish(db, clock, message_id, actor_id, *, message=None, task=None, tools=(
 def page(db, clock, scope, conversation_id, before, limit, message_ids):
     group = require_conversation(db, scope, conversation_id)
     where = "c.workspace_id = ? AND c.conversation_id = ? AND c.audience = ? AND c.run_id = ? AND c.context_epoch = ?"
+    where += """ AND (NOT EXISTS (SELECT 1 FROM portfolio_records p WHERE p.task_id = c.task_id) OR """
+    where += shared_sources_sql("c.workspace_id", "c.conversation_id") + ") AND "
+    where += permitted_sources_sql("c.id", "c.workspace_id", "c.conversation_id")
     params = (scope.workspace_id, group.id, group.audience, clock.run_id, clock.context_epoch)
     if message_ids is not None:
         where += " AND c.id IN (" + ", ".join("?" for _ in message_ids) + ")"
@@ -296,9 +301,7 @@ def read_chat_task(db, row):
 
 def private_artifact(db, artifact_id, workspace_id, persona_id, *, conversation_id=None, sequence=None):
     caller = read_inspection_scope(db, persona_id)
-    if not caller or not all(
-        caller.allows(workspace_id, source) for source in (CHAT_SOURCE, "synthetic-telemetry", "farm-topology")
-    ):
+    if not caller or not all(caller.allows(workspace_id, source) for source in PRIVATE_EVIDENCE_SOURCES):
         return None
     return db.execute("""
         SELECT a.id, a.case_id, a.content FROM conversation_artifacts a

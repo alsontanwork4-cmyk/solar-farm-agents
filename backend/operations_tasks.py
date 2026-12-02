@@ -137,8 +137,9 @@ def claim(db, clock, limits):
         return None
     soul = (SOULS / task.recipient_id / "soul.md").read_text()
     role_revision = sha256(soul.encode()).hexdigest()
-    # Every role can receive the active report directly or through scoped history.
-    bind_fact(db, clock, row["workspace_id"], task.id)
+    # Interactive replies can receive the report directly or through history.
+    if not db.execute("SELECT 1 FROM portfolio_records WHERE task_id = ?", (task.id,)).fetchone():
+        bind_fact(db, clock, row["workspace_id"], task.id)
     task = update_task(db, task, state="running", deadline=now + timedelta(seconds=limits.root_seconds),
                        role_revision=role_revision, source_ids=sorted(sources))
     controls = json.dumps({

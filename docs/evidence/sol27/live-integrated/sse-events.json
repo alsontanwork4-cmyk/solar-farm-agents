@@ -1,0 +1,507 @@
+[
+  {
+    "id": 3,
+    "workspace_id": "solar-demo",
+    "kind": "conversation.activity",
+    "audience": "workspace",
+    "source_id": "operations-group",
+    "entity_id": "msg_bb02aedf5eae4107b9f7f9eadb0c504e",
+    "entity_revision": 1,
+    "workspace_revision": 2,
+    "farm_time": "2026-12-02T09:43:00+08:00",
+    "wall_time": "2026-12-02T10:35:23.494178Z",
+    "payload": {
+      "conversation_id": "solar-operations",
+      "context_epoch": 1,
+      "run_id": "fd8fcec16bd14befa98864f1319811cb",
+      "message_id": "msg_bb02aedf5eae4107b9f7f9eadb0c504e",
+      "task_id": "chat_2d75bd0905c0400ab57ff033e69eca43",
+      "actor_id": "alice",
+      "message": {
+        "id": "msg_bb02aedf5eae4107b9f7f9eadb0c504e",
+        "actor_id": "alice",
+        "actor_kind": "human",
+        "text": "Prepare the simulated farm report.",
+        "audience": "workspace",
+        "farm_time": "2026-12-02T09:43:00+08:00",
+        "wall_time": "2026-12-02T10:35:23.494008Z",
+        "revision": 1,
+        "client_message_id": "portfolio:1:on_demand:a5c8ef1a207f4e7f796c1aaafbec6caa",
+        "mentions": [],
+        "correction": false,
+        "resolves": []
+      },
+      "task": {
+        "id": "chat_2d75bd0905c0400ab57ff033e69eca43",
+        "state": "ready",
+        "revision": 1,
+        "caller_id": "alice",
+        "recipient_id": "farm_manager",
+        "source_ids": [],
+        "purpose": "conversation"
+      },
+      "tools": []
+    }
+  },
+  {
+    "id": 4,
+    "workspace_id": "solar-demo",
+    "kind": "portfolio.changed",
+    "audience": "workspace",
+    "source_id": "operations-group",
+    "entity_id": "on_demand:a5c8ef1a207f4e7f796c1aaafbec6caa",
+    "entity_revision": 3,
+    "workspace_revision": 3,
+    "farm_time": "2026-12-02T09:43:00+08:00",
+    "wall_time": "2026-12-02T10:35:23.494211Z",
+    "payload": {
+      "conversation_id": "solar-operations",
+      "run_id": "fd8fcec16bd14befa98864f1319811cb",
+      "context_epoch": 1,
+      "record_id": "on_demand:a5c8ef1a207f4e7f796c1aaafbec6caa",
+      "record_kind": "on_demand",
+      "actor_id": "report-calculator"
+    }
+  },
+  {
+    "id": 5,
+    "workspace_id": "solar-demo",
+    "kind": "conversation.activity",
+    "audience": "workspace",
+    "source_id": "operations-group",
+    "entity_id": "msg_bb02aedf5eae4107b9f7f9eadb0c504e",
+    "entity_revision": 2,
+    "workspace_revision": 4,
+    "farm_time": "2026-12-02T09:43:00+08:00",
+    "wall_time": "2026-12-02T10:35:23.503499Z",
+    "payload": {
+      "conversation_id": "solar-operations",
+      "context_epoch": 1,
+      "run_id": "fd8fcec16bd14befa98864f1319811cb",
+      "message_id": "msg_bb02aedf5eae4107b9f7f9eadb0c504e",
+      "task_id": "chat_2d75bd0905c0400ab57ff033e69eca43",
+      "actor_id": "farm_manager",
+      "task": {
+        "id": "chat_2d75bd0905c0400ab57ff033e69eca43",
+        "state": "running",
+        "revision": 2,
+        "caller_id": "alice",
+        "recipient_id": "farm_manager",
+        "role_revision": "e8d3ac8a9baaf0446c2d40a271572a588b89d04ef08315165840f8116f2c4598",
+        "source_ids": [
+          "farm-topology",
+          "operations-group",
+          "synthetic-telemetry"
+        ],
+        "purpose": "conversation",
+        "deadline": "2026-12-02T10:40:23.502358Z"
+      },
+      "tools": []
+    }
+  },
+  {
+    "id": 6,
+    "workspace_id": "solar-demo",
+    "kind": "conversation.activity",
+    "audience": "workspace",
+    "source_id": "operations-group",
+    "entity_id": "msg_bb02aedf5eae4107b9f7f9eadb0c504e",
+    "entity_revision": 3,
+    "workspace_revision": 5,
+    "farm_time": "2026-12-02T09:43:00+08:00",
+    "wall_time": "2026-12-02T10:35:28.798661Z",
+    "payload": {
+      "conversation_id": "solar-operations",
+      "context_epoch": 1,
+      "run_id": "fd8fcec16bd14befa98864f1319811cb",
+      "message_id": "msg_bb02aedf5eae4107b9f7f9eadb0c504e",
+      "task_id": "chat_2d75bd0905c0400ab57ff033e69eca43",
+      "actor_id": "farm_manager",
+      "tools": [
+        {
+          "number": 1,
+          "operation": "read_portfolio_record",
+          "status": "running",
+          "recorded_at": "2026-12-02T10:35:28.798444Z"
+        }
+      ]
+    }
+  },
+  {
+    "id": 7,
+    "workspace_id": "solar-demo",
+    "kind": "conversation.activity",
+    "audience": "workspace",
+    "source_id": "operations-group",
+    "entity_id": "msg_bb02aedf5eae4107b9f7f9eadb0c504e",
+    "entity_revision": 4,
+    "workspace_revision": 6,
+    "farm_time": "2026-12-02T09:43:00+08:00",
+    "wall_time": "2026-12-02T10:35:28.805594Z",
+    "payload": {
+      "conversation_id": "solar-operations",
+      "context_epoch": 1,
+      "run_id": "fd8fcec16bd14befa98864f1319811cb",
+      "message_id": "msg_bb02aedf5eae4107b9f7f9eadb0c504e",
+      "task_id": "chat_2d75bd0905c0400ab57ff033e69eca43",
+      "actor_id": "farm_manager",
+      "tools": [
+        {
+          "number": 1,
+          "operation": "read_portfolio_record",
+          "status": "ok",
+          "recorded_at": "2026-12-02T10:35:28.798444Z",
+          "evidence_id": "chat_2d75bd0905c0400ab57ff033e69eca43:read:1",
+          "evidence": {
+            "id": "on_demand:a5c8ef1a207f4e7f796c1aaafbec6caa",
+            "run_id": "fd8fcec16bd14befa98864f1319811cb",
+            "context_epoch": 1,
+            "kind": "on_demand",
+            "farm_time": "2026-12-02T09:43:00+08:00",
+            "wall_time": "2026-12-02T10:35:23.494211Z",
+            "actor_id": "report-calculator",
+            "audience": "workspace",
+            "explanation_task_id": "chat_2d75bd0905c0400ab57ff033e69eca43",
+            "from_farm": "2026-12-02T09:43:00+08:00",
+            "through_farm": "2026-12-02T09:43:00+08:00",
+            "unresolved_count": 0,
+            "case_count": 0,
+            "case_outcomes": [],
+            "charged_work_usd": 0,
+            "charged_job_count": 0,
+            "work_evidence": [],
+            "limitations": [
+              "Simulated outcomes and charged field work. AI allowance is tracked separately.",
+              "Energy estimates cover qualified minutes at each named scope. Gaps have no estimate; overlapping cases are not summed.",
+              "Recovered energy uses the verified PI gain and eligible minute power. AC or DC recovery is separate from the same-minute simulated export comparison in kW.",
+              "Current dispositions are shown as of generation. Evidence and charge references are representative when the list is capped."
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": 8,
+    "workspace_id": "solar-demo",
+    "kind": "conversation.activity",
+    "audience": "workspace",
+    "source_id": "operations-group",
+    "entity_id": "msg_bb02aedf5eae4107b9f7f9eadb0c504e",
+    "entity_revision": 5,
+    "workspace_revision": 7,
+    "farm_time": "2026-12-02T09:43:00+08:00",
+    "wall_time": "2026-12-02T10:35:32.403536Z",
+    "payload": {
+      "conversation_id": "solar-operations",
+      "context_epoch": 1,
+      "run_id": "fd8fcec16bd14befa98864f1319811cb",
+      "message_id": "msg_bb02aedf5eae4107b9f7f9eadb0c504e",
+      "task_id": "chat_2d75bd0905c0400ab57ff033e69eca43",
+      "actor_id": "farm_manager",
+      "message": {
+        "id": "msg_bb02aedf5eae4107b9f7f9eadb0c504e:reply",
+        "actor_id": "farm_manager",
+        "actor_kind": "agent",
+        "text": "The",
+        "audience": "workspace",
+        "farm_time": "2026-12-02T09:43:00+08:00",
+        "wall_time": "2026-12-02T10:35:32.403439Z",
+        "revision": 1,
+        "mentions": [],
+        "correction": false,
+        "resolves": []
+      },
+      "tools": []
+    }
+  },
+  {
+    "id": 9,
+    "workspace_id": "solar-demo",
+    "kind": "conversation.activity",
+    "audience": "workspace",
+    "source_id": "operations-group",
+    "entity_id": "msg_bb02aedf5eae4107b9f7f9eadb0c504e",
+    "entity_revision": 6,
+    "workspace_revision": 8,
+    "farm_time": "2026-12-02T09:43:00+08:00",
+    "wall_time": "2026-12-02T10:35:32.803532Z",
+    "payload": {
+      "conversation_id": "solar-operations",
+      "context_epoch": 1,
+      "run_id": "fd8fcec16bd14befa98864f1319811cb",
+      "message_id": "msg_bb02aedf5eae4107b9f7f9eadb0c504e",
+      "task_id": "chat_2d75bd0905c0400ab57ff033e69eca43",
+      "actor_id": "farm_manager",
+      "message": {
+        "id": "msg_bb02aedf5eae4107b9f7f9eadb0c504e:reply",
+        "actor_id": "farm_manager",
+        "actor_kind": "agent",
+        "text": "The committed portfolio record shows no cases, no unresolved cases, and no charged field jobs. The recorded field-work charge was $0. Both",
+        "audience": "workspace",
+        "farm_time": "2026-12-02T09:43:00+08:00",
+        "wall_time": "2026-12-02T10:35:32.403439Z",
+        "revision": 2,
+        "mentions": [],
+        "correction": false,
+        "resolves": []
+      },
+      "tools": []
+    }
+  },
+  {
+    "id": 10,
+    "workspace_id": "solar-demo",
+    "kind": "conversation.activity",
+    "audience": "workspace",
+    "source_id": "operations-group",
+    "entity_id": "msg_bb02aedf5eae4107b9f7f9eadb0c504e",
+    "entity_revision": 7,
+    "workspace_revision": 9,
+    "farm_time": "2026-12-02T09:43:00+08:00",
+    "wall_time": "2026-12-02T10:35:33.251973Z",
+    "payload": {
+      "conversation_id": "solar-operations",
+      "context_epoch": 1,
+      "run_id": "fd8fcec16bd14befa98864f1319811cb",
+      "message_id": "msg_bb02aedf5eae4107b9f7f9eadb0c504e",
+      "task_id": "chat_2d75bd0905c0400ab57ff033e69eca43",
+      "actor_id": "farm_manager",
+      "message": {
+        "id": "msg_bb02aedf5eae4107b9f7f9eadb0c504e:reply",
+        "actor_id": "farm_manager",
+        "actor_kind": "agent",
+        "text": "The committed portfolio record shows no cases, no unresolved cases, and no charged field jobs. The recorded field-work charge was $0. Both ends of the reporting window were `2026-12-02T09:43:00+08:00`, so this is a point-in-time result, not",
+        "audience": "workspace",
+        "farm_time": "2026-12-02T09:43:00+08:00",
+        "wall_time": "2026-12-02T10:35:32.403439Z",
+        "revision": 3,
+        "mentions": [],
+        "correction": false,
+        "resolves": []
+      },
+      "tools": []
+    }
+  },
+  {
+    "id": 11,
+    "workspace_id": "solar-demo",
+    "kind": "conversation.activity",
+    "audience": "workspace",
+    "source_id": "operations-group",
+    "entity_id": "msg_bb02aedf5eae4107b9f7f9eadb0c504e",
+    "entity_revision": 8,
+    "workspace_revision": 10,
+    "farm_time": "2026-12-02T09:43:00+08:00",
+    "wall_time": "2026-12-02T10:35:33.657999Z",
+    "payload": {
+      "conversation_id": "solar-operations",
+      "context_epoch": 1,
+      "run_id": "fd8fcec16bd14befa98864f1319811cb",
+      "message_id": "msg_bb02aedf5eae4107b9f7f9eadb0c504e",
+      "task_id": "chat_2d75bd0905c0400ab57ff033e69eca43",
+      "actor_id": "farm_manager",
+      "message": {
+        "id": "msg_bb02aedf5eae4107b9f7f9eadb0c504e:reply",
+        "actor_id": "farm_manager",
+        "actor_kind": "agent",
+        "text": "The committed portfolio record shows no cases, no unresolved cases, and no charged field jobs. The recorded field-work charge was $0. Both ends of the reporting window were `2026-12-02T09:43:00+08:00`, so this is a point-in-time result, not a summary of a longer period.\n\nThere are no case outcomes or work evidence in the record. It therefore does not establish that any work occurred, that energy was",
+        "audience": "workspace",
+        "farm_time": "2026-12-02T09:43:00+08:00",
+        "wall_time": "2026-12-02T10:35:32.403439Z",
+        "revision": 4,
+        "mentions": [],
+        "correction": false,
+        "resolves": []
+      },
+      "tools": []
+    }
+  },
+  {
+    "id": 12,
+    "workspace_id": "solar-demo",
+    "kind": "conversation.activity",
+    "audience": "workspace",
+    "source_id": "operations-group",
+    "entity_id": "msg_bb02aedf5eae4107b9f7f9eadb0c504e",
+    "entity_revision": 9,
+    "workspace_revision": 11,
+    "farm_time": "2026-12-02T09:43:00+08:00",
+    "wall_time": "2026-12-02T10:35:34.065616Z",
+    "payload": {
+      "conversation_id": "solar-operations",
+      "context_epoch": 1,
+      "run_id": "fd8fcec16bd14befa98864f1319811cb",
+      "message_id": "msg_bb02aedf5eae4107b9f7f9eadb0c504e",
+      "task_id": "chat_2d75bd0905c0400ab57ff033e69eca43",
+      "actor_id": "farm_manager",
+      "message": {
+        "id": "msg_bb02aedf5eae4107b9f7f9eadb0c504e:reply",
+        "actor_id": "farm_manager",
+        "actor_kind": "agent",
+        "text": "The committed portfolio record shows no cases, no unresolved cases, and no charged field jobs. The recorded field-work charge was $0. Both ends of the reporting window were `2026-12-02T09:43:00+08:00`, so this is a point-in-time result, not a summary of a longer period.\n\nThere are no case outcomes or work evidence in the record. It therefore does not establish that any work occurred, that energy was recovered, or that export improved. The record’s limits distinguish simulated export comparisons from recovered-energy estimates: estimates cover only qualified minutes,",
+        "audience": "workspace",
+        "farm_time": "2026-12-02T09:43:00+08:00",
+        "wall_time": "2026-12-02T10:35:32.403439Z",
+        "revision": 5,
+        "mentions": [],
+        "correction": false,
+        "resolves": []
+      },
+      "tools": []
+    }
+  },
+  {
+    "id": 13,
+    "workspace_id": "solar-demo",
+    "kind": "conversation.activity",
+    "audience": "workspace",
+    "source_id": "operations-group",
+    "entity_id": "msg_bb02aedf5eae4107b9f7f9eadb0c504e",
+    "entity_revision": 10,
+    "workspace_revision": 12,
+    "farm_time": "2026-12-02T09:43:00+08:00",
+    "wall_time": "2026-12-02T10:35:34.489035Z",
+    "payload": {
+      "conversation_id": "solar-operations",
+      "context_epoch": 1,
+      "run_id": "fd8fcec16bd14befa98864f1319811cb",
+      "message_id": "msg_bb02aedf5eae4107b9f7f9eadb0c504e",
+      "task_id": "chat_2d75bd0905c0400ab57ff033e69eca43",
+      "actor_id": "farm_manager",
+      "message": {
+        "id": "msg_bb02aedf5eae4107b9f7f9eadb0c504e:reply",
+        "actor_id": "farm_manager",
+        "actor_kind": "agent",
+        "text": "The committed portfolio record shows no cases, no unresolved cases, and no charged field jobs. The recorded field-work charge was $0. Both ends of the reporting window were `2026-12-02T09:43:00+08:00`, so this is a point-in-time result, not a summary of a longer period.\n\nThere are no case outcomes or work evidence in the record. It therefore does not establish that any work occurred, that energy was recovered, or that export improved. The record’s limits distinguish simulated export comparisons from recovered-energy estimates: estimates cover only qualified minutes, leave gaps unestimated, and do not sum overlapping cases. AI allowance is tracked separately from field-work charges.\n\nRecord ID: `on_demand:a5c8ef",
+        "audience": "workspace",
+        "farm_time": "2026-12-02T09:43:00+08:00",
+        "wall_time": "2026-12-02T10:35:32.403439Z",
+        "revision": 6,
+        "mentions": [],
+        "correction": false,
+        "resolves": []
+      },
+      "tools": []
+    }
+  },
+  {
+    "id": 14,
+    "workspace_id": "solar-demo",
+    "kind": "conversation.activity",
+    "audience": "workspace",
+    "source_id": "operations-group",
+    "entity_id": "msg_bb02aedf5eae4107b9f7f9eadb0c504e",
+    "entity_revision": 11,
+    "workspace_revision": 13,
+    "farm_time": "2026-12-02T09:43:00+08:00",
+    "wall_time": "2026-12-02T10:35:34.901455Z",
+    "payload": {
+      "conversation_id": "solar-operations",
+      "context_epoch": 1,
+      "run_id": "fd8fcec16bd14befa98864f1319811cb",
+      "message_id": "msg_bb02aedf5eae4107b9f7f9eadb0c504e",
+      "task_id": "chat_2d75bd0905c0400ab57ff033e69eca43",
+      "actor_id": "farm_manager",
+      "message": {
+        "id": "msg_bb02aedf5eae4107b9f7f9eadb0c504e:reply",
+        "actor_id": "farm_manager",
+        "actor_kind": "agent",
+        "text": "The committed portfolio record shows no cases, no unresolved cases, and no charged field jobs. The recorded field-work charge was $0. Both ends of the reporting window were `2026-12-02T09:43:00+08:00`, so this is a point-in-time result, not a summary of a longer period.\n\nThere are no case outcomes or work evidence in the record. It therefore does not establish that any work occurred, that energy was recovered, or that export improved. The record’s limits distinguish simulated export comparisons from recovered-energy estimates: estimates cover only qualified minutes, leave gaps unestimated, and do not sum overlapping cases. AI allowance is tracked separately from field-work charges.\n\nRecord ID: `on_demand:a5c8ef1a207f4e7f796c1aaafbec6caa`  \nEvidence ID: `chat_2d75bd",
+        "audience": "workspace",
+        "farm_time": "2026-12-02T09:43:00+08:00",
+        "wall_time": "2026-12-02T10:35:32.403439Z",
+        "revision": 7,
+        "mentions": [],
+        "correction": false,
+        "resolves": []
+      },
+      "tools": []
+    }
+  },
+  {
+    "id": 15,
+    "workspace_id": "solar-demo",
+    "kind": "conversation.activity",
+    "audience": "workspace",
+    "source_id": "operations-group",
+    "entity_id": "msg_bb02aedf5eae4107b9f7f9eadb0c504e",
+    "entity_revision": 12,
+    "workspace_revision": 14,
+    "farm_time": "2026-12-02T09:43:00+08:00",
+    "wall_time": "2026-12-02T10:35:39.074459Z",
+    "payload": {
+      "conversation_id": "solar-operations",
+      "context_epoch": 1,
+      "run_id": "fd8fcec16bd14befa98864f1319811cb",
+      "message_id": "msg_bb02aedf5eae4107b9f7f9eadb0c504e",
+      "task_id": "chat_2d75bd0905c0400ab57ff033e69eca43",
+      "actor_id": "farm_manager",
+      "message": {
+        "id": "msg_bb02aedf5eae4107b9f7f9eadb0c504e:reply",
+        "actor_id": "farm_manager",
+        "actor_kind": "agent",
+        "text": "The committed portfolio record shows no cases, no unresolved cases, and no charged field jobs. The recorded field-work charge was $0. Both ends of the reporting window were `2026-12-02T09:43:00+08:00`, so this is a point-in-time result, not a summary of a longer period.\n\nThere are no case outcomes or work evidence in the record. It therefore does not establish that any work occurred, that energy was recovered, or that export improved. The record’s limits distinguish simulated export comparisons from recovered-energy estimates: estimates cover only qualified minutes, leave gaps unestimated, and do not sum overlapping cases. AI allowance is tracked separately from field-work charges.\n\nRecord ID: `on_demand:a5c8ef1a207f4e7f796c1aaafbec6caa`  \nEvidence ID: `chat_2d75bd0905c0400ab57ff033e69eca43:read:1`",
+        "audience": "workspace",
+        "farm_time": "2026-12-02T09:43:00+08:00",
+        "wall_time": "2026-12-02T10:35:32.403439Z",
+        "revision": 8,
+        "mentions": [],
+        "correction": false,
+        "resolves": []
+      },
+      "tools": []
+    }
+  },
+  {
+    "id": 16,
+    "workspace_id": "solar-demo",
+    "kind": "conversation.activity",
+    "audience": "workspace",
+    "source_id": "operations-group",
+    "entity_id": "msg_bb02aedf5eae4107b9f7f9eadb0c504e",
+    "entity_revision": 13,
+    "workspace_revision": 15,
+    "farm_time": "2026-12-02T09:43:00+08:00",
+    "wall_time": "2026-12-02T10:35:39.077750Z",
+    "payload": {
+      "conversation_id": "solar-operations",
+      "context_epoch": 1,
+      "run_id": "fd8fcec16bd14befa98864f1319811cb",
+      "message_id": "msg_bb02aedf5eae4107b9f7f9eadb0c504e",
+      "task_id": "chat_2d75bd0905c0400ab57ff033e69eca43",
+      "actor_id": "farm_manager",
+      "message": {
+        "id": "msg_bb02aedf5eae4107b9f7f9eadb0c504e:reply",
+        "actor_id": "farm_manager",
+        "actor_kind": "agent",
+        "text": "The committed portfolio record shows no cases, no unresolved cases, and no charged field jobs. The recorded field-work charge was $0. Both ends of the reporting window were `2026-12-02T09:43:00+08:00`, so this is a point-in-time result, not a summary of a longer period.\n\nThere are no case outcomes or work evidence in the record. It therefore does not establish that any work occurred, that energy was recovered, or that export improved. The record’s limits distinguish simulated export comparisons from recovered-energy estimates: estimates cover only qualified minutes, leave gaps unestimated, and do not sum overlapping cases. AI allowance is tracked separately from field-work charges.\n\nRecord ID: `on_demand:a5c8ef1a207f4e7f796c1aaafbec6caa`  \nEvidence ID: `chat_2d75bd0905c0400ab57ff033e69eca43:read:1`",
+        "audience": "workspace",
+        "farm_time": "2026-12-02T09:43:00+08:00",
+        "wall_time": "2026-12-02T10:35:32.403439Z",
+        "revision": 8,
+        "mentions": [],
+        "correction": false,
+        "resolves": []
+      },
+      "task": {
+        "id": "chat_2d75bd0905c0400ab57ff033e69eca43",
+        "state": "done",
+        "revision": 3,
+        "caller_id": "alice",
+        "recipient_id": "farm_manager",
+        "role_revision": "e8d3ac8a9baaf0446c2d40a271572a588b89d04ef08315165840f8116f2c4598",
+        "source_ids": [
+          "farm-topology",
+          "operations-group",
+          "synthetic-telemetry"
+        ],
+        "purpose": "conversation",
+        "deadline": "2026-12-02T10:40:23.502358Z",
+        "code": "validated",
+        "detail": "The addressed role returned its reply."
+      },
+      "tools": []
+    }
+  }
+]
