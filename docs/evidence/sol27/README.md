@@ -43,3 +43,5 @@ The completed runs requested GPT-6.2 Sol, high effort and fast tier. The proxy r
 - `uv run --locked pytest -q tests/test_portfolio.py tests/test_manager_decisions.py tests/test_manager_review_economics.py --tb=short` passed 32 tests at `b2a2321` after applying original authorization windows to the rankings.
 - `SOLAR_E2E_PORT=5447 SOLAR_LIVE_VISION=0 SOLAR_LIVE_OPERATIONS=0 npx playwright test tests/browser/operations-review.spec.ts tests/browser/portfolio.spec.ts --workers=1` passed four Chromium checks on `39b2488`. A separate isolated Operations and portfolio run passed two checks with one paid opt-in skipped. The farm and inspection catalog checks passed in the serial browser retry. The first broad browser run shared replays across workers and exposed test-state contention. The portfolio browser test now uses its own replay.
 - `npm run typecheck`, generated OpenAPI, `npm run build`, `uv lock --check`, and `git diff --check` passed. The existing MCP deprecation warning remains.
+
+[Single acceptance review corrections and targeted verification](acceptance-0af07a4.md)
