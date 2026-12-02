@@ -1,0 +1,49 @@
+[
+  {
+    "id": "sol14-attempt-1",
+    "matched_cases": 1,
+    "expected_cases": 1,
+    "unmatched_case_openings": 0,
+    "detection_delay_farm_minutes": 0,
+    "ground_diagnosis_supported": true,
+    "media_compatible": true,
+    "verified_recoveries": 1,
+    "closures_supported": 1,
+    "closures_observed": 1,
+    "false_closures": 0,
+    "charged_actions": 2,
+    "uncredited_action_charges_usd": 0,
+    "physical_charges_usd": 310,
+    "modeled_selected_service_net_usd": 7461.145635302852,
+    "modeled_selected_service_net_range_usd": [
+      -250.0,
+      8908.832943766673
+    ],
+    "measured_counterfactual_export_savings_kwh": null,
+    "wall_seconds": 128.395,
+    "requests": {
+      "request_receipts": 22,
+      "completed": 22,
+      "receipts_with_usage": 22,
+      "tokens": 77195,
+      "configured_debit_usd": 1.479,
+      "configured_unconfirmed_usd": 0.0,
+      "model_requested": [
+        "gpt-6.2-sol"
+      ],
+      "model_returned": [
+        "gpt-6.2-sol"
+      ],
+      "requested_effort": [
+        "high"
+      ],
+      "service_tier_requested": [
+        "fast"
+      ],
+      "service_tier_returned": [
+        "default"
+      ],
+      "actual_provider_billing_usd": null
+    }
+  }
+]

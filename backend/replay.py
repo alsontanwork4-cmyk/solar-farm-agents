@@ -366,7 +366,7 @@ class Replay:
         from .cleaning_replay import collect_cleaning_samples
         from .inspection_job_lifecycle import process_minute
         from .manager_store import advance_due
-        from .string_fault_replay import collect_repair_samples
+        from .electrical_recovery import collect_repair_samples
 
         model = replay_model(db, site)
         memory = load_memory(db, current.run_id)

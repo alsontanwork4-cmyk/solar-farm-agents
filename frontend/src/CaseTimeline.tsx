@@ -6,7 +6,7 @@ import { assetHref } from './FarmMap';
 import { ReplaySkipDetails } from './ReplayPanel';
 import { eventLabels } from './useWorkspaceEvents';
 
-export function CaseTimeline({ events, revision, detail, hasCases, runId, error, persona, refresh, clock, canBrowse, inspectionActivity, recordedPane }: {
+export function CaseTimeline({ events, revision, detail, hasCases, runId, error, persona, refresh, clock, canBrowse, operator = false, inspectionActivity, recordedPane }: {
   events: FarmEvent[];
   revision: number;
   detail?: CaseDetail;
@@ -16,6 +16,7 @@ export function CaseTimeline({ events, revision, detail, hasCases, runId, error,
   persona: string;
   clock?: ReplayClock;
   canBrowse: boolean;
+  operator?: boolean;
   inspectionActivity: number;
   refresh: () => void;
   recordedPane?: ReactNode;
@@ -41,7 +42,7 @@ export function CaseTimeline({ events, revision, detail, hasCases, runId, error,
       <div className="timeline-body">
         {error && <p role="alert" className="case-problem">{error}</p>}
         {recordedPane ?? (detail ? <CaseDetails key={detail.id} detail={detail} persona={persona} refresh={refresh}
-          clock={clock} canBrowse={canBrowse} inspectionActivity={inspectionActivity} /> : (
+          clock={clock} canBrowse={canBrowse} operator={operator} inspectionActivity={inspectionActivity} /> : (
           <p className="timeline-empty">{hasCases ? 'Select a case to see its evidence and task.' : 'No cases have been opened.'}</p>
         ))}
         {activity.length > 0 && (

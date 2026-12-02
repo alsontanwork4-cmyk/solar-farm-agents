@@ -298,7 +298,8 @@ function Workspace({ persona, asset, caseId, changePersona }: {
                   events={stream.events} revision={snapshot.revision} detail={detail} runId={runId}
                   hasCases={!!queue?.cases.length} error={detailError?.caseId === caseId ? detailError?.message : undefined}
                   persona={persona} refresh={() => retry((version) => version + 1)}
-                  clock={replay ?? undefined} canBrowse={!!canBrowseCatalog} inspectionActivity={caseActivity + reconnects}
+                  clock={replay ?? undefined} canBrowse={!!canBrowseCatalog}
+                  operator={bootstrap?.selected.role === 'operator'} inspectionActivity={caseActivity + reconnects}
                 />
                 {(canInspectFrames || canBrowseCatalog) && <FieldOps
                   persona={persona} events={stream.events} showFixture={!!canInspectFrames}

@@ -104,7 +104,7 @@ test('reconnect after restart shows retained work and requires operator action',
     await expect(eventConnection).toHaveText('Connected');
     await expect(state).toHaveText('Paused');
     await expect(page.getByRole('heading', { name: 'Backend restarted' })).toBeVisible();
-    await expect(page.getByText(/String current clamp · scheduled · \$80 reserved · \$0 charged/i)).toBeVisible();
+    await expect(page.getByText(/String-current clamp · scheduled · \$80 reserved · \$0 charged/i)).toBeVisible();
     expect(await clock()).toMatchObject({ tick: 514, run_id: now.run_id, restart_pending: true });
     await expect(reply).toBeVisible();
     expect((await api.patch(connectorUrl, { data: { revision: connectorRevision, enabled: false } })).ok()).toBe(true);
@@ -120,14 +120,14 @@ test('reconnect after restart shows retained work and requires operator action',
     await page.reload();
     await expect(eventConnection).toHaveText('Connected');
     await expect(state).toHaveText('Paused');
-    await expect(page.getByText(/String current clamp · scheduled/i)).toBeVisible();
+    await expect(page.getByText(/String-current clamp · scheduled/i)).toBeVisible();
     await page.getByRole('button', { name: 'Resume', exact: true }).click();
     await expect(state).toHaveText('Running');
     expect((await clock()).tick).toBe(514);
     await page.getByRole('button', { name: 'Reset', exact: true }).click();
     await expect(state).toHaveText('Ready');
     await expect(page.getByText('A new replay is ready. Select Start to begin.')).toBeVisible();
-    await expect(page.getByText(/String current clamp · scheduled/i)).toHaveCount(0);
+    await expect(page.getByText(/String-current clamp · scheduled/i)).toHaveCount(0);
     await openDm();
     await expect(reply).toHaveCount(0);
     expect((await api.get(caseUrl)).status()).toBe(404);

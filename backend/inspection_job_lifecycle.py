@@ -7,7 +7,7 @@ from .inspection_jobs import (
     WORK_KINDS, InspectionRefusal, assignment_job, change_calendar, physical_balances, restoration_contract,
     load_assignment, load_case, publish_inspection, require_current_objective, require_field_work, validated,
 )
-from .inspection_jobs_catalog import ELECTRICAL_UNITS
+from .inspection_jobs_catalog import INVERTER_UNITS, REPAIR_UNITS
 from .inspection_jobs_contracts import InspectionJob
 from .platform_store import read_record, save_task, terminate_root
 from .seed import WORKSPACE_ID
@@ -82,7 +82,7 @@ def attend(db, clock, row, job, case, arrived_at):
     if job.quote.isolation:
         from .string_fault_replay import circuit_for
 
-        circuit = circuit_for(db, job.target_id)
+        circuit = job.target_id if job.quote.inspection_type in INVERTER_UNITS else circuit_for(db, job.target_id)
         db.execute('INSERT INTO inspection_isolation VALUES (?, ?, ?, ?, ?)',
                    (job.id, clock.run_id, circuit, clock.tick, row['due_tick']))
     update_job(db, job.model_copy(update={'status': 'attending', 'attended_at_farm': clock.farm_time}))
@@ -119,8 +119,13 @@ def complete_restoration(db, site, clock, captures, job, case, arrived_at):
     from .recovery_store import get_contract, record_return, require_case
 
     _, record, _ = get_contract(db, clock, clock.run_id, job.recovery_contract_id)
-    electrical = job.quote.inspection_type in ELECTRICAL_UNITS
-    if electrical:
+    electrical = job.quote.inspection_type in REPAIR_UNITS
+    if job.quote.inspection_type in INVERTER_UNITS:
+        from . import inverter_replay
+
+        pre_effect = inverter_replay.pre_effect_evidence(db, site, clock, record.contract)
+        evidence, comparison = inverter_replay.apply_service(db, site, clock, job)
+    elif electrical:
         from . import string_fault_replay
 
         pre_effect = string_fault_replay.pre_effect_evidence(db, site, clock, record.contract)
@@ -141,7 +146,9 @@ def complete_restoration(db, site, clock, captures, job, case, arrived_at):
         returned_to_service_at=clock.farm_time,
     ), pre_effect=pre_effect)
     if electrical:
-        string_fault_replay.record_return_check(db, clock, returned)
+        from .electrical_recovery import record_return_check
+
+        record_return_check(db, clock, returned)
     case = require_case(db, clock, clock.run_id, case.id)
     event = publish_inspection(db, clock, case, job.assignment_id, 'returned' if electrical else 'completed',
                                job_id=job.id, at=arrived_at)

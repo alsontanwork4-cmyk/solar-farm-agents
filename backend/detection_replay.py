@@ -8,6 +8,7 @@ from .detector_mppt import installed_inputs, mppt_concerns
 from .detector_quality import meter_concern, reconcile_meter_vs_inverters, telemetry_gap
 from .detector_references import assess_references
 from .detector_weather import DROP_WINDOW_MINUTES, farm_production, observe_weather
+from .inverter_physics import RESET, TRIP_ALARMS
 from .replay_measurements import CALIBRATION_ID, MinuteSamples, calibration_arrival, calibration_model
 from .seed import CONTROLLER_ID, METER_ID, WEATHER_ID
 from .solar_day import SUNRISE, SUNSET, minute_of_day
@@ -63,6 +64,11 @@ def detect_minutes(db, model, clock, ticks, wall_time, *, batch_memory=None):
                 side_peers[target.side],
             ):
                 latest = candidate.evidence[-1]
+                if latest.rule == "alarm" and channels["alarm"].value in TRIP_ALARMS and tick > model.start_tick:
+                    reset = any(effect.action == RESET and effect.target_id == target.asset_id and effect.tick < tick
+                                for effect in model.repairs)
+                    if reset and model.minute(tick - 1).inverters[target.asset_id].state in ("Normal", "Derating", "Operating"):
+                        latest.summary = f"Trip recurred after simulated reset. {latest.summary}"
                 channel = "dc_power" if latest.samples[0].sample_id.endswith(":dc_power") else "ac_power"
                 localized = latest.rule == "alarm" or bool(peer_loss_support(target, channels[channel], peers))
                 equipment_by_block[target.block_id].append((candidate, localized))

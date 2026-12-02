@@ -97,3 +97,50 @@ test('recorded selection, scrub, failures and reconnect leave live execution unt
   expect((await (await page.request.get('/api/cases')).json()).cases).toEqual([]);
   expect(await (await page.request.get('/api/field-ops/runs/latest')).json()).toBeNull();
 });
+
+test('authored inverter recording reveals each committed work and recovery field at its event', async ({ page }) => {
+  await page.goto('/?recording=sol14-attempt-1');
+  await expect(page.getByRole('heading', { name: 'Recorded execution', exact: true })).toBeVisible();
+  const cursor = page.getByRole('slider', { name: 'Recorded event position' });
+  const verification = page.getByRole('region', { name: 'Recovery verification' });
+  const work = page.getByRole('article', { name: 'Inverter cooling service · B02-I01' });
+  const interpretation = verification.getByText('Platform interpretation', { exact: true });
+  const times = verification.getByLabel('Contract milestones').locator('time');
+  const scrub = async (index: number) => {
+    await cursor.fill(String(index));
+    await expect(cursor).toHaveValue(String(index));
+  };
+
+  await scrub(137);
+  await expect(verification).toHaveCount(0);
+  await scrub(138);
+  await expect(verification).toContainText('Inverter cooling service');
+  await expect(verification).toContainText('Frozen contract');
+  await expect(times).toHaveCount(0);
+  await scrub(176);
+  await expect(work).toContainText('scheduled');
+  await expect(work).not.toContainText('250 charged');
+  await scrub(177);
+  await expect(work).toContainText('attending');
+  await expect(times).toHaveCount(1);
+  await scrub(183);
+  await expect(work).toContainText('completed');
+  await expect(work).toContainText('250 charged');
+  await expect(times).toHaveCount(2);
+  await scrub(185);
+  await expect(times).toHaveCount(2);
+  await scrub(186);
+  await expect(times).toHaveCount(3);
+  await scrub(500);
+  await expect(verification).not.toContainText('Recovered');
+  await expect(verification.getByRole('row', { name: /^After/ })).toContainText('Pending');
+  await scrub(501);
+  await expect(verification).toContainText('Recovered');
+  await expect(interpretation).toHaveCount(0);
+  await scrub(510);
+  await expect(interpretation).toHaveCount(0);
+  await scrub(511);
+  await expect(interpretation).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Recorded actions unavailable' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: /^(Start|Resume|Reset|Authorize|Send)\b/ })).toHaveCount(0);
+});

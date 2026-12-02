@@ -281,6 +281,7 @@ def settle(db, clock, run, trace, code, detail, report):
             material = {
                 'current_difference', 'reference_difference', 'surface_deposit_like',
                 'surface_shadow_like', 'surface_damage_like', 'thermal_pattern', 'thermal_readings',
+                'inverter_test_readings',
             }
             focal_input = db.execute("SELECT kind FROM assets WHERE id = ?", (case.asset_id,)).fetchone()[0] == 'mppt'
             if focal_input:

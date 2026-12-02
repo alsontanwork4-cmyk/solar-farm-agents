@@ -67,12 +67,14 @@ def equipment_concerns(
 ) -> list[Candidate]:
     ac, state, alarm = (channels[key] for key in ("ac_power", "state", "alarm"))
     limit = controller["export_limit"]
+    if state.value == "Service isolation":
+        return []
     candidates = []
     if (usable(alarm) and alarm.value != "None reported") or (usable(state) and state.value == "Tripped"):
         candidates.append(Candidate(target.asset_id, "equipment", [CaseEvidence(
             rule="alarm", tick=tick, asset_id=target.asset_id, farm_time=alarm.scheduled_at_farm,
             quality="usable", summary=f"Operating state {state.value}. Active alarm {alarm.value}.",
-            samples=links(state, alarm),
+            samples=links(state, alarm, ac, channels["dc_power"], channels["temperature"], limit, controller["state"]),
         )]))
 
     controller_state = controller["state"]

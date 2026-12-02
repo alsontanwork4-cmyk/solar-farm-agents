@@ -31,7 +31,7 @@ def recovery_reports(prior):
         return False, None
     kinds = {claim.kind for claim in prior.claims}
     return ('surface_deposit_like' in kinds,
-            prior if kinds & {'connector_seating', 'module_test_readings'} else None)
+            prior if kinds & {'connector_seating', 'module_test_readings', 'inverter_test_readings'} else None)
 
 
 def inspection_operations(kind, prepare_cleaning=False, electrical_report=None):
@@ -109,9 +109,11 @@ class InspectionTools:
 
             site = site_for_replay(db)
             if self.electrical_report:
+                from .inverter_replay import inverter_case, service_drafts
                 from .string_fault_replay import repair_drafts
 
-                self.drafts = repair_drafts(
+                build_drafts = service_drafts if inverter_case(db, case) else repair_drafts
+                self.drafts = build_drafts(
                     db, site, clock, case, self.criteria, (job, self.electrical_report), consumer=self.scope.root_id,
                 )
             else:

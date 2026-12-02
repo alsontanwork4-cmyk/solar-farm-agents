@@ -2,7 +2,18 @@ import { useState } from 'react';
 import type { components } from './api.generated';
 
 type RecoveryRecord = components['schemas']['RecoveryRecord'];
+export type RecoveryView = Omit<RecoveryRecord, 'service'> & {
+  service?: Pick<NonNullable<RecoveryRecord['service']>, 'id' | 'asset_id'> & Partial<NonNullable<RecoveryRecord['service']>> | null;
+};
 type SampleEligibility = components['schemas']['SampleEligibility'];
+
+const serviceLabels: Record<NonNullable<RecoveryRecord['contract']['draft']['service_target']>['action'], string> = {
+  connector_repair: 'connector repair',
+  module_replace: 'module replacement',
+  inverter_reset: 'Inverter reset',
+  inverter_cooling_service: 'Inverter cooling service',
+  inverter_component_repair: 'Inverter component repair',
+};
 
 const verdicts = {
   recovered: 'Recovered',
@@ -67,7 +78,7 @@ const followUps = {
   check_electrical_boundary: 'Check the affected electrical boundary with a scoped component test.',
 } as const;
 
-export function RecoveryVerification({ records, caseAsset }: { records: RecoveryRecord[]; caseAsset: string }) {
+export function RecoveryVerification({ records, caseAsset }: { records: RecoveryView[]; caseAsset: string }) {
   const [selected, setSelected] = useState<number>();
   const record = records.find(({ contract }) => contract.version === selected) ?? records.at(-1);
   if (!record) return null;
@@ -102,7 +113,7 @@ export function RecoveryVerification({ records, caseAsset }: { records: Recovery
       {record.state === 'waiting' && <p>{post.filter((item) => item.pi != null).length} of {criteria.post_samples} eligible samples.
         {' '}The window uses comparable irradiance and operating conditions at {draft.asset_id}.</p>}
       {draft.asset_id !== caseAsset && <p className="case-problem">This result covers {draft.asset_id}. Case footprint {caseAsset} still requires verification.</p>}
-      {draft.service_target ? <p>Authorized {draft.service_target.action === 'connector_repair' ? 'connector repair' : 'module replacement'}
+      {draft.service_target ? <p>{record.state === 'registered' ? 'Preregistered' : 'Authorized'} {serviceLabels[draft.service_target.action]}
         {' · '}{draft.service_target.target_id}</p>
         : service && service.asset_id !== draft.asset_id && <p className="case-problem">Service receipt footprint {service.asset_id}</p>}
       <dl className="recovery-values">
@@ -136,7 +147,8 @@ export function RecoveryVerification({ records, caseAsset }: { records: Recovery
         <Milestone label="Attended" time={service?.attended_at} />
         <Milestone label="Work completed" time={service?.work_completed_at} />
         <Milestone label="Returned to service" time={service?.returned_to_service_at} />
-        <Milestone label="Verified outcome" time={verdict?.verified_at} />
+        <Milestone label={contract.draft.service_target?.action.startsWith('inverter_') ? 'Verification result' : 'Verified outcome'}
+          time={verdict?.verified_at} />
       </dl>
       {limitations.length > 0 && <ul className="recovery-limitations">{limitations.map((item) => <li key={item}>{item}</li>)}</ul>}
       {interpretation && <div className="recovery-interpretation">

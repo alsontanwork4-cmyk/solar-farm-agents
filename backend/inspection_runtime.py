@@ -227,7 +227,7 @@ class InspectionRuntime(PlatformRuntime):
             if electrical_report:
                 instructions += (
                     '\nRead the committed inspection evidence, then call get_recovery_inputs. '
-                    'Only a populated draft combines supported target evidence and the affected MPPT baseline. '
+                    'Only a populated draft combines supported target evidence and the affected electrical baseline. '
                     'If the evidence supports that exact repair, copy one unchanged draft with its service_target '
                     'to register_recovery_contract. If no draft is available, carry the scoped observation forward '
                     'without proposing a unique repair. Then return the scoped synthesis.'

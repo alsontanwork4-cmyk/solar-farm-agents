@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 ReplayState = Literal["ready", "running", "paused", "finished"]
 ReplayAction = Literal["start", "pause", "resume", "reset", "skip"]
 ReplayMode = Literal["adaptive", "interactive"]
-ScenarioId = Literal["healthy-day", "soiling-recovery", "string-fault"]
+ScenarioId = Literal["healthy-day", "soiling-recovery", "string-fault", "inverter-trip"]
 SkipTrigger = Literal["adaptive", "manual"]
 SkipReason = Literal[
     "detector_case", "resource_event", "operator_decision", "manager_decision", "sunrise",

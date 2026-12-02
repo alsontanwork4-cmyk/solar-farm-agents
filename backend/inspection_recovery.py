@@ -9,7 +9,7 @@ from .inspection_job_lifecycle import (
     block_dependents, consume_terminal, step, task_outcome, update_job,
 )
 from .inspection_jobs import load_case, publish_inspection
-from .inspection_jobs_catalog import ELECTRICAL_UNITS
+from .inspection_jobs_catalog import INVERTER_UNITS, REPAIR_UNITS
 from .inspection_jobs_contracts import InspectionAssignment, InspectionJob, InspectionOrder
 from .platform_store import read_record, save_task
 from .seed import WORKSPACE_ID
@@ -47,7 +47,7 @@ def validate_commit(db, clock, row, job, order):
         raise ValueError('The committed inspection is missing its follow-up assignment steps.')
 
     reservation = db.execute('SELECT * FROM inspection_reservations WHERE job_id = ?', (job.id,)).fetchone()
-    electrical = job.quote.inspection_type in ELECTRICAL_UNITS
+    electrical = job.quote.inspection_type in REPAIR_UNITS
     effects = db.execute('''
         SELECT run_id, effective_tick, 'cleaning' AS kind FROM cleaning_effects WHERE job_id = ?
         UNION ALL SELECT run_id, effective_tick, 'electrical' FROM electrical_repair_effects WHERE job_id = ?
@@ -89,7 +89,8 @@ def validate_commit(db, clock, row, job, order):
     if job.recovery_contract_id:
         expected_effect = (clock.run_id, row['due_tick'], 'electrical' if electrical else 'cleaning')
         if (job.status != 'completed' or [tuple(item) for item in effects] != [expected_effect]
-                or not job.service_comparison or not service or service['contract_id'] != job.recovery_contract_id
+                or (job.quote.inspection_type not in INVERTER_UNITS and not job.service_comparison)
+                or not service or service['contract_id'] != job.recovery_contract_id
                 or job.returned_at_farm != job.completed_at_farm):
             raise ValueError('The restorative job is missing its exact local effect or verification receipt.')
     elif effects or service:

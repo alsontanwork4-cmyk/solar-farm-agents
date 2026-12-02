@@ -1,3 +1,9 @@
-Inverter screening v1 · Operating indicators and recurring trips in project.md §§3–4.
+# Inverter production loss and recurring trips
 
-Use for trips, alarms and unexpected measured zero. Confirm the channel is reporting now. Cross-check controller state, peers, DC behavior and export coverage to distinguish local conversion loss from common restrictions or communications. Correlate alarms, state and output. Verify with operating state and sustained comparable power after a qualified field check. Aggregate AC cannot identify a module.
+Compare time-aligned delivered DC, delivered AC, installed temperature, state and alarms with nearby equivalent inverters. Confirm usable POA, meter coverage and controller/export limits. Common curtailment and clipping can hide a production change. A Normal label alone cannot exclude a deficit. One inverter alarm belongs to the affected unit.
+
+The synthetic Overtemperature trip and Thermal limit active indicate modeled thermal protection and derating. Conversion protection trip and Conversion limit active indicate modeled conversion protection and derating. A trip alarm does not identify an internal part or prove restricted cooling. The local service-panel ground check measures cooling airflow and a conversion self-test relative to published synthetic acceptance bands. Use low airflow with elevated temperature and an aligned output deficit to justify cooling service. Require the failed local conversion test and aligned deficit for component service.
+
+Array overview photos and colorized IR do not show the inverter enclosure. Temperature comes from the installed sensor, with irradiance, load and reflections considered when interpreting thermal evidence. Ask for the scoped ground test or keep the cause open when those observations are missing.
+
+A reset clears the recoverable latch once and can lead to another trip if the underlying condition remains. Prefer the matching service when the field evidence supports it. Before work, preregister the affected inverter, independent healthy comparison, measured baseline and exact return check. Only sustained comparable delivered DC after settling and the bound component reading can support recovery. The return to service event records the end of isolation. Manager needs the code verdict and Platform's interpretation before considering closure.
