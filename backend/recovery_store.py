@@ -216,12 +216,16 @@ def register(db, clock, case, draft, criteria, *, registration_task_id=None):
     if not in_scope(db, case.asset_id, draft.asset_id):
         raise RecoveryConflict("Verification footprint is outside the affected case.")
     if draft.service_target:
-        from .string_fault_replay import CALIBRATION, PROTOCOLS
+        from .inverter_protocol import INVERTER_UNITS
+        from .recovery_checks import REPAIR_CALIBRATIONS, REPAIR_PROTOCOLS
 
-        if (not after_inspection or draft.calibration != CALIBRATION or draft.measurement != "dc_pi"
-                or draft.asset_id != case.asset_id or not in_scope(db, draft.asset_id, draft.service_target.target_id)
-                or draft.required_checks != (PROTOCOLS[draft.service_target.action].check,)):
-            raise RecoveryConflict("Register the exact repair and affected MPPT through a validated inspection.")
+        service = draft.service_target
+        inverter = service.action in INVERTER_UNITS
+        if (not after_inspection or draft.calibration != REPAIR_CALIBRATIONS[service.action] or draft.measurement != "dc_pi"
+                or draft.asset_id != case.asset_id or not in_scope(db, draft.asset_id, service.target_id)
+                or inverter and service.target_id != case.asset_id
+                or draft.required_checks != (REPAIR_PROTOCOLS[service.action].check,)):
+            raise RecoveryConflict("Register the exact repair at the affected electrical boundary through a validated inspection.")
     if draft.measurement == "dc_pi" and not draft.required_checks:
         raise RecoveryConflict("Preregister a required electrical component check for a DC contract.")
     onset = observed_episode_start(db, clock, case)
@@ -231,6 +235,14 @@ def register(db, clock, case, draft, criteria, *, registration_task_id=None):
         (case.run_id, case.onset_tick, case.last_tick),
     )} if draft.baseline_source_ids else set()
     sources, samples = [], []
+    active_model = None
+    if draft.service_target and inverter:
+        from .inverter_replay import frame_for_source, observation
+        from .replay import site_for_replay
+        from .replay_measurements import replay_model
+        from .solar_day import SUNRISE, SUNSET
+
+        active_model = replay_model(db, site_for_replay(db))
     for source_id, (phase, _) in source_roles(draft).items():
         source = source_by_id(db, clock.run_id, source_id)
         if source is None:
@@ -247,6 +259,16 @@ def register(db, clock, case, draft, criteria, *, registration_task_id=None):
                     minutes = (sample.farm_time - onset) / timedelta(minutes=1)
                     if phase == "baseline" and (not minutes.is_integer() or case.onset_tick + int(minutes) not in committed_ticks):
                         raise RecoveryConflict("Faulted samples must correspond to committed minutes of this case episode.")
+                    if active_model:
+                        if phase == "reference":
+                            minute = sample.id.removeprefix(f"{source.id}:")
+                            tick = int(minute) if minute.isascii() and minute.isdigit() and len(minute) <= 4 else None
+                            if tick is not None and not SUNRISE <= tick <= SUNSET:
+                                tick = None
+                        else:
+                            tick = case.onset_tick + int(minutes)
+                        if tick is None or observation(frame_for_source(db, active_model, source, tick), source) != sample:
+                            raise RecoveryConflict("The inverter baseline and reference require their exact committed observations.")
                     samples.append(sample)
     validate_measurement(db, case, draft, sources)
     try:
@@ -527,6 +549,13 @@ def evaluate(db, clock, case, record, *, expires=False, evidence_changed=False, 
             ))
             recovery_event(db, clock, case, contract.id, "case.verification_evidence")
         return
+    from .inverter_replay import post_return_trip
+
+    if trip := post_return_trip(db, clock, record):
+        window = window.model_copy(update={
+            "status": "inconclusive" if window.status == "recovered" else window.status,
+            "limitations": (*window.limitations, f"Unresolved inverter trip after return ({trip.id}). {trip.summary}"),
+        })
     if contract.episode_onset_at is None:
         window = window.model_copy(update={
             "status": "inconclusive",
@@ -634,7 +663,10 @@ def closure_gate(db, clock, decision):
         return ClosureGate(allowed=False, reasons=("A current immutable recovery verdict is required.",))
     contract, verdict = record.contract, record.verdict
     from .cleaning_replay import LEGACY_CALIBRATION, legacy_pre_effect
+    from .inverter_replay import post_return_trip
 
+    if trip := post_return_trip(db, clock, record):
+        reasons.append(f"An unresolved inverter trip after return prevents closure ({trip.id}).")
     if contract.episode_onset_at is None:
         reasons.append("Closure requires a contract with committed episode evidence.")
     if contract.draft.asset_id != case.asset_id:

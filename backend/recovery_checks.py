@@ -8,6 +8,7 @@ from .detector import ElectricalTarget, number, usable
 from .detector_references import CLEAR_SKY_PEAK, CORROBORATION, compare_references
 from .detector_weather import farm_production
 from .inspection_jobs_contracts import InspectionJob
+from .inverter_protocol import CALIBRATION as INVERTER_CALIBRATION, PROTOCOLS as INVERTER_PROTOCOLS
 from .recovery_contracts import RecoveryCheck, RecoveryComponentProtocol, RecoveryObservation
 from .recovery_numerics import BUILTIN_CHECKS, SupportedCheck, eligible, observation_interval, post_eligibility
 from .replay_measurements import MinuteSamples, replay_model
@@ -23,9 +24,14 @@ ELECTRICAL_PROTOCOLS = {
 }
 
 
+REPAIR_PROTOCOLS = {**ELECTRICAL_PROTOCOLS, **INVERTER_PROTOCOLS}
+REPAIR_CALIBRATIONS = {**dict.fromkeys(ELECTRICAL_PROTOCOLS, ELECTRICAL_CALIBRATION),
+                       **dict.fromkeys(INVERTER_PROTOCOLS, INVERTER_CALIBRATION)}
+
+
 def is_return_observation_id(sample_id):
     job_id, separator, check = sample_id.partition(":evidence:")
-    return bool(separator and job_id.startswith("job_") and any(check == protocol.check for protocol in ELECTRICAL_PROTOCOLS.values()))
+    return bool(separator and job_id.startswith("job_") and any(check == protocol.check for protocol in REPAIR_PROTOCOLS.values()))
 
 
 def returned_electrical_job(db, contract, service):
@@ -45,7 +51,8 @@ def returned_electrical_job(db, contract, service):
             or job.recovery_contract_version != contract.version
             or job.quote.inspection_type != target.action or job.target_id != target.target_id
             or service.asset_id != job.target_id or service.attended_at != job.attended_at_farm
-            or service.work_completed_at != job.completed_at_farm or service.returned_to_service_at != job.returned_at_farm):
+            or service.work_completed_at != job.completed_at_farm or service.returned_to_service_at != job.returned_at_farm
+            or job.due_at_farm != job.completed_at_farm):
         return None
     return job, row["effective_tick"]
 
@@ -62,10 +69,10 @@ def electrical_return_evidence(db, contract, service):
             or job.target_id not in evidence.covered_asset_ids or len(sources) != 1):
         return None
     source, = sources
-    protocol = ELECTRICAL_PROTOCOLS[target.action] if (target := contract.draft.service_target) else None
+    protocol = REPAIR_PROTOCOLS[target.action] if (target := contract.draft.service_target) else None
     if (not protocol or source.kind != "component_test" or source.component_protocol != protocol
             or source.run_id != contract.run_id or source.asset_id != contract.draft.asset_id
-            or source.calibration != ELECTRICAL_CALIBRATION):
+            or source.calibration != REPAIR_CALIBRATIONS[target.action]):
         return None
     readings = [reading for reading in evidence.readings if reading.asset_id == job.target_id
                 and reading.channel == protocol.check and reading.unit == protocol.unit]
@@ -115,6 +122,14 @@ def resolve_window_evidence(db, clock, contract, window_start, post, receipts, s
         def reject_observation(sample):
             if sample.poa_origin is None:
                 return replay_irradiance(sample, committed_minute(sample.farm_time))[0]
+    if contract.draft.calibration == INVERTER_CALIBRATION:
+        from .inverter_replay import observation
+
+        def reject_observation(sample):
+            frame = committed_minute(sample.farm_time)
+            source = next((item for item in contract.sources if item.id == sample.source_id), None)
+            if frame is None or source is None or observation(frame, source) != sample:
+                return "inverter_committed_observation_mismatch"
     qualified = post_eligibility(contract, window_start, post, observation_rejection=reject_observation)
     samples = {row.sample.id: row.sample for row in eligible(qualified)}
     sources = {source.id: source for source in contract.sources}

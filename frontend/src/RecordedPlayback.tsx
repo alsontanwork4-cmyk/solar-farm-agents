@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react';
 import { CaseTimeline } from './CaseTimeline';
 import { FarmMap } from './FarmMap';
 import { ManagerDecisions } from './ManagerDecisions';
-import { RecoveryVerification } from './RecoveryVerification';
+import { RecoveryVerification, type RecoveryView } from './RecoveryVerification';
 import { loadRecording, recordedArtifactUrl } from './api';
-import type { CaseTask, RecordedRun } from './api';
+import type { CaseTask, FarmEvent, RecordedRun } from './api';
 import { eventLabels } from './useWorkspaceEvents';
 
 const noop = () => undefined;
@@ -20,6 +20,16 @@ function recordedWallTime(timestamp: string) {
   // Date.parse alone drops the microseconds used by the archived ledger.
   const fractional = timestamp.match(/\.(\d+)/)?.[1]?.slice(3) ?? '';
   return Date.parse(timestamp) + Number(`0.${fractional}`);
+}
+
+function scopedEvents(events: FarmEvent[], detail: RecordedRun['ledger']['detail']) {
+  return events.filter(({ payload }) => 'case_id' in payload && payload.case_id === detail.id &&
+    payload.run_id === detail.run_id && payload.asset_id === detail.asset_id);
+}
+
+function jobChanged(events: FarmEvent[], jobId: string, transition: string) {
+  return events.some(({ kind, payload }) => kind === 'case.inspection_changed' &&
+    'inspection_job_id' in payload && payload.inspection_job_id === jobId && payload.inspection_transition === transition);
 }
 
 export function RecordedPlayback({ id, persona }: { id: string; persona: string }) {
@@ -63,13 +73,17 @@ export function RecordedPlayback({ id, persona }: { id: string; persona: string 
     ['done', 'blocked', 'cancelled'].includes(task.state) && task.last_outcome &&
     recordedWallTime(task.last_outcome.recorded_at) <= wall
   ));
-  const jobs = record.ledger.work.jobs.filter((job) => final || events.some(({ payload }) =>
-    'inspection_job_id' in payload && payload.inspection_job_id === job.id &&
-    ['completed', 'failed', 'cancelled'].includes(job.status) && payload.inspection_transition === job.status,
-  ));
+  const visibleCaseEvents = scopedEvents(events, detail);
+  const allCaseEvents = scopedEvents(record.events, detail);
+  const jobs = record.ledger.work.jobs.flatMap((job) => {
+    if (final || jobChanged(visibleCaseEvents, job.id, job.status)) return [job];
+    if (jobChanged(visibleCaseEvents, job.id, 'attending')) return [{ ...job, status: 'attending' as const, charged_usd: 0 }];
+    if (jobChanged(visibleCaseEvents, job.id, 'scheduled')) return [{ ...job, status: 'scheduled' as const, charged_usd: 0 }];
+    return [];
+  });
   const captures = new Map(jobs.map((job) => {
     const capture = job.evidence?.capture;
-    const available = capture && (final || events.some(({ farm_time, payload }) =>
+    const available = capture && (final || visibleCaseEvents.some(({ farm_time, payload }) =>
       'inspection_job_id' in payload && payload.inspection_job_id === job.id &&
       payload.inspection_transition === 'completed' && Date.parse(capture.captured_at_farm) <= Date.parse(farm_time),
     ));
@@ -78,23 +92,38 @@ export function RecordedPlayback({ id, persona }: { id: string; persona: string 
   const visibleImages = new Set(Array.from(captures.values(), (capture) => capture?.views.rgb_wide));
   const artifacts = record.artifacts.filter((artifact) => final ||
     (artifact.kind === 'image' && visibleImages.has(artifact.id)));
-  const recovery = (detail.recovery ?? []).flatMap((item) => {
+  const recovery = (detail.recovery ?? []).flatMap<RecoveryView>((item) => {
     if (final) return [item];
-    const { contract, verdict, interpretation } = item;
-    if (!verdict || !events.some(({ payload }) =>
-      'recovery_verdict_id' in payload && payload.recovery_verdict_id === verdict.id)) return [];
-    const wait = tasks.find((task) => task.kind === 'verification_wait' && task.causation_id === contract.id);
-    const interpreted = wait && interpretation?.verdict_id === verdict.id && tasks.some((task) =>
-      task.kind === 'recovery_interpretation' && task.parent_id === wait.id &&
-      task.last_outcome?.status === 'validated_success',
-    );
-    const started = events.some(({ kind, payload }) => kind === 'case.verification_started' &&
-      'recovery_contract_id' in payload && payload.recovery_contract_id === contract.id);
+    const { contract, service, interpretation } = item;
+    const contractChanged = (kind: string) => visibleCaseEvents.some((event) => event.kind === kind &&
+      'recovery_contract_id' in event.payload && event.payload.recovery_contract_id === contract.id);
+    const verdict = item.verdict && visibleCaseEvents.some(({ payload }) =>
+      'recovery_verdict_id' in payload && payload.recovery_verdict_id === item.verdict?.id) ? item.verdict : undefined;
+    if (!verdict && !contractChanged('case.verification_registered')) return [];
+    const started = contractChanged('case.verification_started');
+    // Earlier recordings can establish return through the verification start.
+    const returned = service && (jobChanged(visibleCaseEvents, service.id, 'returned') ||
+      (started && !jobChanged(allCaseEvents, service.id, 'returned')));
+    const attended = service && (returned || jobChanged(visibleCaseEvents, service.id, 'attending'));
+    const completed = service && (returned || jobChanged(visibleCaseEvents, service.id, 'completed'));
+    const activeWindow = started && (!service || returned);
+    const interpretationTask = tasks.find((task) => task.kind === 'recovery_interpretation' &&
+      task.parent_id === `${contract.id}:verification_wait` && task.last_outcome?.status === 'validated_success');
+    const interpreted = verdict && interpretation?.verdict_id === verdict.id && interpretationTask?.last_outcome &&
+      visibleCaseEvents.some((event) => event.kind === 'case.diagnostic_activity' &&
+        recordedWallTime(event.wall_time) >= recordedWallTime(interpretationTask.last_outcome!.recorded_at));
+
     return [{
-      ...item, state: verdict.trigger, interpretation: interpreted ? interpretation : undefined,
-      service: jobs.some((job) => job.status === 'completed' && job.id === item.service?.id) ? item.service : undefined,
-      expires_at: started ? item.expires_at : undefined,
-      pre_effect: item.pre_effect?.id === verdict.pre_effect_id ? item.pre_effect : undefined,
+      ...item, state: verdict?.trigger ?? (activeWindow ? 'waiting' : 'registered'), verdict,
+      interpretation: interpreted ? interpretation : undefined,
+      service: service && (attended || completed || returned) ? {
+        id: service.id, asset_id: service.asset_id,
+        attended_at: attended ? service.attended_at : undefined,
+        work_completed_at: completed ? service.work_completed_at : undefined,
+        returned_to_service_at: returned ? service.returned_to_service_at : undefined,
+      } : undefined,
+      expires_at: activeWindow ? item.expires_at : undefined, window_start: activeWindow ? item.window_start : undefined,
+      pre_effect: returned ? item.pre_effect : undefined, post_evidence: [],
     }];
   });
   const decisions = (detail.decisions ?? []).filter((decision) => final || events.some(({ payload }) =>
@@ -155,10 +184,10 @@ export function RecordedPlayback({ id, persona }: { id: string; persona: string 
           const capture = captures.get(job.id);
           const frame = capture && artifacts.find((item) => item.kind === 'image' && item.id === capture.views.rgb_wide);
           const image = frame ? recordedArtifactUrl(persona, id, frame.id) : undefined;
-          return <article className="inspection-job" key={job.id}>
+          return <article className="inspection-job" aria-label={`${job.quote.label} · ${job.target_id}`} key={job.id}>
             <header><strong>{job.quote.label} · {job.target_id}</strong><span>{job.status}</span></header>
             <p>Simulated USD {job.charged_usd} charged · <code>{job.id}</code></p>
-            {job.problem && <p className="case-problem">{job.problem}</p>}
+            {job.problem && ['failed', 'cancelled'].includes(job.status) && <p className="case-problem">{job.problem}</p>}
             {capture && <figure className="recorded-evidence">
               {image ? <a href={image} target="_blank" rel="noreferrer"><img src={image}
                 alt={`Sampled RGB image of ${capture.asset_ids.join(', ')}`} /></a> : <p>Recorded image unavailable.</p>}

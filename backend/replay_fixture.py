@@ -47,6 +47,13 @@ class InverterWindow(MinuteWindow):
     tripped: bool = False
 
 
+class InverterFault(MinuteWindow):
+    asset_id: str
+    condition: Literal["cooling_restriction", "component_defect"]
+    trip: bool = True
+    report_normal: bool = False
+
+
 class InverterGap(MinuteWindow):
     asset_id: str
     channel: Literal["ac_power"]
@@ -81,6 +88,7 @@ class ReplayFixture(BaseModel):
     cloud_windows: tuple[CloudWindow, ...] = ()
     inverter_gaps: tuple[InverterGap, ...] = ()
     inverter_windows: tuple[InverterWindow, ...] = ()
+    inverter_faults: tuple[InverterFault, ...] = ()
     string_windows: tuple[StringWindow, ...] = ()
     monitor_mppt: bool = False
     visible_connections: tuple[str, ...] = ()
@@ -141,3 +149,17 @@ def string_fault_demo(**overrides) -> ReplayFixture:
     }
     settings.update(overrides)
     return ReplayFixture(**settings)
+
+
+def inverter_trip_demo(**overrides) -> ReplayFixture:
+    settings = {
+        "scenario_id": "inverter-trip",
+        "clouds": False,
+        "weather_gaps": (),
+        "physical_case_cap_usd": 1500,
+        "inverter_faults": (
+            InverterFault(asset_id="B02-I01", start_tick=512, end_tick=END_TICK + 1,
+                          condition="cooling_restriction"),
+        ),
+    }
+    return ReplayFixture(**(settings | overrides))

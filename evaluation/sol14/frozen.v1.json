@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "authored": {
+    "seed": 30417,
+    "onset_tick": 512,
+    "injected_cause": "restricted cooling airflow",
+    "affected_observable_scope": "B02-I01",
+    "expected_detection_max_minutes": 2,
+    "required_alarm": "Overtemperature trip",
+    "expected_ground_test": "ground_visual",
+    "expected_media": "No mapped inverter enclosure pixels. Use local test readings and installed temperature.",
+    "expected_repair": "inverter_cooling_service",
+    "expected_quote_usd": 250,
+    "expected_duration_minutes": 90,
+    "expected_check": "inverter-airflow",
+    "expected_verdict": "recovered"
+  },
+  "controls": {
+    "reset": "brief latch clearance, failed return screen, observed retrip and unchanged canonical allowance",
+    "wrong_service": "charge scheduled work and retain unrelated condition",
+    "normal_status": "an aligned deficit can contradict the Normal label",
+    "clipping_or_curtailment": "exclude uninformative power from recovery, report inconclusive if the window expires",
+    "component": "only confirmed matching component work has a lasting effect",
+    "authority": "parent Stop fences late orders and replay Reset cannot renew original case authority"
+  }
+}

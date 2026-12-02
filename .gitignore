@@ -2,6 +2,7 @@
 .scratch/
 .claude/
 .env
+/root.env
 .env.*
 !.env.example
 .venv/

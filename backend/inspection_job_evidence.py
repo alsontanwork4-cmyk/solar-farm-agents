@@ -114,6 +114,10 @@ def test_evidence(db, site, clock, captures, case, job):
         quality='usable', covered_asset_ids=[], limitations=[job.quote.limitations],
     )
     model = replay_model(db, site)
+    from .inverter_replay import ground_evidence, inverter_case
+
+    if action == 'ground_visual' and asset == case.asset_id and inverter_case(db, case):
+        return ground_evidence(db, model, clock, job, evidence)
     if action in ('drone_rgb', 'drone_thermal', 'ground_visual'):
         evidence = visual_evidence(db, clock, captures, case, job, evidence)
         if action == 'ground_visual' and asset in model.fixture.visible_connections:

@@ -1,4 +1,5 @@
 from .inspection_job_evidence import COLLAR_GAP, MODULE_CURRENT
+from .inverter_protocol import AIRFLOW, CONVERSION
 from .inspection_jobs_contracts import MAX_CLAIM_ASSETS, InspectionReport, InspectionReportResult
 
 SURFACE = ('surface_deposit_like', 'surface_shadow_like', 'surface_damage_like', 'surface_no_distinct_pattern')
@@ -44,6 +45,10 @@ def claim_scopes(job):
     action = job.quote.inspection_type
     scopes = {'uncertain': uncertainty_scope(job, covered)}
     if action in VISUAL:
+        tested = {reading.asset_id for reading in evidence.readings
+                  if reading.channel in (AIRFLOW, CONVERSION) and reading.quality == 'usable'}
+        if tested:
+            scopes['inverter_test_readings'] = tested
         capture = evidence.capture
         connections = {reading.asset_id for reading in evidence.readings
                        if reading.channel == COLLAR_GAP and reading.quality == 'usable'}
@@ -123,6 +128,10 @@ def describe(claim, job):
         values = ' and '.join(f'{reading.value:.4f} A on {reading.asset_id}' for reading in readings)
         prefix = 'Current differed in the comparable snapshot' if claim.kind == 'current_difference' else 'Recorded current'
         return f'{prefix}. {values}.'
+    if claim.kind == 'inverter_test_readings':
+        readings = [f'{reading.channel} {reading.value:g} {reading.unit}' for reading in evidence.readings
+                    if reading.asset_id in assets and reading.channel in (AIRFLOW, CONVERSION)]
+        return f'Local inverter checks on {location}. {", ".join(readings)}.'
     if claim.kind in ('iv_readings', 'insulation_readings'):
         channels = ('Open-circuit voltage', 'Short-circuit current', 'Peak sweep power') if claim.kind == 'iv_readings' else (
             'Insulation resistance', 'Leakage current',

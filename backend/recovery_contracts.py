@@ -40,7 +40,9 @@ class RecoveryCriteria(FrozenRecord):
 
 
 class RecoveryServiceTarget(FrozenRecord):
-    action: Literal["connector_repair", "module_replace"]
+    action: Literal[
+        "connector_repair", "module_replace", "inverter_reset", "inverter_cooling_service", "inverter_component_repair",
+    ]
     target_id: Identifier
     evidence_ids: tuple[Identifier, ...] = Field(min_length=1, max_length=4)
 
