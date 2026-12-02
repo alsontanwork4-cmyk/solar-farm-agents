@@ -254,4 +254,19 @@ def group_access_stamp(db, scope):
             ))
         ORDER BY current.identity, current.source_id, current.asset_id, current.role
     """, (scope.persona.id, scope.workspace_id))))
-    return audience, sources, memory
+    # A read and its revocation can both commit between stream batches. Keep
+    # the connector revision for runs this viewer could already have seen,
+    # even after the current-authority rows disappear.
+    received_sources = tuple(map(tuple, db.execute("""
+        SELECT DISTINCT connector.id, connector.revision FROM snapshot_run_receipts receipt
+        JOIN snapshot_connectors connector ON connector.id = receipt.source_id
+        JOIN conversation_turns origin ON origin.task_id = receipt.root_id AND origin.recipient_id = receipt.role
+        JOIN replay_clock clock ON clock.workspace_id = origin.workspace_id AND clock.run_id = origin.run_id
+            AND clock.context_epoch = origin.context_epoch
+        JOIN conversation_members viewer ON viewer.workspace_id = origin.workspace_id
+            AND viewer.conversation_id = origin.conversation_id AND viewer.kind = 'human'
+        WHERE origin.workspace_id = ? AND viewer.member_id = ?
+          AND EXISTS (SELECT 1 FROM json_each(receipt.authorities) pinned WHERE pinned.key = viewer.member_id)
+        ORDER BY connector.id, connector.revision
+    """, (scope.workspace_id, scope.persona.id))))
+    return audience, sources, memory, received_sources

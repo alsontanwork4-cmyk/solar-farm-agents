@@ -338,3 +338,65 @@ def test_specialist_revocation_hides_same_turn_but_preserves_independent_exact_r
         assert client.get(evidence).status_code == 404
         edit(client, source, grants=grants)
         assert client.get(evidence).status_code == 404  # The frozen origin generation was revoked.
+
+
+def test_stream_invalidates_a_meter_turn_even_if_both_grant_changes_fall_between_reads(tmp_path, monkeypatch):
+    from threading import Thread
+
+    from backend import api
+
+    scope_proxy(monkeypatch)
+    stream_waiting, continue_stream, invalidated = Event(), Event(), Event()
+
+    async def wait_for_next_stream_read(_interval):
+        stream_waiting.set()
+        await asyncio.to_thread(continue_stream.wait, 8)
+        await asyncio.sleep(0.05)
+
+    monkeypatch.setattr(api, 'sleep', wait_for_next_stream_read)
+
+    async def provider(request):
+        body = json.loads(request.content)
+        if not request_body(body)[1]:
+            return invoke_meter()
+        assert result_from(body)['data']['value'] == 17.25
+        return answer(2, 'The scoped synthetic measurement is 17.25 kW.')
+
+    listener, _calls = upstream()
+    issues = []
+    with serve(listener) as port, serve(app_for(tmp_path, provider)) as farm_port:
+        base = f'http://127.0.0.1:{farm_port}'
+        endpoint = url(port)
+        monkeypatch.setenv('SOLAR_DEMO_MCP_URL', endpoint)
+
+        def consume_stream():
+            try:
+                with httpx.stream('GET', base + '/api/events', timeout=3) as response:
+                    for line in response.iter_lines():
+                        if line == 'event: conversation.scope_changed':
+                            invalidated.set()
+                            return
+            except httpx.HTTPError as error:
+                issues.append(type(error).__name__)
+
+        thread = Thread(target=consume_stream, daemon=True)
+        thread.start()
+        try:
+            assert stream_waiting.wait(4)
+            with httpx.Client(base_url=base) as client:
+                source, _ = enable(client, endpoint)
+                alice = dm(client, 'alice', 'platform_engineer')
+                accepted = submit(client, 'alice', alice, 'turn-between-samples', 'Measure inside the bounded source.')
+                turn = completed(client, alice, accepted)
+                assert turn['source_dependent'] and turn['reply']
+                evidence_id = turn['runtime_observed']['tools'][0]['evidence_id']
+                assert client.get(f'/api/evidence/{evidence_id}/content').status_code == 200
+                edit(client, source, enabled=False)
+                assert turns(client, alice, accepted) == []
+                assert client.get(f'/api/evidence/{evidence_id}/content').status_code == 404
+        finally:
+            continue_stream.set()
+        try:
+            assert invalidated.wait(4), issues
+        finally:
+            thread.join(timeout=4)
