@@ -17,7 +17,7 @@ from .inspection_job_tools import inspection_operations, recovery_reports
 from .inspection_job_lifecycle import step
 from .inspection_jobs import WORK_KINDS, assignment_job, validated
 from .manager_tools import OPERATIONS as MANAGER_TOOLS
-from .operations_access import permitted_sources_sql
+from .operations_access import conversation_humans, permitted_sources_sql
 from .operations_store import CHAT_SOURCE, ChatError, require_conversation
 from .operations_tasks import ROLE_SOURCES, SOULS, ChatScope, conversation_sources
 from .operations_tools import ChatReads
@@ -94,6 +94,7 @@ class AgentProfile(BaseModel):
     playbooks: list[AuthoredDocument]
     source_ids: list[str]
     snapshot_grants: list[ProfileSnapshotGrant]
+    meter_grants: list[ProfileSnapshotGrant]
     tools: list[str]
     limits: ProfileLimits
     memory: RoleMemory
@@ -186,9 +187,10 @@ def profile(db, path, clock, caller, role_id, conversation_id, case_id, asset_id
     portfolio = task and task["kind"] == "group_chat" and db.execute(
         "SELECT 1 FROM portfolio_records WHERE task_id = ?", (task["id"],),
     ).fetchone()
-    snapshots = [] if portfolio else snapshot_profile_grants(db, scope, conversation, task)
-    chat_tools = [*ChatReads(path, scope, lambda: None, portfolio=bool(portfolio), snapshots=bool(snapshots)).operations,
-                  *([] if portfolio else ["consult_peer"])]
+    connector_grants = [] if portfolio else connector_profile_grants(db, scope, task)
+    snapshots = [grant for grant in connector_grants if grant.source_id.startswith("snapshot-")]
+    meters = [grant for grant in connector_grants if grant.source_id.startswith("mcp-")]
+    chat_tools = chat_capabilities(path, scope, bool(portfolio), snapshots, meters)
     playbooks = [document(name, playbook_text(name)) for name in PLAYBOOKS]
     if role_id != "farm_manager":
         playbooks.append(document("inspection", (SOULS / role_id / "inspection.md").read_text(encoding="utf-8")))
@@ -198,8 +200,7 @@ def profile(db, path, clock, caller, role_id, conversation_id, case_id, asset_id
             frozen = loads(task["record"]).get("source_ids") or sources
             current_sources = (SHARED_SOURCES if portfolio else set(frozen)) & sources
             task_scope = replace(scope, source_ids=frozenset(current_sources))
-            current_tools = [*ChatReads(path, task_scope, lambda: None, portfolio=bool(portfolio),
-                                       snapshots=bool(snapshots)).operations, *([] if portfolio else ["consult_peer"])]
+            current_tools = chat_capabilities(path, task_scope, bool(portfolio), snapshots, meters)
         else:
             current_tools, current_sources = case_capabilities(db, task, clock, checkpoint, audience_sources)
         current = task_profile(task, current_sources, current_tools)
@@ -209,7 +210,7 @@ def profile(db, path, clock, caller, role_id, conversation_id, case_id, asset_id
         role_id=role_id, label=charter["label"], audience=conversation.audience,
         run_id=clock.run_id, context_epoch=clock.context_epoch,
         soul=document("soul", (SOULS / role_id / "soul.md").read_text(encoding="utf-8")),
-        playbooks=playbooks, source_ids=sorted(sources), tools=chat_tools, snapshot_grants=snapshots,
+        playbooks=playbooks, source_ids=sorted(sources), tools=chat_tools, snapshot_grants=snapshots, meter_grants=meters,
         limits=ProfileLimits(
             config_revision=limits.config_stamp, root_turns=limits.root_turns, root_tools=limits.root_tools,
             root_seconds=limits.root_seconds, request_seconds=limits.request_seconds,
@@ -225,8 +226,8 @@ def profile(db, path, clock, caller, role_id, conversation_id, case_id, asset_id
         consultations=[task_profile(peer, set(loads(peer["record"])["source_ids"])) for peer in peer_rows],
         learning_outcome=outcome["outcome"] if outcome else None,
         memory=RoleMemory(facts=profile_facts(db, workspace_id, role_id, sources,
-                                           checkpoint.asset_id if checkpoint else asset_id),
-                          usage=usage(db, workspace_id, role_id) if "synthetic-telemetry" in sources
+                                           checkpoint.asset_id if checkpoint else asset_id) if case_access else [],
+                          usage=usage(db, workspace_id, role_id) if case_access
                           else MemoryUsage(entries=0, bytes=0, full_cases=0), private_preferences=preferences,
                           private_bytes=private_usage(preferences)),
     )
@@ -266,17 +267,23 @@ def task_profile(task, sources, tools=()):
                        tools=list(tools), source_ids=sorted(sources))
 
 
-def snapshot_profile_grants(db, scope, conversation, task):
+def chat_capabilities(path, scope, portfolio, snapshots, meters):
+    reads = ChatReads(path, scope, lambda: None, portfolio=portfolio, snapshots=bool(snapshots), custom_mcp=bool(meters))
+    return [*reads.operations, *([] if portfolio else ["consult_peer"])]
+
+
+def connector_profile_grants(db, scope, task):
+    identities = conversation_humans(db, scope.workspace_id, scope.conversation_id)
     if task and task["kind"] == "group_chat" and task["state"] == "running":
         receipts = db.execute("""
             SELECT * FROM snapshot_run_receipts WHERE root_id = ? AND role = ? ORDER BY source_id, asset_id
         """, (task["id"], scope.agent_id))
         return [ProfileSnapshotGrant(source_id=row["source_id"], asset_id=row["asset_id"],
                                      configuration_revision=row["configuration_revision"])
-                for row in receipts if receipt_is_current(db, scope.workspace_id, row)]
-    identities = [member.id for member in conversation.members if member.kind == "human"]
+                for row in receipts if receipt_is_current(db, scope.workspace_id, row)
+                and (not row["source_id"].startswith("mcp-") or identities == loads(row["authorities"]).keys())]
     asset_id = (task["asset_id"] or scope.asset_id) if task and task["kind"] == "group_chat" else scope.asset_id
     return [ProfileSnapshotGrant(source_id=source, asset_id=asset, configuration_revision=revision)
             for (source, asset, role, revision, _), _ in snapshot_scope_grants(
-                db, scope.workspace_id, scope.agent_id, identities, asset_id,
+                db, scope.workspace_id, scope.agent_id, sorted(identities), asset_id,
             ) if role == scope.agent_id]

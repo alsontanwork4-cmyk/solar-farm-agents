@@ -99,11 +99,15 @@ async def operations_proxy(request):
         if question.startswith("Read the imported training snapshot "):
             source_id = question.removeprefix("Read the imported training snapshot ").removesuffix(".")
             return tool_response(1, "get_snapshot_evidence", json.dumps({"source_id": source_id, "asset_id": "GRID-01"}))
+        if question == "Read the synthetic demo meter.":
+            return tool_response(1, "get_custom_meter_reading", '{"asset_id":"GRID-01"}')
         return tool_response(1, "get_farm_context")
     data = result_from(body)["data"]
     if "source_id" in data and "observations" in data:
         row = data["observations"][0]
         return answer(2, f"Grid snapshot evidence measured {row['value']} {row['unit']}. Evidence {row['id']}.")
+    if data.get("source_kind") == "custom_mcp":
+        return answer(2, f"The synthetic demo meter measured {data['value']} {data['unit']}. Evidence {data['id']}.")
     if data.get("assignee_account"):
         return answer(4, "Manager recommends further comparison.")
     if "matches" in data:

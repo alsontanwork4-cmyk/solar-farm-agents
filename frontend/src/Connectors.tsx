@@ -2,7 +2,8 @@ import { Cable } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { editConnector, loadConnectors, removeConnector, saveConnector, testConnector } from './connectorApi';
-import type { SimulatorConnector, SnapshotConnector, SnapshotEdit } from './connectorApi';
+import type { MCPConnector, MCPSetup, SimulatorConnector, SnapshotConfig, SnapshotConnector, SnapshotEdit } from './connectorApi';
+import { CustomMcpCard, CustomMcpForm } from './CustomMcpSetup';
 import { provenanceLabels } from './SnapshotEvidence';
 import { grantSummary, Preview, roles, SnapshotAccess, SnapshotForm } from './SnapshotSetup';
 import './connectors.css';
@@ -10,8 +11,8 @@ import './connectors.css';
 export function Connectors({ persona, operator, scopeChanges, refreshFarm }: {
   persona: string; operator: boolean; scopeChanges: number; refreshFarm: () => void;
 }) {
-  const [items, setItems] = useState<(SimulatorConnector | SnapshotConnector)[]>();
-  const [adding, setAdding] = useState(false);
+  const [items, setItems] = useState<(SimulatorConnector | SnapshotConnector | MCPConnector)[]>();
+  const [adding, setAdding] = useState<'snapshot' | 'mcp'>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [loadError, setLoadError] = useState('');
@@ -35,34 +36,44 @@ export function Connectors({ persona, operator, scopeChanges, refreshFarm }: {
     refreshFarm();
   }
 
+  async function save(config: SnapshotConfig | MCPSetup) {
+    setError(''); setBusy(true);
+    try {
+      const connector = await saveConnector(persona, config);
+      setItems((current) => current && [...current, connector]);
+      setAdding(undefined); refresh();
+    } catch (reason) {
+      setError((reason as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function cancel() { setAdding(undefined); setError(''); }
+
+  function replace(id: string, next?: SnapshotConnector | MCPConnector) {
+    setItems((current) => current?.flatMap((entry) => entry.id === id ? next ? [next] : [] : [entry]));
+  }
+
   return <section className="card connectors" id="connectors" aria-labelledby="connectors-title">
     <div className="section-top">
       <div className="section-title"><Cable size={18} /><h2 id="connectors-title">Connectors</h2></div>
-      {operator && <button type="button" className="primary-action" onClick={() => setAdding(true)} disabled={adding}>+ Add connector</button>}
+      {operator && <button type="button" className="primary-action" onClick={() => setAdding('snapshot')} disabled={!!adding}>+ Add connector</button>}
     </div>
     <div className="connector-list">
       {loadError && <p role="alert">{loadError} <button type="button" onClick={refresh}>Retry</button></p>}
       {!items && !loadError && <p role="status">Loading connectors…</p>}
       {adding && <>
-        <SnapshotForm busy={busy} cancel={() => { setAdding(false); setError(''); }} save={async (config) => {
-          setError(''); setBusy(true);
-          try {
-            const connector = await saveConnector(persona, config);
-            setItems((current) => current && [...current, connector]);
-            setAdding(false); refresh();
-          } catch (reason) {
-            setError((reason as Error).message);
-          } finally {
-            setBusy(false);
-          }
-        }} />
+        {adding === 'mcp' ? <CustomMcpForm busy={busy} cancel={cancel} chooseSnapshot={() => setAdding('snapshot')} save={save} />
+          : <SnapshotForm busy={busy} cancel={cancel} chooseCustom={() => setAdding('mcp')} save={save} />}
         {error && <p role="alert">{error}</p>}
       </>}
       {items?.map((item) => item.kind === 'simulator'
         ? <Simulator key={item.id} connector={item} />
-        : <SnapshotCard key={item.id} connector={item} persona={persona} operator={operator}
-            refresh={refresh} replace={(next) => setItems((current) => current?.flatMap((entry) =>
-              entry.id === item.id ? next ? [next] : [] : [entry]))} />)}
+        : item.kind === 'mcp'
+          ? <CustomMcpCard key={item.id} connector={item} persona={persona} refresh={refresh} replace={(next) => replace(item.id, next)} />
+          : <SnapshotCard key={item.id} connector={item} persona={persona} operator={operator}
+              refresh={refresh} replace={(next) => replace(item.id, next)} />)}
     </div>
   </section>;
 }
@@ -115,7 +126,10 @@ function SnapshotCard({ connector, persona, operator, refresh, replace }: {
   }
 
   function update(edit: SnapshotEdit) {
-    void perform(async () => replace(await editConnector(persona, connector.id, edit)));
+    void perform(async () => {
+      const result = await editConnector(persona, connector.id, edit);
+      if (result.kind !== 'mcp') replace(result);
+    });
   }
 
   function runTest(event: FormEvent<HTMLFormElement>) {

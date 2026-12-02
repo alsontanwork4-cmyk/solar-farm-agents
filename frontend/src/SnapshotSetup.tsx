@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import type { SnapshotConfig, SnapshotConnector, SnapshotEdit, SnapshotGrant, SnapshotPreview } from './connectorApi';
+import type { MCPConnector, SnapshotConfig, SnapshotConnector, SnapshotEdit, SnapshotGrant, SnapshotPreview } from './connectorApi';
 import { formatSnapshotValue, metricLabels, provenanceLabels } from './SnapshotEvidence';
 
 export const roles: Record<SnapshotGrant['role'], string> = {
@@ -31,8 +31,9 @@ function parseAliases(raw: string) {
   return Object.fromEntries(aliases);
 }
 
-export function SnapshotForm({ connector, save, cancel, busy }: {
+export function SnapshotForm({ connector, save, cancel, busy, chooseCustom }: {
   connector?: SnapshotConnector; save: (config: SnapshotConfig, replace: boolean) => void; cancel: () => void; busy: boolean;
+  chooseCustom?: () => void;
 }) {
   const current = connector?.config ?? initial;
   const [kind, setKind] = useState(current.kind);
@@ -63,9 +64,11 @@ export function SnapshotForm({ connector, save, cancel, busy }: {
       <div className="snapshot-fields">
         <label>Connector name<input name="name" defaultValue={current.name} maxLength={80} required /></label>
         <label>Connector type<select value={kind} onChange={(event) => {
+          if (event.target.value === 'mcp') { chooseCustom?.(); return; }
           const selected = event.target.value as SnapshotConfig['kind'];
           setKind(selected); setMetric(metrics[selected][0]);
-        }}><option value="telemetry">Telemetry snapshot</option><option value="weather">Weather snapshot</option></select></label>
+        }}><option value="telemetry">Telemetry snapshot</option><option value="weather">Weather snapshot</option>
+          {chooseCustom && <option value="mcp">Custom MCP (Streamable HTTP)</option>}</select></label>
         <label>File format<select name="format" defaultValue={current.format}><option value="csv">CSV</option><option value="json">JSON</option></select></label>
         <label>Provenance<select name="provenance" defaultValue={current.provenance}>{Object.entries(provenanceLabels).map(([value, label]) =>
           <option key={value} value={value}>{label}</option>)}</select></label>
@@ -100,12 +103,14 @@ export function SnapshotForm({ connector, save, cancel, busy }: {
 }
 
 export function SnapshotAccess({ connector, save, cancel, busy }: {
-  connector: SnapshotConnector; save: (edit: SnapshotEdit) => void; cancel: () => void; busy: boolean;
+  connector: SnapshotConnector | MCPConnector; save: (edit: SnapshotEdit) => void; cancel: () => void; busy: boolean;
 }) {
   const [resources, setResources] = useState(connector.resources);
   const [grants, setGrants] = useState(connector.grants);
-  const assets = connector.last_test?.passed ? connector.last_test.discovered_assets : [];
-  const ready = assets.length > 0 && resources.length > 0 && grants.length > 0;
+  const assets = connector.last_test?.passed ? connector.last_test.discovered_assets ?? [] : [];
+  const custom = connector.kind === 'mcp';
+  const [meter, setMeter] = useState(custom && connector.capabilities.includes('read_demo_meter'));
+  const ready = assets.length > 0 && resources.length > 0 && grants.length > 0 && (!custom || meter);
 
   function toggleRole(role: SnapshotGrant['role'], identity: SnapshotGrant['identities'][number]) {
     const others = grants.filter((grant) => grant.role !== role);
@@ -115,11 +120,15 @@ export function SnapshotAccess({ connector, save, cancel, busy }: {
   }
 
   return <form className="snapshot-form" onSubmit={(event) => {
-    event.preventDefault(); save({ revision: connector.revision, resources, grants, enabled: true, replace_snapshot: false });
+    event.preventDefault();
+    save({ revision: connector.revision, resources, grants,
+      ...(custom ? { capabilities: meter ? ['read_demo_meter'] : [] } : { enabled: true }) });
   }}>
     <fieldset disabled={busy}>
       <legend>Agent access</legend>
-      {!assets.length && <p>Test a valid snapshot to choose its assets.</p>}
+      {!assets.length && <p>{custom ? 'Pass the connection test to choose its reviewed capability and asset.' : 'Test a valid snapshot to choose its assets.'}</p>}
+      {custom && assets.length > 0 && <label className="snapshot-check"><input type="checkbox" checked={meter}
+        onChange={(event) => setMeter(event.target.checked)} /> Read synthetic meter</label>}
       {assets.length > 0 && <div className="snapshot-fields">
         <div><h4>Assets</h4>{assets.map((asset) => <label className="snapshot-check" key={asset}>
           <input type="checkbox" checked={resources.includes(asset)}
@@ -133,7 +142,8 @@ export function SnapshotAccess({ connector, save, cancel, busy }: {
             </label>))}</div>
       </div>}
       <div className="snapshot-actions">
-        <button type="submit" className="primary-action" disabled={!connector.enabled && !ready}>{connector.enabled ? 'Save access' : 'Enable connector'}</button>
+        <button type="submit" className="primary-action" disabled={custom ? !assets.length : !connector.enabled && !ready}>
+          {custom || connector.enabled ? 'Save access' : 'Enable connector'}</button>
         <button type="button" onClick={cancel}>Cancel</button>
       </div>
     </fieldset>

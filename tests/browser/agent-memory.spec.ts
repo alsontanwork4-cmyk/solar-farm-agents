@@ -38,6 +38,8 @@ test('opens the authored profile and records a private correction from chat', as
 });
 
 test('keeps an open profile current through scoped task and case activity', async ({ page }) => {
+  test.skip(process.env.SOLAR_LIVE_OPERATIONS === '1' || process.env.SOLAR_LIVE_PLATFORM === '1',
+    'Requires the controlled Responses fixtures');
   const base = 'http://127.0.0.1:' + (Number(process.env.SOLAR_E2E_PORT ?? '5187') + 2);
   const messages = base + '/api/conversations/solar-operations/messages';
   const question = 'Hold the farm clock for this reply.';

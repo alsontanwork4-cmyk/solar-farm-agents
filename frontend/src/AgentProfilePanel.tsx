@@ -102,7 +102,7 @@ export function AgentProfilePanel({ role, label, persona, conversationId, caseId
           <summary>Conversation tools and grants</summary>
           <p>Sources · {profile.source_ids.join(', ')}</p>
           <ul>{profile.tools.map((tool) => <li key={tool}>{display(tool)}</li>)}</ul>
-          {profile.snapshot_grants.map((grant) => <p key={`${grant.source_id}:${grant.asset_id}`}>
+          {[...profile.snapshot_grants, ...profile.meter_grants].map((grant) => <p key={`${grant.source_id}:${grant.asset_id}`}>
             <code>{grant.source_id}</code> · {grant.asset_id} · configuration {grant.configuration_revision}
           </p>)}
         </details>
@@ -160,7 +160,14 @@ export function AgentProfilePanel({ role, label, persona, conversationId, caseId
           }}>Source case · {fact.case_id}</a> : <p>Historical source case · <code>{fact.case_id}</code></p>}
           <details>
             <summary>Evidence and configuration</summary>
-            <ul>{fact.evidence_ids.map((id) => <li key={id}><code>{id}</code></li>)}</ul>
+            <ul>{fact.evidence_ids.map((id) => {
+              const disposition = fact.cause_attributions?.find((item) => item.hypothesis_id === id)?.disposition;
+              return <li key={id}>
+                {id === fact.closure_decision_id && <>Committed closure · </>}
+                {disposition && <>Platform attribution · {disposition} · </>}
+                <code>{id}</code>
+              </li>;
+            })}</ul>
             {fact.observation_source_ids?.length ? <p>Observation sources · {fact.observation_source_ids.join(', ')}</p> : null}
             <dl>{Object.entries(fact.configuration).map(([key, value]) =>
               <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>

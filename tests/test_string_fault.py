@@ -768,19 +768,23 @@ def test_retracting_clamp_synthesis_input_withholds_repair_but_keeps_measurement
             release_registration.set()
         if not after_draft_read:
             replay_to(client, wall, 566)
-        state = eventually(detail, lambda value: len(value["decisions"]) >= 3)
+        def synthesis_for(value):
+            return next(task for task in value["tasks"]
+                        if task["kind"] == "inspection_synthesis" and task["causation_id"] == visual["assignment_id"])
+
         if after_draft_read:
+            state = eventually(detail, lambda value: synthesis_for(value)["state"] == "blocked")
             assert draft_results[0][0]["service_target"]["action"] == "connector_repair"
-            late_synthesis = next(task for task in state["tasks"]
-                                  if task["kind"] == "inspection_synthesis" and task["causation_id"] == visual["assignment_id"])
-            assert late_synthesis["last_outcome"]["code"] == "superseded"
+            assert synthesis_for(state)["last_outcome"]["code"] == "superseded"
+            assert not post_retraction_plans
         else:
+            state = eventually(detail, lambda value: len(value["decisions"]) >= 3)
             assert draft_results == [[]]
+            checkpoint, estimate = post_retraction_plans[-1]
+            assert clamp["evidence"]["id"] not in json.dumps(checkpoint["circuit_tests"])
+            assert not any(option["kind"] == "restoration" and option["action"] == "connector_repair"
+                           for option in estimate["options"])
         assert state["recovery"] == []
-        checkpoint, estimate = post_retraction_plans[-1]
-        assert clamp["evidence"]["id"] not in json.dumps(checkpoint["circuit_tests"])
-        assert not any(option["kind"] == "restoration" and option["action"] == "connector_repair"
-                       and not option.get("unavailable_reason") for option in estimate["options"])
         refreshed_clamp, refreshed_visual = work()["jobs"]
         assert refreshed_clamp["evidence"]["readings"] == original_readings
         assert refreshed_visual["status"] == "completed" and refreshed_visual["evidence"]["readings"]

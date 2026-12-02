@@ -1,0 +1,118 @@
+{
+  "optional-stream-before-read": {
+    "passed": false,
+    "code": "source_limit",
+    "wire": [
+      "initialize",
+      "notifications/initialized",
+      "GET",
+      "tools/list"
+    ]
+  },
+  "oversize-runtime": {
+    "status": "failed",
+    "code": "source_limit",
+    "evidence_id": null,
+    "control": {
+      "passed": true,
+      "protocol": "2025-11-25",
+      "wire": [
+        "initialize",
+        "notifications/initialized",
+        "GET",
+        "tools/list",
+        "tools/call",
+        "DELETE"
+      ]
+    },
+    "wire": [
+      "initialize",
+      "notifications/initialized",
+      "GET",
+      "tools/list",
+      "tools/call",
+      "DELETE"
+    ]
+  },
+  "oversize-setup": {
+    "passed": false,
+    "code": "source_limit",
+    "wire": [
+      "initialize",
+      "notifications/initialized",
+      "GET",
+      "tools/list",
+      "tools/call",
+      "DELETE"
+    ]
+  },
+  "provider-revocation": {
+    "transport_cancelled": true,
+    "task_code": "source_revoked",
+    "reply": null,
+    "attempts": [],
+    "request": {
+      "number": 1,
+      "model_requested": "gpt-6.2-sol",
+      "effort": "high",
+      "service_tier_requested": "fast",
+      "input_token_ceiling": 7051,
+      "input_budget": 40000,
+      "response_token_ceiling": 3200,
+      "image_count": 0,
+      "config_version": "platform-limits-v2:80e71f6cd83c",
+      "pricing_version": "cli-proxy-conservative-ceiling-v2:15:90",
+      "input_ceiling_usd_per_million": 15,
+      "output_ceiling_usd_per_million": 90,
+      "reserved_microusd": 424485,
+      "accounted_microusd": 424485,
+      "http_status": null,
+      "response_id": null,
+      "response_status": null,
+      "model_returned": null,
+      "service_tier_returned": null,
+      "usage": null,
+      "usage_over_reserve": false,
+      "inspection_images": null,
+      "inspection_tool_call_id": null
+    },
+    "unconfirmed_microusd": 424485
+  },
+  "reconnect-runtime": {
+    "status": "failed",
+    "code": "source_limit",
+    "evidence_id": null,
+    "control": {
+      "passed": true,
+      "protocol": "2025-11-25",
+      "wire": [
+        "initialize",
+        "notifications/initialized",
+        "GET",
+        "tools/list",
+        "tools/call",
+        "DELETE"
+      ]
+    },
+    "wire": [
+      "initialize",
+      "notifications/initialized",
+      "GET",
+      "tools/list",
+      "GET",
+      "tools/call"
+    ]
+  },
+  "reconnect-setup": {
+    "passed": false,
+    "code": "source_limit",
+    "wire": [
+      "initialize",
+      "notifications/initialized",
+      "GET",
+      "tools/list",
+      "GET",
+      "tools/call"
+    ]
+  }
+}
