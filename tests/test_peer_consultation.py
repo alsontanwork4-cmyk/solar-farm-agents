@@ -14,6 +14,7 @@ from backend.api import create_app
 from backend.platform_config import PlatformLimits
 from backend.storage import connect
 from tests.test_case_queue import QUEUE, replay_to
+from tests.test_connectors import enable as enable_snapshot
 from tests.test_events import replay, serve
 from tests.test_operations import answer, decode_prompt, send, settled, stop, transcript
 from tests.test_persona_dms import crew_report, dm, path, read_turn, send as send_dm
@@ -39,6 +40,153 @@ def finding(number, evidence_id=None, *, summary="Platform observed only instrum
         "uncertainty": "The aggregate alone cannot establish a cause.",
         "suggested_next_step": "Compare readings before proposing work.",
     })
+
+
+def test_snapshot_consultation_pins_an_exact_read_and_keeps_origin_grants(tmp_path, monkeypatch):
+    scope_proxy(monkeypatch)
+    snapshot_id = ""
+    child_requests = []
+
+    async def proxy(request):
+        body = json.loads(request.content)
+        has_output = any(item.get("type") == "function_call_output" for item in body["input"])
+        if "Read-only specialist consultation." in body["instructions"]:
+            child_requests.append(body)
+            assert {tool["name"] for tool in body["tools"]} == {"get_snapshot_evidence", "consult_peer"}
+            if not has_output:
+                return tool_response(2, "get_snapshot_evidence", json.dumps({"evidence_id": snapshot_id}))
+            result = result_from(body)
+            row, = result["data"]["observations"]
+            assert (row["value"], row["unit"], row["id"]) == (2.5, "kW", snapshot_id)
+            return finding(3, result["evidence_id"], summary="Scoped specialist verified 2.5 kW.")
+        if not has_output:
+            return consult(1, evidence_ids=(snapshot_id,))
+        return answer(4, "Scoped Manager received the specialist finding.")
+
+    app = create_app(tmp_path / "farm.sqlite3", platform_enabled=False, operations_transport=httpx.MockTransport(proxy))
+    with serve(app) as port, httpx.Client(base_url=f"http://127.0.0.1:{port}") as client:
+        source = enable_snapshot(client, identities=("alice", "bob"))
+        base = f"/api/connectors/{source['id']}"
+        platform, = source["grants"]
+        manager = {"role": "farm_manager", "identities": ["alice", "bob"]}
+        both = client.patch(base, json={"revision": source["revision"], "grants": [manager, platform]}).json()
+        snapshot_id = f"{source['id']}-r1-1"
+        receipt = send(client, "pinned-snapshot", "Consult on the exact imported meter reading.",
+                       mentions=["platform_engineer", "field_ops_manager"], asset_id="GRID-01").json()
+        turn = settled(client, receipt["task_id"])
+        assert len(child_requests) == 2, turn["runtime_observed"]["tools"]
+        child, = turn["consultations"]
+        assert child["assignee_account"]["summary"] == "Scoped specialist verified 2.5 kW."
+        assert child["runtime_observed"]["tools"][0]["operation"] == "get_snapshot_evidence"
+        assert turn["source_dependent"]
+        duplicate = send(client, "duplicate-pinned-snapshot", "Consult again on the same meter reading.",
+                         mentions=["platform_engineer", "field_ops_manager"], asset_id="GRID-01").json()
+        derived = settled(client, duplicate["task_id"])
+        assert len(child_requests) == 2 and derived["consultations"] == []
+        assert derived["runtime_observed"]["tools"][0]["evidence"]["task_id"] == child["task"]["id"]
+        events = replay(port, last_id=2)
+        assert snapshot_id in json.dumps(events)
+        narrowed = client.patch(base, json={"revision": both["revision"], "grants": [
+            manager, {**platform, "identities": ["alice"]},
+        ]}).json()
+        for viewer in ("alice", "bob"):
+            ids = [receipt["message_id"], duplicate["message_id"]]
+            params = {"message_ids": ids, "demo_persona_id": viewer}
+            assert client.get("/api/conversations/solar-operations/messages", params=params).json()["turns"] == []
+            assert all(item not in json.dumps(replay(port, viewer, last_id=2)) for item in ids)
+        assert client.get(f"/api/evidence/{snapshot_id}/content", params={"demo_persona_id": "bob"}).status_code == 200
+        assert client.patch(base, json={"revision": narrowed["revision"], "grants": [manager, platform]}).status_code == 200
+        assert settled(client, receipt["task_id"])["consultations"] == [child]
+        assert settled(client, duplicate["task_id"])["runtime_observed"]["tools"] == derived["runtime_observed"]["tools"]
+        assert len(child_requests) == 2
+        renewed = send(client, "renewed-snapshot-grant", "Consult after the grant was renewed.",
+                       mentions=["platform_engineer", "field_ops_manager"], asset_id="GRID-01").json()
+        fresh, = settled(client, renewed["task_id"])["consultations"]
+        assert fresh["task"]["id"] != child["task"]["id"] and len(child_requests) == 4
+
+
+def test_snapshot_consultation_revocation_cancels_an_active_child(tmp_path, monkeypatch):
+    scope_proxy(monkeypatch)
+    holding_answer, canceled = Event(), Event()
+    snapshot_id = ""
+
+    async def proxy(request):
+        body = json.loads(request.content)
+        has_output = any(item.get("type") == "function_call_output" for item in body["input"])
+        if "Read-only specialist consultation." in body["instructions"]:
+            if not has_output:
+                return tool_response(2, "get_snapshot_evidence", json.dumps({"evidence_id": snapshot_id}))
+            assert result_from(body)["data"]["observations"][0]["value"] == 2.5
+            holding_answer.set()
+            try:
+                await asyncio.sleep(30)
+            except asyncio.CancelledError:
+                canceled.set()
+                raise
+            return finding(3, summary="Late uncommitted result.")
+        assert not has_output
+        return consult(1, evidence_ids=(snapshot_id,))
+
+    app = create_app(tmp_path / "farm.sqlite3", platform_enabled=False, operations_transport=httpx.MockTransport(proxy))
+    with TestClient(app) as client:
+        source = enable_snapshot(client, identities=("alice", "bob"))
+        base = f"/api/connectors/{source['id']}"
+        platform, = source["grants"]
+        manager = {"role": "farm_manager", "identities": ["alice", "bob"]}
+        shared = client.patch(base, json={"revision": source["revision"], "grants": [manager, platform]}).json()
+        snapshot_id = f"{source['id']}-r1-1"
+        receipt = send(client, "held-snapshot-finding", "Consult while the snapshot is available.",
+                       mentions=["platform_engineer", "field_ops_manager"], asset_id="GRID-01").json()
+        assert holding_answer.wait(5)
+        disabled = client.patch(base, json={"revision": shared["revision"], "enabled": False})
+        assert disabled.status_code == 200
+        assert canceled.wait(5)
+        assert all(turn["request"]["id"] != receipt["message_id"] for turn in transcript(client))
+        assert client.patch(base, json={"revision": disabled.json()["revision"], "enabled": True}).status_code == 200
+        turn = settled(client, receipt["task_id"])
+        child, = turn["consultations"]
+        assert child["task"]["code"] == "source_revoked" and child["assignee_account"] is None
+        assert turn["task"]["code"] == "source_revoked" and turn["reply"] is None
+
+
+@pytest.mark.parametrize("parent_granted", [True, False])
+def test_snapshot_consultation_cannot_expand_parent_receipt(tmp_path, monkeypatch, parent_granted):
+    scope_proxy(monkeypatch)
+    started, release = Event(), Event()
+    snapshot_id = ""
+    specialist_requests = []
+
+    async def proxy(request):
+        body = json.loads(request.content)
+        if "Read-only specialist consultation." in body["instructions"]:
+            specialist_requests.append(body)
+            return finding(2)
+        if any(item.get("type") == "function_call_output" for item in body["input"]):
+            return answer(3, "The specialist has no inherited snapshot scope.")
+        started.set()
+        assert await asyncio.to_thread(release.wait, 5)
+        return consult(1, evidence_ids=(snapshot_id,))
+
+    app = create_app(tmp_path / "farm.sqlite3", platform_enabled=False, operations_transport=httpx.MockTransport(proxy))
+    with TestClient(app) as client:
+        source = enable_snapshot(client, identities=("alice", "bob"))
+        base = f"/api/connectors/{source['id']}"
+        platform, = source["grants"]
+        manager = {"role": "farm_manager", "identities": ["alice", "bob"]}
+        if parent_granted:
+            source = client.patch(base, json={"revision": source["revision"], "grants": [manager]}).json()
+        snapshot_id = f"{source['id']}-r1-1"
+        receipt = send(client, "no-expanded-snapshot", "Try an expanded snapshot grant.",
+                       mentions=["platform_engineer", "field_ops_manager"], asset_id="GRID-01").json()
+        try:
+            assert started.wait(5)
+            assert client.patch(base, json={"revision": source["revision"], "grants": [manager, platform]}).status_code == 200
+        finally:
+            release.set()
+        turn = settled(client, receipt["task_id"])
+        assert specialist_requests == [] and turn["consultations"] == []
+        tool, = turn["runtime_observed"]["tools"]
+        assert tool["code"] == "evidence_scope" and tool["evidence_id"] is None
 
 
 def test_manager_owns_reply_and_specialist_reports_its_own_read(tmp_path, monkeypatch):

@@ -17,6 +17,8 @@ type Props = {
   persona: string;
   conversationId: string;
   caseId?: string;
+  assetId: string;
+  connected: boolean;
   epoch: number;
   operator: boolean;
   close: () => void;
@@ -28,7 +30,7 @@ function display(value: string) {
   return value.replaceAll('_', ' ');
 }
 
-export function AgentProfilePanel({ role, label, persona, conversationId, caseId, epoch, operator, close, correct,
+export function AgentProfilePanel({ role, label, persona, conversationId, caseId, assetId, connected, epoch, operator, close, correct,
   openCase }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [profile, setProfile] = useState<AgentProfile>();
@@ -39,23 +41,25 @@ export function AgentProfilePanel({ role, label, persona, conversationId, caseId
   }, []);
 
   useEffect(() => {
+    if (!connected) return;
     const controller = new AbortController();
-    loadAgentProfile(persona, role, conversationId, caseId, controller.signal).then((value) => {
+    loadAgentProfile(persona, role, conversationId, caseId, assetId, controller.signal).then((value) => {
       if (!controller.signal.aborted && value.context_epoch === epoch) setProfile(value);
     }).catch((error: Error) => {
       if (!controller.signal.aborted) setProblem(error.message);
     });
     return () => controller.abort();
-  }, [persona, role, conversationId, caseId, epoch]);
+  }, [persona, role, conversationId, caseId, assetId, connected, epoch]);
 
   return <dialog ref={dialog} className="agent-profile" aria-label={`${label} profile`} onClose={close}>
     <header>
       <h2>{label}</h2>
       <button type="button" onClick={() => dialog.current?.close()}>Close profile</button>
     </header>
-    {problem && <p role="alert">{problem}</p>}
-    {!profile && !problem && <p role="status">Loading profile…</p>}
-    {profile && <>
+    {!connected && <p role="status">Reconnecting…</p>}
+    {connected && problem && <p role="alert">{problem}</p>}
+    {connected && !profile && !problem && <p role="status">Loading profile…</p>}
+    {connected && profile && <>
       <section>
         <h3>Current assignment</h3>
         {profile.current_task ? <p>
@@ -81,6 +85,9 @@ export function AgentProfilePanel({ role, label, persona, conversationId, caseId
           <summary>Conversation tools and grants</summary>
           <p>Sources · {profile.source_ids.join(', ')}</p>
           <ul>{profile.tools.map((tool) => <li key={tool}>{display(tool)}</li>)}</ul>
+          {profile.snapshot_grants.map((grant) => <p key={`${grant.source_id}:${grant.asset_id}`}>
+            <code>{grant.source_id}</code> · {grant.asset_id} · configuration {grant.configuration_revision}
+          </p>)}
         </details>
         <details>
           <summary>Stop and limits</summary>
@@ -115,6 +122,8 @@ export function AgentProfilePanel({ role, label, persona, conversationId, caseId
         <h3>Verified outcome memory</h3>
         <p>{profile.memory.usage.entries} / {profile.memory.usage.max_entries} role entries · {profile.memory.usage.bytes.toLocaleString()} / {profile.memory.usage.max_bytes.toLocaleString()} UTF-8 bytes</p>
         {profile.memory.usage.full_cases > 0 && <p>Memory full for {profile.memory.usage.full_cases} closed outcomes. The case records are available in history.</p>}
+        {profile.learning_outcome === 'full' && <p>The selected case reached the role’s memory limit. Its evidence remains in the case.</p>}
+        {profile.learning_outcome === 'ineligible' && <p>The selected case has no eligible verified lesson for this role.</p>}
         {!profile.memory.facts.length && <p>No verified outcomes for this scope.</p>}
         {profile.memory.facts.map((fact) => <details key={fact.id}>
           <summary>{fact.asset_id} · {display(fact.action)} · {fact.result} · {fact.status}</summary>

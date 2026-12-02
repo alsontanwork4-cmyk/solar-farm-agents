@@ -99,16 +99,36 @@ def operational_sources(db, workspace, role):
 
 
 def require_operational_dependencies(db, scope):
-    if not db.execute("SELECT " + valid_dependencies_sql("?"), (scope.root_id,)).fetchone()[0]:
+    require_operational_owner(db, scope.root_id)
+
+
+def require_operational_owner(db, owner):
+    if not db.execute("SELECT " + valid_dependencies_sql("?"), (owner,)).fetchone()[0]:
         raise DiagnosisHalt("superseded", "A corrected memory fact superseded this task's input.")
     for row in db.execute("""
         SELECT fact.record, dep.workspace_id, dep.role_id FROM memory_dependencies dep
         JOIN role_memory fact ON fact.workspace_id = dep.workspace_id AND fact.role_id = dep.role_id AND fact.id = dep.fact_id
         WHERE dep.owner_id = ?
-    """, (scope.root_id,)):
+    """, (owner,)):
         sources = operational_sources(db, row["workspace_id"], row["role_id"])
         if not set(json.loads(row["record"])["source_ids"]) <= sources:
             raise DiagnosisHalt("out_of_scope", "A source grant for the task's historical outcome changed.")
+
+
+def reuse_task_memory(db, task_id, consumer=None):
+    """Carry only the model input dependencies of a committed successful result."""
+    owners = [row[0] for row in db.execute("""
+        SELECT root.id FROM platform_roots root WHERE root.task_id = ? AND root.outcome = 'validated'
+            AND EXISTS (SELECT 1 FROM memory_dependencies d WHERE d.owner_id = root.id)
+    """, (task_id,))]
+    try:
+        for owner in owners:
+            require_operational_owner(db, owner)
+    except DiagnosisHalt:
+        return False
+    if consumer:
+        inherit_dependencies(db, consumer, owners)
+    return True
 
 
 def operational_prompt(path, scope, role, asset):

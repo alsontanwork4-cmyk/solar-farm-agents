@@ -2,9 +2,11 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 
 from .agent_profiles import AgentProfile, profile
+from .connector_contracts import ImportedObservation
+from .connector_reads import exact as exact_snapshot_evidence
 from .contracts import ApiError
 from .demo import FarmReadScope
 from .operations_contracts import ChatPage, ChatTask, Identifier, MessageAccepted, MessageCommand
@@ -12,6 +14,7 @@ from .operations_store import ChatError, accept, page, private_artifact
 from .operations_tasks import stop
 from .peer_contracts import AgentID
 from .replay import read_clock, site_for_replay
+from .seed import FARM_ID
 from .storage import connect
 
 
@@ -23,13 +26,14 @@ def operations_router(replay, persona_scope, link_case, runtime):
     @router.get("/agents/{role_id}/profile")
     def get_profile(role_id: AgentID, response: Response,
                     scope: Annotated[FarmReadScope, Depends(persona_scope)],
-                    conversation_id: Identifier = "solar-operations", case_id: Identifier | None = None) -> AgentProfile:
+                    conversation_id: Identifier = "solar-operations", case_id: Identifier | None = None,
+                    asset_id: Identifier = FARM_ID) -> AgentProfile:
         response.headers["Cache-Control"] = "no-store"
         try:
             with connect(replay.path) as db:
                 db.execute("BEGIN")
                 return profile(db, replay.path, read_clock(db, site_for_replay(db)), scope, role_id,
-                               conversation_id, case_id, runtime.limits)
+                               conversation_id, case_id, asset_id, runtime.limits)
         except ChatError as exc:
             raise HTTPException(exc.status, str(exc)) from None
 
@@ -61,15 +65,20 @@ def operations_router(replay, persona_scope, link_case, runtime):
         except ChatError as exc:
             raise HTTPException(exc.status, str(exc)) from None
 
-    @router.get("/evidence/{artifact_id}/content", response_class=PlainTextResponse)
-    def get_private_evidence(artifact_id: Identifier, scope: Annotated[FarmReadScope, Depends(persona_scope)]):
+    @router.get("/evidence/{artifact_id}/content", responses={200: {
+        "model": ImportedObservation, "content": {"text/plain": {"schema": {"type": "string"}}},
+    }})
+    def get_evidence(artifact_id: Identifier, scope: Annotated[FarmReadScope, Depends(persona_scope)]):
+        headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
         with connect(replay.path) as db:
             db.execute("BEGIN")
+            if artifact_id.startswith("snapshot-"):
+                observation = exact_snapshot_evidence(db, scope, artifact_id)
+                if observation:
+                    return JSONResponse(observation.model_dump(mode="json"), headers=headers)
             artifact = private_artifact(db, artifact_id, scope.workspace_id, scope.persona.id)
             if artifact:
-                return PlainTextResponse(artifact["content"], headers={
-                    "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
-                })
+                return PlainTextResponse(artifact["content"], headers=headers)
         raise HTTPException(404, "Evidence unavailable for this demo persona and replay.")
 
     @router.post("/conversations/{conversation_id}/tasks/{task_id}/stop")

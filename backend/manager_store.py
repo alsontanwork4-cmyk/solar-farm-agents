@@ -264,6 +264,8 @@ def open_manager_inspection(db, case_id):
 
 
 def claim(db, clock, limits):
+    from .memory_context import reuse_task_memory
+
     if clock.state not in ("running", "finished") or clock.inference_held:
         return None
     row = db.execute(READY_DECISION, (WORKSPACE_ID, clock.run_id)).fetchone()
@@ -296,7 +298,7 @@ def claim(db, clock, limits):
     evidence = evidence_window(db, case.id, 4)
     latest = records(db, case.id)
     verification = latest[-1] if latest else None
-    assessment = diagnostic.assignee_account if diagnostic else None
+    assessment = diagnostic.assignee_account if diagnostic and reuse_task_memory(db, diagnostic.id, root) else None
     prior = latest_decision(db, case.id)
     prior_decision = None
     if prior:
@@ -305,8 +307,10 @@ def claim(db, clock, limits):
             prior_decision["checkpoint_invalidated_by"] = replacement
         elif expired := expired_checkpoint_fact(db, prior.task_id, clock.farm_time):
             prior_decision["checkpoint_fact_expired"] = expired.id
-        else:
+        elif reuse_task_memory(db, prior.task_id, root):
             prior_decision["rationale"] = prior.rationale
+        else:
+            prior_decision["checkpoint_invalidated_by"] = "memory_revision_or_source_scope"
     ids = [source.id if source else diagnostic.id] if source or diagnostic else []
     facts = {
         "case_id": case.id, "case_revision": case.revision, "run_id": clock.run_id, "replay_version": clock.version,
@@ -325,10 +329,11 @@ def claim(db, clock, limits):
     if source and source.last_outcome:
         facts["source_outcome"] = source.last_outcome.model_dump(mode="json")
     recent_synthesis = db.execute("""
-        SELECT record FROM case_tasks WHERE case_id = ? AND kind GLOB 'inspection_synthesis:*' AND state = 'done'
+        SELECT id, record FROM case_tasks WHERE case_id = ? AND kind GLOB 'inspection_synthesis:*' AND state = 'done'
         AND json_extract(record, '$.last_outcome.status') = 'validated_success' ORDER BY rowid DESC LIMIT 1
     """, (case.id,)).fetchone()
-    if recent_synthesis and (synthesis := read_record(CaseTask, recent_synthesis)).inspection_account:
+    if (recent_synthesis and reuse_task_memory(db, recent_synthesis["id"], root)
+            and (synthesis := read_record(CaseTask, recent_synthesis)).inspection_account):
         report = synthesis.inspection_account
         facts["inspection_synthesis"] = {"evidence_id": report.evidence_id, "observation": report.observation,
                                          "limitations": report.limitations, "next_evidence": report.next_evidence}

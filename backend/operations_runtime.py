@@ -9,6 +9,7 @@ from fastapi.concurrency import run_in_threadpool
 from openai import APITimeoutError, AsyncOpenAI
 from openai.types.shared import Reasoning
 
+from .connector_reads import run_has_snapshots
 from .memory_context import uses_private_preferences
 from .operations_access import record_sources
 from .operations_context import inputs
@@ -218,7 +219,9 @@ class OperationsRuntime(PlatformRuntime):
     async def run_chat(self, run, trace, messages, *, portfolio=False, instructions=None, selected=None,
                        output_type=None, parent_gateway=None, allow_consult=True):
         limits = trace.limits
-        reads = ChatReads(self.path, run.scope, trace.check_time, portfolio=portfolio, selected=selected)
+        with connect(self.path) as db:
+            snapshots = selected is None and not portfolio and run_has_snapshots(db, run.scope.root_id, run.scope.agent_id)
+        reads = ChatReads(self.path, run.scope, trace.check_time, portfolio=portfolio, selected=selected, snapshots=snapshots)
         async with httpx.AsyncClient(
             transport=self.transport, timeout=limits.inactivity_seconds, trust_env=False,
             event_hooks={"request": [trace.outgoing], "response": [trace.incoming]},

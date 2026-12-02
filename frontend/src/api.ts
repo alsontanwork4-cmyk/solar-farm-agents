@@ -30,9 +30,9 @@ export type RecordingSummary = components['schemas']['RecordingSummary'];
 const api = createClient<paths>();
 
 export async function loadAgentProfile(persona: string, role_id: AgentID, conversation_id: string,
-  case_id: string | undefined, signal: AbortSignal) {
+  case_id: string | undefined, asset_id: string, signal: AbortSignal) {
   const { data, error } = await api.GET('/api/agents/{role_id}/profile', {
-    params: { path: { role_id }, query: { demo_persona_id: persona, conversation_id, case_id } },
+    params: { path: { role_id }, query: { demo_persona_id: persona, conversation_id, case_id, asset_id } },
     cache: 'no-store', signal,
   });
   if (!data) throw new Error(typeof error?.detail === 'string' ? error.detail : 'Could not load the agent profile.');

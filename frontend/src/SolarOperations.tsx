@@ -1,10 +1,12 @@
 import { ArrowDown, ArrowUp, MessageSquare, SendHorizontal } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { AgentProfilePanel } from './AgentProfilePanel';
 import type { CorrectionSelection } from './AgentProfilePanel';
 import { loadConversation, loadPrivateEvidence, sendMessage, stopReply } from './api';
 import type { AgentID, CaseSummary, ChatCommand, ChatMessage, ChatTurn, OperationalFact, OperationsGroup } from './api';
+import type { ImportedObservation } from './connectorApi';
+import { SnapshotEvidence } from './SnapshotEvidence';
 import { assetHref } from './FarmMap';
 import type { SubscribeConversation } from './useWorkspaceEvents';
 import './operations.css';
@@ -18,6 +20,7 @@ const toolLabels: Record<string, string> = {
   get_case_evidence: 'Read case evidence',
   get_field_method: 'Read field method',
   get_private_evidence: 'Read private evidence',
+  get_snapshot_evidence: 'Read snapshot evidence',
   search_history: 'Search conversation history',
 };
 
@@ -32,6 +35,7 @@ type Props = {
   subscribeConversation: SubscribeConversation;
   reconnects: number;
   scopeChanges: number;
+  connected: boolean;
   selectedCase?: CaseSummary;
   assetId: string;
   canStartCase: boolean;
@@ -48,17 +52,21 @@ function awaitingReply(turn: ChatTurn) {
   return turn.task?.state === 'ready' || turn.task?.state === 'running';
 }
 
+type CachedTurn = ChatTurn & { verifiedAt?: number };
 type ToolActivity = NonNullable<ChatTurn['runtime_observed']>['tools'][number];
 
 export function SolarOperations({
   group, persona, epoch, farmTime, factRevision, caseProgressRevision, roles, subscribeConversation, reconnects,
-  scopeChanges, selectedCase, assetId, canStartCase, operator, openCase, portfolio,
+  scopeChanges, connected, selectedCase, assetId, canStartCase, operator, openCase, portfolio,
 }: Props) {
-  const [turns, setTurns] = useState<ChatTurn[]>([]);
-  const loadedTurns = useRef(new Map<string, ChatTurn>());
+  const [turns, setTurns] = useState<CachedTurn[]>([]);
+  const loadedTurns = useRef(new Map<string, CachedTurn>());
   const refreshLoaded = useRef<(select: (turn: ChatTurn) => unknown) => void>(() => {});
   const loadedIds = useRef(new Set<string>());
-  const accessGeneration = useRef(scopeChanges);
+  const generation = scopeChanges + reconnects;
+  const accessGeneration = useRef(generation);
+  const visibleTurns = useMemo(() => turns.filter((turn) =>
+    !turn.source_dependent || (connected && turn.verifiedAt === generation)), [turns, connected, generation]);
   const [before, setBefore] = useState<string | null>();
   const [reload, setReload] = useState(0);
   const [loaded, setLoaded] = useState(false);
@@ -91,7 +99,7 @@ export function SolarOperations({
   const today = farmTime.slice(0, 10);
   const currentFact = sharedFacts.find((fact) => fact.valid_from.slice(0, 10) === today);
 
-  const merge = useCallback((items: ChatTurn[], reconciledIds: string[] = []) => {
+  const merge = useCallback((items: ChatTurn[], reconciledIds: string[] = [], verifiedAt?: number) => {
     const byId = loadedTurns.current;
     if (reconciledIds.length) {
       const visible = new Set(items.map((item) => item.request.id));
@@ -105,6 +113,7 @@ export function SolarOperations({
       if (previous && item.revision < previous.revision) continue;
       byId.set(item.request.id, {
         ...item,
+        verifiedAt: verifiedAt ?? previous?.verifiedAt,
         unresolved_correction: item.unresolved_correction && previous?.unresolved_correction !== false,
         case_progress: previous?.case_progress && item.case_progress
           && previous.case_progress.revision > item.case_progress.revision ? previous.case_progress : item.case_progress,
@@ -113,17 +122,18 @@ export function SolarOperations({
     setTurns([...byId.values()].sort((a, b) => a.request.wall_time.localeCompare(b.request.wall_time)));
   }, []);
 
-  const mergeTranscriptPage = useCallback((items: ChatTurn[]) => {
-    merge(items);
+  const mergeTranscriptPage = useCallback((items: ChatTurn[], verifiedAt: number) => {
+    merge(items, [], verifiedAt);
     // A terminal SSE can arrive before a stale page first makes its turn visible.
     const pendingIds = new Set(items.filter(awaitingReply).map((turn) => turn.request.id));
     if (pendingIds.size) refreshLoaded.current((turn) => pendingIds.has(turn.request.id) && awaitingReply(turn));
   }, [merge]);
 
   useLayoutEffect(() => {
-    accessGeneration.current = scopeChanges;
+    accessGeneration.current = generation;
     setBefore(undefined);
-  }, [scopeChanges]);
+    setAnnouncement('');
+  }, [generation]);
 
   function closeProfile() {
     setProfileRole(undefined);
@@ -139,29 +149,29 @@ export function SolarOperations({
 
   useEffect(() => {
     const controller = new AbortController();
-    const generation = accessGeneration.current;
     loadConversation(persona, group.id, { signal: controller.signal }).then((page) => {
       if (controller.signal.aborted || page.context_epoch !== epoch || generation !== accessGeneration.current) return;
-      mergeTranscriptPage(page.turns);
+      mergeTranscriptPage(page.turns, generation);
       setSharedFacts((current) => (page.shared_facts?.[0]?.revision ?? 0) >= (current[0]?.revision ?? 0)
         ? page.shared_facts ?? [] : current);
       setBefore((current) => current === undefined ? page.next_before_message_id ?? null : current);
       setLoaded(true);
     }).catch((error: Error) => {
-      if (!controller.signal.aborted) setProblem(error.message);
+      if (!controller.signal.aborted && generation === accessGeneration.current) setProblem(error.message);
     });
     return () => controller.abort();
-  }, [persona, group.id, epoch, reconnects, scopeChanges, reload, mergeTranscriptPage, factRevision]);
+  }, [persona, group.id, epoch, generation, reload, mergeTranscriptPage, factRevision]);
 
   useEffect(() => {
     const controller = new AbortController();
+    const current = () => !controller.signal.aborted && generation === accessGeneration.current;
     const pending = new Set<string>();
     let latestNeeded = false;
     let reading = false;
     let timer: number | undefined;
 
     function schedule() {
-      if (!controller.signal.aborted && !reading && timer === undefined) {
+      if (current() && !reading && timer === undefined) {
         timer = window.setTimeout(() => {
           timer = undefined;
           void reconcile();
@@ -170,28 +180,29 @@ export function SolarOperations({
     }
 
     async function reconcile() {
+      if (!current()) return;
       reading = true;
       if (latestNeeded) {
         latestNeeded = false;
         setReload((count) => count + 1);
       }
       try {
-        while (pending.size && !controller.signal.aborted) {
+        while (pending.size && current()) {
           const messageIds = [...pending].slice(0, MAX_MESSAGE_IDS);
           messageIds.forEach((id) => pending.delete(id));
           try {
             const result = await loadConversation(persona, group.id, { messageIds, signal: controller.signal });
-            if (!controller.signal.aborted && result.context_epoch === epoch) merge(result.turns, messageIds);
+            if (current() && result.context_epoch === epoch) merge(result.turns, messageIds, generation);
           } catch (error) {
-            if (!controller.signal.aborted) merge([], messageIds);
+            if (current()) merge([], messageIds);
             throw error;
           }
         }
       } catch (error) {
-        if (!controller.signal.aborted) setProblem(error instanceof Error ? error.message : 'Could not refresh conversation replies.');
+        if (current()) setProblem(error instanceof Error ? error.message : 'Could not refresh conversation replies.');
       } finally {
         reading = false;
-        if (!controller.signal.aborted && (latestNeeded || pending.size)) schedule();
+        if (latestNeeded || pending.size) schedule();
       }
     }
 
@@ -211,7 +222,7 @@ export function SolarOperations({
       }
       if (pending.size) schedule();
     };
-    if (reconnects || scopeChanges) {
+    if (generation) {
       for (const id of loadedIds.current) pending.add(id);
       if (pending.size) schedule();
     }
@@ -220,7 +231,7 @@ export function SolarOperations({
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [persona, group.id, epoch, reconnects, scopeChanges, merge, subscribeConversation]);
+  }, [persona, group.id, epoch, generation, merge, subscribeConversation]);
 
   useEffect(() => {
     if (caseProgressRevision) refreshLoaded.current((turn) => turn.case_progress);
@@ -239,10 +250,10 @@ export function SolarOperations({
     } else if (follow) {
       list.scrollTop = list.scrollHeight;
     }
-  }, [turns, follow]);
+  }, [visibleTurns, follow]);
 
   useEffect(() => {
-    for (const turn of turns) {
+    for (const turn of visibleTurns) {
       if (!turn.task) continue;
       const previous = knownTasks.current.get(turn.task.id);
       knownTasks.current.set(turn.task.id, turn.task.state);
@@ -250,20 +261,20 @@ export function SolarOperations({
         setAnnouncement(`${labels[turn.task.recipient_id]} replied to ${turn.request.text.slice(0, 80)}`);
       }
     }
-  }, [turns, group]);
+  }, [visibleTurns, group]);
 
   async function loadOlder() {
     if (!before) return;
     setLoadingOlder(true);
+    const generation = accessGeneration.current;
     try {
-      const generation = accessGeneration.current;
       const page = await loadConversation(persona, group.id, { before });
       if (page.context_epoch !== epoch || generation !== accessGeneration.current) return;
       setBefore(page.next_before_message_id ?? null);
       if (scroll.current) olderHeight.current = scroll.current.scrollHeight - scroll.current.scrollTop;
-      mergeTranscriptPage(page.turns);
+      mergeTranscriptPage(page.turns, generation);
     } catch {
-      setProblem('Could not load earlier messages.');
+      if (generation === accessGeneration.current) setProblem('Could not load earlier messages.');
     } finally {
       setLoadingOlder(false);
     }
@@ -331,9 +342,9 @@ export function SolarOperations({
           </ul>
         </details>
       </header>
-      {profileRole && <AgentProfilePanel key={`${persona}:${scopeChanges}:${selectedCase?.id ?? ''}`}
+      {profileRole && <AgentProfilePanel key={`${persona}:${generation}:${connected}:${selectedCase?.id ?? ''}:${assetId}`}
         role={profileRole} label={labels[profileRole] ?? profileRole} persona={persona} conversationId={group.id}
-        caseId={selectedCase?.id} epoch={epoch} operator={operator} close={closeProfile}
+        caseId={selectedCase?.id} assetId={assetId} connected={connected} epoch={epoch} operator={operator} close={closeProfile}
         correct={selectMemory} openCase={openCase} />}
       {portfolio}
       <div className="operations-thread" ref={scroll} aria-label="Conversation messages" tabIndex={0}
@@ -356,9 +367,9 @@ export function SolarOperations({
         {loaded && !turns.length && <p className="operations-empty">
           {isDM ? 'Start a private conversation with this agent.' : 'Ask about the farm or mention an agent for a direct reply.'}
         </p>}
-        {turns.map((turn) => (
+        {visibleTurns.map((turn) => (
           <Turn key={turn.request.id} turn={turn} labels={labels} persona={persona}
-            scopeChanges={scopeChanges} stop={stop} openCase={openCase}
+            scopeChanges={generation} stop={stop} openCase={openCase}
             resolve={turn.unresolved_correction && turn.request.actor_id === persona ? () => {
               setPurpose('question');
               setResolution(turn.request.id);
@@ -370,7 +381,7 @@ export function SolarOperations({
       {!follow && <button className="operations-latest" type="button" onClick={() => setFollow(true)}>
         <ArrowDown size={14} aria-hidden="true" /> Jump to latest
       </button>}
-      <span className="operations-sr" role="status">{announcement}</span>
+      <span className="operations-sr" role="status">{connected ? announcement : ''}</span>
       <form className="operations-composer" onSubmit={(event) => {
         event.preventDefault();
         if (memoryCorrection) {
@@ -533,12 +544,12 @@ function Turn({ turn, labels, persona, scopeChanges, stop, resolve, openCase }: 
         <button type="button" className="operations-inline" onClick={() => void stop(task.id)}>Stop reply</button>
       </div>}
       {(turn.consultations ?? []).map((consultation) =>
-        <Consultation key={consultation.task.id} consultation={consultation} labels={labels} />)}
+        <Consultation key={consultation.task.id} consultation={consultation} labels={labels} persona={persona} />)}
       {reply && <Message message={reply} label={labels[reply.actor_id]} />}
       {task?.checkpoint_invalidated_by && <p className="operations-note">A later crew report superseded this reply’s context.</p>}
       {task?.detail && (task.state === 'blocked' || task.state === 'cancelled') &&
         <p className="operations-problem">{labels[task.recipient_id]} · {task.detail}</p>}
-      <ToolCalls tools={tools} />
+      <ToolCalls tools={tools} persona={persona} />
     </article>
   );
 }
@@ -550,9 +561,10 @@ function auditValue(value: { revision: number; text?: string | null; status?: st
 }
 
 
-function Consultation({ consultation, labels }: {
+function Consultation({ consultation, labels, persona }: {
   consultation: NonNullable<ChatTurn['consultations']>[number];
   labels: Record<string, string>;
+  persona: string;
 }) {
   const { task, assignee_account: account, runtime_observed: observed } = consultation;
   const specialist = labels[task.recipient_id] ?? task.recipient_id;
@@ -581,23 +593,28 @@ function Consultation({ consultation, labels }: {
         </>}
         {observed?.partial_output && task.state !== 'running' &&
           <div><p>Unvalidated output</p><pre>{observed.partial_output}</pre></div>}
-        <ToolCalls tools={observed?.tools ?? []} />
+        <ToolCalls tools={observed?.tools ?? []} persona={persona} />
       </details>
     </section>
   );
 }
 
-function ToolCalls({ tools }: { tools: ToolActivity[] }) {
+function ToolCalls({ tools, persona }: { tools: ToolActivity[]; persona: string }) {
   if (!tools.length) return null;
   return (
     <details className="operations-tools">
       <summary>{tools.length} tool {tools.length === 1 ? 'call' : 'calls'}</summary>
-      <ul>{tools.map((tool) => <li key={tool.number}>
-        <div>{toolLabels[tool.operation] ?? tool.operation} · {tool.status}</div>
-        {tool.evidence_id && <code>{tool.evidence_id}</code>}
-        {tool.detail && <p>{tool.detail}</p>}
-        {tool.evidence && <pre>{JSON.stringify(tool.evidence, null, 2)}</pre>}
-      </li>)}</ul>
+      <ul>{tools.map((tool) => {
+        const snapshots = tool.operation === 'get_snapshot_evidence' && Array.isArray(tool.evidence?.observations)
+          ? tool.evidence.observations as ImportedObservation[] : undefined;
+        return <li key={tool.number}>
+          <div>{toolLabels[tool.operation] ?? tool.operation} · {tool.status}</div>
+          {tool.evidence_id && <code>{tool.evidence_id}</code>}
+          {tool.detail && <p>{tool.detail}</p>}
+          {snapshots?.length ? <SnapshotEvidence rows={snapshots} persona={persona} />
+            : tool.evidence && <pre>{JSON.stringify(tool.evidence, null, 2)}</pre>}
+        </li>;
+      })}</ul>
     </details>
   );
 }

@@ -1,6 +1,7 @@
 import sqlite3
 from pathlib import Path
 
+from .connector_reads import asset_summary
 from .contracts import Asset, Capacity, FarmSnapshot, Position, Resource, Site
 from .demo import FarmReadScope
 from .observations import TELEMETRY_SOURCE, read_observations
@@ -16,7 +17,7 @@ def asset_from_row(row: sqlite3.Row) -> Asset:
     return Asset(**data, position=position)
 
 
-def read_snapshot(db_path: Path, scope: FarmReadScope, asset_id: str) -> FarmSnapshot | None:
+def read_snapshot(db_path: Path, scope: FarmReadScope, asset_id: str, *, include_imports=True) -> FarmSnapshot | None:
     if not scope.allows(WORKSPACE_ID, "farm-topology"):
         raise PermissionError("Farm topology is outside this task's source scope")
 
@@ -68,6 +69,7 @@ def read_snapshot(db_path: Path, scope: FarmReadScope, asset_id: str) -> FarmSna
             export_meter_id=METER_ID,
             resources=resources,
             observations=observations,
+            imported_observations=asset_summary(db, scope, asset_id) if include_imports else [],
             replay=replay,
         )
 

@@ -25,9 +25,10 @@ test('opens the authored profile and records a private correction from chat', as
   await thread.getByRole('textbox', { name: 'Preference', exact: true }).fill('Show energy in MWh.');
   await thread.getByRole('button', { name: 'Record correction' }).click();
   await expect(thread.getByText('Memory correction for units. Revision 2 recorded.')).toBeVisible();
-  await thread.getByText('Correction audit', { exact: true }).last().click();
-  await expect(thread.getByText('Show energy in kWh.', { exact: true })).toBeVisible();
-  await expect(thread.getByText('Show energy in MWh.', { exact: true })).toBeVisible();
+  const corrected = thread.getByRole('article').filter({ hasText: 'Revision 2 recorded.' });
+  await corrected.getByText('Correction audit', { exact: true }).click();
+  await expect(corrected.getByText('Show energy in kWh.', { exact: true })).toBeVisible();
+  await expect(corrected.getByText('Show energy in MWh.', { exact: true })).toBeVisible();
 
   await page.goto('/?persona=bob');
   await page.getByRole('button', { name: 'Farm Manager DM', exact: true }).click();

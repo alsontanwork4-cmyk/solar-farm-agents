@@ -54,7 +54,7 @@ def test_explicit_private_preferences_are_audited_revision_checked_and_byte_boun
     with TestClient(create_app(tmp_path / "farm.sqlite3", monotonic=WallClock(),
                                platform_enabled=False)) as client:
         thread = dm(client, "alice", "farm_manager")
-        update = {"scope": "private", "fact_id": "units", "expected_revision": 0, "text": "é" * 2000}
+        update = {"scope": "private", "fact_id": "units", "expected_revision": 0, "text": "é" * 1997 + "x"}
         too_large = correct(client, thread, "large", {**update, "text": update["text"] + "x"})
         assert too_large.status_code == 409
         first = correct(client, thread, "create", update)

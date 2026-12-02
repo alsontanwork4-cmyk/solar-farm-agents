@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from backend.api import create_app
 from backend.replay_fixture import soiling_demo
+from backend.storage import connect
 from tests.test_case_queue import replay_to
 from tests.test_field_ops import response_events
 from tests.test_inspection_jobs import eventually, function_output, intent, workflow_proxy
@@ -119,13 +120,29 @@ def soiling_proxy(pixels, *, action="cleaning_block", verdict="recovered", omit_
     ("cleaning_test_section", "complete", "recovered", "B02-I01-M04", 120, 45),
 ])
 def test_cleaning_flows_through_roles_and_verification(tmp_path, monkeypatch, action, effect, status, footprint, quote, minutes):
+    from tests.test_operations import MESSAGES, answer, decode_prompt, send as send_group, settled as settled_chat
+
     scope_proxy(monkeypatch)
     wall = WallClock()
     pixels = []
-    app = create_app(tmp_path / "farm.sqlite3", monotonic=wall,
+    database = tmp_path / "farm.sqlite3"
+    prompts, history = [], []
+
+    async def operations_proxy(request):
+        body = json.loads(request.content)
+        prompts.append(body)
+        number = len(prompts)
+        if (output := output_json(body)) is None:
+            assert all("write_memory" != tool["name"] for tool in body["tools"])
+            return tool_response(number, "search_history", '{"query":"B02"}')
+        history.append(output["data"])
+        return answer(number, "Controlled result about comparable B02 outcomes.")
+
+    app = create_app(database, monotonic=wall,
                      replay_fixture=soiling_demo(cleaning_effect=effect, power_noise=0),
                      platform_transport=httpx.MockTransport(soiling_proxy(pixels, action=action, verdict=status,
                                                                   close_extra_citation=action == "cleaning_block" and status == "recovered")),
+                     operations_transport=httpx.MockTransport(operations_proxy),
                      manager_enabled=True)
     with TestClient(app) as client:
         replay_to(client, wall, 514)
@@ -221,6 +238,7 @@ def test_cleaning_flows_through_roles_and_verification(tmp_path, monkeypatch, ac
                 assert fact["calculation"]["pi_after"] == calculation["pi_after"]
                 assert {record["verdict"]["id"], cleaning["id"]} <= set(fact["evidence_ids"])
                 assert fact["id"] in projection and fact["evidence_ids"][0] in projection
+                assert profile["learning_outcome"] == "learned"
             else:
                 assert ":memory:" not in projection
         assert work()["jobs"][1]["charged_usd"] == quote
@@ -230,13 +248,51 @@ def test_cleaning_flows_through_roles_and_verification(tmp_path, monkeypatch, ac
             ("request_inspection", cleaning["id"]), ("request_inspection", cleaning["id"]),
         ]
         if full_recovery:
+            with connect(database) as db:
+                assert db.execute("SELECT count(*) FROM role_memory WHERE case_id = ?", (case["id"],)).fetchone()[0] == 3
+                assert db.execute("SELECT count(*) FROM role_memory_outcomes WHERE case_id = ?", (case["id"],)).fetchone()[0] == 3
             assert command(client, "reset", clock(client)).status_code == 200
+            historical = send_group(client, "historical", "Find B02 history.", asset_id="B02").json()
+            assert settled_chat(client, historical["task_id"])["task"]["state"] == "done"
+            old, = history[-1]["cases"]
+            assert (old["case_id"], old["validity"]) == (case["id"], "historical")
+            retained, = history[-1]["facts"]
+            assert retained["validity"] == "historical_outcome" and retained["verdict_id"] == record["verdict"]["id"]
+            active_prompt = decode_prompt(prompts[0])
+            assert not active_prompt["Current attributed request and protected context"]["case_id"]
+            assert "Optional completed conversation exchanges" not in active_prompt
+            assert active_prompt["Optional scoped factual data"]["verified_historical_outcomes"][0]["case_id"] == case["id"]
+
+            from tests.test_agent_memory import correct
+            group = {"id": "solar-operations"}
+            patch = {"scope": "shared", "fact_id": retained["id"], "expected_revision": 1,
+                     "reason": "The outcome needs an operator evidence review."}
+            assert correct(client, group, "foreign", patch, mentions=["farm_manager"], persona="bob").status_code == 403
+            assert correct(client, group, "wrong-role", patch, mentions=["platform_engineer"]).status_code == 404
+            assert correct(client, group, "stale", {**patch, "expected_revision": 2}, mentions=["farm_manager"]).status_code == 409
+            corrected = correct(client, group, "retract", patch, mentions=["farm_manager"])
+            assert corrected.status_code == 202, corrected.text
+            audit = corrected.json()["memory_correction"]
+            assert (audit["actor_id"], audit["before"]["status"], audit["after"]["status"], audit["after"]["revision"]) == (
+                "alice", "verified", "retracted", 2,
+            )
+            assert audit["before"]["evidence_ids"] == audit["after"]["evidence_ids"]
+            assert client.get(MESSAGES, params={"message_ids": historical["message_id"]}).json()["turns"] == []
+            assert '"status": "retracted"' in (tmp_path / "agents/farm_manager/memory.md").read_text()
+            with connect(database) as db, db:
+                db.execute("DELETE FROM demo_grants WHERE role = 'engineer' AND source_id = 'synthetic-telemetry'")
+            revoked = send_group(client, "revoked", "Find B02 history after a grant change.", asset_id="B02").json()
+            assert settled_chat(client, revoked["task_id"])["task"]["state"] == "done"
+            assert history[-1]["facts"] == history[-1]["cases"] == []
+            with connect(database) as db, db:
+                db.execute("""INSERT INTO demo_grants
+                    SELECT id, 'engineer', 'farm-inspection', 'synthetic-telemetry' FROM demo_workspace""")
             replay_to(client, wall, 514)
             reset_case, = client.get("/api/cases").json()["cases"]
             assert reset_case["id"] != case["id"] and reset_case["budget_id"] == case["budget_id"]
-            history = client.get(f"/api/cases/{reset_case['id']}/inspections").json()
-            assert history["incurred_case_usd"] == 1080 and history["case_cap_usd"] == 2000
-            assert all(job["quote"]["inspection_type"] != "cleaning_block" for job in history["jobs"])
+            reset_work = client.get(f"/api/cases/{reset_case['id']}/inspections").json()
+            assert reset_work["incurred_case_usd"] == 1080 and reset_work["case_cap_usd"] == 2000
+            assert all(job["quote"]["inspection_type"] != "cleaning_block" for job in reset_work["jobs"])
 
 
 def start_soiling(client, wall):

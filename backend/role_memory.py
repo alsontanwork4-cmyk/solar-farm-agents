@@ -132,7 +132,10 @@ def private_preferences(db, workspace_id, role_id, persona_id):
 
 
 def private_usage(preferences):
-    return sum(len(preference.text.encode("utf-8")) for preference in preferences if preference.text is not None)
+    # Count the stored key and text. Withdrawn records retain revision
+    # tombstones for concurrent edits, while the active preference uses zero bytes.
+    return sum(len(preference.id.encode("utf-8")) + len(preference.text.encode("utf-8"))
+               for preference in preferences if preference.text is not None)
 
 
 def usage(db, workspace_id, role_id):
