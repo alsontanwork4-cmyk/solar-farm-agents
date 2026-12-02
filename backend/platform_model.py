@@ -72,6 +72,7 @@ class TrimOptional(Exception):
 
 
 class PlatformTrace:
+    event_kind = 'case.diagnostic_activity'
     def __init__(self, path, assignment, limits):
         self.path = path
         self.scope = assignment.scope
@@ -86,6 +87,15 @@ class PlatformTrace:
         self.optional_sent = False
         self.published = 0.0
         self.last_input = []
+
+    def require_active(self, db):
+        return require_active(db, self.scope)
+
+    def input_cost(self, body):
+        return input_ceiling(body)
+
+    def request_extras(self):
+        return {}
 
     def fail(self, code, detail):
         if self.halt is None:
@@ -104,7 +114,7 @@ class PlatformTrace:
 
     def tools_available(self, *, can_finish):
         with connect(self.path) as db:
-            require_active(db, self.scope)
+            self.require_active(db)
             try:
                 check_next_tool(db, self.scope, self.limits)
             except DiagnosisHalt as exc:
@@ -123,7 +133,7 @@ class PlatformTrace:
                 or has_remote_input(body["input"])
                 or any(tool.get("type") != "function" for tool in body.get("tools", []))):
             raise self.fail("context_limit", "Uncounted remote context is outside this diagnostic's scope.")
-        count, images = input_ceiling(body)
+        count, images = self.input_cost(body)
         optional = any(optional_item(item) for item in body["input"])
         if count > self.limits.input_budget:
             if optional:
@@ -138,11 +148,12 @@ class PlatformTrace:
             input_ceiling_usd_per_million=self.limits.input_usd_per_million,
             output_ceiling_usd_per_million=self.limits.output_usd_per_million,
             reserved_microusd=reserve, accounted_microusd=reserve,
+            **self.request_extras(),
         )
         try:
             with connect(self.path) as db, db:
                 db.execute("BEGIN IMMEDIATE")
-                require_active(db, self.scope)
+                self.require_active(db)
                 self.check_time()
                 reserve_request(db, self.scope, self.limits, receipt)
         except DiagnosisHalt as exc:
@@ -232,11 +243,11 @@ class PlatformTrace:
         if output and (force or now - self.published >= 0.4):
             with connect(self.path) as db, db:
                 db.execute("BEGIN IMMEDIATE")
-                case = require_active(db, self.scope)
+                case = self.require_active(db)
                 self.check_time()
                 db.execute("UPDATE platform_roots SET partial_output = ? WHERE id = ?", (output, self.scope.root_id))
                 clock = read_clock(db, site_for_replay(db))
-                publish_case_event(db, "case.diagnostic_activity", case, clock.farm_time, datetime.now(UTC))
+                publish_case_event(db, self.event_kind, case, clock.farm_time, datetime.now(UTC))
             self.published = now
         self.output = output
 

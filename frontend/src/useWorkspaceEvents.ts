@@ -10,6 +10,7 @@ export const eventLabels: Record<FarmEvent['kind'], string> = {
   'case.opened': 'Case opened in triage',
   'case.evidence_added': 'Case evidence updated',
   'case.diagnostic_activity': 'Platform diagnosis updated',
+  'case.inspection_changed': 'Assigned inspection updated',
   'farm.observed': 'Farm observations committed',
 };
 

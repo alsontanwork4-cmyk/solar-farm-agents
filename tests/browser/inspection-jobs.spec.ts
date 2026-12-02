@@ -1,0 +1,70 @@
+import { createHash } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { expect, test } from '@playwright/test';
+import type { CaseDetail, CaseQueueData, InspectionCase } from '../../frontend/src/api';
+
+const url = `http://127.0.0.1:${Number(process.env.SOLAR_E2E_PORT ?? '5187') + 3}`;
+
+test('an operator queues a drone survey and a clamp test and reads the attributed evidence', async ({ page }) => {
+  const live = process.env.SOLAR_LIVE_PLATFORM === '1';
+  test.setTimeout(live ? 385_000 : 70_000);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(url);
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  await page.getByRole('link', { name: /Production concern.*B02-I03/ }).first().click();
+  const panel = page.getByRole('region', { name: 'Assigned inspections' });
+  const select = panel.getByLabel('Controlled demo assignment');
+  const authorize = panel.getByRole('button', { name: 'Authorize demo assignment' });
+  await select.selectOption('drone_rgb|B02');
+  await expect(authorize).toBeEnabled({ timeout: live ? 310_000 : 12_000 });
+  await authorize.click();
+  const drone = panel.getByRole('article', { name: 'Assignment for B02', exact: true });
+  await expect(drone).toBeVisible();
+  await select.selectOption('string_current_clamp|B02-I03-M04');
+  await authorize.click();
+  const clamp = panel.getByRole('article', { name: 'Assignment for B02-I03-M04', exact: true });
+  await expect(clamp).toBeVisible();
+  await expect(panel.getByLabel('Shared resource calendar')).toContainText('Reserved until', { timeout: live ? 100_000 : 10_000 });
+  const synthesis = (card: typeof drone) => card.getByRole('article', { name: 'Platform Engineer case synthesis' });
+  for (const card of [drone, clamp]) {
+    await expect(synthesis(card)).toContainText(/Case synthesis · (done|blocked|cancelled)/, { timeout: live ? 210_000 : 45_000 });
+    await expect(synthesis(card)).toContainText('Case synthesis · done');
+  }
+  await expect(drone.getByRole('img', { name: /Sampled RGB image of B02-I03-M04-S01/ })).toBeVisible();
+  await expect(clamp.getByText('B02-I03-M04-S01 · Clamped string current')).toBeVisible();
+
+  const queue = await (await page.request.get(`${url}/api/cases`)).json() as CaseQueueData;
+  const caseId = queue.cases.find((item) => item.asset_id === 'B02-I03')?.id;
+  const view = await (await page.request.get(`${url}/api/cases/${caseId}/inspections`)).json() as InspectionCase;
+  const detail = await (await page.request.get(`${url}/api/cases/${caseId}`)).json() as CaseDetail;
+  expect(view.jobs.map((job) => job.charged_usd)).toEqual([80, 80]);
+  const droneJob = view.jobs.find((job) => job.quote.inspection_type === 'drone_rgb')!;
+  const clampJob = view.jobs.find((job) => job.quote.inspection_type === 'string_current_clamp')!;
+  expect(clampJob.evidence?.covered_asset_ids).toEqual(['B02-I03-M04-S01', 'B02-I03-M04-S02']);
+  const capture = droneJob.evidence?.capture;
+  expect(capture).toBeTruthy();
+  const task = detail.tasks.find((item) => item.causation_id === droneJob.assignment_id && item.kind === 'inspection_interpretation');
+  const request = task?.runtime_observed?.requests.find((item) => item.inspection_images?.length);
+  const receipt = request?.inspection_images?.[0];
+  expect(request?.inspection_tool_call_id).toBeTruthy();
+  expect(receipt?.evidence_id).toBe(capture!.views.rgb_wide);
+  const pixels = await (await page.request.get(`${url}/api/inspection-media/captures/${capture!.capture_id}/frames/${receipt!.evidence_id}`)).body();
+  expect(createHash('sha256').update(pixels).digest('hex')).toBe(receipt!.sha256);
+  expect(pixels.length).toBe(receipt!.byte_count);
+  expect(task?.inspection_account?.evidence_id).toBe(droneJob.evidence?.id);
+
+  if (live) {
+    const path = process.env.SOLAR_INSPECTION_EVIDENCE_DIR ?? '.scratch/sol08';
+    await mkdir(path, { recursive: true });
+    await writeFile(`${path}/captured-rgb.jpg`, pixels);
+    await writeFile(`${path}/jobs.json`, JSON.stringify({
+      case: detail.id, run: detail.run_id, jobs: view.jobs, assignments: view.assignments, calendar: view.calendar,
+      steps: detail.tasks.filter((item) => item.kind.startsWith('inspection_')).map((item) => ({
+        task_id: item.id, assignment_id: item.causation_id, role: item.recipient, kind: item.kind,
+        state: item.state, outcome: item.last_outcome, account: item.inspection_account, runtime: item.runtime_observed,
+      })),
+    }, null, 2) + '\n');
+    await drone.screenshot({ path: `${path}/drone-rgb.png` });
+    await clamp.screenshot({ path: `${path}/string-current.png` });
+  }
+});

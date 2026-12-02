@@ -95,6 +95,9 @@ class EventPayload(BaseModel):
     case_id: str | None = None
     causation_id: str | None = None
     asset_id: str | None = None
+    inspection_transition: Literal['assigned', 'scheduled', 'attending', 'completed', 'failed', 'reasoning', 'stopped', 'resumed'] | None = None
+    inspection_job_id: str | None = None
+    inspection_assignment_id: str | None = None
 
 
 class FarmEvent(BaseModel):
@@ -102,7 +105,7 @@ class FarmEvent(BaseModel):
     workspace_id: str
     kind: Literal[
         "farm.seeded", "resources.seeded", "scenario.state_changed", "farm.observed",
-        "field_ops.run", "case.opened", "case.evidence_added", "case.diagnostic_activity",
+        "field_ops.run", "case.opened", "case.evidence_added", "case.diagnostic_activity", "case.inspection_changed",
     ]
     audience: Literal["workspace", "operator"]
     source_id: SourceID

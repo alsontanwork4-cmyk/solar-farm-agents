@@ -7,6 +7,7 @@ from .case_contracts import CaseDetail, CaseQueue, CaseSummary, CaseTask, Weathe
 from .case_store import case_detail, case_summary, load_memory, save_memory
 from .contracts import ApiError
 from .demo import FarmReadScope
+from .inspection_jobs import WORK_KINDS
 from .platform_config import DiagnosisHalt
 from .platform_contracts import DiagnosisStop
 from .platform_runtime import PlatformRuntime
@@ -54,7 +55,12 @@ def case_router(replay: Replay, inspection_scope: Callable[..., FarmReadScope], 
             """, (case_id, scope.workspace_id)).fetchone()
             if row is None:
                 raise HTTPException(404, "Case not found in this replay")
-            return case_detail(db, row)
+            detail = case_detail(db, row)
+            if not scope.allows(WORKSPACE_ID, 'inspection-media'):
+                tasks = [task.model_copy(update={'checkpoint': None, 'inspection_account': None, 'runtime_observed': None})
+                         if task.kind in WORK_KINDS else task for task in detail.tasks]
+                detail = detail.model_copy(update={'tasks': tasks})
+            return detail
 
     @router.post("/{case_id}/diagnostic/stop", responses={code: {"model": ApiError} for code in (403, 404, 409)})
     async def stop_diagnostic(

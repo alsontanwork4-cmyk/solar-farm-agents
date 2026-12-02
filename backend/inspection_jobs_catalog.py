@@ -1,0 +1,47 @@
+from .inspection_jobs_contracts import InspectionQuote
+from .seed import WEATHER_ID
+
+
+def quote(action, label, unit, minutes, usd, resource, observes, limitations, *, isolation=False):
+    return InspectionQuote(
+        inspection_type=action, label=label, target_unit=unit, farm_minutes=minutes, cost_usd=usd,
+        resource=resource, observes=observes, limitations=limitations, isolation=isolation,
+    )
+
+
+CATALOG = {item.inspection_type: item for item in (
+    quote('drone_rgb', 'Drone RGB', 'One block survey', 25, 80, 'drone',
+          'Surface deposits, shade and visible damage.', 'Sampled views cannot prove internal or electrical condition.'),
+    quote('drone_thermal', 'Drone thermal', 'One block survey', 30, 120, 'drone',
+          'Operating thermal patterns with matching RGB context.', 'Irradiance, wind, reflection and load can confound thermal patterns.'),
+    quote('ground_visual', 'Ground visual', 'One array section or inverter', 20, 60, 'crew',
+          'Accessible physical, connection and cooling clues.', 'Internal and inaccessible defects can remain.'),
+    quote('string_current_clamp', 'String-current clamp', 'One MPPT’s two strings', 30, 80, 'crew',
+          'String current imbalance under a common operating point.', 'Current imbalance does not identify a unique component cause.'),
+    quote('iv_curve_test', 'I–V curve test', 'One string', 45, 140, 'crew',
+          'Isolated current-voltage sweep and maximum-power summary.', 'I–V shape alone may leave the cause ambiguous.', isolation=True),
+    quote('insulation_test', 'Insulation test', 'One isolated string circuit', 60, 180, 'crew',
+          'Insulation resistance at a simulated test voltage.', 'The test does not exclude unrelated power-loss causes.', isolation=True),
+    quote('sensor_check', 'Sensor check', 'One weather station or reference', 30, 80, 'crew',
+          'Station readings compared with an independent portable reference.', 'Reference and spatial differences add uncertainty. This check does not recalibrate.'),
+)}
+
+
+def options_for(db, case):
+    rows = db.execute('''
+        WITH RECURSIVE lineage(id, kind, parent_id) AS (
+            SELECT id, kind, parent_id FROM assets WHERE id = ?
+            UNION ALL SELECT a.id, a.kind, a.parent_id FROM assets a JOIN lineage l ON a.id = l.parent_id
+        ), descendants(id, kind) AS (
+            SELECT id, kind FROM assets WHERE id = ? AND kind IN ('block', 'inverter', 'mppt', 'string')
+            UNION ALL SELECT a.id, a.kind FROM assets a JOIN descendants d ON a.parent_id = d.id
+            WHERE a.kind IN ('inverter', 'mppt', 'string')
+        )
+        SELECT id, kind FROM lineage WHERE kind IN ('block', 'inverter', 'mppt', 'string')
+        UNION SELECT id, kind FROM descendants ORDER BY id
+    ''', (case.asset_id, case.asset_id)).fetchall()
+    by_kind = {'block': ('drone_rgb', 'drone_thermal'), 'inverter': ('ground_visual',),
+               'mppt': ('ground_visual', 'string_current_clamp'), 'string': ('iv_curve_test', 'insulation_test')}
+    yield from ((action, row['id']) for row in rows for action in by_kind[row['kind']])
+    if case.category in ('weather', 'reference') or case.asset_id == WEATHER_ID:
+        yield from (('sensor_check', target) for target in (WEATHER_ID, f'{WEATHER_ID}:poa_east', f'{WEATHER_ID}:poa_west', f'{WEATHER_ID}:ghi'))

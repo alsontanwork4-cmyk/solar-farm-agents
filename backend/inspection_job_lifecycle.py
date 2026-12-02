@@ -1,0 +1,162 @@
+from datetime import UTC, datetime
+
+from .case_contracts import CaseHold, CaseTask, TaskOutcome
+from .inspection_job_evidence import test_evidence
+from .inspection_jobs import WORK_KINDS, InspectionRefusal, assignment_job, load_case, publish_inspection, validated
+from .inspection_jobs_contracts import InspectionJob
+from .platform_store import read_record, save_task, terminate_root
+from .seed import WORKSPACE_ID
+
+
+def step(db, assignment_id, kind):
+    row = db.execute('SELECT record FROM case_tasks WHERE id = ?', (f'{assignment_id}:{kind}',)).fetchone()
+    return read_record(CaseTask, row)
+
+
+def task_outcome(db, task, state, code, detail, report=None):
+    status = {'done': 'validated_success', 'cancelled': 'cancelled'}.get(state, 'failed')
+    if code == 'invalid_output':
+        status = 'unvalidated'
+    elif code == 'timeout':
+        status = 'timed_out'
+    outcome = TaskOutcome(status=status, code=code, detail=detail, recorded_at=datetime.now(UTC))
+    save_task(db, task.model_copy(update={'state': state, 'last_outcome': outcome, 'inspection_account': report,
+                                          'wait_condition': None}))
+    terminate_root(db, task.id, code)
+
+
+def block_dependents(db, assignment_id, kind, detail):
+    for successor in WORK_KINDS[WORK_KINDS.index(kind) + 1:]:
+        task = step(db, assignment_id, successor)
+        if task.state in ('waiting', 'ready'):
+            task_outcome(db, task, 'blocked', 'failed_prerequisite', f'Prerequisite did not validate. {detail}')
+
+
+def advance_step(db, parent, assignment_id, kind):
+    task = step(db, assignment_id, kind)
+    if task.state == 'waiting' and validated(db, parent.id):
+        save_task(db, task.model_copy(update={'state': 'ready', 'wait_condition': None}))
+
+
+def update_job(db, job):
+    db.execute('UPDATE inspection_jobs SET record = ? WHERE id = ?', (job.model_dump_json(), job.id))
+
+
+def release(db, job):
+    db.execute('DELETE FROM inspection_reservations WHERE job_id = ?', (job.id,))
+
+
+def update_milestones(db, case, changes):
+    case = case.model_copy(update={'milestones': case.milestones.model_copy(update=changes), 'revision': case.revision + 1})
+    db.execute('UPDATE operational_cases SET record = ? WHERE id = ?', (case.model_dump_json(), case.id))
+    return case
+
+
+def attend(db, clock, row, job, case, arrived_at):
+    if job.quote.isolation:
+        db.execute('INSERT INTO inspection_isolation VALUES (?, ?, ?, ?, ?)',
+                   (job.id, clock.run_id, job.target_id, clock.tick, row['due_tick']))
+    update_job(db, job.model_copy(update={'status': 'attending', 'attended_at_farm': clock.farm_time}))
+    case = update_milestones(db, case, {'attended_at': case.milestones.attended_at or clock.farm_time})
+    publish_inspection(db, clock, case, job.assignment_id, 'attending', job_id=job.id, at=arrived_at)
+
+
+def complete_job(db, site, clock, captures, job, case, arrived_at):
+    evidence = test_evidence(db, site, clock, captures, case, job)
+    problem = evidence.limitations[-1] if evidence.quality == 'unavailable' else None
+    update_job(db, job.model_copy(update={
+        'status': 'failed' if problem else 'completed', 'completed_at_farm': clock.farm_time,
+        'returned_at_farm': clock.farm_time if job.quote.isolation else None, 'reserved_usd': 0,
+        'charged_usd': job.reserved_usd, 'evidence': evidence, 'problem': problem,
+    }))
+    release(db, job)
+    milestones = {'work_completed_at': clock.farm_time}
+    if job.quote.isolation:
+        milestones['returned_to_service_at'] = clock.farm_time
+    case = update_milestones(db, case, milestones)
+    order = step(db, job.assignment_id, 'inspection_order')
+    if order.state == 'waiting':
+        if problem:
+            task_outcome(db, order, 'blocked', 'missing_input', f'{problem} Farm Manager review required.')
+            block_dependents(db, job.assignment_id, order.kind, problem)
+        else:
+            task_outcome(db, order, 'done', 'validated', 'Simulated inspection completed. Field Ops interpretation is ready.')
+            advance_step(db, order, job.assignment_id, 'inspection_interpretation')
+    publish_inspection(db, clock, case, job.assignment_id, 'failed' if problem else 'completed', job_id=job.id, at=arrived_at)
+
+
+def pending(db, run_id):
+    return db.execute('SELECT 1 FROM inspection_reservations WHERE workspace_id = ? AND run_id = ? LIMIT 1',
+                      (WORKSPACE_ID, run_id)).fetchone() is not None
+
+
+def process_minute(db, site, clock, captures, arrived_at):
+    rows = db.execute('''
+        SELECT j.* FROM inspection_reservations r JOIN inspection_jobs j ON j.id = r.job_id
+        WHERE r.workspace_id = ? AND r.run_id = ? AND (j.starts_tick = ? OR j.due_tick = ?) ORDER BY j.id
+    ''', (WORKSPACE_ID, clock.run_id, clock.tick, clock.tick)).fetchall()
+    completed = False
+    for row in rows:
+        job = read_record(InspectionJob, row)
+        case = load_case(db, clock, job.case_id)
+        if job.status == 'scheduled' and row['starts_tick'] == clock.tick:
+            attend(db, clock, row, job, case, arrived_at)
+        elif job.status == 'attending' and row['due_tick'] == clock.tick:
+            complete_job(db, site, clock, captures, job, case, arrived_at)
+            completed = True
+    return completed
+
+
+def discard_replay_reservations(db, clock):
+    rows = db.execute('''
+        SELECT j.record FROM inspection_reservations r JOIN inspection_jobs j ON j.id = r.job_id
+        WHERE r.workspace_id = ? AND r.run_id = ?
+    ''', (WORKSPACE_ID, clock.run_id)).fetchall()
+    for row in rows:
+        job = read_record(InspectionJob, row)
+        update_job(db, job.model_copy(update={'status': 'cancelled', 'reserved_usd': 0, 'problem': 'Replay reset.'}))
+        release(db, job)
+
+
+def stop_assignment(db, clock, case, assignment, actor):
+    active_assignments = db.execute('''
+        SELECT DISTINCT s.assignment_id FROM inspection_steps s JOIN case_tasks t ON t.id = s.task_id
+        WHERE t.case_id = ? AND t.state IN ('ready', 'running', 'waiting')
+    ''', (case.id,)).fetchall()
+    if assignment.id not in {row['assignment_id'] for row in active_assignments}:
+        hold = db.execute('''SELECT 1 FROM case_holds WHERE id = ? AND json_extract(record, '$.released_at') IS NULL''',
+                          (f'{case.id}:inspection-stop',)).fetchone()
+        if hold:
+            return
+        raise InspectionRefusal('case_closed', 'This assignment has no active inspection work.')
+    for row in active_assignments:
+        assignment_id = row['assignment_id']
+        job = assignment_job(db, assignment_id)
+        if job and job.status == 'scheduled':
+            update_job(db, job.model_copy(update={'status': 'cancelled', 'reserved_usd': 0,
+                                                 'problem': 'Stopped before attendance.'}))
+            release(db, job)
+        for kind in WORK_KINDS:
+            task = step(db, assignment_id, kind)
+            if task.state in ('ready', 'running', 'waiting'):
+                task_outcome(db, task, 'cancelled', 'stopped', 'Inspection workflow stopped by operator or engineer.')
+        publish_inspection(db, clock, case, assignment_id, 'stopped', job_id=job.id if job else None)
+    hold = CaseHold(id=f'{case.id}:inspection-stop', reason='Inspection workflow stopped by user.', actor_id=actor,
+                    causation_id=assignment.id, applied_at=clock.farm_time,
+                    clearing_condition='An operator must explicitly resume case work.')
+    db.execute('''INSERT INTO case_holds VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET record = excluded.record
+                  WHERE json_extract(case_holds.record, '$.released_at') IS NOT NULL''',
+               (hold.id, case.id, hold.model_dump_json()))
+
+
+def resume_inspection(db, clock, case):
+    row = db.execute('SELECT record FROM case_holds WHERE id = ? AND case_id = ?',
+                     (f'{case.id}:inspection-stop', case.id)).fetchone()
+    if not row:
+        raise InspectionRefusal('no_stop', 'There is no inspection Stop to clear.')
+    hold = read_record(CaseHold, row)
+    if hold.released_at is None:
+        db.execute('UPDATE case_holds SET record = ? WHERE id = ?', (
+            hold.model_copy(update={'released_at': clock.farm_time}).model_dump_json(), hold.id,
+        ))
+        publish_inspection(db, clock, case, hold.causation_id, 'resumed')

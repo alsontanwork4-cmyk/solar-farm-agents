@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { stopDiagnosis } from './api';
-import type { CaseDetail, CaseEvidence, CaseTask } from './api';
+import type { CaseDetail, CaseEvidence, CaseTask, ReplayClock } from './api';
 import { caseStages, evidenceQuality } from './caseLabels';
+import { CaseInspections } from './CaseInspections';
 
 const milestoneLabels: Record<keyof CaseDetail['milestones'], string> = {
   detected_at: 'Detected',
@@ -26,7 +27,9 @@ const metrics: Record<string, string> = {
   irradiance_match_difference: 'Power and irradiance difference',
 };
 
-export function CaseDetails({ detail, persona, refresh }: { detail: CaseDetail; persona: string; refresh: () => void }) {
+export function CaseDetails({ detail, persona, refresh, clock, canBrowse, inspectionActivity }: {
+  detail: CaseDetail; persona: string; refresh: () => void; clock?: ReplayClock; canBrowse: boolean; inspectionActivity: number;
+}) {
   const latest = [...detail.evidence].reverse();
   return (
     <div className="case-details">
@@ -45,7 +48,8 @@ export function CaseDetails({ detail, persona, refresh }: { detail: CaseDetail; 
           </div>;
         })}
       </dl>
-      {detail.tasks.map((task) => <TaskActivity task={task} persona={persona} refresh={refresh} key={task.id} />)}
+      {detail.tasks.filter((task) => task.kind === 'diagnostic' || task.kind === 'decision')
+        .map((task) => <TaskActivity task={task} persona={persona} refresh={refresh} key={task.id} />)}
       {detail.holds?.filter((hold) => !hold.released_at).map((hold) => <p key={hold.id} className="case-problem">
         {hold.reason} {hold.clearing_condition}
       </p>)}
@@ -57,6 +61,8 @@ export function CaseDetails({ detail, persona, refresh }: { detail: CaseDetail; 
         <EvidenceReferences label="Supporting evidence" ids={hypothesis.evidence_for} />
         <EvidenceReferences label="Contrary evidence" ids={hypothesis.evidence_against} />
       </details>)}
+      {clock?.run_id === detail.run_id && <CaseInspections detail={detail} persona={persona} clock={clock}
+        canBrowse={canBrowse} activity={inspectionActivity} refresh={refresh} />}
       <h3>Evidence</h3>
       <p className="case-rule-note">Proposed demo rules · {evidenceQuality[detail.evidence_quality]}</p>
       <ol className="case-evidence">

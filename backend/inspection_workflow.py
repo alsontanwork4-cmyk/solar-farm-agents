@@ -1,0 +1,173 @@
+import json
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta
+from time import monotonic
+from uuid import uuid4
+
+from .case_contracts import CaseTask
+from .inspection_job_lifecycle import advance_step, block_dependents, step, task_outcome
+from .inspection_jobs import InspectionRefusal, assignment_job, load_assignment, load_case, publish_inspection, require_field_work, validated
+from .inspection_jobs_catalog import CATALOG
+from .platform_config import DiagnosisHalt, PlatformLimits
+from .platform_ledger import balances, check_start
+from .platform_store import PlatformScope, compact_evidence, evidence_window, read_record, save_task, terminate_root
+from .seed import WORKSPACE_ID
+
+
+@dataclass(frozen=True)
+class InspectionScope(PlatformScope):
+    assignment_id: str
+    kind: str
+
+
+@dataclass(frozen=True)
+class InspectionRun:
+    scope: InspectionScope
+    checkpoint: str
+    deadline: float
+    limits: PlatformLimits
+
+
+def require_active(db, scope):
+    recipient = 'platform_engineer' if scope.kind == 'inspection_synthesis' else 'field_ops_manager'
+    if not isinstance(scope, InspectionScope) or scope.agent_id != recipient or scope.workspace_id != WORKSPACE_ID:
+        raise DiagnosisHalt('out_of_scope', 'The active credential has no grant for this inspection step.')
+    row = db.execute('''
+        SELECT c.record FROM platform_clock_hold h JOIN replay_clock r USING (workspace_id, run_id)
+        JOIN platform_roots p ON p.id = h.root_id JOIN case_tasks t ON t.id = p.task_id
+        JOIN operational_cases c ON c.id = t.case_id JOIN inspection_steps s ON s.task_id = t.id
+        WHERE h.workspace_id = ? AND h.root_id = ? AND r.run_id = ? AND r.context_epoch = ? AND r.tick = ?
+        AND p.task_id = ? AND p.budget_id = ? AND p.outcome IS NULL AND t.state = 'running'
+        AND c.id = ? AND c.run_id = r.run_id AND s.assignment_id = ?
+        AND json_extract(t.record, '$.recipient') = ? AND json_extract(t.record, '$.kind') = ?
+        AND json_extract(t.record, '$.replay_version') = ? AND json_extract(c.record, '$.revision') = ?
+    ''', (scope.workspace_id, scope.root_id, scope.run_id, scope.context_epoch, scope.tick, scope.task_id,
+          scope.budget_id, scope.case_id, scope.assignment_id, scope.agent_id, scope.kind, scope.replay_version,
+          scope.case_revision)).fetchone()
+    if row is None:
+        raise DiagnosisHalt('superseded', 'The inspection step’s snapshot is no longer active.')
+    from .case_contracts import CaseSummary
+    return read_record(CaseSummary, row)
+
+
+def remaining_root_limits(db, assignment_id, limits):
+    # The ordering and two result steps inherit one model/tool allowance. Farm
+    # time between them has no inference hold and consumes no inference time.
+    usage = db.execute('''
+        SELECT coalesce(sum((SELECT count(*) FROM platform_requests WHERE root_id = p.id)), 0),
+               coalesce(sum((SELECT count(*) FROM platform_tool_attempts WHERE root_id = p.id)), 0),
+               coalesce(sum(json_extract(p.controls, '$.elapsed_reasoning_seconds')), 0)
+        FROM inspection_steps s JOIN platform_roots p ON p.task_id = s.task_id WHERE s.assignment_id = ?
+    ''', (assignment_id,)).fetchone()
+    if limits.root_turns <= usage[0] or limits.root_tools <= usage[1] or limits.root_seconds <= usage[2]:
+        raise DiagnosisHalt('root_limit', 'The inspection’s original model, tool or reasoning-time allowance is exhausted.')
+    return replace(limits, root_turns=limits.root_turns - usage[0], root_tools=limits.root_tools - usage[1],
+                   root_seconds=limits.root_seconds - usage[2])
+
+
+def ready_step(db, clock, limits):
+    if clock.state not in ('running', 'finished') or clock.diagnostic_hold_task_id:
+        return None
+    row = db.execute('''
+        SELECT t.record, s.assignment_id FROM case_tasks t JOIN inspection_steps s ON s.task_id = t.id
+        JOIN operational_cases c ON c.id = t.case_id WHERE c.workspace_id = ? AND c.run_id = ? AND t.state = 'ready'
+        ORDER BY t.rowid LIMIT 1
+    ''', (WORKSPACE_ID, clock.run_id)).fetchone()
+    if row is None:
+        return None
+    task = read_record(CaseTask, row)
+    assignment = load_assignment(db, row['assignment_id'])
+    case = load_case(db, clock, task.case_id)
+    now = datetime.now(UTC)
+    try:
+        if any(not validated(db, dependency) for dependency in task.dependency_ids):
+            raise InspectionRefusal('failed_prerequisite', 'A validated predecessor is required.')
+        if task.kind == 'inspection_order':
+            require_field_work(db, case)
+            if clock.state != 'running' or clock.farm_time >= assignment.expires_at_farm:
+                raise InspectionRefusal('assignment_expired', 'The assignment expired before ordering.')
+        remaining = balances(db, WORKSPACE_ID, case.budget_id, limits, now)
+        check_start(db, WORKSPACE_ID, case.budget_id, remaining, limits, now)
+        step_limits = remaining_root_limits(db, assignment.id, limits)
+    except (DiagnosisHalt, InspectionRefusal) as exc:
+        block_step(db, clock, case, task, assignment.id, exc.code, str(exc))
+        return None
+    deadline = monotonic() + step_limits.root_seconds
+    scope = InspectionScope(WORKSPACE_ID, task.recipient, task.id, uuid4().hex, clock.run_id, clock.context_epoch,
+                            clock.version, case.id, case.revision, case.budget_id, case.asset_id, clock.tick,
+                            assignment.id, task.kind)
+    controls = {'root_model_limit': step_limits.root_turns, 'root_tool_limit': step_limits.root_tools,
+                'root_seconds': step_limits.root_seconds}
+    db.execute('INSERT INTO platform_roots VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL)',
+               (scope.root_id, task.id, WORKSPACE_ID, case.budget_id, now.isoformat(), task.kind, json.dumps(controls)))
+    db.execute('INSERT INTO platform_clock_hold VALUES (?, ?, ?)', (WORKSPACE_ID, clock.run_id, scope.root_id))
+    prior = step(db, assignment.id, 'inspection_interpretation').inspection_account if task.kind == 'inspection_synthesis' else None
+    job = assignment_job(db, assignment.id)
+    checkpoint = json.dumps({
+        'role': task.recipient, 'step': task.kind, 'assignment': assignment.model_dump(mode='json'),
+        'quote': CATALOG[assignment.allowed_types[0]].model_dump(mode='json'), 'case_id': case.id,
+        'farm_time': clock.farm_time.isoformat(), 'committed_tick': clock.tick, 'case_scope': case.asset_path,
+        'case_observations': compact_evidence(evidence_window(db, case.id, 3)), 'job_id': job.id if job else None,
+        'field_report': prior.model_dump(mode='json') if prior else None, 'remaining_ai_allowance': remaining,
+    }, separators=(',', ':'))
+    save_task(db, task.model_copy(update={'state': 'running', 'checkpoint': checkpoint, 'replay_version': clock.version,
+                                          'deadline': now + timedelta(seconds=step_limits.root_seconds)}))
+    publish_inspection(db, clock, case, assignment.id, 'reasoning', at=now)
+    return InspectionRun(scope, checkpoint, deadline, step_limits)
+
+
+def block_step(db, clock, case, task, assignment_id, code, detail):
+    task_outcome(db, task, 'blocked', code, f'{detail} Farm Manager review required.')
+    block_dependents(db, assignment_id, task.kind, detail)
+    publish_inspection(db, clock, case, assignment_id, 'reasoning')
+
+
+def mark_waiting(db, task, job):
+    save_task(db, task.model_copy(update={
+        'state': 'waiting', 'wait_condition': f'Waiting for farm-time completion of {job.id}.',
+    }))
+    terminate_root(db, task.id, 'validated')
+
+
+def settle(db, clock, run, trace, code, detail, report):
+    scope = run.scope
+    try:
+        case = require_active(db, scope)
+    except DiagnosisHalt:
+        return
+    elapsed = max(0., min(run.limits.root_seconds, monotonic() - (run.deadline - run.limits.root_seconds)))
+    db.execute('''UPDATE platform_roots SET partial_output = ?,
+               controls = json_set(controls, '$.elapsed_reasoning_seconds', ?) WHERE id = ?''',
+               (None if report else trace.output or None, elapsed, scope.root_id))
+    task = step(db, scope.assignment_id, scope.kind)
+    job = assignment_job(db, scope.assignment_id)
+    if scope.kind == 'inspection_order' and job:
+        # The durable, authorized mutation is the order result even if the
+        # model's final acknowledgment is missing, late or malformed.
+        if code == 'repeat_limit':
+            db.execute("UPDATE platform_roots SET controls = json_set(controls, '$.yield_reason', ?) WHERE id = ?",
+                       (detail, scope.root_id))
+        mark_waiting(db, task, job)
+    elif code != 'validated' or report is None:
+        block_step(db, clock, case, task, scope.assignment_id, code, detail)
+        return
+    else:
+        task_outcome(db, task, 'done', 'validated', detail, report)
+        if scope.kind == 'inspection_interpretation':
+            advance_step(db, task, scope.assignment_id, 'inspection_synthesis')
+    publish_inspection(db, clock, case, scope.assignment_id, 'reasoning')
+
+
+def recover_interrupted(db, clock):
+    rows = db.execute('''
+        SELECT t.record, s.assignment_id FROM inspection_steps s JOIN case_tasks t ON t.id = s.task_id
+        WHERE t.state = 'running' AND json_extract(t.record, '$.run_id') = ?
+    ''', (clock.run_id,)).fetchall()
+    for row in rows:
+        task = read_record(CaseTask, row)
+        job = assignment_job(db, row['assignment_id'])
+        if task.kind == 'inspection_order' and job:
+            mark_waiting(db, task, job)
+        else:
+            case = load_case(db, clock, task.case_id)
+            block_step(db, clock, case, task, row['assignment_id'], 'interrupted', 'Server restarted during the inspection step.')

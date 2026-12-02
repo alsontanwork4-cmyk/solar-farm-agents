@@ -1,0 +1,226 @@
+import asyncio
+import base64
+import json
+from pathlib import Path
+from time import monotonic
+
+import httpx
+from agents import Agent, ModelSettings, ToolOutputImage, ToolOutputText
+from agents.exceptions import MaxTurnsExceeded, ModelBehaviorError
+from openai import APITimeoutError, AsyncOpenAI
+from openai.types.shared import Reasoning
+
+from .field_ops_model import IMAGE_TOKEN_RESERVE, image_receipt
+from .inspection_job_tools import InspectionTools
+from .inspection_jobs_contracts import InspectionOrderAck, InspectionReport
+from .inspection_workflow import ready_step, recover_interrupted, require_active, settle
+from .platform_config import DiagnosisHalt
+from .platform_model import IMAGE_TOKEN_CEILING, PlatformResponses, PlatformTrace, input_ceiling
+from .platform_runtime import PlatformRuntime, ToolGateway, consume, tool_problem
+from .storage import connect
+
+POLICY = Path(__file__).parent / 'agents'
+
+
+class InspectionTrace(PlatformTrace):
+    event_kind = 'case.inspection_changed'
+    def __init__(self, path, run):
+        super().__init__(path, run, run.limits)
+        self.image_exchange = None
+        self.image_extras = {}
+
+    def require_active(self, db):
+        return require_active(db, self.scope)
+
+    def request_extras(self):
+        return self.image_extras
+
+    def input_cost(self, body):
+        count, images = input_ceiling(body)
+        self.image_extras = {}
+        if images == 0:
+            if self.image_exchange:
+                raise self.fail('missing_input', 'The selected pixels were missing from the model request.')
+            return count, images
+        try:
+            expected_call, expected_text, expected_images = self.image_exchange
+            call = next(item for item in body['input'] if item.get('type') == 'function_call' and item.get('call_id') == expected_call)
+            output = next(item['output'] for item in body['input']
+                          if item.get('type') == 'function_call_output' and item.get('call_id') == expected_call)
+            if call['name'] != 'read_inspection_evidence' or images != len(expected_images) or len(output) != images + 1:
+                raise ValueError()
+            if output[0] != {'type': 'input_text', 'text': expected_text}:
+                raise ValueError()
+            verified = []
+            for item, expected in zip(output[1:], expected_images, strict=True):
+                media, encoded = item['image_url'].split(';base64,', 1)
+                pixels = base64.b64decode(encoded, validate=True)
+                receipt = image_receipt(expected['evidence_id'], media.removeprefix('data:'), pixels)
+                if item['type'] != 'input_image' or any(expected[key] != value for key, value in receipt.model_dump().items()):
+                    raise ValueError()
+                verified.append(receipt)
+        except (TypeError, ValueError, KeyError, StopIteration) as exc:
+            raise self.fail('missing_input', 'Serialized image inputs did not match the authorized inspection pixels.') from exc
+        self.image_extras = {'inspection_images': verified, 'inspection_tool_call_id': expected_call}
+        # The inspection source is a validated, fixed-size wide frame. Use
+        # SOL-02's known-frame reserve instead of the arbitrary image ceiling.
+        return count - images * IMAGE_TOKEN_CEILING + images * IMAGE_TOKEN_RESERVE, images
+
+
+class InspectionGateway(ToolGateway):
+    def __init__(self, trace, mcp, operations):
+        super().__init__(trace, mcp)
+        self.operations = operations
+        self.image_result = []
+        self.job_id = None
+        self.result_id = None
+        self.status_reads = 0
+        self.reported_problem = None
+        self.reported_code = None
+        self.delivered = False
+
+    def evidence_id(self, attempt, data):
+        return data['evidence']['id'] if attempt.operation == 'read_inspection_evidence' else data['job_id']
+
+    async def read(self, operation, arguments):
+        if operation != 'read_inspection_evidence':
+            return await super().read(operation, arguments)
+        if self.delivered:
+            return tool_problem('refused', 'already_read', 'Use the evidence already delivered in this step.')
+        try:
+            async with asyncio.timeout(self.trace.expires_at - monotonic()):
+                result = await self.mcp.call_tool(operation, arguments)
+            self.trace.check_time()
+            head, *frames = result.content
+            payload = json.loads(head.text)
+            if any(frame.type != 'image' for frame in frames) or len(frames) > 2:
+                raise ValueError()
+            self.image_result = frames
+            self.delivered = payload.get('status') == 'ok'
+            return payload
+        except (AttributeError, TypeError, ValueError):
+            return tool_problem('failed', 'invalid_read', 'Solar MCP returned unexpected inspection evidence.')
+
+    def complete(self, attempt, arguments, result):
+        data = result.get('data', {})
+        text = super().complete(attempt, arguments, result)
+        if result['status'] != 'ok':
+            self.reported_problem = result.get('detail')
+            self.reported_code = result.get('code')
+        if attempt.operation == 'get_job' and data.get('status') == 'waiting_for_event':
+            self.status_reads += 1
+            if self.status_reads >= 2:
+                raise self.trace.fail('repeat_limit', 'Two unchanged status reads ended the step. Waiting for the completion event.')
+        if attempt.operation == 'request_inspection' and result['status'] == 'ok':
+            self.job_id = data['job_id']
+        if attempt.operation == 'read_inspection_evidence' and result['status'] == 'ok':
+            self.result_id = data['evidence']['id']
+        if not self.image_result:
+            return text
+        frames, self.image_result = self.image_result, []
+        return [ToolOutputText(text=text), *(ToolOutputImage(image_url=f'data:{f.mimeType};base64,{f.data}') for f in frames)]
+
+    async def invoke(self, operation, context, raw_arguments):
+        result = await super().invoke(operation, context, raw_arguments)
+        if isinstance(result, list):
+            text = result[0].text
+            self.trace.image_exchange = (context.tool_call_id, text, json.loads(text)['data']['images'])
+        return result
+
+
+class InspectionRuntime(PlatformRuntime):
+    def recover(self):
+        self.replay.case_transaction(recover_interrupted)
+
+    def new_trace(self, run):
+        return InspectionTrace(self.path, run)
+
+    def claim_ready(self):
+        with connect(self.path) as db:
+            queued = db.execute('''
+                SELECT 1 FROM inspection_steps s JOIN case_tasks t ON t.id = s.task_id
+                JOIN operational_cases c ON c.id = t.case_id JOIN replay_clock r USING (workspace_id, run_id)
+                WHERE t.state = 'ready' AND r.state IN ('running', 'finished') LIMIT 1
+            ''').fetchone()
+        return self.replay.case_transaction(lambda db, clock: ready_step(db, clock, self.limits)) if queued else None
+
+    def is_active(self):
+        with connect(self.path) as db:
+            try:
+                require_active(db, self.assignment.scope)
+                return True
+            except DiagnosisHalt:
+                return False
+
+    def settle(self, run, trace, code, detail, report=None):
+        self.replay.case_transaction(lambda db, clock: settle(db, clock, run, trace, code, detail, report))
+
+    async def execute(self, run, trace):
+        code, detail, report = 'provider_error', 'Inspection reasoning ended before completion.', None
+        try:
+            if self.proxy is None:
+                raise DiagnosisHalt('provider_unavailable', 'Configure the local CLI Proxy to run assigned inspections.')
+            async with asyncio.timeout(run.deadline - monotonic()):
+                report = await self.run_agent(run, trace)
+            trace.check_time()
+            code, detail = 'validated', 'The scoped inspection result was validated.'
+        except asyncio.CancelledError:
+            code, detail = 'interrupted', 'Inspection reasoning was interrupted.'
+        except (TimeoutError, APITimeoutError):
+            code, detail = 'timeout', 'Inspection reasoning exceeded its useful-activity or original time allowance.'
+        except DiagnosisHalt as exc:
+            code, detail = exc.code, str(exc)
+        except MaxTurnsExceeded:
+            code, detail = 'root_limit', 'The original inspection model-turn allowance is exhausted.'
+        except Exception as exc:
+            if trace.halt:
+                code, detail = trace.halt.code, str(trace.halt)
+            else:
+                detail = f'Inspection reasoning encountered a runtime error ({type(exc).__name__}).'
+        finally:
+            self.settle(run, trace, code, detail, report if code == 'validated' else None)
+
+    async def run_agent(self, run, trace):
+        limits, scope = run.limits, run.scope
+        tools = InspectionTools(self.replay, self.solar.captures, scope, lambda: trace.expires_at)
+        async with httpx.AsyncClient(
+            transport=self.transport, timeout=limits.inactivity_seconds, trust_env=False,
+            event_hooks={'request': [trace.outgoing], 'response': [trace.incoming]},
+        ) as http, self.solar.connect_inspection(tools, limits.inactivity_seconds) as mcp:
+            client = AsyncOpenAI(base_url=self.proxy.base_url, api_key=self.proxy.key, http_client=http, max_retries=0)
+            gateway = InspectionGateway(trace, mcp, tools.operations)
+            role_policy = POLICY / scope.agent_id
+            instructions = '\n\n'.join((scope.kind.upper().replace('_', ' '), (role_policy / 'soul.md').read_text(),
+                                        (role_policy / 'inspection.md').read_text()))
+            order = scope.kind == 'inspection_order'
+            agent = Agent(
+                name='Platform Engineer' if scope.agent_id == 'platform_engineer' else 'Field Ops Manager',
+                instructions=instructions, tools=await gateway.sdk_tools(), model=PlatformResponses(client, trace, gateway),
+                output_type=InspectionOrderAck if order else InspectionReport,
+                model_settings=ModelSettings(parallel_tool_calls=False, max_tokens=limits.response_reserve, store=False,
+                                             reasoning=Reasoning(effort=limits.effort), extra_body={'service_tier': limits.tier}),
+            )
+            inputs = [{'role': 'user', 'content': run.checkpoint}]
+            for correction in (False, True):
+                remaining = limits.root_turns - len(trace.requests)
+                if remaining <= 0:
+                    raise DiagnosisHalt('root_limit', 'The original inspection model-turn allowance is exhausted.')
+                try:
+                    result = await consume(agent, inputs, scope, remaining, trace)
+                    if order and gateway.job_id:
+                        return None
+                    if order:
+                        raise DiagnosisHalt(gateway.reported_code or 'missing_input',
+                                            gateway.reported_problem or 'Field Ops submitted no authorized job.')
+                    if isinstance(result, InspectionReport) and gateway.result_id == result.evidence_id:
+                        return result
+                except ModelBehaviorError:
+                    if trace.halt:
+                        raise trace.halt
+                    if order:
+                        raise DiagnosisHalt(gateway.reported_code or 'invalid_output',
+                                            gateway.reported_problem or 'The order response did not validate.') from None
+                if correction:
+                    raise DiagnosisHalt('invalid_output', 'Inspection result did not cite the scoped evidence after one correction.')
+                inputs = [*trace.last_input, {'role': 'user', 'content':
+                          f'Copy {gateway.result_id}, the tool result’s top-level evidence_id, into your corrected report.'}]

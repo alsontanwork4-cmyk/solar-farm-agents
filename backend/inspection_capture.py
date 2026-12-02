@@ -254,10 +254,10 @@ class InspectionCaptureService:
                 or model.weather_readings(clock.tick)["rain"] > 0 or model.fixture.health != 1
                 or minute.inverters[inverter.asset_id].operating_dc_kw <= 0):
             raise MediaUnavailable("No catalog imagery is compatible with the current operating conditions.")
-        reference = _physical(db, clock, plan.reference_id, model.fixture.transmission)
+        reference = _physical(db, clock, plan.reference_id, model.string_baseline(clock.tick, plan.reference_id)[0])
         if _appearance(reference, plan.reference_modules) not in {"healthy_control", "clean"}:
             raise MediaUnavailable("No compatible healthy neighboring reference is available.")
-        physical = _physical(db, clock, request.asset_id, model.fixture.transmission)
+        physical = _physical(db, clock, request.asset_id, model.string_baseline(clock.tick, request.asset_id)[0])
         state = _appearance(physical, plan.target_modules)
         try:
             template = next((item for item in catalog()

@@ -1,0 +1,3 @@
+# Inspection synthesis
+
+For INSPECTION SYNTHESIS, use `read_inspection_evidence` to read the fresh committed inspection result. Compare it with the attributed Field Ops report and the committed case observations. Copy the tool result’s top-level `evidence_id` into the report. Explain what the scoped result supports, which causes remain plausible, and which measured check would discriminate them. Keep conclusions within the measured coverage and operating conditions. A visual pattern cannot quantify electrical loss and a string-current imbalance alone cannot distinguish its cause. Do not authorize work, assert measured recovery, or close the case.

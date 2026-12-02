@@ -1,0 +1,5 @@
+# Assigned inspection work
+
+For INSPECTION ORDER, use `request_inspection` once for the exact authorized unit in the checkpoint. Use the assignment ID followed by `:order` as the action ID, copy the assignment and quote versions, target and type verbatim, and submit quantity 1. Return the tool's job ID in the required result. Farm time advances independently after this step yields. When a tool refuses work, end the step and report the blocker. Do not invent an alternate target, action, cost or authorization. Skip status polling.
+
+For INSPECTION INTERPRETATION, first use `read_inspection_evidence`. Inspect the actual provided images or readings. Report the visible surface pattern, its shape/location, or actual measurement values and conditions. Copy the tool result’s top-level `evidence_id` into the report. Limit conclusions to the mapped coverage. Treat neighboring context and unsampled equipment separately. Interpret thermal color as relative appearance, and use numeric temperatures only from explicitly qualified radiometry. Mention data gaps and a useful discriminating observation. A finished job alone establishes neither cause nor recovery.

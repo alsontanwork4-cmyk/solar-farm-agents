@@ -1,0 +1,148 @@
+from .inspection_capture import MediaUnavailable
+from .inspection_contracts import CaptureRequest
+from .inspection_jobs_contracts import InspectionEvidence, InspectionReading, SurveyCapture
+from .replay_measurements import mppt_strings, replay_model, replay_samples
+from .replay_physics import horizontal_irradiance, normal
+from .seed import WEATHER_ID, WORKSPACE_ID
+
+
+def signal(asset, channel, unit, value, quality='usable'):
+    return InspectionReading(asset_id=asset, channel=channel, unit=unit,
+                             value=round(value, 4) if isinstance(value, float) else value, quality=quality)
+
+
+def topology(db, asset_id):
+    return db.execute('''
+        WITH RECURSIVE lineage(id, parent_id, kind, dc_kw) AS (
+            SELECT id, parent_id, kind, dc_kw FROM assets WHERE id = ?
+            UNION ALL SELECT a.id, a.parent_id, a.kind, a.dc_kw FROM assets a JOIN lineage l ON l.parent_id = a.id
+        ) SELECT * FROM lineage
+    ''', (asset_id,)).fetchall()
+
+
+def representative_string(db, target_id, case_asset):
+    lineage = topology(db, case_asset)
+    anchor = case_asset if target_id in {row['id'] for row in lineage} else target_id
+    if lineage and lineage[0]['kind'] == 'module' and anchor == case_asset:
+        return lineage[0]['parent_id']
+    if lineage and lineage[0]['kind'] == 'string' and anchor == case_asset:
+        return anchor
+    # Canonical survey viewpoint prefers input 4 on a selected inverter. A
+    # narrow case uses its exact input; no model judgement selects the image.
+    row = db.execute('''
+        WITH RECURSIVE footprint(id, kind, depth) AS (
+            SELECT id, kind, 0 FROM assets WHERE id = ?
+            UNION ALL SELECT a.id, a.kind, f.depth + 1 FROM assets a JOIN footprint f ON a.parent_id = f.id
+                WHERE f.depth < 3 AND a.kind IN ('inverter', 'mppt', 'string')
+        ) SELECT id FROM footprint WHERE kind = 'string' ORDER BY id LIKE '%-M04-S01' DESC, id LIMIT 1
+    ''', (anchor,)).fetchone()
+    if row is None:
+        raise MediaUnavailable('No representative string viewpoint exists within this survey unit.')
+    return row['id']
+
+
+def visual_evidence(db, clock, captures, case, job, evidence):
+    evidence.source_id = 'inspection-media'
+    evidence.limitations.append('Only the mapped string modules and neighboring context are represented. Unsampled surfaces remain unobserved.')
+    try:
+        asset = representative_string(db, job.target_id, case.asset_id)
+        capture = captures.capture_at_current_tick(db, WORKSPACE_ID, CaptureRequest(
+            asset_id=asset, simulation_run_id=clock.run_id, context_epoch=clock.context_epoch,
+        ))
+    except MediaUnavailable as exc:
+        evidence.quality = 'unavailable'
+        evidence.limitations.append(str(exc))
+        return evidence
+    capture_record = capture.model_dump(include=set(SurveyCapture.model_fields))
+    if job.quote.inspection_type != 'drone_thermal':
+        for field in ('views', 'frame_geometry'):
+            capture_record[field] = {name: value for name, value in capture_record[field].items() if name.startswith('rgb_')}
+        capture_record.update({field: None for field in ('radiometry_scope', 'radiometry_roi', 'radiometry_asset_ids',
+                                                        't_min_c', 't_max_c', 't_ref_median_c', 'delta_t_c', 'emissivity')})
+        capture_record['radiometry_provenance'] = 'unavailable'
+        capture_record['quality_caveats'] = ('Representative synthetic RGB imagery.',)
+        if capture.quality == 'inconclusive':
+            capture_record['quality_caveats'] += ('Reflection obscures the mapped surface.',)
+    evidence.capture = SurveyCapture.model_validate(capture_record)
+    evidence.quality = capture.quality
+    evidence.covered_asset_ids = list(capture.frame_geometry.rgb_wide.target_module_ids)
+    evidence.conditions = [signal(asset, 'Plane-of-array irradiance', 'W/m²', capture.poa_w_m2),
+                           signal(asset, 'Wind speed', 'm/s', capture.wind_m_s)]
+    if job.quote.inspection_type == 'ground_visual':
+        evidence.limitations.append('The representative view shows accessible surfaces. Connections and cooling internals were unavailable.')
+    return evidence
+
+
+def weather_evidence(db, site, clock, model, job, evidence):
+    channels = ('poa_east', 'poa_west', 'ghi') if job.target_id == WEATHER_ID else (job.target_id.split(':')[1],)
+    measured = {item.channel: item for item in replay_samples(db, site, clock, WEATHER_ID)}
+    weather = model.minute(clock.tick).weather
+    physical = {'poa_east': weather['east'].poa, 'poa_west': weather['west'].poa,
+                'ghi': horizontal_irradiance(site, clock.tick, sum(w.poa for w in weather.values()) / 2, model.midnight)}
+    evidence.covered_asset_ids = [f'{WEATHER_ID}:{channel}' for channel in channels]
+    for channel, asset in zip(channels, evidence.covered_asset_ids, strict=True):
+        station = measured[channel]
+        quality = 'usable' if station.quality == 'good' else 'unavailable'
+        if quality == 'unavailable':
+            evidence.quality = 'inconclusive'
+        check = max(0, physical[channel] * (1 + 0.015 * normal(model.fixture.seed, clock.tick, f'{channel}:portable')))
+        evidence.readings.extend([
+            signal(asset, 'Installed reference', 'W/m²', station.value if quality == 'usable' else None, quality),
+            signal(asset, 'Independent portable reference', 'W/m²', check),
+        ])
+    return evidence
+
+
+def test_evidence(db, site, clock, captures, case, job):
+    action, asset = job.quote.inspection_type, job.target_id
+    evidence = InspectionEvidence(
+        id=f'{job.id}:evidence', source_id='synthetic-telemetry', captured_at_farm=clock.farm_time,
+        quality='usable', covered_asset_ids=[], limitations=[job.quote.limitations],
+    )
+    if action in ('drone_rgb', 'drone_thermal', 'ground_visual'):
+        return visual_evidence(db, clock, captures, case, job, evidence)
+    model = replay_model(db, site)
+    if action == 'sensor_check':
+        return weather_evidence(db, site, clock, model, job, evidence)
+    lineage = topology(db, asset)
+    inverter_id = next(row['id'] for row in lineage if row['kind'] == 'inverter')
+    inverter = next(item for item in model.inverters if item.asset_id == inverter_id)
+    minute = model.minute(clock.tick)
+    weather = minute.weather[inverter.side]
+    state = minute.inverters[inverter_id].state
+    evidence.conditions = [signal(asset, 'Plane-of-array irradiance', 'W/m²', weather.poa),
+                           signal(asset, 'Module temperature', '°C', weather.module),
+                           signal(inverter_id, 'Inverter operating state at measurement', 'state', state)]
+    if action == 'string_current_clamp':
+        volts, currents = model.string_operating_point(clock.tick, inverter_id, mppt_strings(db, asset))
+        evidence.covered_asset_ids = list(currents)
+        quality = 'usable' if weather.poa >= 350 and state == 'Operating' else 'inconclusive'
+        evidence.quality = quality
+        evidence.conditions.append(signal(asset, 'Common MPPT voltage', 'V', volts, quality))
+        evidence.readings = [signal(item, 'Clamped string current', 'A', model.clamp_reading(clock.tick, item, amps), quality)
+                             for item, amps in currents.items()]
+        if quality == 'inconclusive':
+            evidence.limitations.append('Low irradiance or constrained load limits comparable current evidence.')
+        return evidence
+
+    evidence.covered_asset_ids = [asset]
+    evidence.conditions.append(signal(asset, 'Test connection', 'state', 'Isolated from operating circuit during sweep or resistance reading'))
+    transmission, health, insulation = model.string_baseline(clock.tick, asset)
+    if action == 'iv_curve_test':
+        evidence.quality = 'usable' if weather.poa >= 350 else 'inconclusive'
+        modules = db.execute("SELECT count(*) FROM assets WHERE parent_id = ? AND kind = 'module'", (asset,)).fetchone()[0]
+        isc = lineage[0]['dc_kw'] * 1000 / 676 * 1.10 * weather.poa / 1000 * transmission * health
+        voc = modules * 33 * (1 - 0.0028 * (weather.module - 25)) if isc else 0.0
+        sweep = [(voc * fraction, isc * (1 - fraction**12)) for fraction in (0, 0.25, 0.5, 0.75, 0.8, 0.85, 0.9, 1)]
+        peak_v, peak_i = max(sweep, key=lambda point: point[0] * point[1])
+        readings = [('Open-circuit voltage', 'V', voc), ('Short-circuit current', 'A', isc),
+                    ('Peak sweep power', 'W', peak_v * peak_i)]
+        for voltage, current in sweep:
+            readings.append((f'Sweep current at {voltage:.1f} V', 'A', current))
+    else:
+        test_voltage = 500
+        resistance = insulation * (1 + 0.01 * normal(model.fixture.seed, clock.tick, f'{asset}:resistance'))
+        readings = [('Simulated test voltage', 'V', test_voltage), ('Insulation resistance', 'MΩ', resistance),
+                    ('Leakage current', 'µA', test_voltage / resistance)]
+    evidence.readings = [signal(asset, channel, unit, value, evidence.quality) for channel, unit, value in readings]
+    return evidence

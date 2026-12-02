@@ -3,6 +3,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .field_ops_contracts import ImageReceipt
+
 ShortText = Annotated[str, Field(min_length=1, max_length=420)]
 EvidenceIDs = Annotated[
     list[Annotated[str, Field(min_length=1, max_length=160)]],
@@ -72,6 +74,8 @@ class PlatformRequest(BaseModel):
     service_tier_returned: str | None = None
     usage: PlatformUsage | None = None
     usage_over_reserve: bool = False
+    inspection_images: list[ImageReceipt] | None = None
+    inspection_tool_call_id: str | None = None
 
 
 class PlatformToolActivity(BaseModel):
@@ -95,3 +99,4 @@ class PlatformObserved(BaseModel):
     root_model_limit: int | None = None
     root_tool_limit: int | None = None
     root_seconds: float | None = None
+    yield_reason: str | None = None
