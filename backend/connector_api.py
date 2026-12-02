@@ -82,7 +82,8 @@ def connector_router(path, persona_scope, cancel_stale):
             with transaction(scope, setup=True) as db:
                 row = connector_store.require_source(db, scope.workspace_id, source_id)
                 connector_store.expect_revision(row, config_revision, "configuration_revision")
-        await run_in_threadpool(validate)
+                return row["revision"]
+        revision = await run_in_threadpool(validate)
         payload = bytearray()
         failure = None
         async for chunk in request.stream():
@@ -93,7 +94,7 @@ def connector_router(path, persona_scope, cancel_stale):
 
         def save():
             with transaction(scope, write=True, setup=True) as db:
-                return connector_store.test_snapshot(db, scope.workspace_id, source_id, config_revision,
+                return connector_store.test_snapshot(db, scope.workspace_id, source_id, revision,
                                                      payload, failure=failure)
         result = await run_in_threadpool(save)
         if failure:

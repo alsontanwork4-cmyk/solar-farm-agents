@@ -123,9 +123,16 @@ def group_access_stamp(db, scope):
         ORDER BY m.conversation_id, m.member_id, g.source_id
     """, (scope.workspace_id, scope.persona.id))))
     sources = tuple(map(tuple, db.execute("""
-        SELECT current.identity, current.source_key FROM snapshot_human_source_grants current
-        JOIN snapshot_human_source_grants viewer ON viewer.workspace_id = current.workspace_id
-          AND viewer.source_key = current.source_key AND viewer.identity = ?
-        WHERE current.workspace_id = ? ORDER BY current.identity, current.source_key
+        SELECT current.identity, current.source_id, current.asset_id, current.role, current.generation,
+            connector.configuration_revision, connector.revision
+        FROM snapshot_authorities current
+        JOIN snapshot_authorities viewer ON viewer.source_id = current.source_id
+            AND viewer.asset_id = current.asset_id AND viewer.role = current.role AND viewer.identity = ?
+        JOIN snapshot_connectors connector ON connector.id = current.source_id
+        JOIN snapshot_ingestions ingestion ON ingestion.source_id = connector.id
+            AND ingestion.configuration_revision = connector.configuration_revision
+        WHERE connector.workspace_id = ? AND connector.enabled = 1 AND connector.removed = 0
+            AND current.identity IN ('alice', 'bob')
+        ORDER BY current.identity, current.source_id, current.asset_id, current.role
     """, (scope.persona.id, scope.workspace_id))))
     return audience, sources

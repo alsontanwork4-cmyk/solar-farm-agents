@@ -302,7 +302,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
                 {conversations.filter((item) => visitedThreads.has(item.id)).map((item) =>
                   <div key={item.id} hidden={item.id !== activeThread}>
                     <SolarOperations key={replay.context_epoch} group={item} persona={persona} epoch={replay.context_epoch}
-                      roles={bootstrap?.roles} scopeChanges={scopeChanges}
+                      roles={bootstrap?.roles} scopeChanges={scopeChanges} connected={connected}
                       portfolio={item.id === group.id ? <Portfolio key={persona} {...portfolio} mode="group"
                         persona={persona} clock={replay} connected={connected} /> : undefined}
                       farmTime={replay.farm_time} factRevision={stream.factRevision} caseProgressRevision={stream.caseProgressRevision}

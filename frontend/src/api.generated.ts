@@ -1504,6 +1504,8 @@ export interface components {
             case_progress?: components["schemas"]["CaseChatProgress"] | null;
             /** Unresolved Correction */
             unresolved_correction: boolean;
+            /** Source Dependent */
+            source_dependent: boolean;
             /** Revision */
             revision: number;
         };

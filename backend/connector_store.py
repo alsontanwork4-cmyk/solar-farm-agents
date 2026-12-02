@@ -202,9 +202,10 @@ def commit_ingestion(db, current, test):
                (current.id, current.configuration_revision, receipt.model_dump_json()))
 
 
-def test_snapshot(db, workspace, source_id, config_revision, payload, *, failure=None):
+def test_snapshot(db, workspace, source_id, revision, payload, *, failure=None):
     row = require_source(db, workspace, source_id)
-    expect_revision(row, config_revision, "configuration_revision")
+    expect_revision(row, revision)
+    config_revision = row["configuration_revision"]
     current = serialize(db, row)
     now = datetime.now(UTC)
     ingested = current.ingestion and current.ingestion.configuration_revision == config_revision

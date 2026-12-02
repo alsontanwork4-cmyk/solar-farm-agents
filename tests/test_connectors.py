@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event
 from urllib.parse import quote
@@ -78,6 +79,125 @@ def enable(client, *, identities=("alice",), config=CONFIG, payload=CSV, resourc
                             "grants": [{"role": "platform_engineer", "identities": identities}]})
     assert response.status_code == 200, response.text
     return response.json()
+
+
+def test_preview_rejects_underflow_and_preserves_actual_zero(tmp_path):
+    with TestClient(create_app(tmp_path / "farm.sqlite", platform_enabled=False)) as client:
+        connector = create(client)
+        base = f"/api/connectors/{connector['id']}"
+        header = "meter,time,reading,units\n"
+        zero = "export,2026-12-02T13:02:00,0,W\n"
+        invalid = header + "export,2026-12-02T13:00:00,1e-400,kW\nexport,2026-12-02T13:01:00,5e-324,W\n" + zero
+        preview = client.post(base + "/test?config_revision=1", content=invalid).json()
+        assert not preview["passed"]
+        assert [(issue["row"], issue["code"]) for issue in preview["issues"]] == [
+            (1, "unrepresentable_value"), (2, "unrepresentable_value"),
+        ]
+        row, = preview["observations"]
+        assert (row["row"], row["original_value"], row["original_unit"], row["value"], row["unit"]) == (3, 0, "W", 0, "kW")
+        access = {"enabled": True, "resources": ["GRID-01"], "grants": [{"role": "platform_engineer", "identities": ["alice"]}]}
+        assert client.patch(base, json={"revision": preview["revision"], "enabled": True}).json()["detail"]["code"] == "test_required"
+        assert client.get("/api/farm/snapshot?asset_id=GRID-01").json()["imported_observations"] == []
+        valid = client.post(base + "/test?config_revision=1", content=header + zero).json()
+        assert client.patch(base, json={"revision": valid["revision"], **access}).json()["ingestion"]["row_count"] == 1
+        committed, = client.get("/api/farm/snapshot?asset_id=GRID-01").json()["imported_observations"]
+        assert (committed["original_value"], committed["value"]) == (0, 0)
+
+
+def test_json_rejects_non_json_constants_in_unmapped_fields(tmp_path):
+    with TestClient(create_app(tmp_path / "farm.sqlite", platform_enabled=False)) as client:
+        connector = create(client, {**CONFIG, "format": "json"})
+        base = f"/api/connectors/{connector['id']}"
+        for token in ("NaN", "Infinity", "-Infinity"):
+            content = '[{"meter":"export","time":"2026-12-02T13:00:00","reading":2500,"units":"W","extra":' + token + '}]'
+            preview = client.post(base + "/test?config_revision=1", content=content).json()
+            assert not preview["passed"] and preview["issues"][0]["code"] == "invalid_json_constant"
+            assert preview["observations"] == []
+        assert client.get("/api/connectors").json()[1]["ingestion"] is None
+
+
+def test_delayed_streaming_test_cannot_replace_newer_preview(tmp_path):
+    app = create_app(tmp_path / "farm.sqlite", platform_enabled=False)
+    reading, release = Event(), Event()
+
+    async def observe_first_chunk(scope, receive, send_message):
+        async def observed_receive():
+            event = await receive()
+            if event.get("body") and event.get("more_body"):
+                reading.set()
+            return event
+        if scope["type"] == "http" and (b"x-test-stream", b"held") in scope["headers"]:
+            await app(scope, observed_receive, send_message)
+        else:
+            await app(scope, receive, send_message)
+
+    def slow_file():
+        yield b"meter,time,reading,units\n"
+        assert release.wait(8)
+        yield b"export,2026-12-02T13:00:00,2500,W\n"
+
+    with serve(observe_first_chunk) as port, httpx.Client(base_url=f"http://127.0.0.1:{port}") as client:
+        connector = create(client)
+        base = f"/api/connectors/{connector['id']}"
+        test_url = base + "/test?config_revision=1"
+        with ThreadPoolExecutor(max_workers=1) as workers:
+            late = workers.submit(client.post, test_url, content=slow_file(), headers={"x-test-stream": "held"})
+            try:
+                assert reading.wait(5)
+                fresh = client.post(test_url, content=CSV.replace("2500,W", "3000,W"))
+                assert fresh.status_code == 200
+            finally:
+                release.set()
+            stale = late.result(timeout=8)
+        assert stale.status_code == 409 and stale.json()["detail"]["code"] == "stale_configuration"
+        preview = fresh.json()
+        assert client.get("/api/connectors").json()[1]["last_test"] == preview
+        saved = client.patch(base, json={
+            "revision": preview["revision"], "enabled": True, "resources": ["GRID-01"],
+            "grants": [{"role": "platform_engineer", "identities": ["alice"]}],
+        })
+        assert saved.status_code == 200
+        row, = client.get("/api/farm/snapshot?asset_id=GRID-01").json()["imported_observations"]
+        assert row["value"] == 3.0 and row["retrieved_at"] == preview["tested_at"]
+
+
+def test_live_sse_invalidates_equal_grants_after_snapshot_replacement(tmp_path, monkeypatch):
+    from backend import api
+
+    next_poll, release = Event(), Event()
+
+    async def hold_poll(delay):
+        if not next_poll.is_set():
+            next_poll.set()
+            assert await asyncio.to_thread(release.wait, 8)
+        else:
+            await asyncio.sleep(delay)
+
+    monkeypatch.setattr(api, "sleep", hold_poll)
+    with serve(create_app(tmp_path / "farm.sqlite", platform_enabled=False)) as port:
+        with httpx.Client(base_url=f"http://127.0.0.1:{port}", timeout=4) as client:
+            original = enable(client)
+            base = f"/api/connectors/{original['id']}"
+            live_url = "/api/farm/snapshot?asset_id=GRID-01"
+            assert client.get(live_url).json()["imported_observations"][0]["value"] == 2.5
+            with client.stream("GET", "/api/events") as stream:
+                lines = stream.iter_lines()
+                assert any(line == ": caught up" for line in lines)
+                try:
+                    assert next_poll.wait(5)
+                    edit = client.patch(base, json={"revision": original["revision"], "replace_snapshot": True})
+                    assert edit.status_code == 200
+                    test = client.post(base + "/test?config_revision=2", content=CSV.replace("2500,W", "9750,W"))
+                    assert test.status_code == 200 and test.json()["passed"]
+                    enabled = client.patch(base, json={
+                        "revision": test.json()["revision"], "enabled": True,
+                        "resources": original["resources"], "grants": original["grants"],
+                    })
+                    assert enabled.status_code == 200
+                    assert client.get(live_url).json()["imported_observations"][0]["value"] == 9.75
+                finally:
+                    release.set()
+                assert next(line for line in lines if line.startswith("event: ")) == "event: conversation.scope_changed"
 
 
 def test_json_weather_preview_bounded_upload_and_stale_edits(tmp_path):

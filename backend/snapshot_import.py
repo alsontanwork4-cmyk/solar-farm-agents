@@ -5,21 +5,23 @@ import io
 import json
 import math
 import re
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal, DecimalException, localcontext
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .connector_contracts import MAX_PREVIEW, MAX_RESOURCES, MAX_ROWS, ImportedObservation, PreviewIssue, SnapshotPreview
 
-# Canonical units and scale/offset pairs by metric. Symbols are case-sensitive.
+# Canonical units and (scale numerator, denominator, offset) by metric.
 METRICS = {
-    "power_ac": ("telemetry", "kW", {"W": (.001, 0), "kW": (1, 0), "MW": (1000, 0)}),
-    "energy_ac": ("telemetry", "kWh", {"Wh": (.001, 0), "kWh": (1, 0), "MWh": (1000, 0)}),
-    "voltage_dc": ("telemetry", "V", {"mV": (.001, 0), "V": (1, 0), "kV": (1000, 0)}),
-    "current_dc": ("telemetry", "A", {"mA": (.001, 0), "A": (1, 0)}),
-    "irradiance": ("weather", "W/m²", {"W/m²": (1, 0), "W/m2": (1, 0), "kW/m²": (1000, 0), "kW/m2": (1000, 0)}),
-    "temperature": ("weather", "°C", {"°C": (1, 0), "°F": (5/9, -32), "K": (1, -273.15)}),
-    "wind_speed": ("weather", "m/s", {"m/s": (1, 0), "km/h": (1/3.6, 0), "mph": (.44704, 0)}),
-    "rainfall": ("weather", "mm", {"mm": (1, 0), "in": (25.4, 0)}),
+    "power_ac": ("telemetry", "kW", {"W": (1, 1000, 0), "kW": (1, 1, 0), "MW": (1000, 1, 0)}),
+    "energy_ac": ("telemetry", "kWh", {"Wh": (1, 1000, 0), "kWh": (1, 1, 0), "MWh": (1000, 1, 0)}),
+    "voltage_dc": ("telemetry", "V", {"mV": (1, 1000, 0), "V": (1, 1, 0), "kV": (1000, 1, 0)}),
+    "current_dc": ("telemetry", "A", {"mA": (1, 1000, 0), "A": (1, 1, 0)}),
+    "irradiance": ("weather", "W/m²", {"W/m²": (1, 1, 0), "W/m2": (1, 1, 0), "kW/m²": (1000, 1, 0), "kW/m2": (1000, 1, 0)}),
+    "temperature": ("weather", "°C", {"°C": (1, 1, 0), "°F": (5, 9, -32), "K": (1, 1, "-273.15")}),
+    "wind_speed": ("weather", "m/s", {"m/s": (1, 1, 0), "km/h": (5, 18, 0), "mph": (44704, 100000, 0)}),
+    "rainfall": ("weather", "mm", {"mm": (1, 1, 0), "in": (254, 10, 0)}),
 }
 TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d{1,6})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)?")
 NUMBER = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
@@ -37,6 +39,38 @@ class SnapshotError(ValueError):
     def __init__(self, code, message):
         super().__init__(message)
         self.code = code
+
+
+@dataclass(frozen=True)
+class JSONNumber:
+    token: str
+
+
+def reject_json_constant(_token):
+    raise SnapshotError("invalid_json_constant", "Replace NaN and infinities with valid JSON values before testing again.")
+
+
+def representable_float(quantity):
+    value = float(quantity)
+    if not math.isfinite(value) or (value == 0 and not quantity.is_zero()):
+        raise SnapshotError("unrepresentable_value", "Supply a reading whose original and converted values fit the numeric range.")
+    return value
+
+
+def reading_values(raw, conversion):
+    token = raw.token if isinstance(raw, JSONNumber) else raw
+    if not isinstance(token, str) or not NUMBER.fullmatch(token):
+        raise SnapshotError("invalid_value", "Use a finite decimal value or an empty value for a missing reading.")
+    numerator, denominator, offset = conversion
+    try:
+        quantity = Decimal(token)
+        original = representable_float(quantity)
+        with localcontext() as context:
+            context.prec = max(34, len(quantity.as_tuple().digits) + 18)
+            converted = (quantity + Decimal(offset)) * numerator / denominator
+        return original, representable_float(converted)
+    except (DecimalException, OverflowError) as exc:
+        raise SnapshotError("unrepresentable_value", "Supply a reading whose original and converted values fit the numeric range.") from exc
 
 
 def time_value(raw, zone):
@@ -89,7 +123,8 @@ def read_rows(payload, format, columns):
     try:
         raw = payload.decode("utf-8-sig")
         if format == "json":
-            rows = json.loads(raw, object_pairs_hook=unique_pairs)
+            rows = json.loads(raw, object_pairs_hook=unique_pairs, parse_int=JSONNumber,
+                              parse_float=JSONNumber, parse_constant=reject_json_constant)
             if not isinstance(rows, list):
                 raise SnapshotError("invalid_file", "Upload a JSON array of row objects.")
             if len(rows) > MAX_ROWS:
@@ -143,16 +178,9 @@ def normalize_row(row, index, source, config, zone, assets, now):
     raw = row[mapping.value]
     value = original = None
     if raw not in (None, ""):
-        if type(raw) not in (int, float) and not (isinstance(raw, str) and NUMBER.fullmatch(raw)):
-            raise SnapshotError("invalid_value", "Use a finite decimal value or an empty value for a missing reading.")
-        scale, offset = conversions[original_unit]
-        try:
-            original = float(raw)
-            value = (original + offset) * scale
-        except (OverflowError, ValueError) as exc:
-            raise SnapshotError("invalid_value", "Use a finite decimal value in the supported range.") from exc
-        if not math.isfinite(value) or reported == "missing":
-            raise SnapshotError("invalid_value", "Use finite numbers and leave readings marked missing empty.")
+        if reported == "missing":
+            raise SnapshotError("invalid_value", "Leave readings marked missing empty.")
+        original, value = reading_values(raw, conversions[original_unit])
     elif reported in ("good", "stale"):
         raise SnapshotError("invalid_quality", "Mark an empty reading missing or leave its quality blank.")
     quality = "missing" if value is None else "stale" if reported == "stale" or now >= fresh_until else "good"

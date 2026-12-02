@@ -148,6 +148,7 @@ class ChatTurn(BaseModel):
     runtime_observed: PlatformObserved | None = None
     case_progress: CaseChatProgress | None = None
     unresolved_correction: bool
+    source_dependent: bool
     revision: int
 
 
