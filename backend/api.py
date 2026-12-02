@@ -112,12 +112,6 @@ def create_app(
         await run_in_threadpool(backfill_operations_access, db_path)
         await run_in_threadpool(captures.restrict_legacy_rgb_jobs)
         await run_in_threadpool(replay.recover)
-        if platform:
-            await run_in_threadpool(platform.recover)
-        if manager:
-            await run_in_threadpool(manager.recover)
-        await run_in_threadpool(inspections.recover)
-        await run_in_threadpool(operations.recover)
         async with solar_mcp.lifespan():
             field_ops.initialize(WORKSPACE_ID)
             try:

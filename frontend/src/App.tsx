@@ -11,7 +11,7 @@ import { ReplayPanel } from './ReplayPanel';
 import { RecordedPlayback, recordingLabel } from './RecordedPlayback';
 import { SolarOperations } from './SolarOperations';
 import { loadBootstrap, loadCase, loadCaseQueue, loadRecordings, loadSnapshot } from './api';
-import type { Bootstrap, CaseDetail, CaseQueueData, FarmSnapshot, RecordingSummary } from './api';
+import type { Bootstrap, CaseDetail, CaseQueueData, FarmSnapshot, RecordingSummary, ReplayClock } from './api';
 import { useWorkspaceEvents } from './useWorkspaceEvents';
 
 function selection() {
@@ -56,11 +56,16 @@ function Workspace({ persona, asset, caseId, changePersona }: {
   const [bootstrap, setBootstrap] = useState<Bootstrap>();
   const [snapshot, setSnapshot] = useState<FarmSnapshot>();
   const [snapshotScope, setSnapshotScope] = useState<string>();
+  const [snapshotConnection, setSnapshotConnection] = useState(-1);
+  const [confirmedClock, setConfirmedClock] = useState<ReplayClock>();
+  const [bootstrapScope, setBootstrapScope] = useState(-1);
   const [bootstrapError, setBootstrapError] = useState<string>();
   const [snapshotError, setSnapshotError] = useState<string>();
   const [caseQueue, setCaseQueue] = useState<CaseQueueData>();
+  const [queueScope, setQueueScope] = useState(-1);
   const [caseError, setCaseError] = useState<string>();
   const [caseDetail, setCaseDetail] = useState<CaseDetail>();
+  const [caseScope, setCaseScope] = useState(-1);
   const [detailError, setDetailError] = useState<{ caseId: string; message: string }>();
   const [request, retry] = useState(0);
   const [conversationOpen, setConversationOpen] = useState(false);
@@ -70,11 +75,16 @@ function Workspace({ persona, asset, caseId, changePersona }: {
   const [recordings, setRecordings] = useState<RecordingSummary[]>([]);
   const stream = useWorkspaceEvents(persona, !!bootstrap && !recording);
   const { reconnects, revision, scopeChanges } = stream;
-  const importScope = `${asset ?? ''}:${reconnects}:${scopeChanges}:${request}`;
-  const canInspectFrames = bootstrap?.scope.source_ids.includes('field-ops-fixtures');
-  const canBrowseCatalog = bootstrap?.scope.source_ids.includes('inspection-media');
+  const accessGeneration = reconnects + scopeChanges;
+  const connected = stream.status === 'Connected';
+  const canInspectFrames = connected && bootstrapScope === accessGeneration && bootstrap?.scope.source_ids.includes('field-ops-fixtures');
+  const canBrowseCatalog = connected && bootstrapScope === accessGeneration && bootstrap?.scope.source_ids.includes('inspection-media');
   const latestReplay = stream.events.flatMap(({ payload }) => 'farm_id' in payload && payload.replay ? [payload.replay] : []).at(-1);
-  const replay = latestReplay && (!snapshot?.replay || latestReplay.version > snapshot.replay.version) ? latestReplay : snapshot?.replay;
+  const replay = [snapshot?.replay, latestReplay, confirmedClock].reduce<ReplayClock | undefined>((current, candidate) =>
+    candidate && (!current || candidate.version > current.version) ? candidate : current, undefined);
+  const runId = replay?.run_id;
+  const epochConfirmed = snapshotConnection === reconnects && snapshot?.replay?.run_id === runId;
+  const importScope = `${asset ?? ''}:${runId ?? ''}:${accessGeneration}:${request}`;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -103,12 +113,13 @@ function Workspace({ persona, asset, caseId, changePersona }: {
     loadBootstrap(persona, controller.signal).then((data) => {
       if (controller.signal.aborted) return;
       setBootstrap(data);
+      setBootstrapScope(accessGeneration);
       setBootstrapError(undefined);
     }).catch((error: Error) => {
       if (!controller.signal.aborted) setBootstrapError(error.message);
     });
     return () => controller.abort();
-  }, [persona, request, reconnects, scopeChanges, recording]);
+  }, [persona, request, accessGeneration, recording]);
 
   useEffect(() => {
     if (recording) return;
@@ -119,14 +130,14 @@ function Workspace({ persona, asset, caseId, changePersona }: {
         if (!controller.signal.aborted) {
           setSnapshot(data);
           setSnapshotScope(importScope);
+          setSnapshotConnection(reconnects);
         }
       })
       .catch((error: Error) => { if (!controller.signal.aborted) setSnapshotError(error.message); });
     return () => controller.abort();
-  }, [persona, asset, importScope, revision, recording]);
+  }, [persona, asset, importScope, revision, reconnects, recording]);
 
-  const runId = snapshot?.replay?.run_id;
-  const queue = caseQueue?.run_id === runId ? caseQueue : undefined;
+  const queue = queueScope === accessGeneration && caseQueue?.run_id === runId ? caseQueue : undefined;
   const selectedCase = queue?.cases.find((item) => item.id === caseId);
   const selectedRevision = selectedCase?.revision;
   const caseActivity = stream.events.reduce((last, { id, kind, payload }) =>
@@ -137,14 +148,14 @@ function Workspace({ persona, asset, caseId, changePersona }: {
   const affectedBlocks = selectedCase?.category === 'weather'
     ? queue?.weather_episodes.find((episode) => episode.id === selectedCase.weather_episode_id)?.affected_blocks
     : undefined;
-  const detail = caseDetail?.run_id === runId && caseDetail?.id === caseId ? caseDetail : undefined;
+  const detail = caseScope === accessGeneration && caseDetail?.run_id === runId && caseDetail?.id === caseId
+    ? caseDetail : undefined;
   const conversations = bootstrap?.conversations ?? [];
   const group = conversations.find((item) => item.audience === 'workspace');
   const portfolioActivity = stream.events.reduce((last, { id, kind, payload }) =>
     ((kind === 'portfolio.changed' || kind === 'case.inspection_changed')
       && 'run_id' in payload && payload.run_id === runId) ? id : last, 0);
   const portfolio = usePortfolio(persona, group && !recording ? runId : undefined, portfolioActivity, reconnects + scopeChanges);
-  const connected = stream.status === 'Connected';
 
   function visit(id: string) {
     setConversationOpen(id === 'solar-operations');
@@ -163,12 +174,13 @@ function Workspace({ persona, asset, caseId, changePersona }: {
     loadCaseQueue(persona, controller.signal).then((data) => {
       if (controller.signal.aborted) return;
       setCaseQueue(data);
+      setQueueScope(accessGeneration);
       setCaseError(undefined);
     }).catch((reason: Error) => {
       if (!controller.signal.aborted) setCaseError(reason.message);
     });
     return () => controller.abort();
-  }, [persona, runId, revision, reconnects, request, recording]);
+  }, [persona, runId, revision, accessGeneration, request, recording]);
 
   useEffect(() => {
     if (!caseId || !runId || selectedRevision === undefined || recording) return;
@@ -176,12 +188,13 @@ function Workspace({ persona, asset, caseId, changePersona }: {
     loadCase(persona, caseId, controller.signal).then((data) => {
       if (controller.signal.aborted) return;
       setCaseDetail(data);
+      setCaseScope(accessGeneration);
       setDetailError(undefined);
     }).catch((reason: Error) => {
       if (!controller.signal.aborted) setDetailError({ caseId, message: reason.message });
     });
     return () => controller.abort();
-  }, [persona, runId, caseId, selectedRevision, caseActivity, reconnects, request, stream.factRevision, recording]);
+  }, [persona, runId, caseId, selectedRevision, caseActivity, accessGeneration, request, stream.factRevision, recording]);
 
   const error = bootstrapError ?? snapshotError;
 
@@ -254,14 +267,18 @@ function Workspace({ persona, asset, caseId, changePersona }: {
         {!snapshot && !error && <p role="status" className="loading">Loading the canonical farm…</p>}
         {snapshot && (!snapshotError || snapshot.asset.id === (asset ?? bootstrap?.farm_id)) && (
           <>
-            {snapshot.replay && (
+            {replay && (
               <ReplayPanel
-                snapshotClock={snapshot.replay}
+                clock={replay}
                 persona={persona}
                 operator={bootstrap?.selected.role === 'operator'}
                 connection={stream.status}
-                refresh={() => retry((version) => version + 1)}
-                civilZone={snapshot.site.timezone === 'Asia/Kuala_Lumpur' ? 'MYT' : snapshot.replay.farm_time.slice(-6)}
+                onChange={(clock) => {
+                  if (clock) setConfirmedClock(clock);
+                  retry((version) => version + 1);
+                }}
+                authorization={accessGeneration + revision}
+                civilZone={snapshot.site.timezone === 'Asia/Kuala_Lumpur' ? 'MYT' : replay.farm_time.slice(-6)}
               />
             )}
             <FarmSummary snapshot={snapshot} />
@@ -270,13 +287,13 @@ function Workspace({ persona, asset, caseId, changePersona }: {
                 <div className="inspector-grid">
                   <div className="map-and-asset">
                     <FarmMap snapshot={snapshot} selectedCase={selectedCase} affectedBlocks={affectedBlocks} />
-                    <AssetDetails snapshot={snapshot} persona={persona} showImports={snapshotScope === importScope} />
+                    <AssetDetails snapshot={snapshot} persona={persona} showImports={connected && snapshotScope === importScope} />
                   </div>
-                  {snapshot.replay && <CaseQueue key={runId} queue={queue} selected={caseId} persona={persona}
-                    operator={bootstrap?.selected.role === 'operator'} clock={snapshot.replay}
+                  {replay && <CaseQueue key={runId} queue={queue} selected={caseId} persona={persona}
+                    operator={bootstrap?.selected.role === 'operator'} clock={replay}
                     connected={connected} error={caseError}
                     portfolio={group && <Portfolio key={persona} {...portfolio} mode="queue"
-                      persona={persona} clock={snapshot.replay} connected={connected} />}
+                      persona={persona} clock={replay} connected={connected} />}
                     selectCase={(item) => {
                       window.location.hash = assetHref(item.asset_id, item.id);
                       retry((version) => version + 1);
@@ -304,6 +321,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
                   <div key={item.id} hidden={item.id !== activeThread}>
                     <SolarOperations key={replay.context_epoch} group={item} persona={persona} epoch={replay.context_epoch}
                       roles={bootstrap?.roles} scopeChanges={scopeChanges} connected={connected}
+                      epochConfirmed={epochConfirmed}
                       portfolio={item.id === group.id ? <Portfolio key={persona} {...portfolio} mode="group"
                         persona={persona} clock={replay} connected={connected} /> : undefined}
                       farmTime={replay.farm_time} factRevision={stream.factRevision} caseProgressRevision={stream.caseProgressRevision}

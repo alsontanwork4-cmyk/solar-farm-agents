@@ -235,13 +235,17 @@ def test_reset_fences_capture_rows_frames_and_events_and_closes_the_active_strea
         assert evidence_events and evidence_events[-1]["payload"]["status"] == "stopped"
         assert evidence_events[-1]["payload"]["id"] == task_id
         assert evidence_events[-1]["farm_time"] == item["captured_at_farm"]
-        assert not replay(port, "bob", last_id=2)
+        restarted, = replay(port, 'bob', last_id=2)
+        assert restarted['kind'] == 'scenario.state_changed'
+        assert restarted['payload']['replay']['restart_pending'] is True
     pending = HoldAfterDelta()
     with TestClient(create_app(path, vision_transport=held_proxy(pending))) as client:
         assert client.get(evidence_url).content == frozen_pixels
+        current_clock = client.get('/api/farm/snapshot').json()['replay']
         current = client.post("/api/field-ops/runs", json={"capture_id": item["capture_id"]}).json()
         assert pending.sent.wait(3)
-        updated = command(client, "reset", clock).json()
+        assert command(client, 'reset', clock).status_code == 409
+        updated = command(client, 'reset', current_clock).json()
         assert updated["context_epoch"] == clock["context_epoch"] + 1
         assert pending.closed.wait(1)
         assert client.get("/api/inspection-media/captures").json() == []

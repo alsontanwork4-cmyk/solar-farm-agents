@@ -550,6 +550,10 @@ def task_record(db, id):
 def evaluate(db, clock, case, record, *, expires=False, evidence_changed=False, scenario_ended=False):
     if record.state != "waiting":
         return
+    if record.service and db.execute('''SELECT 1 FROM inspection_jobs WHERE id = ?
+                                       AND json_extract(record, '$.recovery_problem') IS NOT NULL''',
+                                    (record.service.id,)).fetchone():
+        return
     contract = record.contract
     if record.pre_effect is None:
         from .cleaning_replay import legacy_pre_effect
@@ -641,7 +645,9 @@ def expire_windows(db, clock, *, scenario_ended=False):
         SELECT c.id FROM recovery_windows w JOIN recovery_contracts c ON c.id = w.contract_id
         JOIN operational_cases o ON o.id = c.case_id AND o.run_id = ? AND o.workspace_id = ?
         LEFT JOIN recovery_verdicts v ON v.contract_id = c.id
+        LEFT JOIN inspection_jobs j ON j.id = w.service_id
         WHERE v.contract_id IS NULL AND (? OR julianday(w.expires_at) <= julianday(?))
+          AND json_extract(j.record, '$.recovery_problem') IS NULL
         ORDER BY w.expires_at, c.id
     """, (clock.run_id, WORKSPACE_ID, scenario_ended, clock.farm_time.isoformat())).fetchall():
         case, record, _ = get_contract(db, clock, clock.run_id, row["id"])

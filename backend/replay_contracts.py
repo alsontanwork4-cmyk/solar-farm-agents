@@ -40,6 +40,7 @@ class ReplayClock(BaseModel):
     last_skip: ReplaySkip | None = Field(default=None, exclude_if=lambda value: value is None)
     diagnostic_hold_task_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
     conversation_inference_held: bool = Field(default=False, exclude_if=lambda value: not value)
+    restart_pending: bool = Field(default=False, exclude_if=lambda value: not value)
 
     @property
     def inference_held(self) -> bool:
@@ -55,3 +56,27 @@ class ReplayCommand(BaseModel):
 
 class ReplayModeCommand(ReplayCommand):
     mode: ReplayMode
+
+
+class RetainedJob(BaseModel):
+    action_id: str
+    label: str
+    status: str
+    reserved_usd: int
+    charged_usd: int
+    problem: str | None = None
+
+
+class RetainedCase(BaseModel):
+    id: str
+    asset_id: str
+    title: str
+    jobs: list[RetainedJob]
+    holds: list[str]
+    interrupted_steps: list[str]
+
+
+class ReplayRecovery(BaseModel):
+    run_id: str
+    version: int
+    cases: list[RetainedCase]

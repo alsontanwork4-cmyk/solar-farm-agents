@@ -13,7 +13,7 @@ from .connector_reads import meter_run_receipts, run_has_snapshots
 from .operations_access import record_sources
 from .operations_context import inputs
 from .operations_store import publish
-from .operations_tasks import MAX_EXECUTING_LEAVES, ROLES, SELECT_TURN, claim, finish, recover, require_active, write_reply
+from .operations_tasks import MAX_EXECUTING_LEAVES, ROLES, SELECT_TURN, claim, finish, require_active, write_reply
 from .operations_tools import ChatReads
 from .portfolio_scope import SHARED_SOURCES
 from .portfolio_store import task_record as portfolio_task_record
@@ -108,11 +108,8 @@ class OperationsRuntime(PlatformRuntime):
             if not job.done() and not job.cancelling() and not self.is_active(run):
                 job.cancel()
 
-    def recover(self):
-        self.replay.case_transaction(recover)
-
     def new_trace(self, run, *, limits=None):
-        return ChatTrace(self.path, run, limits or self.limits)
+        return ChatTrace(self.path, run, limits or run.limits or self.limits)
 
     def claim_ready(self):
         with connect(self.path) as db:
@@ -136,14 +133,16 @@ class OperationsRuntime(PlatformRuntime):
     def settle(self, run, trace, code, detail, text=None):
         def commit(db, clock):
             row = db.execute(SELECT_TURN + " AND c.id = ?", (run.scope.message_id,)).fetchone()
-            if row["state"] != "running":
+            if row is None or row['state'] != 'running' or not db.execute('''
+                SELECT 1 FROM platform_clock_hold h JOIN platform_roots p ON p.id = h.root_id
+                WHERE h.workspace_id = ? AND h.run_id = ? AND h.root_id = ? AND p.outcome IS NULL
+            ''', (run.scope.workspace_id, run.scope.run_id, run.scope.root_id)).fetchone():
                 return
             if clock.run_id != run.scope.run_id or clock.context_epoch != run.scope.context_epoch:
-                finish(db, clock, row, "superseded", "Replay reset.")
                 return
             if clock.version != run.scope.replay_version:
-                finish(db, clock, row, "paused" if clock.state == "paused" else "interrupted",
-                       "The replay state changed during this response.")
+                finish(db, clock, row, 'paused' if clock.state == 'paused' else 'superseded',
+                       'The replay state changed during this response.')
                 return
             try:
                 require_active(db, run.scope)
@@ -189,7 +188,7 @@ class OperationsRuntime(PlatformRuntime):
             self.settle(run, trace, code, detail, reply)
 
     async def run_agent(self, run, trace):
-        limits = self.limits
+        limits = trace.limits
         with connect(self.path) as db, db:
             db.execute("BEGIN IMMEDIATE")
             row = require_active(db, run.scope)

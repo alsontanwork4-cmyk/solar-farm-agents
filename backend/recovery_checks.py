@@ -47,7 +47,7 @@ def returned_electrical_job(db, contract, service):
         return None
     job = InspectionJob.model_validate_json(row["record"])
     if (job.id != service.id or job.case_id != contract.case_id or job.run_id != contract.run_id
-            or job.status != "completed" or job.recovery_contract_id != contract.id
+            or job.status != "completed" or job.recovery_problem or job.recovery_contract_id != contract.id
             or job.recovery_contract_version != contract.version
             or job.quote.inspection_type != target.action or job.target_id != target.target_id
             or service.asset_id != job.target_id or service.attended_at != job.attended_at_farm

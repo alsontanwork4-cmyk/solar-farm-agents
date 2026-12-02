@@ -18,6 +18,7 @@ def electrical_findings(db, case, *, consumer=None, limit=12):
         FROM inspection_jobs j JOIN inspection_steps s ON s.assignment_id = j.assignment_id
         JOIN case_tasks t ON t.id = s.task_id
         WHERE j.case_id = ? AND j.run_id = ? AND t.state = 'done'
+          AND json_extract(j.record, '$.recovery_problem') IS NULL
           AND json_extract(t.record, '$.kind') = 'inspection_synthesis'
           AND json_extract(t.record, '$.last_outcome.status') = 'validated_success'
         ORDER BY j.rowid DESC LIMIT 12
@@ -51,8 +52,10 @@ def collect_repair_samples(db, clock, model):
     first_eligible = False
     rows = db.execute("""
         SELECT w.contract_id FROM recovery_windows w JOIN electrical_repair_effects e ON e.job_id = w.service_id
+        JOIN inspection_jobs j ON j.id = e.job_id
         LEFT JOIN recovery_verdicts v ON v.contract_id = w.contract_id
-        WHERE e.run_id = ? AND v.contract_id IS NULL ORDER BY w.contract_id
+        WHERE e.run_id = ? AND v.contract_id IS NULL AND json_extract(j.record, '$.recovery_problem') IS NULL
+        ORDER BY w.contract_id
     """, (clock.run_id,)).fetchall()
     for row in rows:
         contract_id = row['contract_id']
