@@ -12,6 +12,7 @@ from .contracts import Persona
 from .farm import read_snapshot
 from .inspection_jobs_catalog import CATALOG
 from .manager_tools import tool_result
+from .operations_access import record_sources, tool_sources
 from .operations_context import search
 from .operations_contracts import Identifier
 from .operations_tasks import require_active
@@ -69,10 +70,16 @@ class ChatReads:
         try:
             args = self.schemas[name].model_validate(raw)
             self.check_time()
-            with connect(self.path) as db:
-                db.execute("BEGIN")
+            with connect(self.path) as db, db:
+                db.execute("BEGIN IMMEDIATE")
                 turn = require_active(db, self.scope)
-                data = self.read(db, turn, name, args)
+                if name == "search_history":
+                    data, sources = search(db, turn, query=args.query, message_id=args.message_id)
+                else:
+                    data = self.read(db, turn, name, args)
+                    sources = tool_sources(name, data)
+                self.check_time()
+                record_sources(db, turn["id"], sources)
             self.check_time()
             return tool_result(status="ok", data=data)
         except ValidationError:
@@ -91,8 +98,6 @@ class ChatReads:
             if record is None:
                 raise DiagnosisHalt("out_of_scope", "The portfolio record is outside this task's replay and audience.")
             return record
-        if name == "search_history":
-            return search(db, turn, query=args.query, message_id=args.message_id)
         if name == "get_case_evidence":
             return self.case_evidence(db)
         if name == "get_field_method":

@@ -61,7 +61,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
   const [request, retry] = useState(0);
   const [conversationOpen, setConversationOpen] = useState(false);
   const stream = useWorkspaceEvents(persona, !!bootstrap);
-  const { reconnects, revision } = stream;
+  const { reconnects, revision, scopeChanges } = stream;
   const canInspectFrames = bootstrap?.scope.source_ids.includes('field-ops-fixtures');
   const canBrowseCatalog = bootstrap?.scope.source_ids.includes('inspection-media');
   const latestReplay = stream.events.flatMap(({ payload }) => 'farm_id' in payload && payload.replay ? [payload.replay] : []).at(-1);
@@ -77,7 +77,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
       if (!controller.signal.aborted) setBootstrapError(error.message);
     });
     return () => controller.abort();
-  }, [persona, request, reconnects]);
+  }, [persona, request, reconnects, scopeChanges]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -105,7 +105,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
   const portfolioActivity = stream.events.reduce((last, { id, kind, payload }) =>
     ((kind === 'portfolio.changed' || kind === 'case.inspection_changed')
       && 'run_id' in payload && payload.run_id === runId) ? id : last, 0);
-  const portfolio = usePortfolio(persona, group ? runId : undefined, portfolioActivity, reconnects);
+  const portfolio = usePortfolio(persona, group ? runId : undefined, portfolioActivity, reconnects + scopeChanges);
   const connected = stream.status === 'Connected';
 
   function visit(id: string) {
@@ -233,10 +233,10 @@ function Workspace({ persona, asset, caseId, changePersona }: {
               </div>
               {group && replay && <div className="operations-column">
                 <button className="operations-back" type="button" onClick={() => visit('farm-map')}>Farm workspace</button>
-                <SolarOperations key={replay.context_epoch} group={group} persona={persona} epoch={replay.context_epoch}
+                <SolarOperations key={`${persona}:${replay.context_epoch}`} group={group} persona={persona} epoch={replay.context_epoch}
                   portfolio={<Portfolio key={persona} {...portfolio} mode="group"
                     persona={persona} clock={replay} connected={connected} />}
-                  subscribeConversation={stream.subscribeConversation} reconnects={reconnects} selectedCase={selectedCase}
+                  subscribeConversation={stream.subscribeConversation} reconnects={reconnects} scopeChanges={scopeChanges} selectedCase={selectedCase}
                   assetId={snapshot.asset.id} canStartCase={bootstrap?.selected.role === 'operator'
                     && ['block', 'inverter', 'mppt'].includes(snapshot.asset.kind)}
                   openCase={(id, assetId) => {

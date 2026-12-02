@@ -30,6 +30,7 @@ export function useWorkspaceEvents(persona: string, ready: boolean) {
   const [status, setStatus] = useState<'Connecting' | 'Connected' | 'Reconnecting'>('Connecting');
   const [events, setEvents] = useState<FarmEvent[]>([]);
   const [reconnects, setReconnects] = useState(0);
+  const [scopeChanges, setScopeChanges] = useState(0);
   const [revision, setRevision] = useState(0);
   const conversationListeners = useRef(new Set<(activity: ChatEvent) => void>());
   const subscribeConversation: SubscribeConversation = useCallback((listener) => {
@@ -84,6 +85,9 @@ export function useWorkspaceEvents(persona: string, ready: boolean) {
           ]);
         }
       };
+      active.addEventListener('conversation.scope_changed', () => {
+        if (stream === active) setScopeChanges((count) => count + 1);
+      });
       for (const kind of Object.keys(eventLabels)) {
         active.addEventListener(kind, receive);
       }
@@ -111,5 +115,5 @@ export function useWorkspaceEvents(persona: string, ready: boolean) {
     };
   }, [persona, ready]);
 
-  return { status, events, reconnects, revision, subscribeConversation };
+  return { status, events, reconnects, scopeChanges, revision, subscribeConversation };
 }

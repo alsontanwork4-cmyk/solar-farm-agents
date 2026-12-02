@@ -1,5 +1,6 @@
 import json
 
+from .operations_access import permitted_sources_sql, source_uses
 from .operations_contracts import ChatMessage
 from .platform_config import DiagnosisHalt
 from .platform_model import OPTIONAL_CHAT_PREFIX, input_ceiling
@@ -12,7 +13,9 @@ SCOPED_TURNS = """
     WHERE c.workspace_id = ? AND c.conversation_id = ? AND c.audience = ?
       AND c.run_id = ? AND c.context_epoch = ? AND c.recipient_id = ? AND c.rowid < ?
       AND (NOT EXISTS (SELECT 1 FROM portfolio_records p WHERE p.task_id = c.task_id) OR
-""" + shared_sources_sql("c.workspace_id", "c.conversation_id") + ")"
+""" + shared_sources_sql("c.workspace_id", "c.conversation_id") + ") AND " + permitted_sources_sql(
+    "c.id", "c.workspace_id", "c.conversation_id",
+)
 
 
 
@@ -61,6 +64,7 @@ def inputs(db, row, scope, budget):
         "request": request, "unresolved_corrections": corrections,
     }
     tail = []
+    sources = set()
     for pair in db.execute(SCOPED_TURNS + """
         AND t.kind = 'group_chat' AND t.state = 'done' AND c.reply IS NOT NULL
         ORDER BY c.rowid DESC LIMIT ?
@@ -69,6 +73,7 @@ def inputs(db, row, scope, budget):
         if input_ceiling(candidate)[0] > TAIL_TOKENS:
             break
         tail = candidate
+        sources.update(source_uses(db, pair["id"]))
     messages = [{
         "role": "user",
         "content": "Current attributed request and protected context\n" + json.dumps(protected, ensure_ascii=False),
@@ -77,7 +82,7 @@ def inputs(db, row, scope, budget):
         messages.insert(0, {
             "role": "user", "content": OPTIONAL_CHAT_PREFIX + json.dumps(tail, ensure_ascii=False, separators=(",", ":")),
         })
-    return messages
+    return messages, sources
 
 
 def search(db, row, *, query=None, message_id=None):
@@ -92,7 +97,9 @@ def search(db, row, *, query=None, message_id=None):
                  OR instr(lower(json_extract(c.reply, '$.text')), lower(?)) > 0)
         """
         params += (query, query)
+    matches = db.execute(sql + " ORDER BY c.rowid DESC LIMIT 4", params).fetchall()
+    sources = set().union(*(source_uses(db, item["id"]) for item in matches))
     return {
         "context_epoch": row["context_epoch"],
-        "matches": [exchange(item, limit=350) for item in db.execute(sql + " ORDER BY c.rowid DESC LIMIT 4", params)],
-    }
+        "matches": [exchange(item, limit=350) for item in matches],
+    }, sources

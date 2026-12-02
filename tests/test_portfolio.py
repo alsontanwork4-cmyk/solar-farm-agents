@@ -43,6 +43,10 @@ def test_report_is_a_scoped_bounded_manager_run(tmp_path, monkeypatch):
         assert report['unresolved_count'] == 1
         assert report['case_outcomes'][0]['lost_energy_kwh'] is None
         assert report['case_outcomes'][0]['recovered_energy_kwh'] is None
+        request_evidence, = report['case_outcomes'][0]['evidence']
+        assert request_evidence['author_id'] == 'alice'
+        assert request_evidence['source_id'] == 'operations-group'
+        assert request_evidence['evidence_kind'] == 'operator_report'
         turn = settled(client, report['explanation_task_id'])
         assert turn['task']['state'] == 'done', turn
         assert turn['reply']['actor_id'] == 'farm_manager'
@@ -338,3 +342,309 @@ def test_verified_recovery_report_distinguishes_energy_and_export_from_actual_ch
         assert 'inspection-media' not in json.dumps(report)
         assert jobs() == before
         assert client.get(path).json()['tasks'] == case['tasks']
+
+
+def test_current_priority_tracks_exact_forecast_expiry_and_material_alarm(tmp_path, monkeypatch):
+    from backend.manager_contracts import PlanningForecast, PlanningPolicy
+    from backend.replay_fixture import InverterWindow, ReplayFixture
+    from tests.test_case_queue import replay_to
+    from tests.test_inspection_jobs import eventually
+    from tests.test_manager_decisions import decision_reply, use_manager
+    from tests.test_replay import WallClock
+
+    scope_proxy(monkeypatch)
+    wall = WallClock()
+    fixture = ReplayFixture(clouds=False, weather_gaps=(), power_noise=0, inverter_windows=(
+        InverterWindow(asset_id='B02-I01', start_tick=510, end_tick=516, output_fraction=.65),
+        InverterWindow(asset_id='B02-I01', start_tick=516, end_tick=519, tripped=True),
+    ))
+    forecast = PlanningForecast(source_id='issued-weather', quality='usable',
+                                issued_at='2026-12-02T09:40:00+08:00', valid_through='2026-12-02T09:48:00+08:00')
+    calls = []
+    driver = use_manager(decision_reply)
+
+    async def proxy(request):
+        calls.append(json.loads(request.content)['instructions'])
+        return await driver(request)
+
+    with TestClient(create_app(tmp_path / 'farm.sqlite3', monotonic=wall, replay_fixture=fixture, manager_enabled=True,
+                               manager_policy=PlanningPolicy(forecast=forecast),
+                               platform_transport=httpx.MockTransport(proxy))) as client:
+        replay_to(client, wall, 512)
+        case, = client.get('/api/cases').json()['cases']
+        detail = lambda: client.get(f"/api/cases/{case['id']}").json()
+        original = eventually(detail, lambda result: len(result['decisions']) == 1)['decisions'][0]
+        priority = lambda: client.get(PORTFOLIO).json()['priority']
+        initial = priority()
+        assert any(item['option_id'] == 'ground_visual:B02-I01' for item in initial['ranked_options'])
+        replay_to(client, wall, 514)
+        assert priority()['id'] == initial['id']
+        replay_to(client, wall, 515)
+        expired = priority()
+        assert expired['id'] != initial['id']
+        assert expired['farm_time'] == forecast.valid_through.isoformat()
+        assert any(item['option_id'] == 'ground_visual:B02-I01' and 'expired' in item['blocked_reason']
+                   for item in expired['other_options'])
+        replay_to(client, wall, 516)
+        alarm = priority()
+        assert alarm['id'] != expired['id']
+        assert any(item['rule'] == 'alarm' for item in detail()['evidence'])
+        assert any(item['option_id'] == 'ground_visual:B02-I01' and 'New equipment evidence' in item['blocked_reason']
+                   for item in alarm['other_options'])
+        replay_to(client, wall, 517)
+        outage = priority()  # The second zero reading qualifies a separate material signal.
+        assert outage['id'] != alarm['id']
+        replay_to(client, wall, 518)
+        assert priority()['id'] == outage['id']
+        assert detail()['decisions'] == [original] and len(calls) == 4
+
+
+@pytest.mark.parametrize("action", ["cleaning_block", "cleaning_test_section"])
+def test_booked_cleaning_keeps_original_comparison_after_later_wait_and_move(tmp_path, monkeypatch, action):
+    from backend.replay_fixture import InverterWindow, soiling_demo
+    from tests.test_case_queue import replay_to
+    from tests.test_inspection_jobs import demo_request, eventually
+    from tests.test_manager_decisions import decision_reply
+    from tests.test_soiling_loop import output_json, soiling_proxy
+    from tests.test_replay import WallClock
+    from tests.test_platform_diagnosis import answer_response
+
+    scope_proxy(monkeypatch)
+    wall = WallClock()
+    fixture = soiling_demo(power_noise=0).model_copy(update={'inverter_windows': (
+        InverterWindow(asset_id='B03-I01', start_tick=531, end_tick=533, tripped=True),
+    )})
+    standard = soiling_proxy([], action=action)
+
+    async def proxy(request):
+        body = json.loads(request.content)
+        if body['instructions'].startswith('FARM MANAGER DECISION'):
+            checkpoint = json.loads(body['input'][0]['content'])
+            if checkpoint['case_stage'] == 'awaiting_work' or checkpoint['asset_id'] == 'B03-I01':
+                return (answer_response(61, decision_reply(body)) if output_json(body)
+                        else tool_response(60, 'compare_action_options'))
+        return await standard(request)
+
+    with TestClient(create_app(tmp_path / 'farm.sqlite3', monotonic=wall, replay_fixture=fixture, manager_enabled=True,
+                               platform_transport=httpx.MockTransport(proxy))) as client:
+        replay_to(client, wall, 514)
+        case, = client.get('/api/cases').json()['cases']
+        path = f"/api/cases/{case['id']}"
+        inspect = lambda: client.get(path + '/inspections').json()
+        eventually(inspect, lambda item: len(item['jobs']) == 1)
+        replay_to(client, wall, 531)
+        other, = [c for c in client.get('/api/cases').json()['cases'] if c['asset_id'] == 'B03-I01']
+        other_path = f"/api/cases/{other['id']}"
+        eventually(lambda: client.get(other_path).json(), lambda item: len(item['decisions']) == 1)
+        replay_to(client, wall, 540)
+        cleaning = eventually(inspect, lambda item: len(item['jobs']) == 2)['jobs'][-1]
+        assert cleaning['quote']['inspection_type'] == action and cleaning['status'] == 'scheduled'
+        detail = lambda: client.get(path).json()
+        original = detail()['decisions'][-1]
+        prioritized = lambda: next(item for item in client.get(PORTFOLIO).json()['priority']['ranked_reservations']
+                                   if item['option_id'] == cleaning['id'])
+        before = prioritized()
+        assert before['economics']['recoverable_export_kwh'] > (60_000 if action == 'cleaning_block' else 0)
+        assert before['economics']['net_usd'] == pytest.approx(5151.69 if action == 'cleaning_block' else -82.73, abs=.01)
+
+        updated = client.post(path + '/decisions', json={
+            **request_data(client, 'reconsider-booked'), 'case_revision': detail()['revision'],
+        })
+        assert updated.status_code == 202, updated.text
+        wait = eventually(detail, lambda item: len(item['decisions']) == 3)['decisions'][-1]
+        assert wait['option_id'] == 'wait'
+        after = prioritized()
+        assert after['economics'] == before['economics']
+        assert after['estimate_id'] == original['estimate_id']
+
+        if action == 'cleaning_test_section':
+            payload = demo_request(client, client.get(other_path).json(), 'ground_visual', 'B03-I01', queue_if_busy=True)
+            booked = client.post(other_path + '/inspections/demo-assignments', json=payload)
+            assert booked.status_code == 202, booked.text
+            other_job = eventually(lambda: client.get(other_path + '/inspections').json(),
+                                   lambda item: len(item['jobs']) == 1)['jobs'][0]
+            crew = next(slot for slot in client.get(PORTFOLIO).json()['calendar'] if slot['resource'] == 'crew')
+            changed = client.post(PORTFOLIO + '/schedule', json={
+                **request_data(client, 'move-cleaning'), 'resource': 'crew',
+                'expected_revision': crew['revision'], 'first_job_id': other_job['id'],
+            })
+            assert changed.status_code == 200, changed.text
+            audit = next(item for item in changed.json()['changes'] if item['job_id'] == cleaning['id'])
+            assert audit['estimate_id'] == original['estimate_id']
+            assert audit['before_economics'] == before['economics']
+            assert audit['after_economics']['id'] == original['option_id']
+            assert 0 < audit['after_economics']['recoverable_export_kwh'] != before['economics']['recoverable_export_kwh']
+            assert audit['after_economics']['future_cost_usd'] == cleaning['quote']['cost_usd']
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_report_counts_only_aligned_outage_minutes(tmp_path, missing):
+    from backend.replay_fixture import InverterGap, InverterWindow, ReplayFixture
+    from backend.storage import connect
+    from tests.test_case_queue import replay_to
+    from tests.test_replay import WallClock
+
+    wall = WallClock()
+    fixture = ReplayFixture(
+        clouds=False, weather_gaps=(), power_noise=0,
+        inverter_windows=(InverterWindow(asset_id='B02-I01', start_tick=510, end_tick=515, tripped=True),),
+        inverter_gaps=(InverterGap(asset_id='B02-I01', channel='ac_power', start_tick=510, end_tick=515, quality='missing'),) if missing else (),
+    )
+    path = tmp_path / 'farm.sqlite3'
+    with TestClient(create_app(path, monotonic=wall, replay_fixture=fixture, platform_enabled=False)) as client:
+        replay_to(client, wall, 514)
+        if not missing:
+            # Retain an overlapping ordinary-loss observation in the same
+            # minute, as could exist in an imported detector ledger.
+            with connect(path) as db, db:
+                db.execute("""
+                    INSERT INTO case_evidence
+                    SELECT case_id, tick, 'loss', subject, asset_id, json_set(record, '$.rule', 'loss')
+                    FROM case_evidence WHERE rule = 'unexpected_zero' AND asset_id = 'B02-I01' AND tick = 511
+                """)
+        report = client.post(PORTFOLIO + '/reports', json=request_data(client, 'outage-report')).json()
+        outcome = next(item for item in report['case_outcomes'] if item['asset_id'] == 'B02-I01')
+        if missing:
+            assert (outcome['lost_energy_kwh'], outcome['lost_minutes']) == (None, 0)
+        else:
+            assert outcome['loss_boundary'] == 'AC'
+            assert outcome['lost_minutes'] == 5
+            assert outcome['lost_energy_kwh'] == pytest.approx(10.853, abs=.001)
+            assert all(fact['id'].split(':')[2] == 'unexpected_zero' for fact in outcome['evidence'])
+        assert outcome['loss_window_minutes'] == 5
+
+
+def test_derived_history_and_context_follow_current_group_grants(tmp_path, monkeypatch):
+    from backend.storage import connect
+    from tests.test_events import replay, serve
+    from tests.test_operations import MESSAGES
+
+    scope_proxy(monkeypatch)
+    path = tmp_path / 'farm.sqlite3'
+    marker = 'Scoped report value 713.'
+    report_message_id = None
+
+    async def proxy(request):
+        body = json.loads(request.content)
+        tools = {tool['name'] for tool in body['tools']}
+        outputs = [item for item in body['input'] if item.get('type') == 'function_call_output']
+        if 'read_portfolio_record' in tools:
+            return answer(2, marker) if outputs else tool_response(1, 'read_portfolio_record')
+        current = body['input'][-1].get('content', '')
+        if outputs:
+            matches = result_from(body)['data']['matches']
+            return answer(4, matches[0][-1]['text'] if matches else 'No accessible excerpt.')
+        context = json.dumps(body['input'])
+        if 'Otherwise unrelated' in context:
+            return answer(7, 'Ordinary visible chat.')
+        if 'Summarize the preceding conversation' in json.dumps(current):
+            assert marker in context
+            return answer(6, 'Derived again: ' + marker)
+        return tool_response(3, 'search_history', json.dumps({'message_id': report_message_id}))
+
+    def grant(allow):
+        with connect(path) as db, db:
+            if allow:
+                db.execute("""
+                    INSERT INTO demo_grants
+                    SELECT workspace_id, 'engineer', 'farm-inspection', 'synthetic-telemetry'
+                    FROM demo_personas WHERE id = 'bob'
+                """)
+            else:
+                db.execute("DELETE FROM demo_grants WHERE role = 'engineer' AND source_id = 'synthetic-telemetry'")
+
+    with serve(create_app(path, platform_enabled=False, operations_transport=httpx.MockTransport(proxy))) as port:
+        with httpx.Client(base_url=f'http://127.0.0.1:{port}') as client:
+            report = client.post(PORTFOLIO + '/reports', json=request_data(client, 'transitive-report')).json()
+            direct = settled(client, report['explanation_task_id'])
+            report_message_id = direct['request']['id']
+            follow = settled(client, send(client, 'derive', 'Search for the scoped report.').json()['task_id'])
+            assert follow['reply']['text'] == marker
+            assert marker in json.dumps(follow['runtime_observed']['tools'][0]['evidence'])
+            by_context = settled(client, send(client, 'context-only', 'Summarize the preceding conversation.').json()['task_id'])
+            assert marker in by_context['reply']['text']
+            plain = settled(client, send(client, 'ordinary', 'Otherwise unrelated chat.',
+                                         mentions=['platform_engineer']).json()['task_id'])
+            ids = [turn['request']['id'] for turn in (direct, follow, by_context, plain)]
+            params = [('demo_persona_id', 'bob'), *(('message_ids', key) for key in ids)]
+
+            def visible():
+                return client.get(MESSAGES, params=params).json()['turns']
+
+            assert visible() == [direct, follow, by_context, plain]
+            original_events = replay(port, 'bob')
+            before_derived = min(e['id'] for e in original_events if e['entity_id'] == ids[1]) - 1
+            assert any(marker in json.dumps(event) for event in original_events if event['entity_id'] == ids[1])
+            grant(False)
+            assert client.get(PORTFOLIO, params={'demo_persona_id': 'bob'}).status_code == 403
+            assert visible() == [plain]
+            assert transcript(client, 'bob') == [plain]
+            denied = settled(client, send(client, 'hidden-exact', 'Search for the scoped report.').json()['task_id'])
+            assert denied['reply']['text'] == 'No accessible excerpt.'
+            assert marker not in json.dumps(denied)
+            resumed = replay(port, 'bob', last_id=before_derived)
+            assert not any(event['entity_id'] in ids[:3] or marker in json.dumps(event) for event in resumed)
+            assert any(event['entity_id'] == ids[-1] for event in resumed)
+            grant(True)
+            assert visible() == [direct, follow, by_context, plain]
+            assert any(marker in json.dumps(event) for event in replay(port, 'bob', last_id=before_derived))
+
+    # Restore the ledger as it existed before source dependencies were stored.
+    with connect(path) as db, db:
+        db.execute("DROP TABLE conversation_source_uses")
+    grant(False)
+    with serve(create_app(path, platform_enabled=False)) as port:
+        with httpx.Client(base_url=f'http://127.0.0.1:{port}') as client:
+            assert client.get(MESSAGES, params=params).json()['turns'] == [plain]
+            assert not any(marker in json.dumps(event) for event in replay(port, 'bob', last_id=before_derived))
+            grant(True)
+            assert client.get(MESSAGES, params=params).json()['turns'] == [direct, follow, by_context, plain]
+
+
+def test_current_priority_quarantines_expired_restored_authorization(tmp_path, monkeypatch):
+    from backend.replay_fixture import InverterWindow, ReplayFixture
+    from backend.storage import connect
+    from tests.test_case_queue import replay_to
+    from tests.test_inspection_jobs import demo_request, eventually, workflow_proxy
+    from tests.test_platform_diagnosis import settled as diagnostic_done
+    from tests.test_replay import WallClock
+
+    scope_proxy(monkeypatch)
+    path = tmp_path / 'farm.sqlite3'
+    wall = WallClock()
+    fixture = ReplayFixture(clouds=False, weather_gaps=(), inverter_windows=(
+        InverterWindow(asset_id='B02-I01', start_tick=510, end_tick=532, output_fraction=.65),
+        InverterWindow(asset_id='B03-I01', start_tick=510, end_tick=532, output_fraction=.65),
+    ))
+    with TestClient(create_app(path, monotonic=wall, replay_fixture=fixture,
+                               platform_transport=httpx.MockTransport(workflow_proxy), manager_enabled=False)) as client:
+        replay_to(client, wall, 512)
+        jobs = []
+        for case in client.get('/api/cases').json()['cases']:
+            detail = diagnostic_done(client, case['id'])
+            endpoint = f"/api/cases/{case['id']}/inspections"
+            request = demo_request(client, detail, 'ground_visual', case['asset_id'], queue_if_busy=True)
+            assert client.post(endpoint + '/demo-assignments', json=request).status_code == 202
+            jobs.append(eventually(lambda: client.get(endpoint).json(), lambda view: bool(view['jobs']))['jobs'][0])
+        replay_to(client, wall, 513)
+        first, future = jobs
+        prior = client.get(PORTFOLIO).json()
+        assert [item['option_id'] for item in prior['priority']['ranked_reservations']] == [future['id']]
+
+        # Restore a legacy pending reservation whose grant expires before its
+        # stored future slot. Normal booking refuses this inconsistency.
+        with connect(path) as db, db:
+            db.execute("""
+                UPDATE inspection_assignments SET record = json_set(record, '$.expires_at_farm', ?) WHERE id = ?
+            """, ('2026-12-02T09:47:00+08:00', future['assignment_id']))
+        assert client.get(PORTFOLIO).json()['priority_stale']
+        replay_to(client, wall, 514)
+        view = client.get(PORTFOLIO).json()
+        assert not view['priority_stale'] and view['priority']['id'] != prior['priority']['id']
+        assert view['priority']['ranked_reservations'] == []
+        assert any(item['option_id'] == future['id'] and 'original authorization' in item['blocked_reason']
+                   for item in view['priority']['other_options'])
+        crew = next(row for row in view['calendar'] if row['resource'] == 'crew')
+        assert [item['job_id'] for item in crew['reservations']] == [first['id'], future['id']]
+        replay_to(client, wall, 515)
+        assert client.get(PORTFOLIO).json()['priority']['id'] == view['priority']['id']

@@ -7,10 +7,12 @@ from agents.exceptions import MaxTurnsExceeded
 from openai import APITimeoutError, AsyncOpenAI
 from openai.types.shared import Reasoning
 
+from .operations_access import record_sources
 from .operations_context import inputs
 from .operations_store import publish
 from .operations_tasks import ROLES, SELECT_TURN, claim, finish, recover, require_active, write_reply
 from .operations_tools import ChatReads
+from .portfolio_scope import SHARED_SOURCES
 from .portfolio_store import task_record as portfolio_task_record
 from .platform_config import DiagnosisHalt
 from .platform_model import MAX_PARTIAL_CHARS, PlatformResponses, PlatformTrace, input_ceiling
@@ -138,14 +140,17 @@ class OperationsRuntime(PlatformRuntime):
 
     async def run_agent(self, run, trace):
         limits = self.limits
-        with connect(self.path) as db:
-            db.execute("BEGIN")
+        with connect(self.path) as db, db:
+            db.execute("BEGIN IMMEDIATE")
             row = require_active(db, run.scope)
             portfolio = db.execute("SELECT 1 FROM portfolio_records WHERE task_id = ?", (run.scope.task_id,)).fetchone()
             if portfolio and not portfolio_task_record(db, run.scope):
                 raise DiagnosisHalt("out_of_scope", "The portfolio record is outside the role's shared grants.")
-            messages = ("Read the committed portfolio record and explain its outcome."
-                        if portfolio else inputs(db, row, run.scope, limits.input_budget))
+            if portfolio:
+                messages, sources = "Read the committed portfolio record and explain its outcome.", SHARED_SOURCES
+            else:
+                messages, sources = inputs(db, row, run.scope, limits.input_budget)
+            record_sources(db, row["id"], sources)
         reads = ChatReads(self.path, run.scope, trace.check_time, portfolio=bool(portfolio))
         instructions = run.instructions
         if portfolio:

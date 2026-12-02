@@ -6,9 +6,10 @@ from .inspection_jobs import (
     calendar_revision, change_calendar, cleaning_contract, load_assignment, load_case,
     next_start_tick, publish_inspection, require_field_work, reservations,
 )
+from .inspection_jobs_catalog import CLEANING_UNITS
 from .inspection_jobs_contracts import InspectionJob
-from .manager_economics import Action, SERVICE_HOURS, compare
-from .manager_store import latest_decision
+from .manager_contracts import ManagerDecision
+from .manager_economics import Action, OptionEstimate, SERVICE_HOURS, compare
 from .operations_store import ChatError
 from .portfolio_contracts import ReservationChange, ReservationSlot, ResourceCalendar, ScheduleRecord
 from .portfolio_store import key, persist, prior_record, require_portfolio, validate_command
@@ -43,14 +44,30 @@ def delayed_option(estimate, action, starts_at):
     ).options[-1]
 
 
-def job_economics(db, clock, job, starts_at):
-    decision = latest_decision(db, job.case_id)
-    if decision and decision.assignment_id == job.assignment_id:
-        estimate = decision.estimate
-        action = next((item for item in estimate.action_inputs if item.id == decision.option_id), None)
-        if action:
-            return delayed_option(estimate, action, starts_at)
+def reservation_basis(db, job):
+    row = db.execute("""
+        SELECT record FROM manager_decisions WHERE case_id = ?
+          AND json_extract(record, '$.assignment_id') = ?
+        ORDER BY rowid LIMIT 1
+    """, (job.case_id, job.assignment_id)).fetchone()
+    if row:
+        decision = ManagerDecision.model_validate_json(row["record"])
+        chosen = decision.chosen
+        if (chosen.action == job.quote.inspection_type and chosen.target_id == job.target_id
+                and chosen.quote_version == job.quote.version and chosen.quote_usd == job.quote.cost_usd):
+            action = next((item for item in decision.estimate.action_inputs if item.id == decision.option_id), None)
+            if action:
+                return decision.estimate, action
+    return None
+
+
+def job_economics(clock, job, starts_at, basis):
+    if basis:
+        return delayed_option(*basis, starts_at)
     quote = job.quote
+    if quote.inspection_type in CLEANING_UNITS:
+        return OptionEstimate(id=f"{quote.inspection_type}:{job.target_id}", future_cost_usd=quote.cost_usd,
+                              missing_fields=("originating_authorization_estimate",))
     action = Action(
         id=f"{quote.inspection_type}:{job.target_id}", kind="inspection", benefit_hours=0,
         work_hours=quote.farm_minutes / 60, downtime_hours=quote.farm_minutes / 60 if quote.isolation else 0,
@@ -129,10 +146,12 @@ def reprioritize(db, clock, scope, command):
             revised = job.model_copy(update={"starts_at_farm": start, "due_at_farm": end})
             updates.append((tick, due_tick, revised.model_dump_json(), job.id))
             rescheduled.append(job)
+            basis = reservation_basis(db, job)
             changes.append(ReservationChange(
                 job_id=job.id, case_id=job.case_id, old_start_farm=job.starts_at_farm, old_due_farm=job.due_at_farm,
-                start_farm=start, due_farm=end, before_economics=job_economics(db, clock, job, job.starts_at_farm),
-                after_economics=job_economics(db, clock, job, start),
+                start_farm=start, due_farm=end, estimate_id=basis[0].id if basis else None,
+                before_economics=job_economics(clock, job, job.starts_at_farm, basis),
+                after_economics=job_economics(clock, job, start, basis),
             ))
         tick = due_tick + 1
 

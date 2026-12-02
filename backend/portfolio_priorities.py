@@ -7,7 +7,7 @@ from hashlib import sha256
 from .case_store import case_summary
 from .inspection_jobs import (
     MAX_RESOURCE_RESERVATIONS, InspectionRefusal, cleaning_contract, inspection_repeat, next_start_tick,
-    physical_balances, replay_physical_cap, reservations,
+    load_assignment, physical_balances, replay_physical_cap, reservations,
 )
 from .inspection_jobs_catalog import CATALOG
 from .inspection_jobs_contracts import InspectionJob
@@ -16,7 +16,7 @@ from .manager_economics import RECONSIDER_MINUTES
 from .manager_store import latest_decision, manager_stopped
 from .portfolio_contracts import CasePriority, PriorityRecord, RankedOption
 from .portfolio_reports import CASE_LIMIT, CLOSED_SQL
-from .portfolio_schedule import RESOURCES, delayed_option, job_economics
+from .portfolio_schedule import RESOURCES, delayed_option, job_economics, reservation_basis
 from .portfolio_store import (
     group_shares_sources, key, persist, prior_record, queue_explanation, require_portfolio, validate_command,
 )
@@ -34,12 +34,41 @@ def open_cases(db, clock, *, limit):
     """, (WORKSPACE_ID, clock.run_id, limit)).fetchall()
 
 
+def equipment_signals(db, case_id, through_tick):
+    # Repeated readings of the same qualified state are one signal. A distinct
+    # alarm or a newly qualified outage changes what the estimate can support.
+    rows = db.execute("""
+        SELECT e.rule, e.asset_id, json_extract(e.record, '$.summary'), max(e.tick) = :tick
+        FROM case_evidence e
+        WHERE e.case_id = :case AND e.tick <= :tick AND e.rule IN ('alarm', 'unexpected_zero')
+          AND json_extract(e.record, '$.quality') = 'usable'
+        GROUP BY e.rule, e.asset_id, json_extract(e.record, '$.summary')
+        ORDER BY e.rule, e.asset_id, json_extract(e.record, '$.summary')
+    """, {"case": case_id, "tick": through_tick})
+    return tuple(map(tuple, rows))
+
+
+def slot_validity(db, clock):
+    # Record transitions at feasibility boundaries, not the passage of every
+    # minute. A fixed busy slot can become reachable within a rolling grant.
+    starts = {resource: next_start_tick(db, clock, resource) for resource in RESOURCES}
+    return tuple(
+        (starts[quote.resource] + quote.farm_minutes <= END_TICK,
+         starts[quote.resource] - clock.tick + quote.farm_minutes <= (
+             RESTORATION_AUTHORIZATION_MINUTES if action.startswith("cleaning_") else INSPECTION_AUTHORIZATION_MINUTES
+         ))
+        for action, quote in CATALOG.items()
+    )
+
+
 def material_signature(db, clock):
     # Committed changes in the qualification or disposition of evidence wake
     # the review. Routine samples in the same quality regime need no new run.
     rows = db.execute(f"""
         SELECT c.id, c.stage, json_extract(c.record, '$.evidence_quality') AS quality,
-            (SELECT max(rowid) FROM manager_decisions WHERE case_id = c.id) AS decision,
+            d.id AS decision,
+            julianday(json_extract(d.record, '$.estimate.forecast.valid_through')) <= julianday(:now) AS forecast_expired,
+            julianday(json_extract(d.record, '$.estimate.issued_at_farm'), '+1 day') <= julianday(:now) AS estimate_expired,
             (SELECT group_concat(h.id || ':' || coalesce(json_extract(h.record, '$.released_at'), 'held'))
              FROM case_holds h WHERE h.case_id = c.id ORDER BY h.id) AS holds,
             (SELECT max(rowid) FROM recovery_contracts r WHERE r.case_id = c.id) AS contract,
@@ -48,14 +77,39 @@ def material_signature(db, clock):
             (SELECT group_concat(t.id || ':' || t.state) FROM case_tasks t
              WHERE t.case_id = c.id AND t.state IN ('done','blocked','cancelled')
                AND t.kind IN ('diagnostic','recovery_interpretation','inspection_synthesis','inspection_order')) AS outcomes
-        FROM operational_cases c WHERE c.workspace_id = ? AND c.run_id = ? AND c.stage NOT IN {CLOSED_SQL}
+        FROM operational_cases c LEFT JOIN manager_decisions d ON d.rowid = (
+            SELECT max(rowid) FROM manager_decisions WHERE case_id = c.id
+        )
+        WHERE c.workspace_id = :workspace AND c.run_id = :run AND c.stage NOT IN {CLOSED_SQL}
         ORDER BY c.id
-    """, (WORKSPACE_ID, clock.run_id)).fetchall()
+    """, {"workspace": WORKSPACE_ID, "run": clock.run_id, "now": clock.farm_time.isoformat()}).fetchall()
     resource_versions = db.execute("""
         SELECT resource, revision FROM inspection_calendar_versions WHERE workspace_id = ? AND run_id = ?
         ORDER BY resource
     """, (WORKSPACE_ID, clock.run_id))
-    return (tuple(map(tuple, rows)), tuple(map(tuple, resource_versions)), clock.state)
+    grants = db.execute("""
+        SELECT a.id, json_extract(a.record, '$.expires_at_farm'),
+               julianday(json_extract(a.record, '$.expires_at_farm')) <= julianday(?)
+        FROM inspection_assignments a JOIN inspection_steps s ON s.assignment_id = a.id
+        JOIN case_tasks t ON t.id = s.task_id
+        WHERE a.workspace_id = ? AND a.run_id = ? AND t.kind = 'inspection_order:' || a.id
+          AND t.state IN ('ready', 'running', 'waiting')
+        ORDER BY a.id
+    """, (clock.farm_time.isoformat(), WORKSPACE_ID, clock.run_id))
+    case_signals = tuple((*tuple(row), equipment_signals(db, row["id"], clock.tick)) for row in rows)
+    return case_signals, tuple(map(tuple, resource_versions)), tuple(map(tuple, grants)), clock.state, slot_validity(db, clock) if rows else ()
+
+
+def material_fingerprint(material):
+    return sha256(json.dumps(material).encode()).hexdigest()
+
+
+def stale_priority(db, clock):
+    previous = db.execute("SELECT * FROM portfolio_checkpoint WHERE run_id = ?", (clock.run_id,)).fetchone()
+    return bool(previous and (
+        clock.tick >= previous["next_review_tick"]
+        or previous["material"] != material_fingerprint(material_signature(db, clock))
+    ))
 
 
 def options_for_case(db, clock, case, decision, slots, remaining, replay_remaining):
@@ -63,6 +117,8 @@ def options_for_case(db, clock, case, decision, slots, remaining, replay_remaini
         return [], [RankedOption(case_id=case.id, asset_id=case.asset_id, option_id="awaiting-evidence",
                                  label="Await committed comparison", blocked_reason="Qualified estimate unavailable.")]
     estimate = decision.estimate
+    estimate_tick = clock.tick - (clock.farm_time - estimate.issued_at_farm) // timedelta(minutes=1)
+    new_signals = equipment_signals(db, case.id, clock.tick) != equipment_signals(db, case.id, estimate_tick)
     ready, blocked = [], []
     comparisons = {option.id: option for option in estimate.comparison.options}
     inputs = {action.id: action for action in estimate.action_inputs}
@@ -83,6 +139,8 @@ def options_for_case(db, clock, case, decision, slots, remaining, replay_remaini
                 reason = "Insufficient remaining original physical allowance."
             elif estimate.issued_at_farm + timedelta(minutes=RECONSIDER_MINUTES) <= clock.farm_time:
                 reason = "The comparison needs a fresh evidence-qualified review."
+            elif new_signals:
+                reason = "New equipment evidence requires an updated comparison."
             elif estimate.forecast and estimate.forecast.valid_through <= clock.farm_time:
                 reason = "The published forecast used by the comparison has expired."
             if not reason:
@@ -151,10 +209,22 @@ def snapshot(db, clock, record_id, trigger, *, explanation=None):
         for row in rows:
             job = InspectionJob.model_validate_json(row["record"])
             if job.status == "scheduled":
-                queued.append(RankedOption(
+                assignment = load_assignment(db, job.assignment_id)
+                expired = clock.farm_time >= assignment.expires_at_farm or job.due_at_farm > assignment.expires_at_farm
+                reason = "The reserved slot exceeds its original authorization." if expired else None
+                basis = reservation_basis(db, job)
+                if basis:
+                    estimate, action = basis
+                    context = dict(estimate_id=estimate.id, estimate_issued_at_farm=estimate.issued_at_farm,
+                                   comparison_horizon_hours=estimate.comparison.horizon_hours,
+                                   comparison_version=estimate.comparison.version, benefit_hours=action.benefit_hours,
+                                   assumptions=estimate.assumptions[-3:])
+                else:
+                    context = {}
+                (other if reason else queued).append(RankedOption(
                     case_id=job.case_id, asset_id=job.target_id, option_id=job.id,
-                    label=job.quote.label, economics=job_economics(db, clock, job, job.starts_at_farm),
-                    delay_minutes=row["starts_tick"] - clock.tick,
+                    label=job.quote.label, economics=job_economics(clock, job, job.starts_at_farm, basis), **context,
+                    delay_minutes=row["starts_tick"] - clock.tick, blocked_reason=reason,
                 ))
     queued.sort(key=lambda item: (item.economics.net_usd is None,
                                   -(item.economics.net_usd or 0), item.delay_minutes, item.option_id))
@@ -183,7 +253,7 @@ def reconsider(db, clock):
     material = material_signature(db, clock)
     if not group_shares_sources(db, WORKSPACE_ID):
         return
-    fingerprint = sha256(json.dumps(material).encode()).hexdigest()
+    fingerprint = material_fingerprint(material)
     previous = db.execute("SELECT * FROM portfolio_checkpoint WHERE run_id = ?", (clock.run_id,)).fetchone()
     if not previous and not material[0]:
         return

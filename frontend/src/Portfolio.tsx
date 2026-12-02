@@ -71,7 +71,7 @@ export function Portfolio({ data, error, refresh, persona, clock, connected, mod
     { action: 'reports' | 'priorities'; body: PortfolioCommand } | { action: 'schedule'; body: ScheduleCommand }
   >();
   const enabled = connected && !!data && !busy;
-  const priority = data?.priority;
+  const priority = data?.priority_stale ? undefined : data?.priority;
   const request = (id: string) => ({ command_id: id, run_id: clock.run_id, replay_version: clock.version });
 
   async function submit(command: NonNullable<typeof retry>) {
@@ -127,7 +127,7 @@ export function Portfolio({ data, error, refresh, persona, clock, connected, mod
         </p>)}
         <ul>{priority.limitations.map((item) => <li key={item}>{item}</li>)}</ul>
       </>}
-      {!priority && <p>No committed priority review.</p>}
+      {!priority && <p>{data?.priority_stale ? 'Priority needs a refresh before it is current.' : 'No committed priority review.'}</p>}
       {mode === 'queue' && data?.calendar?.map((resource) => <section key={resource.resource}>
         <h3>{resource.resource === 'crew' ? 'Crew' : 'Drone'} calendar</h3>
         <p>Next slot {farm(resource.next_available_at_farm)}</p>
@@ -168,13 +168,14 @@ export function Portfolio({ data, error, refresh, persona, clock, connected, mod
         <ul>{report.case_outcomes.map((item) => <li key={item.case_id}>
           <a href={assetHref(item.asset_id, item.case_id)}>{item.asset_id}</a> · {caseStages[item.stage]}
           <dl>
-            <dt>Estimated lost energy</dt><dd>{energy(item.lost_energy_kwh, item.loss_boundary)}</dd>
+            <dt>Estimated lost energy</dt><dd>{energy(item.lost_energy_kwh, item.loss_boundary)}
+              {item.loss_window_minutes != null && ` · ${item.lost_minutes} of ${item.loss_window_minutes} committed minutes qualified`}</dd>
             <dt>Estimated recovered energy</dt><dd>{energy(item.recovered_energy_kwh, item.recovery_boundary)}{item.recovery_asset_id && ` · ${item.recovery_asset_id}`}</dd>
             <dt>Verified deficit restoration</dt><dd>{item.restored_fraction == null ? 'Unavailable' : `${number.format(item.restored_fraction * 100)}%`}</dd>
             <dt>Same-minute simulated export change</dt><dd>{item.measured_incremental_export_kw == null
               ? 'Unavailable' : `${number.format(item.measured_incremental_export_kw)} kW · ${item.export_comparison_asset_id}`}</dd>
           </dl>
-          {item.evidence?.map((fact) => <p key={fact.id}>{fact.author_id} · {fact.source_id} · <code>{fact.id}</code></p>)}
+          {item.evidence?.map((fact) => <p key={fact.id}>{fact.author_id} · {fact.source_id}{fact.evidence_kind === 'operator_report' ? ' · operator report' : ''} · <code>{fact.id}</code></p>)}
         </li>)}</ul>
         {report.work_evidence.map((fact) => <p key={fact.id}>
           {usd(fact.charged_usd)} · {fact.outcome} · {fact.asset_id} · {fact.author_id} · <code>{fact.id}</code>

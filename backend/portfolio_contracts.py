@@ -30,7 +30,8 @@ class PortfolioRecord(ManagerRecord):
 
 class EvidenceRef(ManagerRecord):
     id: str
-    source_id: Literal["synthetic-telemetry", "field-ledger", "manager-ledger"]
+    source_id: Literal["synthetic-telemetry", "field-ledger", "manager-ledger", "operations-group", "operator-ledger"]
+    evidence_kind: Literal["operator_report", "simulated_observation", "ledger_record"] | None = None
     author_id: str
     asset_id: str
     farm_time: datetime
@@ -48,6 +49,7 @@ class CaseOutcome(ManagerRecord):
     lost_energy_kwh: float | None = None
     loss_boundary: Literal["AC", "DC"] | None = None
     lost_minutes: int = 0
+    loss_window_minutes: int | None = None
     recovered_energy_kwh: float | None = None
     recovery_asset_id: str | None = None
     recovery_boundary: Literal["AC", "DC"] | None = None
@@ -128,6 +130,7 @@ class ReservationChange(ManagerRecord):
     old_due_farm: datetime
     start_farm: datetime
     due_farm: datetime
+    estimate_id: str | None = None
     before_economics: OptionEstimate | None = None
     after_economics: OptionEstimate | None = None
 
@@ -162,6 +165,7 @@ class PortfolioView(ManagerRecord):
     run_id: str
     farm_time: datetime
     priority: PriorityRecord | None = None
+    priority_stale: bool = False
     reports: list[FarmReport]
     schedule_changes: list[ScheduleRecord]
     recent_cases: list[CaseSummary]

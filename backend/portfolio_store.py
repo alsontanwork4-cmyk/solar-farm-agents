@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS portfolio_records (
     PRIMARY KEY(workspace_id, run_id, id)
 );
 CREATE INDEX IF NOT EXISTS portfolio_record_kind ON portfolio_records(workspace_id, run_id, kind);
+CREATE INDEX IF NOT EXISTS case_evidence_by_rule ON case_evidence(case_id, rule, tick);
 CREATE TABLE IF NOT EXISTS portfolio_checkpoint (
     run_id TEXT PRIMARY KEY,
     material TEXT NOT NULL,
@@ -185,6 +186,7 @@ def records_page(db, clock, workspace_id, kind, limit):
 
 def read_view(db, clock, scope, asset_id=None):
     require_portfolio(db, scope)
+    from .portfolio_priorities import stale_priority
     from .portfolio_schedule import RESOURCES, calendar
 
     priorities = records_page(db, clock, scope.workspace_id, ("priority", "priority"), 1)
@@ -195,6 +197,7 @@ def read_view(db, clock, scope, asset_id=None):
     """, (scope.workspace_id, clock.run_id, asset_id, asset_id))
     return PortfolioView(
         run_id=clock.run_id, farm_time=clock.farm_time, priority=priorities[0] if priorities else None,
+        priority_stale=bool(priorities and stale_priority(db, clock)),
         reports=records_page(db, clock, scope.workspace_id, ("daily", "on_demand"), 8),
         calendar=[calendar(db, clock, resource) for resource in RESOURCES]
         if scope.allows(scope.workspace_id, "field-resources") else None,

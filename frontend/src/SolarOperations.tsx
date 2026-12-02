@@ -23,6 +23,7 @@ type Props = {
   epoch: number;
   subscribeConversation: SubscribeConversation;
   reconnects: number;
+  scopeChanges: number;
   selectedCase?: CaseSummary;
   assetId: string;
   canStartCase: boolean;
@@ -35,10 +36,12 @@ function clientMessageId() {
 }
 
 export function SolarOperations({
-  group, persona, epoch, subscribeConversation, reconnects, selectedCase, assetId, canStartCase, openCase, portfolio,
+  group, persona, epoch, subscribeConversation, reconnects, scopeChanges, selectedCase, assetId, canStartCase, openCase, portfolio,
 }: Props) {
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const loadedTurns = useRef(new Map<string, ChatTurn>());
+  const loadedIds = useRef(new Set<string>());
+  const accessGeneration = useRef(scopeChanges);
   const [before, setBefore] = useState<string | null>();
   const [reload, setReload] = useState(0);
   const [loaded, setLoaded] = useState(false);
@@ -61,9 +64,16 @@ export function SolarOperations({
   const linkedCase = selectedCase?.id === linkedCaseId ? selectedCase : undefined;
   const labels = Object.fromEntries(group.members.map(({ id, label }) => [id, label]));
 
-  const merge = useCallback((items: ChatTurn[]) => {
+  const merge = useCallback((items: ChatTurn[], reconciledIds: string[] = []) => {
     const byId = loadedTurns.current;
+    if (reconciledIds.length) {
+      const visible = new Set(items.map((item) => item.request.id));
+      for (const id of reconciledIds) {
+        if (!visible.has(id)) byId.delete(id);
+      }
+    }
     for (const item of items) {
+      loadedIds.current.add(item.request.id);
       const previous = byId.get(item.request.id);
       if (previous && item.revision < previous.revision) continue;
       byId.set(item.request.id, previous && !previous.unresolved_correction
@@ -71,6 +81,11 @@ export function SolarOperations({
     }
     setTurns([...byId.values()].sort((a, b) => a.request.wall_time.localeCompare(b.request.wall_time)));
   }, []);
+
+  useLayoutEffect(() => {
+    accessGeneration.current = scopeChanges;
+    setBefore(undefined);
+  }, [scopeChanges]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -83,7 +98,7 @@ export function SolarOperations({
       if (!controller.signal.aborted) setProblem(error.message);
     });
     return () => controller.abort();
-  }, [persona, group.id, epoch, reconnects, reload, merge]);
+  }, [persona, group.id, epoch, reconnects, scopeChanges, reload, merge]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -111,8 +126,13 @@ export function SolarOperations({
         while (pending.size && !controller.signal.aborted) {
           const messageIds = [...pending].slice(0, MAX_MESSAGE_IDS);
           messageIds.forEach((id) => pending.delete(id));
-          const result = await loadConversation(persona, group.id, { messageIds, signal: controller.signal });
-          if (!controller.signal.aborted && result.context_epoch === epoch) merge(result.turns);
+          try {
+            const result = await loadConversation(persona, group.id, { messageIds, signal: controller.signal });
+            if (!controller.signal.aborted && result.context_epoch === epoch) merge(result.turns, messageIds);
+          } catch (error) {
+            if (!controller.signal.aborted) merge([], messageIds);
+            throw error;
+          }
         }
       } catch (error) {
         if (!controller.signal.aborted) setProblem(error instanceof Error ? error.message : 'Could not refresh conversation replies.');
@@ -132,12 +152,8 @@ export function SolarOperations({
       if (latestNeeded || pending.size) schedule();
     });
 
-    if (reconnects) {
-      for (const turn of loadedTurns.current.values()) {
-        if (turn.task?.state === 'ready' || turn.task?.state === 'running' || turn.unresolved_correction) {
-          pending.add(turn.request.id);
-        }
-      }
+    if (reconnects || scopeChanges) {
+      for (const id of loadedIds.current) pending.add(id);
       if (pending.size) schedule();
     }
     return () => {
@@ -145,7 +161,7 @@ export function SolarOperations({
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [persona, group.id, epoch, reconnects, merge, subscribeConversation]);
+  }, [persona, group.id, epoch, reconnects, scopeChanges, merge, subscribeConversation]);
 
   useLayoutEffect(() => {
     const list = scroll.current;
@@ -173,8 +189,9 @@ export function SolarOperations({
     if (!before) return;
     setLoadingOlder(true);
     try {
+      const generation = accessGeneration.current;
       const page = await loadConversation(persona, group.id, { before });
-      if (page.context_epoch !== epoch) return;
+      if (page.context_epoch !== epoch || generation !== accessGeneration.current) return;
       setBefore(page.next_before_message_id ?? null);
       if (scroll.current) olderHeight.current = scroll.current.scrollHeight - scroll.current.scrollTop;
       merge(page.turns);

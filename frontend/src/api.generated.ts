@@ -1007,6 +1007,8 @@ export interface components {
              * @default 0
              */
             lost_minutes: number;
+            /** Loss Window Minutes */
+            loss_window_minutes?: number | null;
             /** Recovered Energy Kwh */
             recovered_energy_kwh?: number | null;
             /** Recovery Asset Id */
@@ -1479,7 +1481,9 @@ export interface components {
              * Source Id
              * @enum {string}
              */
-            source_id: "synthetic-telemetry" | "field-ledger" | "manager-ledger";
+            source_id: "synthetic-telemetry" | "field-ledger" | "manager-ledger" | "operations-group" | "operator-ledger";
+            /** Evidence Kind */
+            evidence_kind?: ("operator_report" | "simulated_observation" | "ledger_record") | null;
             /** Author Id */
             author_id: string;
             /** Asset Id */
@@ -2801,6 +2805,11 @@ export interface components {
              */
             farm_time: string;
             priority?: components["schemas"]["PriorityRecord"] | null;
+            /**
+             * Priority Stale
+             * @default false
+             */
+            priority_stale: boolean;
             /** Reports */
             reports: components["schemas"]["FarmReport"][];
             /** Schedule Changes */
@@ -3611,6 +3620,8 @@ export interface components {
              * Format: date-time
              */
             due_farm: string;
+            /** Estimate Id */
+            estimate_id?: string | null;
             before_economics?: components["schemas"]["OptionEstimate"] | null;
             after_economics?: components["schemas"]["OptionEstimate"] | null;
         };
@@ -3996,7 +4007,9 @@ export interface components {
              * Source Id
              * @enum {string}
              */
-            source_id: "synthetic-telemetry" | "field-ledger" | "manager-ledger";
+            source_id: "synthetic-telemetry" | "field-ledger" | "manager-ledger" | "operations-group" | "operator-ledger";
+            /** Evidence Kind */
+            evidence_kind?: ("operator_report" | "simulated_observation" | "ledger_record") | null;
             /** Author Id */
             author_id: string;
             /** Asset Id */

@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from .case_routes import case_router
 from .contracts import ApiError, Bootstrap, FarmEvent, FarmSnapshot
 from .demo import FarmReadScope, inspect_bootstrap, resolve_inspection_scope
-from .events import event_cursor, replay_events
+from .events import event_cursor, stream_batch
 from .farm import read_snapshot
 from .field_ops_api import field_ops_router, initialize_field_ops_access
 from .field_ops_runtime import FieldOpsRuntime
@@ -28,6 +28,7 @@ from .inspection_runtime import InspectionRuntime
 from .manager_contracts import PlanningPolicy
 from .manager_runtime import ManagerRuntime
 from .manager_store import SCHEMA as MANAGER_SCHEMA
+from .operations_access import backfill as backfill_operations_access
 from .operations_api import operations_router
 from .operations_cases import link_case
 from .operations_runtime import OperationsRuntime
@@ -101,6 +102,7 @@ def create_app(
         await run_in_threadpool(initialize_manager)
         await run_in_threadpool(initialize_operations, db_path)
         await run_in_threadpool(initialize_portfolio, db_path)
+        await run_in_threadpool(backfill_operations_access, db_path)
         await run_in_threadpool(captures.restrict_legacy_rgb_jobs)
         await run_in_threadpool(replay.recover)
         if platform:
@@ -186,8 +188,12 @@ def create_app(
     ) -> AsyncIterator[ServerSentEvent]:
         cursor = after if last_event_id is None else last_event_id
         announced = False
+        access_stamp = None
         while True:
-            batch = await run_in_threadpool(replay_events, db_path, scope, cursor)
+            batch, stamp = await run_in_threadpool(stream_batch, db_path, scope, cursor)
+            if access_stamp is not None and stamp != access_stamp:
+                yield ServerSentEvent(event="conversation.scope_changed", raw_data="{}")
+            access_stamp = stamp
             for event in batch:
                 yield ServerSentEvent(
                     event=event.kind, id=str(event.id),
