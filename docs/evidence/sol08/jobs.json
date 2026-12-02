@@ -1,0 +1,1455 @@
+{
+  "case": "97af66a9e683421fa77084ce50799efd",
+  "run": "05d47079ea9342aba1198412ac823fd4",
+  "jobs": [
+    {
+      "id": "job_b60d5d95d7944d119e32d3c869fee7fb",
+      "case_id": "97af66a9e683421fa77084ce50799efd",
+      "run_id": "05d47079ea9342aba1198412ac823fd4",
+      "assignment_id": "asg_02a38d8c97814604a0916e03667c0fa5",
+      "action_id": "asg_02a38d8c97814604a0916e03667c0fa5:order",
+      "target_id": "B02",
+      "quote": {
+        "version": 1,
+        "inspection_type": "drone_rgb",
+        "label": "Drone RGB",
+        "target_unit": "One block survey",
+        "farm_minutes": 25,
+        "cost_usd": 80,
+        "resource": "drone",
+        "isolation": false,
+        "observes": "Surface deposits, shade and visible damage.",
+        "limitations": "Sampled views cannot prove internal or electrical condition."
+      },
+      "requested_by": "field_ops_manager",
+      "status": "completed",
+      "reserved_usd": 0,
+      "charged_usd": 80,
+      "starts_at_farm": "2026-12-02T09:48:00+08:00",
+      "due_at_farm": "2026-12-02T10:13:00+08:00",
+      "attended_at_farm": "2026-12-02T09:48:00+08:00",
+      "completed_at_farm": "2026-12-02T10:13:00+08:00",
+      "returned_at_farm": null,
+      "evidence": {
+        "id": "job_b60d5d95d7944d119e32d3c869fee7fb:evidence",
+        "source_id": "inspection-media",
+        "captured_at_farm": "2026-12-02T10:13:00+08:00",
+        "quality": "usable",
+        "covered_asset_ids": [
+          "B02-I03-M04-S01-P01",
+          "B02-I03-M04-S01-P02",
+          "B02-I03-M04-S01-P03",
+          "B02-I03-M04-S01-P04",
+          "B02-I03-M04-S01-P05",
+          "B02-I03-M04-S01-P06",
+          "B02-I03-M04-S01-P07",
+          "B02-I03-M04-S01-P08",
+          "B02-I03-M04-S01-P09",
+          "B02-I03-M04-S01-P10",
+          "B02-I03-M04-S01-P11",
+          "B02-I03-M04-S01-P12",
+          "B02-I03-M04-S01-P13",
+          "B02-I03-M04-S01-P14",
+          "B02-I03-M04-S01-P15",
+          "B02-I03-M04-S01-P16",
+          "B02-I03-M04-S01-P17",
+          "B02-I03-M04-S01-P18",
+          "B02-I03-M04-S01-P19",
+          "B02-I03-M04-S01-P20",
+          "B02-I03-M04-S01-P21",
+          "B02-I03-M04-S01-P22",
+          "B02-I03-M04-S01-P23",
+          "B02-I03-M04-S01-P24",
+          "B02-I03-M04-S01-P25",
+          "B02-I03-M04-S01-P26"
+        ],
+        "conditions": [
+          {
+            "asset_id": "B02-I03-M04-S01",
+            "channel": "Plane-of-array irradiance",
+            "unit": "W/m²",
+            "value": 547.9,
+            "quality": "usable"
+          },
+          {
+            "asset_id": "B02-I03-M04-S01",
+            "channel": "Wind speed",
+            "unit": "m/s",
+            "value": 2.08,
+            "quality": "usable"
+          }
+        ],
+        "readings": [],
+        "limitations": [
+          "Sampled views cannot prove internal or electrical condition.",
+          "Only the mapped string modules and neighboring context are represented. Unsampled surfaces remain unobserved."
+        ],
+        "capture": {
+          "capture_id": "cap_9ee2e48902464b6cb4696e9438cd1c7c",
+          "asset_ids": [
+            "B02-I03-M04-S01"
+          ],
+          "reference_asset_id": "B02-I03-M04-S02",
+          "captured_at_farm": "2026-12-02T10:13:00+08:00",
+          "target_footprint": {
+            "x": 208.5,
+            "y": 19.75,
+            "width": 5.5,
+            "height": 5.25
+          },
+          "reference_footprint": {
+            "x": 214.25,
+            "y": 19.75,
+            "width": 5.5,
+            "height": 5.25
+          },
+          "views": {
+            "rgb_wide": "img_7e95fec45a4640e8bf5066fd3bddc6d0",
+            "rgb_detail": "img_bd427d4c045b417c9f4ba0c866fd166a",
+            "ir_wide": null,
+            "ir_detail": null
+          },
+          "frame_geometry": {
+            "rgb_wide": {
+              "modality": "RGB",
+              "media_type": "image/jpeg",
+              "width_px": 960,
+              "height_px": 544,
+              "target_roi": [
+                62,
+                131,
+                472,
+                381
+              ],
+              "reference_roi": [
+                478,
+                117,
+                888,
+                367
+              ],
+              "target_module_ids": [
+                "B02-I03-M04-S01-P01",
+                "B02-I03-M04-S01-P02",
+                "B02-I03-M04-S01-P03",
+                "B02-I03-M04-S01-P04",
+                "B02-I03-M04-S01-P05",
+                "B02-I03-M04-S01-P06",
+                "B02-I03-M04-S01-P07",
+                "B02-I03-M04-S01-P08",
+                "B02-I03-M04-S01-P09",
+                "B02-I03-M04-S01-P10",
+                "B02-I03-M04-S01-P11",
+                "B02-I03-M04-S01-P12",
+                "B02-I03-M04-S01-P13",
+                "B02-I03-M04-S01-P14",
+                "B02-I03-M04-S01-P15",
+                "B02-I03-M04-S01-P16",
+                "B02-I03-M04-S01-P17",
+                "B02-I03-M04-S01-P18",
+                "B02-I03-M04-S01-P19",
+                "B02-I03-M04-S01-P20",
+                "B02-I03-M04-S01-P21",
+                "B02-I03-M04-S01-P22",
+                "B02-I03-M04-S01-P23",
+                "B02-I03-M04-S01-P24",
+                "B02-I03-M04-S01-P25",
+                "B02-I03-M04-S01-P26"
+              ]
+            },
+            "rgb_detail": {
+              "modality": "RGB",
+              "media_type": "image/jpeg",
+              "width_px": 720,
+              "height_px": 480,
+              "target_roi": [
+                61,
+                115,
+                659,
+                365
+              ],
+              "reference_roi": null,
+              "target_module_ids": [
+                "B02-I03-M04-S01-P04",
+                "B02-I03-M04-S01-P05",
+                "B02-I03-M04-S01-P06",
+                "B02-I03-M04-S01-P07",
+                "B02-I03-M04-S01-P08",
+                "B02-I03-M04-S01-P09",
+                "B02-I03-M04-S01-P10"
+              ]
+            }
+          },
+          "media_provenance": "generated",
+          "radiometry_provenance": "unavailable",
+          "radiometry_scope": null,
+          "radiometry_roi": null,
+          "radiometry_asset_ids": null,
+          "t_min_c": null,
+          "t_max_c": null,
+          "t_ref_median_c": null,
+          "delta_t_c": null,
+          "emissivity": null,
+          "quality_caveats": [
+            "Representative synthetic RGB imagery."
+          ]
+        }
+      },
+      "problem": null
+    },
+    {
+      "id": "job_e671a137edd640a9a82fdc926e9cac3a",
+      "case_id": "97af66a9e683421fa77084ce50799efd",
+      "run_id": "05d47079ea9342aba1198412ac823fd4",
+      "assignment_id": "asg_063a5a0ca3884676a36453828ccdd4ec",
+      "action_id": "asg_063a5a0ca3884676a36453828ccdd4ec:order",
+      "target_id": "B02-I03-M04",
+      "quote": {
+        "version": 1,
+        "inspection_type": "string_current_clamp",
+        "label": "String-current clamp",
+        "target_unit": "One MPPT’s two strings",
+        "farm_minutes": 30,
+        "cost_usd": 80,
+        "resource": "crew",
+        "isolation": false,
+        "observes": "String current imbalance under a common operating point.",
+        "limitations": "Current imbalance does not identify a unique component cause."
+      },
+      "requested_by": "field_ops_manager",
+      "status": "completed",
+      "reserved_usd": 0,
+      "charged_usd": 80,
+      "starts_at_farm": "2026-12-02T09:48:00+08:00",
+      "due_at_farm": "2026-12-02T10:18:00+08:00",
+      "attended_at_farm": "2026-12-02T09:48:00+08:00",
+      "completed_at_farm": "2026-12-02T10:18:00+08:00",
+      "returned_at_farm": null,
+      "evidence": {
+        "id": "job_e671a137edd640a9a82fdc926e9cac3a:evidence",
+        "source_id": "synthetic-telemetry",
+        "captured_at_farm": "2026-12-02T10:18:00+08:00",
+        "quality": "usable",
+        "covered_asset_ids": [
+          "B02-I03-M04-S01",
+          "B02-I03-M04-S02"
+        ],
+        "conditions": [
+          {
+            "asset_id": "B02-I03-M04",
+            "channel": "Plane-of-array irradiance",
+            "unit": "W/m²",
+            "value": 563.3311,
+            "quality": "usable"
+          },
+          {
+            "asset_id": "B02-I03-M04",
+            "channel": "Module temperature",
+            "unit": "°C",
+            "value": 38.0457,
+            "quality": "usable"
+          },
+          {
+            "asset_id": "B02-I03",
+            "channel": "Inverter operating state at measurement",
+            "unit": "state",
+            "value": "Operating",
+            "quality": "usable"
+          },
+          {
+            "asset_id": "B02-I03-M04",
+            "channel": "Common MPPT voltage",
+            "unit": "V",
+            "value": 653.9528,
+            "quality": "usable"
+          }
+        ],
+        "readings": [
+          {
+            "asset_id": "B02-I03-M04-S01",
+            "channel": "Clamped string current",
+            "unit": "A",
+            "value": 10.1061,
+            "quality": "usable"
+          },
+          {
+            "asset_id": "B02-I03-M04-S02",
+            "channel": "Clamped string current",
+            "unit": "A",
+            "value": 12.7978,
+            "quality": "usable"
+          }
+        ],
+        "limitations": [
+          "Current imbalance does not identify a unique component cause."
+        ],
+        "capture": null
+      },
+      "problem": null
+    }
+  ],
+  "assignments": [
+    {
+      "id": "asg_02a38d8c97814604a0916e03667c0fa5",
+      "version": 1,
+      "origin": "controlled_demo",
+      "authorized_by": "alice",
+      "case_id": "97af66a9e683421fa77084ce50799efd",
+      "run_id": "05d47079ea9342aba1198412ac823fd4",
+      "context_epoch": 1,
+      "target_ids": [
+        "B02"
+      ],
+      "allowed_types": [
+        "drone_rgb"
+      ],
+      "quantity_cap": 1,
+      "cost_cap_usd": 80,
+      "expires_at_farm": "2026-12-02T11:47:00+08:00",
+      "objective": "Submit one drone rgb for B02, then interpret the scoped evidence and hand it to Platform."
+    },
+    {
+      "id": "asg_063a5a0ca3884676a36453828ccdd4ec",
+      "version": 1,
+      "origin": "controlled_demo",
+      "authorized_by": "alice",
+      "case_id": "97af66a9e683421fa77084ce50799efd",
+      "run_id": "05d47079ea9342aba1198412ac823fd4",
+      "context_epoch": 1,
+      "target_ids": [
+        "B02-I03-M04"
+      ],
+      "allowed_types": [
+        "string_current_clamp"
+      ],
+      "quantity_cap": 1,
+      "cost_cap_usd": 80,
+      "expires_at_farm": "2026-12-02T11:47:00+08:00",
+      "objective": "Submit one string-current clamp for B02-I03-M04, then interpret the scoped evidence and hand it to Platform."
+    }
+  ],
+  "calendar": [
+    {
+      "resource": "drone",
+      "next_available_at_farm": "2026-12-02T10:18:00+08:00",
+      "scheduled_job_id": null
+    },
+    {
+      "resource": "crew",
+      "next_available_at_farm": "2026-12-02T10:18:00+08:00",
+      "scheduled_job_id": null
+    }
+  ],
+  "steps": [
+    {
+      "task_id": "asg_02a38d8c97814604a0916e03667c0fa5:inspection_order",
+      "assignment_id": "asg_02a38d8c97814604a0916e03667c0fa5",
+      "role": "field_ops_manager",
+      "kind": "inspection_order",
+      "state": "done",
+      "outcome": {
+        "status": "validated_success",
+        "detail": "Simulated inspection completed. Field Ops interpretation is ready.",
+        "recorded_at": "2026-12-02T05:38:02.481861Z",
+        "code": "validated"
+      },
+      "account": null,
+      "runtime": {
+        "requests": [
+          {
+            "number": 1,
+            "model_requested": "gpt-6.2-sol",
+            "effort": "high",
+            "service_tier_requested": "fast",
+            "input_token_ceiling": 6011,
+            "input_budget": 40000,
+            "response_token_ceiling": 3200,
+            "image_count": 0,
+            "config_version": "platform-limits-v2:80e71f6cd83c",
+            "pricing_version": "cli-proxy-conservative-ceiling-v2:15:90",
+            "input_ceiling_usd_per_million": 15,
+            "output_ceiling_usd_per_million": 90,
+            "reserved_microusd": 408885,
+            "accounted_microusd": 32355,
+            "http_status": 200,
+            "response_id": "resp_0fa9c0b66f86cfa7016b0fae94577487d0a6ae5a391ee92b27",
+            "response_status": "completed",
+            "model_returned": "gpt-6.2-sol",
+            "service_tier_returned": "default",
+            "usage": {
+              "input_tokens": 1593,
+              "output_tokens": 94,
+              "total_tokens": 1687,
+              "cached_input_tokens": 0,
+              "reasoning_tokens": 0
+            },
+            "usage_over_reserve": false,
+            "inspection_images": null,
+            "inspection_tool_call_id": null
+          },
+          {
+            "number": 2,
+            "model_requested": "gpt-6.2-sol",
+            "effort": "high",
+            "service_tier_requested": "fast",
+            "input_token_ceiling": 6764,
+            "input_budget": 40000,
+            "response_token_ceiling": 3200,
+            "image_count": 0,
+            "config_version": "platform-limits-v2:80e71f6cd83c",
+            "pricing_version": "cli-proxy-conservative-ceiling-v2:15:90",
+            "input_ceiling_usd_per_million": 15,
+            "output_ceiling_usd_per_million": 90,
+            "reserved_microusd": 420180,
+            "accounted_microusd": 29925,
+            "http_status": 200,
+            "response_id": "resp_0fa9c0b66f86cfa7016b0fae971cd887d09a3f38643b62c6c3",
+            "response_status": "completed",
+            "model_returned": "gpt-6.2-sol",
+            "service_tier_returned": "default",
+            "usage": {
+              "input_tokens": 1791,
+              "output_tokens": 34,
+              "total_tokens": 1825,
+              "cached_input_tokens": 0,
+              "reasoning_tokens": 0
+            },
+            "usage_over_reserve": false,
+            "inspection_images": null,
+            "inspection_tool_call_id": null
+          }
+        ],
+        "tools": [
+          {
+            "number": 1,
+            "operation": "request_inspection",
+            "status": "ok",
+            "recorded_at": "2026-12-02T05:37:26.559977Z",
+            "evidence_id": "job_b60d5d95d7944d119e32d3c869fee7fb",
+            "code": null,
+            "detail": null,
+            "evidence": {
+              "job_id": "job_b60d5d95d7944d119e32d3c869fee7fb",
+              "status": "waiting_for_event",
+              "due_at_farm": "2026-12-02T10:13:00+08:00"
+            }
+          }
+        ],
+        "playbook": "inspection_order",
+        "partial_output": "{\"job_id\":\"job_b60d5d95d7944d119e32d3c869fee7fb\"}",
+        "accounted_microusd": 62280,
+        "unconfirmed_microusd": 0,
+        "root_model_limit": 12,
+        "root_tool_limit": 24,
+        "root_seconds": 300,
+        "yield_reason": null
+      }
+    },
+    {
+      "task_id": "asg_02a38d8c97814604a0916e03667c0fa5:inspection_interpretation",
+      "assignment_id": "asg_02a38d8c97814604a0916e03667c0fa5",
+      "role": "field_ops_manager",
+      "kind": "inspection_interpretation",
+      "state": "done",
+      "outcome": {
+        "status": "validated_success",
+        "detail": "The scoped inspection result was validated.",
+        "recorded_at": "2026-12-02T05:38:24.156428Z",
+        "code": "validated"
+      },
+      "account": {
+        "evidence_id": "job_b60d5d95d7944d119e32d3c869fee7fb:evidence",
+        "observation": "In the wide RGB frame (img_7e95fec45a4640e8bf5066fd3bddc6d0; capture cap_9ee2e48902464b6cb4696e9438cd1c7c), the 26 mapped modules (P01–P26) of B02-I03-M04-S01 show diffuse gray-brown haze and uneven streaks across both rows on the left. The neighboring B02-I03-M04-S02 modules on the right look darker and more uniform. The pattern is consistent with surface soiling but does not confirm it. Captured at 10:13 farm time (+08:00), with plane-of-array irradiance of 547.9 W/m² and wind speed of 2.08 m/s.",
+        "limitations": "The reviewed frame is representative synthetic RGB imagery, not an on-site confirmation. Coverage is limited to S01's mapped modules; S02 is visual context only, and the rest of B02 was not assessed. No detailed, thermal, or electrical evidence was reviewed. The visible pattern neither explains nor quantifies I03's observed 32–35% AC power shortfall.",
+        "next_evidence": "Request an authorized on-site check to verify whether the haze is a surface deposit. Before recommending cleaning, compare S01 and S02 string current and voltage under matched irradiance and operating conditions to see whether S01 is electrically underperforming."
+      },
+      "runtime": {
+        "requests": [
+          {
+            "number": 1,
+            "model_requested": "gpt-6.2-sol",
+            "effort": "high",
+            "service_tier_requested": "fast",
+            "input_token_ceiling": 5350,
+            "input_budget": 40000,
+            "response_token_ceiling": 3200,
+            "image_count": 0,
+            "config_version": "platform-limits-v2:1516034d2cba",
+            "pricing_version": "cli-proxy-conservative-ceiling-v2:15:90",
+            "input_ceiling_usd_per_million": 15,
+            "output_ceiling_usd_per_million": 90,
+            "reserved_microusd": 398970,
+            "accounted_microusd": 23865,
+            "http_status": 200,
+            "response_id": "resp_04967d28b2086004016b0faec0ead487d0aed49418c04743de",
+            "response_status": "completed",
+            "model_returned": "gpt-6.2-sol",
+            "service_tier_returned": "default",
+            "usage": {
+              "input_tokens": 1489,
+              "output_tokens": 17,
+              "total_tokens": 1506,
+              "cached_input_tokens": 0,
+              "reasoning_tokens": 0
+            },
+            "usage_over_reserve": false,
+            "inspection_images": null,
+            "inspection_tool_call_id": null
+          },
+          {
+            "number": 2,
+            "model_requested": "gpt-6.2-sol",
+            "effort": "high",
+            "service_tier_requested": "fast",
+            "input_token_ceiling": 11472,
+            "input_budget": 40000,
+            "response_token_ceiling": 3200,
+            "image_count": 1,
+            "config_version": "platform-limits-v2:1516034d2cba",
+            "pricing_version": "cli-proxy-conservative-ceiling-v2:15:90",
+            "input_ceiling_usd_per_million": 15,
+            "output_ceiling_usd_per_million": 90,
+            "reserved_microusd": 490800,
+            "accounted_microusd": 97860,
+            "http_status": 200,
+            "response_id": "resp_04967d28b2086004016b0faec585bc87d0844bb22418406a37",
+            "response_status": "completed",
+            "model_returned": "gpt-6.2-sol",
+            "service_tier_returned": "default",
+            "usage": {
+              "input_tokens": 3512,
+              "output_tokens": 502,
+              "total_tokens": 4014,
+              "cached_input_tokens": 0,
+              "reasoning_tokens": 154
+            },
+            "usage_over_reserve": false,
+            "inspection_images": [
+              {
+                "evidence_id": "img_7e95fec45a4640e8bf5066fd3bddc6d0",
+                "media_type": "image/jpeg",
+                "sha256": "dfa442e9652e5cd7c2ab81352d07bd42f66cbb8d141e910e2d672e5d7fa9c73c",
+                "byte_count": 133132
+              }
+            ],
+            "inspection_tool_call_id": "call_yzpUQxzjVPgUGpAFEUffFGdc"
+          }
+        ],
+        "tools": [
+          {
+            "number": 1,
+            "operation": "read_inspection_evidence",
+            "status": "ok",
+            "recorded_at": "2026-12-02T05:38:10.320464Z",
+            "evidence_id": "job_b60d5d95d7944d119e32d3c869fee7fb:evidence",
+            "code": null,
+            "detail": null,
+            "evidence": {
+              "job_id": "job_b60d5d95d7944d119e32d3c869fee7fb",
+              "target_id": "B02",
+              "test_type": "drone_rgb",
+              "evidence": {
+                "id": "job_b60d5d95d7944d119e32d3c869fee7fb:evidence",
+                "source_id": "inspection-media",
+                "captured_at_farm": "2026-12-02T10:13:00+08:00",
+                "quality": "usable",
+                "covered_asset_ids": [
+                  "B02-I03-M04-S01-P01",
+                  "B02-I03-M04-S01-P02",
+                  "B02-I03-M04-S01-P03",
+                  "B02-I03-M04-S01-P04",
+                  "B02-I03-M04-S01-P05",
+                  "B02-I03-M04-S01-P06",
+                  "B02-I03-M04-S01-P07",
+                  "B02-I03-M04-S01-P08",
+                  "B02-I03-M04-S01-P09",
+                  "B02-I03-M04-S01-P10",
+                  "B02-I03-M04-S01-P11",
+                  "B02-I03-M04-S01-P12",
+                  "B02-I03-M04-S01-P13",
+                  "B02-I03-M04-S01-P14",
+                  "B02-I03-M04-S01-P15",
+                  "B02-I03-M04-S01-P16",
+                  "B02-I03-M04-S01-P17",
+                  "B02-I03-M04-S01-P18",
+                  "B02-I03-M04-S01-P19",
+                  "B02-I03-M04-S01-P20",
+                  "B02-I03-M04-S01-P21",
+                  "B02-I03-M04-S01-P22",
+                  "B02-I03-M04-S01-P23",
+                  "B02-I03-M04-S01-P24",
+                  "B02-I03-M04-S01-P25",
+                  "B02-I03-M04-S01-P26"
+                ],
+                "conditions": [
+                  {
+                    "asset_id": "B02-I03-M04-S01",
+                    "channel": "Plane-of-array irradiance",
+                    "unit": "W/m²",
+                    "value": 547.9,
+                    "quality": "usable"
+                  },
+                  {
+                    "asset_id": "B02-I03-M04-S01",
+                    "channel": "Wind speed",
+                    "unit": "m/s",
+                    "value": 2.08,
+                    "quality": "usable"
+                  }
+                ],
+                "readings": [],
+                "limitations": [
+                  "Sampled views cannot prove internal or electrical condition.",
+                  "Only the mapped string modules and neighboring context are represented. Unsampled surfaces remain unobserved."
+                ],
+                "capture": {
+                  "capture_id": "cap_9ee2e48902464b6cb4696e9438cd1c7c",
+                  "asset_ids": [
+                    "B02-I03-M04-S01"
+                  ],
+                  "reference_asset_id": "B02-I03-M04-S02",
+                  "captured_at_farm": "2026-12-02T10:13:00+08:00",
+                  "target_footprint": {
+                    "x": 208.5,
+                    "y": 19.75,
+                    "width": 5.5,
+                    "height": 5.25
+                  },
+                  "reference_footprint": {
+                    "x": 214.25,
+                    "y": 19.75,
+                    "width": 5.5,
+                    "height": 5.25
+                  },
+                  "views": {
+                    "rgb_wide": "img_7e95fec45a4640e8bf5066fd3bddc6d0",
+                    "rgb_detail": "img_bd427d4c045b417c9f4ba0c866fd166a",
+                    "ir_wide": null,
+                    "ir_detail": null
+                  },
+                  "frame_geometry": {
+                    "rgb_wide": {
+                      "modality": "RGB",
+                      "media_type": "image/jpeg",
+                      "width_px": 960,
+                      "height_px": 544,
+                      "target_roi": [
+                        62,
+                        131,
+                        472,
+                        381
+                      ],
+                      "reference_roi": [
+                        478,
+                        117,
+                        888,
+                        367
+                      ],
+                      "target_module_ids": [
+                        "B02-I03-M04-S01-P01",
+                        "B02-I03-M04-S01-P02",
+                        "B02-I03-M04-S01-P03",
+                        "B02-I03-M04-S01-P04",
+                        "B02-I03-M04-S01-P05",
+                        "B02-I03-M04-S01-P06",
+                        "B02-I03-M04-S01-P07",
+                        "B02-I03-M04-S01-P08",
+                        "B02-I03-M04-S01-P09",
+                        "B02-I03-M04-S01-P10",
+                        "B02-I03-M04-S01-P11",
+                        "B02-I03-M04-S01-P12",
+                        "B02-I03-M04-S01-P13",
+                        "B02-I03-M04-S01-P14",
+                        "B02-I03-M04-S01-P15",
+                        "B02-I03-M04-S01-P16",
+                        "B02-I03-M04-S01-P17",
+                        "B02-I03-M04-S01-P18",
+                        "B02-I03-M04-S01-P19",
+                        "B02-I03-M04-S01-P20",
+                        "B02-I03-M04-S01-P21",
+                        "B02-I03-M04-S01-P22",
+                        "B02-I03-M04-S01-P23",
+                        "B02-I03-M04-S01-P24",
+                        "B02-I03-M04-S01-P25",
+                        "B02-I03-M04-S01-P26"
+                      ]
+                    },
+                    "rgb_detail": {
+                      "modality": "RGB",
+                      "media_type": "image/jpeg",
+                      "width_px": 720,
+                      "height_px": 480,
+                      "target_roi": [
+                        61,
+                        115,
+                        659,
+                        365
+                      ],
+                      "reference_roi": null,
+                      "target_module_ids": [
+                        "B02-I03-M04-S01-P04",
+                        "B02-I03-M04-S01-P05",
+                        "B02-I03-M04-S01-P06",
+                        "B02-I03-M04-S01-P07",
+                        "B02-I03-M04-S01-P08",
+                        "B02-I03-M04-S01-P09",
+                        "B02-I03-M04-S01-P10"
+                      ]
+                    }
+                  },
+                  "media_provenance": "generated",
+                  "radiometry_provenance": "unavailable",
+                  "radiometry_scope": null,
+                  "radiometry_roi": null,
+                  "radiometry_asset_ids": null,
+                  "t_min_c": null,
+                  "t_max_c": null,
+                  "t_ref_median_c": null,
+                  "delta_t_c": null,
+                  "emissivity": null,
+                  "quality_caveats": [
+                    "Representative synthetic RGB imagery."
+                  ]
+                }
+              },
+              "images": [
+                {
+                  "view": "rgb_wide",
+                  "evidence_id": "img_7e95fec45a4640e8bf5066fd3bddc6d0",
+                  "sha256": "dfa442e9652e5cd7c2ab81352d07bd42f66cbb8d141e910e2d672e5d7fa9c73c",
+                  "byte_count": 133132,
+                  "media_type": "image/jpeg"
+                }
+              ]
+            }
+          }
+        ],
+        "playbook": "inspection_interpretation",
+        "partial_output": null,
+        "accounted_microusd": 121725,
+        "unconfirmed_microusd": 0,
+        "root_model_limit": 10,
+        "root_tool_limit": 23,
+        "root_seconds": 295.3256656250014,
+        "yield_reason": null
+      }
+    },
+    {
+      "task_id": "asg_02a38d8c97814604a0916e03667c0fa5:inspection_synthesis",
+      "assignment_id": "asg_02a38d8c97814604a0916e03667c0fa5",
+      "role": "platform_engineer",
+      "kind": "inspection_synthesis",
+      "state": "done",
+      "outcome": {
+        "status": "validated_success",
+        "detail": "The scoped inspection result was validated.",
+        "recorded_at": "2026-12-02T05:38:39.338532Z",
+        "code": "validated"
+      },
+      "account": {
+        "evidence_id": "job_b60d5d95d7944d119e32d3c869fee7fb:evidence",
+        "observation": "Inconclusive on cause. Three usable consecutive ticks (538–540) show B02-I03 delivering 100.50–100.99 kW AC against a bounded east-POA estimate of 148.44–155.55 kW AC, a 32.0–35.4% shortfall relative to the estimate. Field Ops reports gray-brown haze and streaks on B02-I03-M04-S01, with adjacent S02 appearing darker and more uniform. The committed evidence confirms coverage of S01 modules P01–P26 at 10:13 farm time, with plane-of-array irradiance of 547.9 W/m² and wind of 2.08 m/s. The reported pattern is consistent with surface soiling but does not confirm it. A string electrical fault or mismatch, an inverter operating limit, and reference bias remain plausible.",
+        "limitations": "The RGB imagery is synthetic, and the evidence read returned metadata but no pixels for independent review. S02 is visual context only; the rest of B02 was not assessed. No string electrical or thermal measurements were supplied. Independent irradiance, peer output, meter coverage, and inverter state (including clipping, controls, and alarms) were not verified. The shortfall is observed at I03, not localized to S01, and is not a recovery estimate.",
+        "next_evidence": "Compare time-aligned S01/S02 current and voltage under matched irradiance and inverter state. If they differ, pair a qualified on-site surface check with string I–V measurements: current imbalance alone cannot distinguish deposits from electrical faults. Cross-check the east-POA estimate against independent POA/GHI and comparable peers, and reconcile I03 meter coverage, clipping, controller limits, and alarms for ticks 538–540."
+      },
+      "runtime": {
+        "requests": [
+          {
+            "number": 1,
+            "model_requested": "gpt-6.2-sol",
+            "effort": "high",
+            "service_tier_requested": "fast",
+            "input_token_ceiling": 6994,
+            "input_budget": 40000,
+            "response_token_ceiling": 3200,
+            "image_count": 0,
+            "config_version": "platform-limits-v2:2f77d71d2bf1",
+            "pricing_version": "cli-proxy-conservative-ceiling-v2:15:90",
+            "input_ceiling_usd_per_million": 15,
+            "output_ceiling_usd_per_million": 90,
+            "reserved_microusd": 423630,
+            "accounted_microusd": 29550,
+            "http_status": 200,
+            "response_id": "resp_0f85767b800c521d016b0faed1f75087d0ae310bca72bb6fca",
+            "response_status": "completed",
+            "model_returned": "gpt-6.2-sol",
+            "service_tier_returned": "default",
+            "usage": {
+              "input_tokens": 1868,
+              "output_tokens": 17,
+              "total_tokens": 1885,
+              "cached_input_tokens": 0,
+              "reasoning_tokens": 0
+            },
+            "usage_over_reserve": false,
+            "inspection_images": null,
+            "inspection_tool_call_id": null
+          },
+          {
+            "number": 2,
+            "model_requested": "gpt-6.2-sol",
+            "effort": "high",
+            "service_tier_requested": "fast",
+            "input_token_ceiling": 10850,
+            "input_budget": 40000,
+            "response_token_ceiling": 3200,
+            "image_count": 0,
+            "config_version": "platform-limits-v2:2f77d71d2bf1",
+            "pricing_version": "cli-proxy-conservative-ceiling-v2:15:90",
+            "input_ceiling_usd_per_million": 15,
+            "output_ceiling_usd_per_million": 90,
+            "reserved_microusd": 481470,
+            "accounted_microusd": 100380,
+            "http_status": 200,
+            "response_id": "resp_0f85767b800c521d016b0faed51be887d087e71897e6f95fdb",
+            "response_status": "completed",
+            "model_returned": "gpt-6.2-sol",
+            "service_tier_returned": "default",
+            "usage": {
+              "input_tokens": 3188,
+              "output_tokens": 584,
+              "total_tokens": 3772,
+              "cached_input_tokens": 0,
+              "reasoning_tokens": 166
+            },
+            "usage_over_reserve": false,
+            "inspection_images": null,
+            "inspection_tool_call_id": null
+          }
+        ],
+        "tools": [
+          {
+            "number": 1,
+            "operation": "read_inspection_evidence",
+            "status": "ok",
+            "recorded_at": "2026-12-02T05:38:27.569259Z",
+            "evidence_id": "job_b60d5d95d7944d119e32d3c869fee7fb:evidence",
+            "code": null,
+            "detail": null,
+            "evidence": {
+              "job_id": "job_b60d5d95d7944d119e32d3c869fee7fb",
+              "target_id": "B02",
+              "test_type": "drone_rgb",
+              "evidence": {
+                "id": "job_b60d5d95d7944d119e32d3c869fee7fb:evidence",
+                "source_id": "inspection-media",
+                "captured_at_farm": "2026-12-02T10:13:00+08:00",
+                "quality": "usable",
+                "covered_asset_ids": [
+                  "B02-I03-M04-S01-P01",
+                  "B02-I03-M04-S01-P02",
+                  "B02-I03-M04-S01-P03",
+                  "B02-I03-M04-S01-P04",
+                  "B02-I03-M04-S01-P05",
+                  "B02-I03-M04-S01-P06",
+                  "B02-I03-M04-S01-P07",
+                  "B02-I03-M04-S01-P08",
+                  "B02-I03-M04-S01-P09",
+                  "B02-I03-M04-S01-P10",
+                  "B02-I03-M04-S01-P11",
+                  "B02-I03-M04-S01-P12",
+                  "B02-I03-M04-S01-P13",
+                  "B02-I03-M04-S01-P14",
+                  "B02-I03-M04-S01-P15",
+                  "B02-I03-M04-S01-P16",
+                  "B02-I03-M04-S01-P17",
+                  "B02-I03-M04-S01-P18",
+                  "B02-I03-M04-S01-P19",
+                  "B02-I03-M04-S01-P20",
+                  "B02-I03-M04-S01-P21",
+                  "B02-I03-M04-S01-P22",
+                  "B02-I03-M04-S01-P23",
+                  "B02-I03-M04-S01-P24",
+                  "B02-I03-M04-S01-P25",
+                  "B02-I03-M04-S01-P26"
+                ],
+                "conditions": [
+                  {
+                    "asset_id": "B02-I03-M04-S01",
+                    "channel": "Plane-of-array irradiance",
+                    "unit": "W/m²",
+                    "value": 547.9,
+                    "quality": "usable"
+                  },
+                  {
+                    "asset_id": "B02-I03-M04-S01",
+                    "channel": "Wind speed",
+                    "unit": "m/s",
+                    "value": 2.08,
+                    "quality": "usable"
+                  }
+                ],
+                "readings": [],
+                "limitations": [
+                  "Sampled views cannot prove internal or electrical condition.",
+                  "Only the mapped string modules and neighboring context are represented. Unsampled surfaces remain unobserved."
+                ],
+                "capture": {
+                  "capture_id": "cap_9ee2e48902464b6cb4696e9438cd1c7c",
+                  "asset_ids": [
+                    "B02-I03-M04-S01"
+                  ],
+                  "reference_asset_id": "B02-I03-M04-S02",
+                  "captured_at_farm": "2026-12-02T10:13:00+08:00",
+                  "target_footprint": {
+                    "x": 208.5,
+                    "y": 19.75,
+                    "width": 5.5,
+                    "height": 5.25
+                  },
+                  "reference_footprint": {
+                    "x": 214.25,
+                    "y": 19.75,
+                    "width": 5.5,
+                    "height": 5.25
+                  },
+                  "views": {
+                    "rgb_wide": "img_7e95fec45a4640e8bf5066fd3bddc6d0",
+                    "rgb_detail": "img_bd427d4c045b417c9f4ba0c866fd166a",
+                    "ir_wide": null,
+                    "ir_detail": null
+                  },
+                  "frame_geometry": {
+                    "rgb_wide": {
+                      "modality": "RGB",
+                      "media_type": "image/jpeg",
+                      "width_px": 960,
+                      "height_px": 544,
+                      "target_roi": [
+                        62,
+                        131,
+                        472,
+                        381
+                      ],
+                      "reference_roi": [
+                        478,
+                        117,
+                        888,
+                        367
+                      ],
+                      "target_module_ids": [
+                        "B02-I03-M04-S01-P01",
+                        "B02-I03-M04-S01-P02",
+                        "B02-I03-M04-S01-P03",
+                        "B02-I03-M04-S01-P04",
+                        "B02-I03-M04-S01-P05",
+                        "B02-I03-M04-S01-P06",
+                        "B02-I03-M04-S01-P07",
+                        "B02-I03-M04-S01-P08",
+                        "B02-I03-M04-S01-P09",
+                        "B02-I03-M04-S01-P10",
+                        "B02-I03-M04-S01-P11",
+                        "B02-I03-M04-S01-P12",
+                        "B02-I03-M04-S01-P13",
+                        "B02-I03-M04-S01-P14",
+                        "B02-I03-M04-S01-P15",
+                        "B02-I03-M04-S01-P16",
+                        "B02-I03-M04-S01-P17",
+                        "B02-I03-M04-S01-P18",
+                        "B02-I03-M04-S01-P19",
+                        "B02-I03-M04-S01-P20",
+                        "B02-I03-M04-S01-P21",
+                        "B02-I03-M04-S01-P22",
+                        "B02-I03-M04-S01-P23",
+                        "B02-I03-M04-S01-P24",
+                        "B02-I03-M04-S01-P25",
+                        "B02-I03-M04-S01-P26"
+                      ]
+                    },
+                    "rgb_detail": {
+                      "modality": "RGB",
+                      "media_type": "image/jpeg",
+                      "width_px": 720,
+                      "height_px": 480,
+                      "target_roi": [
+                        61,
+                        115,
+                        659,
+                        365
+                      ],
+                      "reference_roi": null,
+                      "target_module_ids": [
+                        "B02-I03-M04-S01-P04",
+                        "B02-I03-M04-S01-P05",
+                        "B02-I03-M04-S01-P06",
+                        "B02-I03-M04-S01-P07",
+                        "B02-I03-M04-S01-P08",
+                        "B02-I03-M04-S01-P09",
+                        "B02-I03-M04-S01-P10"
+                      ]
+                    }
+                  },
+                  "media_provenance": "generated",
+                  "radiometry_provenance": "unavailable",
+                  "radiometry_scope": null,
+                  "radiometry_roi": null,
+                  "radiometry_asset_ids": null,
+                  "t_min_c": null,
+                  "t_max_c": null,
+                  "t_ref_median_c": null,
+                  "delta_t_c": null,
+                  "emissivity": null,
+                  "quality_caveats": [
+                    "Representative synthetic RGB imagery."
+                  ]
+                }
+              },
+              "images": []
+            }
+          }
+        ],
+        "playbook": "inspection_synthesis",
+        "partial_output": null,
+        "accounted_microusd": 129930,
+        "unconfirmed_microusd": 0,
+        "root_model_limit": 8,
+        "root_tool_limit": 22,
+        "root_seconds": 273.698630040999,
+        "yield_reason": null
+      }
+    },
+    {
+      "task_id": "asg_063a5a0ca3884676a36453828ccdd4ec:inspection_order",
+      "assignment_id": "asg_063a5a0ca3884676a36453828ccdd4ec",
+      "role": "field_ops_manager",
+      "kind": "inspection_order",
+      "state": "done",
+      "outcome": {
+        "status": "validated_success",
+        "detail": "Simulated inspection completed. Field Ops interpretation is ready.",
+        "recorded_at": "2026-12-02T05:38:44.441193Z",
+        "code": "validated"
+      },
+      "account": null,
+      "runtime": {
+        "requests": [
+          {
+            "number": 1,
+            "model_requested": "gpt-6.2-sol",
+            "effort": "high",
+            "service_tier_requested": "fast",
+            "input_token_ceiling": 6096,
+            "input_budget": 40000,
+            "response_token_ceiling": 3200,
+            "image_count": 0,
+            "config_version": "platform-limits-v2:80e71f6cd83c",
+            "pricing_version": "cli-proxy-conservative-ceiling-v2:15:90",
+            "input_ceiling_usd_per_million": 15,
+            "output_ceiling_usd_per_million": 90,
+            "reserved_microusd": 410160,
+            "accounted_microusd": 32685,
+            "http_status": 200,
+            "response_id": "resp_034588b7bca9ecb3016b0fae993c8487d0a2c3de9229ad2fcc",
+            "response_status": "completed",
+            "model_returned": "gpt-6.2-sol",
+            "service_tier_returned": "default",
+            "usage": {
+              "input_tokens": 1609,
+              "output_tokens": 95,
+              "total_tokens": 1704,
+              "cached_input_tokens": 0,
+              "reasoning_tokens": 0
+            },
+            "usage_over_reserve": false,
+            "inspection_images": null,
+            "inspection_tool_call_id": null
+          },
+          {
+            "number": 2,
+            "model_requested": "gpt-6.2-sol",
+            "effort": "high",
+            "service_tier_requested": "fast",
+            "input_token_ceiling": 6868,
+            "input_budget": 40000,
+            "response_token_ceiling": 3200,
+            "image_count": 0,
+            "config_version": "platform-limits-v2:80e71f6cd83c",
+            "pricing_version": "cli-proxy-conservative-ceiling-v2:15:90",
+            "input_ceiling_usd_per_million": 15,
+            "output_ceiling_usd_per_million": 90,
+            "reserved_microusd": 421740,
+            "accounted_microusd": 29940,
+            "http_status": 200,
+            "response_id": "resp_034588b7bca9ecb3016b0fae9cdccc87d0aee8d3e7f193d89b",
+            "response_status": "completed",
+            "model_returned": "gpt-6.2-sol",
+            "service_tier_returned": "default",
+            "usage": {
+              "input_tokens": 1804,
+              "output_tokens": 32,
+              "total_tokens": 1836,
+              "cached_input_tokens": 0,
+              "reasoning_tokens": 0
+            },
+            "usage_over_reserve": false,
+            "inspection_images": null,
+            "inspection_tool_call_id": null
+          }
+        ],
+        "tools": [
+          {
+            "number": 1,
+            "operation": "request_inspection",
+            "status": "ok",
+            "recorded_at": "2026-12-02T05:37:32.348686Z",
+            "evidence_id": "job_e671a137edd640a9a82fdc926e9cac3a",
+            "code": null,
+            "detail": null,
+            "evidence": {
+              "job_id": "job_e671a137edd640a9a82fdc926e9cac3a",
+              "status": "waiting_for_event",
+              "due_at_farm": "2026-12-02T10:18:00+08:00"
+            }
+          }
+        ],
+        "playbook": "inspection_order",
+        "partial_output": "{\"job_id\":\"job_e671a137edd640a9a82fdc926e9cac3a\"}",
+        "accounted_microusd": 62625,
+        "unconfirmed_microusd": 0,
+        "root_model_limit": 12,
+        "root_tool_limit": 24,
+        "root_seconds": 300,
+        "yield_reason": null
+      }
+    },
+    {
+      "task_id": "asg_063a5a0ca3884676a36453828ccdd4ec:inspection_interpretation",
+      "assignment_id": "asg_063a5a0ca3884676a36453828ccdd4ec",
+      "role": "field_ops_manager",
+      "kind": "inspection_interpretation",
+      "state": "done",
+      "outcome": {
+        "status": "validated_success",
+        "detail": "The scoped inspection result was validated.",
+        "recorded_at": "2026-12-02T05:38:56.145301Z",
+        "code": "validated"
+      },
+      "account": {
+        "evidence_id": "job_e671a137edd640a9a82fdc926e9cac3a:evidence",
+        "observation": "At 10:18 farm time on 2026-12-02 (UTC+08:00), usable clamp readings on B02-I03-M04 were 10.1061 A for S01 and 12.7978 A for S02. S01 was 2.6917 A (21.0%) lower than S02. Both strings shared an MPPT voltage of 653.95 V while Inverter 03 was operating. Plane-of-array irradiance was 563.33 W/m² and module temperature was 38.05 °C.",
+        "limitations": "This single measurement covers only the two strings on B02-I03-M04. It does not establish whether the imbalance persists, identify a component fault, quantify its contribution to the inverter-level AC shortfall, or verify recovery. No string-level irradiance, visual inspection, or current–voltage curves were provided.",
+        "next_evidence": "Repeat the paired clamp readings under stable irradiance and check for uneven shading or soiling across the two strings. If the gap persists under comparable illumination, compare their current–voltage curves before recommending an intervention."
+      },
+      "runtime": {
+        "requests": [
+          {
+            "number": 1,
+            "model_requested": "gpt-6.2-sol",
+            "effort": "high",
+            "service_tier_requested": "fast",
+            "input_token_ceiling": 5431,
+            "input_budget": 40000,
+            "response_token_ceiling": 3200,
+            "image_count": 0,
+            "config_version": "platform-limits-v2:2358744735b8",
+            "pricing_version": "cli-proxy-conservative-ceiling-v2:15:90",
+            "input_ceiling_usd_per_million": 15,
+            "output_ceiling_usd_per_million": 90,
+            "reserved_microusd": 400185,
+            "accounted_microusd": 24240,
+            "http_status": 200,
+            "response_id": "resp_098483e70361d363016b0faee5e08487d0ac3851d41f432d21",
+            "response_status": "completed",
+            "model_returned": "gpt-6.2-sol",
+            "service_tier_returned": "default",
+            "usage": {
+              "input_tokens": 1502,
+              "output_tokens": 19,
+              "total_tokens": 1521,
+              "cached_input_tokens": 0,
+              "reasoning_tokens": 0
+            },
+            "usage_over_reserve": false,
+            "inspection_images": null,
+            "inspection_tool_call_id": null
+          },
+          {
+            "number": 2,
+            "model_requested": "gpt-6.2-sol",
+            "effort": "high",
+            "service_tier_requested": "fast",
+            "input_token_ceiling": 7152,
+            "input_budget": 40000,
+            "response_token_ceiling": 3200,
+            "image_count": 0,
+            "config_version": "platform-limits-v2:2358744735b8",
+            "pricing_version": "cli-proxy-conservative-ceiling-v2:15:90",
+            "input_ceiling_usd_per_million": 15,
+            "output_ceiling_usd_per_million": 90,
+            "reserved_microusd": 426000,
+            "accounted_microusd": 60540,
+            "http_status": 200,
+            "response_id": "resp_098483e70361d363016b0faee9759c87d09902e7e23518533f",
+            "response_status": "completed",
+            "model_returned": "gpt-6.2-sol",
+            "service_tier_returned": "default",
+            "usage": {
+              "input_tokens": 1930,
+              "output_tokens": 351,
+              "total_tokens": 2281,
+              "cached_input_tokens": 0,
+              "reasoning_tokens": 70
+            },
+            "usage_over_reserve": false,
+            "inspection_images": null,
+            "inspection_tool_call_id": null
+          }
+        ],
+        "tools": [
+          {
+            "number": 1,
+            "operation": "read_inspection_evidence",
+            "status": "ok",
+            "recorded_at": "2026-12-02T05:38:47.550464Z",
+            "evidence_id": "job_e671a137edd640a9a82fdc926e9cac3a:evidence",
+            "code": null,
+            "detail": null,
+            "evidence": {
+              "job_id": "job_e671a137edd640a9a82fdc926e9cac3a",
+              "target_id": "B02-I03-M04",
+              "test_type": "string_current_clamp",
+              "evidence": {
+                "id": "job_e671a137edd640a9a82fdc926e9cac3a:evidence",
+                "source_id": "synthetic-telemetry",
+                "captured_at_farm": "2026-12-02T10:18:00+08:00",
+                "quality": "usable",
+                "covered_asset_ids": [
+                  "B02-I03-M04-S01",
+                  "B02-I03-M04-S02"
+                ],
+                "conditions": [
+                  {
+                    "asset_id": "B02-I03-M04",
+                    "channel": "Plane-of-array irradiance",
+                    "unit": "W/m²",
+                    "value": 563.3311,
+                    "quality": "usable"
+                  },
+                  {
+                    "asset_id": "B02-I03-M04",
+                    "channel": "Module temperature",
+                    "unit": "°C",
+                    "value": 38.0457,
+                    "quality": "usable"
+                  },
+                  {
+                    "asset_id": "B02-I03",
+                    "channel": "Inverter operating state at measurement",
+                    "unit": "state",
+                    "value": "Operating",
+                    "quality": "usable"
+                  },
+                  {
+                    "asset_id": "B02-I03-M04",
+                    "channel": "Common MPPT voltage",
+                    "unit": "V",
+                    "value": 653.9528,
+                    "quality": "usable"
+                  }
+                ],
+                "readings": [
+                  {
+                    "asset_id": "B02-I03-M04-S01",
+                    "channel": "Clamped string current",
+                    "unit": "A",
+                    "value": 10.1061,
+                    "quality": "usable"
+                  },
+                  {
+                    "asset_id": "B02-I03-M04-S02",
+                    "channel": "Clamped string current",
+                    "unit": "A",
+                    "value": 12.7978,
+                    "quality": "usable"
+                  }
+                ],
+                "limitations": [
+                  "Current imbalance does not identify a unique component cause."
+                ],
+                "capture": null
+              },
+              "images": []
+            }
+          }
+        ],
+        "playbook": "inspection_interpretation",
+        "partial_output": null,
+        "accounted_microusd": 84780,
+        "unconfirmed_microusd": 0,
+        "root_model_limit": 10,
+        "root_tool_limit": 23,
+        "root_seconds": 292.1382147080003,
+        "yield_reason": null
+      }
+    },
+    {
+      "task_id": "asg_063a5a0ca3884676a36453828ccdd4ec:inspection_synthesis",
+      "assignment_id": "asg_063a5a0ca3884676a36453828ccdd4ec",
+      "role": "platform_engineer",
+      "kind": "inspection_synthesis",
+      "state": "done",
+      "outcome": {
+        "status": "validated_success",
+        "detail": "The scoped inspection result was validated.",
+        "recorded_at": "2026-12-02T05:39:10.457101Z",
+        "code": "validated"
+      },
+      "account": {
+        "evidence_id": "job_e671a137edd640a9a82fdc926e9cac3a:evidence",
+        "observation": "The committed clamp readings are usable and agree with the Field Ops report. At 10:18 farm time on 2026-12-02 (UTC+08:00), Inverter 03 was operating and both B02-I03-M04 strings shared an MPPT voltage of 653.95 V. S01 measured 10.1061 A and S02 measured 12.7978 A: S01 was 2.6917 A (21.0%) lower than S02. Plane-of-array irradiance was 563.33 W/m² and module temperature was 38.05 °C. Earlier case observations (ticks 540–542) show measured inverter AC power 35.0–36.8% below the bounded POA-East reference estimate. The clamp confirms a current imbalance on this MPPT at that operating point; it does not explain the inverter-wide shortfall.",
+        "limitations": "Cause is inconclusive. Uneven shading or soiling and an electrical difference such as module degradation or excess series resistance are both plausible. One paired reading cannot establish persistence, assign a share of the AC shortfall, or show recoverable loss or recovery. The supplied evidence does not establish string-level irradiance, independent POA/GHI agreement, peer performance, meter coverage, clipping, controller limits, or alarm status.",
+        "next_evidence": "Repeat paired clamp readings under stable conditions and compare illumination, shading, and soiling across both strings. If the gap tracks uneven illumination, that supports an optical cause. If it persists under comparable illumination, compare the strings’ I–V curves at matched irradiance and temperature for signs of electrical mismatch or excess series resistance."
+      },
+      "runtime": {
+        "requests": [
+          {
+            "number": 1,
+            "model_requested": "gpt-6.2-sol",
+            "effort": "high",
+            "service_tier_requested": "fast",
+            "input_token_ceiling": 6857,
+            "input_budget": 40000,
+            "response_token_ceiling": 3200,
+            "image_count": 0,
+            "config_version": "platform-limits-v2:3fd1df0724a0",
+            "pricing_version": "cli-proxy-conservative-ceiling-v2:15:90",
+            "input_ceiling_usd_per_million": 15,
+            "output_ceiling_usd_per_million": 90,
+            "reserved_microusd": 421575,
+            "accounted_microusd": 28815,
+            "http_status": 200,
+            "response_id": "resp_0eb9ce263bacda29016b0faef18d4487d0913352407f6151a3",
+            "response_status": "completed",
+            "model_returned": "gpt-6.2-sol",
+            "service_tier_returned": "default",
+            "usage": {
+              "input_tokens": 1819,
+              "output_tokens": 17,
+              "total_tokens": 1836,
+              "cached_input_tokens": 0,
+              "reasoning_tokens": 0
+            },
+            "usage_over_reserve": false,
+            "inspection_images": null,
+            "inspection_tool_call_id": null
+          },
+          {
+            "number": 2,
+            "model_requested": "gpt-6.2-sol",
+            "effort": "high",
+            "service_tier_requested": "fast",
+            "input_token_ceiling": 8576,
+            "input_budget": 40000,
+            "response_token_ceiling": 3200,
+            "image_count": 0,
+            "config_version": "platform-limits-v2:3fd1df0724a0",
+            "pricing_version": "cli-proxy-conservative-ceiling-v2:15:90",
+            "input_ceiling_usd_per_million": 15,
+            "output_ceiling_usd_per_million": 90,
+            "reserved_microusd": 447360,
+            "accounted_microusd": 85545,
+            "http_status": 200,
+            "response_id": "resp_0eb9ce263bacda29016b0faef491a087d0afd6fbce1a2a5d0d",
+            "response_status": "completed",
+            "model_returned": "gpt-6.2-sol",
+            "service_tier_returned": "default",
+            "usage": {
+              "input_tokens": 2247,
+              "output_tokens": 576,
+              "total_tokens": 2823,
+              "cached_input_tokens": 0,
+              "reasoning_tokens": 185
+            },
+            "usage_over_reserve": false,
+            "inspection_images": null,
+            "inspection_tool_call_id": null
+          }
+        ],
+        "tools": [
+          {
+            "number": 1,
+            "operation": "read_inspection_evidence",
+            "status": "ok",
+            "recorded_at": "2026-12-02T05:38:59.122194Z",
+            "evidence_id": "job_e671a137edd640a9a82fdc926e9cac3a:evidence",
+            "code": null,
+            "detail": null,
+            "evidence": {
+              "job_id": "job_e671a137edd640a9a82fdc926e9cac3a",
+              "target_id": "B02-I03-M04",
+              "test_type": "string_current_clamp",
+              "evidence": {
+                "id": "job_e671a137edd640a9a82fdc926e9cac3a:evidence",
+                "source_id": "synthetic-telemetry",
+                "captured_at_farm": "2026-12-02T10:18:00+08:00",
+                "quality": "usable",
+                "covered_asset_ids": [
+                  "B02-I03-M04-S01",
+                  "B02-I03-M04-S02"
+                ],
+                "conditions": [
+                  {
+                    "asset_id": "B02-I03-M04",
+                    "channel": "Plane-of-array irradiance",
+                    "unit": "W/m²",
+                    "value": 563.3311,
+                    "quality": "usable"
+                  },
+                  {
+                    "asset_id": "B02-I03-M04",
+                    "channel": "Module temperature",
+                    "unit": "°C",
+                    "value": 38.0457,
+                    "quality": "usable"
+                  },
+                  {
+                    "asset_id": "B02-I03",
+                    "channel": "Inverter operating state at measurement",
+                    "unit": "state",
+                    "value": "Operating",
+                    "quality": "usable"
+                  },
+                  {
+                    "asset_id": "B02-I03-M04",
+                    "channel": "Common MPPT voltage",
+                    "unit": "V",
+                    "value": 653.9528,
+                    "quality": "usable"
+                  }
+                ],
+                "readings": [
+                  {
+                    "asset_id": "B02-I03-M04-S01",
+                    "channel": "Clamped string current",
+                    "unit": "A",
+                    "value": 10.1061,
+                    "quality": "usable"
+                  },
+                  {
+                    "asset_id": "B02-I03-M04-S02",
+                    "channel": "Clamped string current",
+                    "unit": "A",
+                    "value": 12.7978,
+                    "quality": "usable"
+                  }
+                ],
+                "limitations": [
+                  "Current imbalance does not identify a unique component cause."
+                ],
+                "capture": null
+              },
+              "images": []
+            }
+          }
+        ],
+        "playbook": "inspection_synthesis",
+        "partial_output": null,
+        "accounted_microusd": 114360,
+        "unconfirmed_microusd": 0,
+        "root_model_limit": 8,
+        "root_tool_limit": 22,
+        "root_seconds": 280.54161258300155,
+        "yield_reason": null
+      }
+    }
+  ]
+}
