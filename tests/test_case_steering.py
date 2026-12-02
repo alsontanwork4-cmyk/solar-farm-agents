@@ -676,7 +676,8 @@ def test_paused_result_can_be_interpreted_while_new_field_work_is_held(tmp_path,
         assert len(completed["runtime_observed"]["requests"]) == 3
         job, = work()["jobs"]
         assert job["status"] == "completed" and job["charged_usd"] == 80
-        refused = client.post(work_url + "/demo-assignments", json=demo_request(client, case_detail(client, case_id)))
+        refused = client.post(work_url + "/demo-assignments", json=demo_request(
+            client, case_detail(client, case_id), command_id="new-order-while-waiting"))
         assert refused.status_code == 409 and "directed the case to wait" in refused.json()["detail"]
 
 
