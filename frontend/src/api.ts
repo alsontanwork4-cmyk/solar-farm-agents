@@ -12,6 +12,7 @@ export type InspectionRun = FieldOpsRun | CaptureFieldOpsRun;
 export type CaptureMetadata = components['schemas']['CaptureMetadata'];
 export type Fixture = components['schemas']['Fixture'];
 export type ReplayClock = components['schemas']['ReplayClock'];
+export type ReplayRecovery = components['schemas']['ReplayRecovery'];
 export type ReplaySkip = components['schemas']['ReplaySkip'];
 export type ReplayMode = NonNullable<ReplayClock['mode']>;
 export type ReplayAction = paths['/api/scenarios/{scenario_id}/{action}']['post']['parameters']['path']['action'];
@@ -195,6 +196,15 @@ export async function commandReplay(persona: string, clock: ReplayClock, action:
   if (!data) throw new Error(typeof error?.detail === 'string' ? error.detail : response.status === 409
     ? 'The replay changed. Review the current state before trying again.'
     : 'Could not change the replay state.');
+  return data;
+}
+
+export async function loadReplayRecovery(persona: string, scenario: ReplayClock['scenario_id'], signal: AbortSignal) {
+  const { data, error } = await api.GET('/api/scenarios/{scenario_id}/recovery', {
+    params: { path: { scenario_id: scenario }, query: { demo_persona_id: persona } },
+    signal, cache: 'no-store',
+  });
+  if (!data) throw new Error(typeof error?.detail === 'string' ? error.detail : 'Could not load retained work.');
   return data;
 }
 

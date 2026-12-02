@@ -178,6 +178,8 @@ class ToolGateway:
                         raise self.trace.fail(outcome["code"], outcome["detail"])
                     if not outcome.get("retryable") or self.allowance.retried or not self.can_retry(operation):
                         return reply
+                    if not self.trace.spend_step_allowance('transient_read_retry'):
+                        return reply
                     self.allowance.retried = True
                     attempt = self.begin(operation)
             finally:
@@ -313,7 +315,7 @@ class PlatformRuntime:
                 JOIN replay_clock r ON r.run_id = c.run_id AND r.workspace_id = c.workspace_id
                 WHERE t.state = 'ready' AND r.state IN ('running', 'finished')
                     AND ((t.kind = 'diagnostic' AND (c.stage = 'triage' OR (c.stage = 'investigating'
-                        AND json_extract(t.record, '$.last_outcome.code') = 'paused')))
+                        AND json_extract(t.record, '$.last_outcome.code') IN ('paused', 'interrupted'))))
                         OR (t.kind GLOB ? AND c.stage = 'awaiting_verification')) LIMIT 1
             """, (INTERPRETATION_KIND,)).fetchone()
         return self.replay.case_transaction(lambda db, clock: claim(db, clock, self.limits)) if ready else None
@@ -458,7 +460,7 @@ class PlatformRuntime:
                         raise trace.halt from None
                     if isinstance(exc, ModelBehaviorError) and not trace.terminal_text:
                         raise
-                    if correction:
+                    if correction or not trace.spend_step_allowance('structured_output_correction'):
                         raise DiagnosisHalt("invalid_output", "Platform output remained unvalidated after one correction.") from None
                     reason = str(exc) if isinstance(exc, ValueError) else "The response did not match the required JSON contract."
                     repair = {

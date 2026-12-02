@@ -5,9 +5,9 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from .demo import FarmReadScope
 from .contracts import ApiError
 from .inspection_job_lifecycle import resume_inspection, stop_assignment
-from .inspection_jobs import InspectionRefusal, create_demo_assignment, load_assignment, load_case, project
+from .inspection_jobs import InspectionRefusal, action_row, create_demo_assignment, load_assignment, load_case, project
 from .inspection_jobs_contracts import (
-    DemoInspectionRequest, InspectionAssignment, InspectionCaseView, InspectionControl, InspectionResume,
+    DemoInspectionRequest, InspectionAssignment, InspectionCaseView, InspectionControl, InspectionJob, InspectionResume,
 )
 from .replay import read_clock, site_for_replay
 from .seed import WORKSPACE_ID
@@ -46,6 +46,18 @@ def inspection_jobs_router(replay, inspection_scope, runtime):
                 return project(db, clock, load_case(db, clock, case_id))
             except InspectionRefusal as exc:
                 raise HTTPException(exc.status, str(exc)) from exc
+
+    @router.get('/jobs/by-action/{action_id}')
+    def read_job(case_id: str, action_id: str, response: Response,
+                 scope: Annotated[FarmReadScope, Depends(job_scope)]) -> InspectionJob:
+        response.headers['Cache-Control'] = 'no-store'
+        with connect(replay.path) as db, db:
+            db.execute('BEGIN')
+            clock = read_clock(db, site_for_replay(db))
+            row = action_row(db, clock, action_id)
+            if row is None or row['case_id'] != case_id:
+                raise HTTPException(404, 'Job is outside this case and replay.')
+            return InspectionJob.model_validate_json(row['record'])
 
     @router.post('/demo-assignments', status_code=202)
     def assign_demo(case_id: str, request: DemoInspectionRequest,

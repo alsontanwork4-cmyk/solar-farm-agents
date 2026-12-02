@@ -75,7 +75,7 @@ def insert_peer(db, task, origin_message_id, key, budget_id, limits):
 
 def finish_peer(db, task, code, detail, account=None):
     state = {"validated": "done", "stopped": "cancelled", "superseded": "cancelled",
-             "interrupted": "cancelled", "paused": "cancelled"}.get(code, "blocked")
+             "paused": "cancelled"}.get(code, "blocked")
     task = task.model_copy(update={"state": state, "code": code, "detail": detail, "revision": task.revision + 1})
     changed = db.execute("UPDATE case_tasks SET state = ?, record = ? WHERE id = ? AND state = 'running'",
                          (task.state, task.model_dump_json(), task.id)).rowcount

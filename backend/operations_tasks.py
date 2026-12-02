@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
 from time import monotonic
+from uuid import uuid4
 
 from .connector_reads import meter_run_receipts, receipt_is_current, snapshot_run_grants, used_snapshots_current
 from .demo import INSPECTION_TASK
@@ -16,8 +17,8 @@ from .operations_facts import bind_fact, bound_fact, invalidated_by
 from .operations_store import CHAT_SOURCE, ChatError, publish, require_conversation
 from .peer_contracts import PeerTask
 from .peer_store import active_peers, finish_peer, require_peer_active
-from .platform_config import DiagnosisHalt
-from .platform_ledger import balances, check_start
+from .platform_config import DiagnosisHalt, PlatformLimits
+from .platform_ledger import balances, check_start, record_elapsed, remaining_attempt_limits
 from .platform_store import save_task, terminate_root
 from .replay import read_clock, site_for_replay
 from .seed import FARM_ID
@@ -73,6 +74,7 @@ class ChatRun:
     scope: ChatScope
     instructions: str
     deadline: float
+    limits: PlatformLimits | None = None
 
 
 def shared_role_sources(db, row):
@@ -168,10 +170,10 @@ def claim(db, clock, limits):
         return None
     task = ChatTask.model_validate_json(row["task"])
     receipt = MessageAccepted.model_validate_json(row["accepted"])
-    original_deadline = monotonic() + limits.root_seconds
     now = datetime.now(UTC)
     budget_id = task.id
     try:
+        limits, resuming = remaining_attempt_limits(db, task, limits, now)
         if receipt.case_id:
             case = db.execute("""
                 SELECT json_extract(record, '$.budget_id') AS budget_id FROM operational_cases
@@ -181,10 +183,15 @@ def claim(db, clock, limits):
                 raise DiagnosisHalt("superseded", "The linked case allowance is unavailable in this replay.")
             budget_id = case["budget_id"]
         check_start(db, row["workspace_id"], budget_id, balances(db, row["workspace_id"], budget_id, limits, now),
-                    limits, now)
+                    limits, now, resuming=resuming)
         sources = shared_role_sources(db, row)
         if CHAT_SOURCE not in sources:
             raise DiagnosisHalt("out_of_scope", "This group no longer shares a conversation grant.")
+        if resuming and not db.execute(
+            'SELECT 1 FROM conversation_turns c WHERE c.id = ? AND '
+            + permitted_sources_sql('c.id', 'c.workspace_id', 'c.conversation_id'), (row['id'],),
+        ).fetchone():
+            raise DiagnosisHalt('source_revoked', 'The interrupted conversation lost its original evidence scope.')
         report = receipt.shared_fact
         if report and (clock.farm_time >= report.valid_until or db.execute(
             "SELECT 1 FROM operational_facts WHERE supersedes_id = ?", (report.id,),
@@ -198,21 +205,27 @@ def claim(db, clock, limits):
     # Interactive replies can receive the report directly or through history.
     if not db.execute("SELECT 1 FROM portfolio_records WHERE task_id = ?", (task.id,)).fetchone():
         bind_fact(db, clock, row["workspace_id"], task.id)
-    task = update_task(db, task, state="running", deadline=now + timedelta(seconds=limits.root_seconds),
-                       role_revision=role_revision, source_ids=sorted(sources))
+    original_deadline = monotonic() + limits.root_seconds
+    root_id = uuid4().hex if resuming else task.id
+    task = update_task(db, task, state='running', deadline=task.deadline or now + timedelta(seconds=limits.root_seconds),
+                       role_revision=role_revision, source_ids=sorted(sources), code=None, detail=None)
     controls = json.dumps({
         "root_model_limit": limits.root_turns, "root_tool_limit": limits.root_tools, "root_seconds": limits.root_seconds,
     })
     db.execute("INSERT INTO platform_roots VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL)",
-               (task.id, task.id, row["workspace_id"], budget_id, now.isoformat(), "group_chat", controls))
-    db.execute("INSERT INTO platform_clock_hold VALUES (?, ?, ?)", (row["workspace_id"], clock.run_id, task.id))
+               (root_id, task.id, row["workspace_id"], budget_id, now.isoformat(), "group_chat", controls))
+    db.execute("INSERT INTO platform_clock_hold VALUES (?, ?, ?)", (row["workspace_id"], clock.run_id, root_id))
     scope = ChatScope(
         row["workspace_id"], row["conversation_id"], row["audience"], row["caller_id"], row["recipient_id"],
-        row["id"], task.id, task.id, clock.run_id, clock.context_epoch, clock.version, budget_id,
+        row["id"], task.id, root_id, clock.run_id, clock.context_epoch, clock.version, budget_id,
         receipt.case_id, receipt.case_asset_id or json.loads(row["command"])["asset_id"] or FARM_ID, sources,
         original_deadline,
     )
-    if not db.execute("SELECT 1 FROM portfolio_records WHERE task_id = ?", (task.id,)).fetchone():
+    if resuming:
+        db.execute('''INSERT INTO snapshot_run_receipts
+                      SELECT ?, source_key, source_id, asset_id, role, configuration_revision, connector_revision, authorities
+                      FROM snapshot_run_receipts WHERE root_id = ?''', (root_id, task.id))
+    elif not db.execute("SELECT 1 FROM portfolio_records WHERE task_id = ?", (task.id,)).fetchone():
         audience = sorted(conversation_humans(db, scope.workspace_id, scope.conversation_id))
         snapshot_run_grants(db, scope.root_id, scope.workspace_id, scope.agent_id, audience, scope.asset_id)
     publish(db, clock, row["id"], task.recipient_id, task=task)
@@ -229,7 +242,7 @@ def claim(db, clock, limits):
         selected = json.loads(row["command"])["mentions"]
         policy += (" This is a Manager-owned discussion. Use consult_peer for actual findings from the selected "
                    f"specialists: {', '.join(selected)}. Preserve their uncertainties and any disagreement.")
-    return ChatRun(scope, f"{soul.strip()}\n\n{policy}", original_deadline)
+    return ChatRun(scope, f"{soul.strip()}\n\n{policy}", original_deadline, limits)
 
 
 def ready_reply(db, clock):
@@ -261,7 +274,8 @@ def write_reply(db, clock, row, text):
 
 def finish(db, clock, row, code, detail, *, text=None, actor=None):
     task = ChatTask.model_validate_json(row["task"])
-    if task.state not in ("running", "ready"):
+    restart_blocked = task.state == 'blocked' and task.code == 'interrupted'
+    if task.state not in ("running", "ready") and not (restart_blocked and code in ('superseded', 'stopped')):
         return task
     current = row["run_id"] == clock.run_id and row["context_epoch"] == clock.context_epoch
     state = {"validated": "done", "stopped": "cancelled", "superseded": "cancelled"}.get(code, "blocked")
@@ -272,6 +286,7 @@ def finish(db, clock, row, code, detail, *, text=None, actor=None):
             publish(db, clock, row["id"], child.recipient_id, consultation=updated, tools=tools)
     task = update_task(db, task, state=state, code=code, detail=detail, stopped_by=actor)
     reply = write_reply(db, clock, row, text) if current and text is not None else None
+    record_elapsed(db, task.id)
     cancelled_tools = terminate_root(db, task.id, code)
     if current:
         publish(db, clock, row["id"], actor or task.recipient_id, message=reply, task=task, tools=cancelled_tools)
@@ -279,17 +294,35 @@ def finish(db, clock, row, code, detail, *, text=None, actor=None):
 
 
 def recover(db, clock):
+    from .replay_recovery import RESTART_DETAIL
+
     for row in db.execute(SELECT_TURN + " AND t.state IN ('ready', 'running')").fetchall():
         if row["run_id"] == clock.run_id and row["context_epoch"] == clock.context_epoch:
-            finish(db, clock, row, "interrupted", "The backend restarted before this reply completed.")
+            if row['state'] == 'running':
+                finish(db, clock, row, 'interrupted', RESTART_DETAIL)
         else:
             finish(db, clock, row, "superseded", "Replay reset.")
+
+
+def resume_interrupted(db, clock):
+    from .replay_recovery import active_case_hold
+
+    for row in db.execute(SELECT_TURN + """
+        AND c.run_id = ? AND c.context_epoch = ? AND t.state = 'blocked'
+        AND json_extract(t.record, '$.code') = 'interrupted'
+    """, (clock.run_id, clock.context_epoch)).fetchall():
+        receipt = MessageAccepted.model_validate_json(row['accepted'])
+        if receipt.case_id and active_case_hold(db, receipt.case_id):
+            continue
+        task = update_task(db, ChatTask.model_validate_json(row['task']), state='ready', detail=None)
+        publish(db, clock, row['id'], task.recipient_id, task=task)
 
 
 def interrupt_replay(db, clock, action):
     reset = action == "reset"
     rows = db.execute(SELECT_TURN + """
-        AND c.run_id = ? AND (t.state = 'running' OR (? AND t.state = 'ready'))
+        AND c.run_id = ? AND (t.state = 'running' OR (? AND (t.state = 'ready'
+          OR t.state = 'blocked' AND json_extract(t.record, '$.code') = 'interrupted')))
     """, (clock.run_id, reset)).fetchall()
     for row in rows:
         if reset:
@@ -306,6 +339,8 @@ def stop(db, clock, scope, conversation_id, task_id):
     """, (task_id, scope.workspace_id, group.id, group.audience, clock.run_id, clock.context_epoch)).fetchone()
     if row is None:
         raise ChatError(404, "Conversation task not found in this replay.")
-    if row["state"] not in ("ready", "running", "cancelled"):
+    if row['state'] not in ('ready', 'running', 'cancelled') and not (
+        row['state'] == 'blocked' and ChatTask.model_validate_json(row['task']).code == 'interrupted'
+    ):
         raise ChatError(409, "This conversation task already completed.")
     return finish(db, clock, row, "stopped", "Conversation reply stopped by a demo persona.", actor=scope.persona.id)

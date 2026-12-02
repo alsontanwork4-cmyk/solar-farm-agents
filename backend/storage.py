@@ -122,6 +122,11 @@ CREATE TABLE IF NOT EXISTS replay_idle (
     from_tick INTEGER,
     last_skip TEXT
 );
+CREATE TABLE IF NOT EXISTS replay_recovery (
+    workspace_id TEXT PRIMARY KEY REFERENCES replay_clock(workspace_id),
+    run_id TEXT NOT NULL,
+    previous_state TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS inspection_isolation (
     job_id TEXT PRIMARY KEY REFERENCES inspection_jobs(id),
     run_id TEXT NOT NULL,

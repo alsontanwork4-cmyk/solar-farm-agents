@@ -18,6 +18,7 @@ InspectionOutcomeCode = Literal[
     'invalid_arguments', 'assignment_missing', 'invalid_read', 'read_result_limit', 'transient_read',
     'recovery_contract_required', 'restoration_unavailable', 'closure_held', 'assignment_conflict',
     'repeat_without_new_basis',
+    'unresolved_job',
 ]
 
 
@@ -181,6 +182,7 @@ class InspectionJob(BaseModel):
     returned_at_farm: datetime | None = None
     evidence: InspectionEvidence | None = None
     problem: str | None = None
+    recovery_problem: str | None = Field(default=None, exclude_if=lambda value: value is None)
     recovery_contract_id: Identity | None = None
     recovery_contract_version: int | None = None
     quantity: SingleUnit = 1

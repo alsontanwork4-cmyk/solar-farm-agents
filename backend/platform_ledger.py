@@ -125,13 +125,17 @@ def remaining_attempt_limits(db, task, limits, now):
     turns = min(limits.root_turns, budget["root_model_limit"]) - turns
     tools = min(limits.root_tools, budget["root_tool_limit"]) - tools
     seconds = min(limits.root_seconds, budget["root_seconds"]) - seconds
-    if task.checkpoint and task.deadline:
+    if task.deadline:
         time_until_deadline = (task.deadline - now).total_seconds()
         if time_until_deadline <= 0:
             raise DiagnosisHalt("timeout", "The original case step deadline elapsed before Resume.")
         seconds = min(seconds, time_until_deadline)
     if min(turns, tools, seconds) <= 0:
         raise DiagnosisHalt("root_limit", "The original task request, tool or reasoning-time allowance is exhausted.")
+    # Chat's gateway counts the full original tree, including interrupted
+    # attempts and children. Other gateways count the current attempt only.
+    if getattr(task, 'purpose', None) is not None:
+        tools = min(limits.root_tools, budget['root_tool_limit'])
     return replace(limits, root_turns=turns, root_tools=tools, root_seconds=seconds), True
 
 
@@ -144,6 +148,18 @@ def record_elapsed(db, task_id):
     elapsed = (datetime.now(UTC) - datetime.fromisoformat(root["started_at"])).total_seconds()
     db.execute("UPDATE platform_roots SET controls = json_set(controls, '$.elapsed_reasoning_seconds', ?) WHERE id = ?",
                (min(limit, elapsed) if elapsed >= 0 else limit, root["id"]))
+
+
+def spend_step_allowance(db, root_id, allowance):
+    """Persist the single retry or output correction across attempts of a step."""
+    key = f'$.{allowance}'
+    return bool(db.execute('''
+        UPDATE platform_roots AS active SET controls = json_set(controls, ?, 1)
+        WHERE id = ? AND outcome IS NULL AND NOT EXISTS (
+            SELECT 1 FROM platform_roots prior WHERE prior.task_id = active.task_id
+            AND json_extract(prior.controls, ?) = 1
+        )
+    ''', (key, root_id, key)).rowcount)
 
 
 def check_start(db, workspace_id, budget_id, remaining, limits, now, *, resuming=False):
@@ -180,9 +196,9 @@ def check_start(db, workspace_id, budget_id, remaining, limits, now, *, resuming
         SELECT outcome FROM steps WHERE outcome IN (
             'validated', 'missing_input', 'invalid_output', 'provider_refusal', 'provider_unavailable',
             'context_limit', 'output_limit', 'timeout', 'root_limit', 'tool_limit', 'repeat_limit',
-            'out_of_scope', 'interrupted', 'provider_error'
+            'out_of_scope', 'provider_error'
         ) OR (playbook IN ('manager_decision', 'inspection_order', 'inspection_interpretation', 'inspection_synthesis')
-              AND outcome NOT IN ('validated', 'stopped', 'superseded', 'paused'))
+              AND outcome NOT IN ('validated', 'stopped', 'superseded', 'paused', 'interrupted'))
         ORDER BY replace(rtrim(occurred_at, 'Z'), '+00:00', '') DESC, sequence DESC LIMIT ?
     """, (workspace_id, budget_id, limits.consecutive_failures)).fetchall()
     if len(outcomes) == limits.consecutive_failures and all(row[0] != "validated" for row in outcomes):
@@ -233,8 +249,10 @@ def check_next_tool(db, scope, limits):
     tree_count = number - 1
     if tree_id:
         tree_count = db.execute("""
-            SELECT count(*) FROM platform_tool_attempts WHERE root_id = ?
-            OR root_id IN (SELECT task_id FROM peer_consultations WHERE root_task_id = ?)
+            SELECT count(*) FROM platform_tool_attempts a JOIN platform_roots p ON p.id = a.root_id
+            WHERE p.task_id = (SELECT task_id FROM platform_roots WHERE id = ?)
+            OR p.task_id IN (SELECT task_id FROM peer_consultations
+                             WHERE root_task_id = (SELECT task_id FROM platform_roots WHERE id = ?))
         """, (tree_id, tree_id)).fetchone()[0]
     if tree_count >= limits.root_tools:
         raise DiagnosisHalt("tool_limit", "The original diagnostic tool-attempt allowance is exhausted.")

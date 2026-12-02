@@ -4,8 +4,8 @@ from uuid import uuid4
 from .case_contracts import CaseHold, CaseTask, TaskOutcome
 from .inspection_job_evidence import test_evidence
 from .inspection_jobs import (
-    WORK_KINDS, InspectionRefusal, assignment_job, change_calendar, restoration_contract, load_assignment, load_case,
-    publish_inspection, require_field_work, validated,
+    WORK_KINDS, InspectionRefusal, assignment_job, change_calendar, physical_balances, restoration_contract,
+    load_assignment, load_case, publish_inspection, require_current_objective, require_field_work, validated,
 )
 from .inspection_jobs_catalog import ELECTRICAL_UNITS
 from .inspection_jobs_contracts import InspectionJob
@@ -97,27 +97,20 @@ def complete_job(db, site, clock, captures, job, case, arrived_at):
         return
     evidence = test_evidence(db, site, clock, captures, case, job)
     problem = evidence.limitations[-1] if evidence.quality == 'unavailable' else None
-    update_job(db, job.model_copy(update={
+    job = job.model_copy(update={
         'status': 'failed' if problem else 'completed', 'completed_at_farm': clock.farm_time,
         'returned_at_farm': clock.farm_time if job.quote.isolation else None, 'reserved_usd': 0,
         'charged_usd': job.reserved_usd, 'evidence': evidence, 'problem': problem,
-    }))
+    })
+    update_job(db, job)
     release(db, job)
     milestones = {'work_completed_at': clock.farm_time}
     if job.quote.isolation:
         milestones['returned_to_service_at'] = clock.farm_time
     case = update_milestones(db, case, milestones)
     case = advance_manager_case(db, case, job.assignment_id, 'work_in_progress', 'investigating')
-    order = step(db, job.assignment_id, 'inspection_order')
-    if order.state == 'waiting':
-        if problem:
-            task_outcome(db, order, 'blocked', 'missing_input', f'{problem} Farm Manager review required.')
-            block_dependents(db, job.assignment_id, order.kind, problem)
-            escalate_manager_case(db, clock, case, order, job.assignment_id, problem)
-        else:
-            task_outcome(db, order, 'done', 'validated', 'Simulated inspection completed. Field Ops interpretation is ready.')
-            advance_step(db, order, job.assignment_id, 'inspection_interpretation')
-    publish_inspection(db, clock, case, job.assignment_id, 'failed' if problem else 'completed', job_id=job.id, at=arrived_at)
+    event = publish_inspection(db, clock, case, job.assignment_id, job.status, job_id=job.id, at=arrived_at)
+    consume_terminal(db, clock, case, job, event)
 
 
 def complete_restoration(db, site, clock, captures, job, case, arrived_at):
@@ -135,14 +128,12 @@ def complete_restoration(db, site, clock, captures, job, case, arrived_at):
     else:
         pre_effect = pre_effect_evidence(db, site, clock, record.contract)
         evidence, comparison = apply_cleaning(db, site, clock, captures, job, case)
-    update_job(db, job.model_copy(update={
+    job = job.model_copy(update={
         'status': 'completed', 'completed_at_farm': clock.farm_time, 'returned_at_farm': clock.farm_time,
         'reserved_usd': 0, 'charged_usd': job.reserved_usd, 'evidence': evidence, 'service_comparison': comparison,
-    }))
+    })
+    update_job(db, job)
     release(db, job)
-    order = step(db, job.assignment_id, 'inspection_order')
-    if order.state == 'waiting':
-        task_outcome(db, order, 'done', 'validated', 'Simulated service completed. Code is collecting verification.')
     if electrical:
         publish_inspection(db, clock, case, job.assignment_id, 'completed', job_id=job.id, at=arrived_at)
     returned = record_return(db, clock, clock.run_id, job.recovery_contract_id, RecoveryServiceReceipt(
@@ -151,12 +142,35 @@ def complete_restoration(db, site, clock, captures, job, case, arrived_at):
     ), pre_effect=pre_effect)
     if electrical:
         string_fault_replay.record_return_check(db, clock, returned)
-    publish_inspection(db, clock, require_case(db, clock, clock.run_id, case.id), job.assignment_id,
-                       'returned' if electrical else 'completed', job_id=job.id, at=arrived_at)
+    case = require_case(db, clock, clock.run_id, case.id)
+    event = publish_inspection(db, clock, case, job.assignment_id, 'returned' if electrical else 'completed',
+                               job_id=job.id, at=arrived_at)
+    consume_terminal(db, clock, case, job, event)
+
+
+def consume_terminal(db, clock, case, job, event_id):
+    """Record the event once in the same transaction as dependent readiness."""
+    if not db.execute('INSERT OR IGNORE INTO inspection_terminal_consumptions VALUES (?, ?, ?, ?)',
+                      (WORKSPACE_ID, clock.run_id, job.id, event_id)).rowcount:
+        return
+    order = step(db, job.assignment_id, 'inspection_order')
+    if order is None or order.state != 'waiting':
+        return
+    if job.status == 'failed':
+        task_outcome(db, order, 'blocked', 'missing_input', f'{job.problem} Farm Manager review required.')
+        block_dependents(db, job.assignment_id, order.kind, job.problem)
+        escalate_manager_case(db, clock, case, order, job.assignment_id, job.problem)
+    elif job.recovery_contract_id:
+        task_outcome(db, order, 'done', 'validated', 'Simulated service completed. Code is collecting verification.')
+    else:
+        task_outcome(db, order, 'done', 'validated', 'Simulated inspection completed. Field Ops interpretation is ready.')
+        advance_step(db, order, job.assignment_id, 'inspection_interpretation')
 
 
 def pending(db, run_id):
-    return db.execute('SELECT 1 FROM inspection_reservations WHERE workspace_id = ? AND run_id = ? LIMIT 1',
+    return db.execute('''SELECT 1 FROM inspection_reservations r JOIN inspection_jobs j ON j.id = r.job_id
+                         WHERE r.workspace_id = ? AND r.run_id = ?
+                         AND json_extract(j.record, '$.recovery_problem') IS NULL LIMIT 1''',
                       (WORKSPACE_ID, run_id)).fetchone() is not None
 
 
@@ -168,15 +182,25 @@ def process_minute(db, site, clock, captures, arrived_at):
     transitioned = False
     for row in rows:
         job = read_record(InspectionJob, row)
+        if job.recovery_problem:
+            continue
         case = load_case(db, clock, job.case_id)
         if job.status == 'scheduled' and row['starts_tick'] == clock.tick:
             try:
                 require_field_work(db, case)
                 assignment = load_assignment(db, job.assignment_id)
+                require_current_objective(db, assignment)
+                if (assignment.run_id != clock.run_id or assignment.context_epoch != clock.context_epoch
+                        or assignment.version != job.assignment_version or assignment.case_id != case.id):
+                    raise InspectionRefusal('superseded', 'The original field authorization changed before attendance.')
                 if job.due_at_farm > assignment.expires_at_farm:
                     raise InspectionRefusal("assignment_expired", "Original authorization expires before completion.")
+                if min(physical_balances(db, clock, case)[:2]) < 0:
+                    raise InspectionRefusal('physical_budget', 'The retained reservation exceeds the current simulated cap.')
                 if job.recovery_contract_id:
-                    restoration_contract(db, clock, case, job.recovery_contract_id, job.target_id, job.quote.inspection_type)
+                    contract = restoration_contract(db, clock, case, job.recovery_contract_id, job.target_id, job.quote.inspection_type)
+                    if contract.version != job.recovery_contract_version:
+                        raise InspectionRefusal('recovery_contract_required', 'The original recovery authorization changed.')
             except InspectionRefusal as exc:
                 cancel_scheduled_work(db, clock, case, job, exc, arrived_at)
                 transitioned = True
@@ -202,19 +226,21 @@ def cancel_scheduled_work(db, clock, case, job, error, arrived_at):
 
 def discard_replay_reservations(db, clock):
     rows = db.execute('''
-        SELECT j.record FROM inspection_reservations r JOIN inspection_jobs j ON j.id = r.job_id
-        WHERE r.workspace_id = ? AND r.run_id = ?
+        SELECT j.record FROM inspection_jobs j WHERE j.workspace_id = ? AND j.run_id = ?
+        AND json_extract(j.record, '$.status') IN ('scheduled', 'attending')
     ''', (WORKSPACE_ID, clock.run_id)).fetchall()
     for row in rows:
         job = read_record(InspectionJob, row)
         update_job(db, job.model_copy(update={'status': 'cancelled', 'reserved_usd': 0, 'problem': 'Replay reset.'}))
         release(db, job)
+    db.execute('DELETE FROM inspection_reservations WHERE workspace_id = ? AND run_id = ?', (WORKSPACE_ID, clock.run_id))
 
 
 def stop_assignment(db, clock, case, assignment, actor):
     active_assignments = db.execute('''
         SELECT DISTINCT s.assignment_id FROM inspection_steps s JOIN case_tasks t ON t.id = s.task_id
-        WHERE t.case_id = ? AND t.state IN ('ready', 'running', 'waiting')
+        WHERE t.case_id = ? AND (t.state IN ('ready', 'running', 'waiting') OR
+          t.state = 'blocked' AND json_extract(t.record, '$.inspection_resume_pending') IS 1)
     ''', (case.id,)).fetchall()
     if assignment.id not in {row['assignment_id'] for row in active_assignments}:
         hold = db.execute('''SELECT 1 FROM case_holds WHERE id = ? AND json_extract(record, '$.released_at') IS NULL''',
@@ -233,7 +259,7 @@ def stop_assignment(db, clock, case, assignment, actor):
             case = advance_manager_case(db, case, assignment_id, 'awaiting_work', 'investigating')
         for kind in WORK_KINDS:
             task = step(db, assignment_id, kind)
-            if task and task.state in ('ready', 'running', 'waiting'):
+            if task and (task.state in ('ready', 'running', 'waiting') or task.inspection_resume_pending):
                 task_outcome(db, task, 'cancelled', 'stopped', 'Inspection workflow stopped by operator or engineer.')
         publish_inspection(db, clock, case, assignment_id, 'stopped', job_id=job.id if job else None)
     hold = CaseHold(id=f'{case.id}:inspection-stop', reason='Inspection workflow stopped by user.', actor_id=actor,

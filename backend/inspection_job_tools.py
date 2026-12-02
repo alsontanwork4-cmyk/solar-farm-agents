@@ -91,8 +91,12 @@ class InspectionTools:
             if clock.version != self.scope.replay_version:
                 raise DiagnosisHalt('superseded', 'The replay control revision changed before the order could be accepted.')
             job = reserve_job(db, clock, case, assignment, args)
+            if job.recovery_problem:
+                raise InspectionRefusal('unresolved_job', job.recovery_problem)
             return {'job_id': job.id, 'status': 'waiting_for_event', 'due_at_farm': job.due_at_farm.isoformat()}, ()
         job = assignment_job(db, assignment.id)
+        if job and job.recovery_problem:
+            raise InspectionRefusal('unresolved_job', job.recovery_problem)
         if name == 'get_job':
             if not job or job.id != args.job_id:
                 raise InspectionRefusal('out_of_scope', 'The requested job is outside this assignment.')
