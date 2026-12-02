@@ -1,0 +1,8 @@
+{
+  "source_revision": "da4b3321a8bc9a5dbcf9ca69355f0fa332a16aa0",
+  "outcome": "timed_out",
+  "clock": "interactive public replay with injected time",
+  "clock_start_tick": 510,
+  "clock_last_observed_tick": 514,
+  "wait_wall_seconds": 69.963
+}

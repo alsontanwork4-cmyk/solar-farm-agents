@@ -1,0 +1,876 @@
+[
+  {
+    "revision": 1,
+    "asset": {
+      "id": "FARM-01",
+      "parent_id": null,
+      "kind": "farm",
+      "label": "Solar Demo Farm",
+      "position": {
+        "x": 0.0,
+        "y": 0.0,
+        "width": 260.0,
+        "height": 192.0,
+        "row_id": null
+      },
+      "dc_kw": 9984.0,
+      "ac_kw": 8000.0
+    },
+    "ancestry": [],
+    "children": [
+      {
+        "id": "B01",
+        "parent_id": "FARM-01",
+        "kind": "block",
+        "label": "Northwest block",
+        "position": {
+          "x": 11.0,
+          "y": 11.0,
+          "width": 108.0,
+          "height": 69.0,
+          "row_id": null
+        },
+        "dc_kw": 2496.0,
+        "ac_kw": 2000.0
+      },
+      {
+        "id": "B02",
+        "parent_id": "FARM-01",
+        "kind": "block",
+        "label": "Northeast block",
+        "position": {
+          "x": 141.0,
+          "y": 11.0,
+          "width": 108.0,
+          "height": 69.0,
+          "row_id": null
+        },
+        "dc_kw": 2496.0,
+        "ac_kw": 2000.0
+      },
+      {
+        "id": "B03",
+        "parent_id": "FARM-01",
+        "kind": "block",
+        "label": "Southwest block",
+        "position": {
+          "x": 11.0,
+          "y": 89.0,
+          "width": 108.0,
+          "height": 69.0,
+          "row_id": null
+        },
+        "dc_kw": 2496.0,
+        "ac_kw": 2000.0
+      },
+      {
+        "id": "B04",
+        "parent_id": "FARM-01",
+        "kind": "block",
+        "label": "Southeast block",
+        "position": {
+          "x": 141.0,
+          "y": 89.0,
+          "width": 108.0,
+          "height": 69.0,
+          "row_id": null
+        },
+        "dc_kw": 2496.0,
+        "ac_kw": 2000.0
+      },
+      {
+        "id": "CTRL-01",
+        "parent_id": "FARM-01",
+        "kind": "plant_controller",
+        "label": "Plant controller",
+        "position": {
+          "x": 8.0,
+          "y": 172.0,
+          "width": 52.0,
+          "height": 9.0,
+          "row_id": null
+        },
+        "dc_kw": null,
+        "ac_kw": null
+      },
+      {
+        "id": "GRID-01",
+        "parent_id": "FARM-01",
+        "kind": "grid_meter",
+        "label": "Grid export meter",
+        "position": {
+          "x": 104.0,
+          "y": 172.0,
+          "width": 52.0,
+          "height": 9.0,
+          "row_id": null
+        },
+        "dc_kw": null,
+        "ac_kw": null
+      },
+      {
+        "id": "WX-01",
+        "parent_id": "FARM-01",
+        "kind": "weather_station",
+        "label": "Weather station",
+        "position": {
+          "x": 200.0,
+          "y": 172.0,
+          "width": 52.0,
+          "height": 9.0,
+          "row_id": null
+        },
+        "dc_kw": null,
+        "ac_kw": null
+      }
+    ],
+    "map_peers": [],
+    "capacity": {
+      "dc_kw": 9984.0,
+      "ac_kw": 8000.0,
+      "mount": "fixed_tilt"
+    },
+    "site": {
+      "latitude_deg": 2.93,
+      "longitude_deg": 101.64,
+      "tilt_deg": 12.0,
+      "azimuth_deg": 180.0,
+      "timezone": "Asia/Kuala_Lumpur"
+    },
+    "counts": {
+      "block": 4,
+      "inverter": 32,
+      "module": 16640,
+      "mppt": 320,
+      "string": 640
+    },
+    "export_meter_id": "GRID-01",
+    "resources": [],
+    "observations": [],
+    "replay": null
+  },
+  {
+    "revision": 1,
+    "asset": {
+      "id": "B01",
+      "parent_id": "FARM-01",
+      "kind": "block",
+      "label": "Northwest block",
+      "position": {
+        "x": 11.0,
+        "y": 11.0,
+        "width": 108.0,
+        "height": 69.0,
+        "row_id": null
+      },
+      "dc_kw": 2496.0,
+      "ac_kw": 2000.0
+    },
+    "ancestry": [
+      {
+        "id": "FARM-01",
+        "parent_id": null,
+        "kind": "farm",
+        "label": "Solar Demo Farm",
+        "position": {
+          "x": 0.0,
+          "y": 0.0,
+          "width": 260.0,
+          "height": 192.0,
+          "row_id": null
+        },
+        "dc_kw": 9984.0,
+        "ac_kw": 8000.0
+      }
+    ],
+    "children": [
+      {
+        "id": "B01-I01",
+        "parent_id": "B01",
+        "kind": "inverter",
+        "label": "Inverter 01",
+        "position": {
+          "x": 13.0,
+          "y": 13.0,
+          "width": 25.0,
+          "height": 31.0,
+          "row_id": null
+        },
+        "dc_kw": 312.0,
+        "ac_kw": 250.0
+      },
+      {
+        "id": "B01-I02",
+        "parent_id": "B01",
+        "kind": "inverter",
+        "label": "Inverter 02",
+        "position": {
+          "x": 39.25,
+          "y": 13.0,
+          "width": 25.0,
+          "height": 31.0,
+          "row_id": null
+        },
+        "dc_kw": 312.0,
+        "ac_kw": 250.0
+      },
+      {
+        "id": "B01-I03",
+        "parent_id": "B01",
+        "kind": "inverter",
+        "label": "Inverter 03",
+        "position": {
+          "x": 65.5,
+          "y": 13.0,
+          "width": 25.0,
+          "height": 31.0,
+          "row_id": null
+        },
+        "dc_kw": 312.0,
+        "ac_kw": 250.0
+      },
+      {
+        "id": "B01-I04",
+        "parent_id": "B01",
+        "kind": "inverter",
+        "label": "Inverter 04",
+        "position": {
+          "x": 91.75,
+          "y": 13.0,
+          "width": 25.0,
+          "height": 31.0,
+          "row_id": null
+        },
+        "dc_kw": 312.0,
+        "ac_kw": 250.0
+      },
+      {
+        "id": "B01-I05",
+        "parent_id": "B01",
+        "kind": "inverter",
+        "label": "Inverter 05",
+        "position": {
+          "x": 13.0,
+          "y": 45.5,
+          "width": 25.0,
+          "height": 31.0,
+          "row_id": null
+        },
+        "dc_kw": 312.0,
+        "ac_kw": 250.0
+      },
+      {
+        "id": "B01-I06",
+        "parent_id": "B01",
+        "kind": "inverter",
+        "label": "Inverter 06",
+        "position": {
+          "x": 39.25,
+          "y": 45.5,
+          "width": 25.0,
+          "height": 31.0,
+          "row_id": null
+        },
+        "dc_kw": 312.0,
+        "ac_kw": 250.0
+      },
+      {
+        "id": "B01-I07",
+        "parent_id": "B01",
+        "kind": "inverter",
+        "label": "Inverter 07",
+        "position": {
+          "x": 65.5,
+          "y": 45.5,
+          "width": 25.0,
+          "height": 31.0,
+          "row_id": null
+        },
+        "dc_kw": 312.0,
+        "ac_kw": 250.0
+      },
+      {
+        "id": "B01-I08",
+        "parent_id": "B01",
+        "kind": "inverter",
+        "label": "Inverter 08",
+        "position": {
+          "x": 91.75,
+          "y": 45.5,
+          "width": 25.0,
+          "height": 31.0,
+          "row_id": null
+        },
+        "dc_kw": 312.0,
+        "ac_kw": 250.0
+      }
+    ],
+    "map_peers": [],
+    "capacity": {
+      "dc_kw": 9984.0,
+      "ac_kw": 8000.0,
+      "mount": "fixed_tilt"
+    },
+    "site": {
+      "latitude_deg": 2.93,
+      "longitude_deg": 101.64,
+      "tilt_deg": 12.0,
+      "azimuth_deg": 180.0,
+      "timezone": "Asia/Kuala_Lumpur"
+    },
+    "counts": {
+      "block": 4,
+      "inverter": 32,
+      "module": 16640,
+      "mppt": 320,
+      "string": 640
+    },
+    "export_meter_id": "GRID-01",
+    "resources": [],
+    "observations": [],
+    "replay": null
+  },
+  {
+    "revision": 1,
+    "asset": {
+      "id": "B02",
+      "parent_id": "FARM-01",
+      "kind": "block",
+      "label": "Northeast block",
+      "position": {
+        "x": 141.0,
+        "y": 11.0,
+        "width": 108.0,
+        "height": 69.0,
+        "row_id": null
+      },
+      "dc_kw": 2496.0,
+      "ac_kw": 2000.0
+    },
+    "ancestry": [
+      {
+        "id": "FARM-01",
+        "parent_id": null,
+        "kind": "farm",
+        "label": "Solar Demo Farm",
+        "position": {
+          "x": 0.0,
+          "y": 0.0,
+          "width": 260.0,
+          "height": 192.0,
+          "row_id": null
+        },
+        "dc_kw": 9984.0,
+        "ac_kw": 8000.0
+      }
+    ],
+    "children": [
+      {
+        "id": "B02-I01",
+        "parent_id": "B02",
+        "kind": "inverter",
+        "label": "Inverter 01",
+        "position": {
+          "x": 143.0,
+          "y": 13.0,
+          "width": 25.0,
+          "height": 31.0,
+          "row_id": null
+        },
+        "dc_kw": 312.0,
+        "ac_kw": 250.0
+      },
+      {
+        "id": "B02-I02",
+        "parent_id": "B02",
+        "kind": "inverter",
+        "label": "Inverter 02",
+        "position": {
+          "x": 169.25,
+          "y": 13.0,
+          "width": 25.0,
+          "height": 31.0,
+          "row_id": null
+        },
+        "dc_kw": 312.0,
+        "ac_kw": 250.0
+      },
+      {
+        "id": "B02-I03",
+        "parent_id": "B02",
+        "kind": "inverter",
+        "label": "Inverter 03",
+        "position": {
+          "x": 195.5,
+          "y": 13.0,
+          "width": 25.0,
+          "height": 31.0,
+          "row_id": null
+        },
+        "dc_kw": 312.0,
+        "ac_kw": 250.0
+      },
+      {
+        "id": "B02-I04",
+        "parent_id": "B02",
+        "kind": "inverter",
+        "label": "Inverter 04",
+        "position": {
+          "x": 221.75,
+          "y": 13.0,
+          "width": 25.0,
+          "height": 31.0,
+          "row_id": null
+        },
+        "dc_kw": 312.0,
+        "ac_kw": 250.0
+      },
+      {
+        "id": "B02-I05",
+        "parent_id": "B02",
+        "kind": "inverter",
+        "label": "Inverter 05",
+        "position": {
+          "x": 143.0,
+          "y": 45.5,
+          "width": 25.0,
+          "height": 31.0,
+          "row_id": null
+        },
+        "dc_kw": 312.0,
+        "ac_kw": 250.0
+      },
+      {
+        "id": "B02-I06",
+        "parent_id": "B02",
+        "kind": "inverter",
+        "label": "Inverter 06",
+        "position": {
+          "x": 169.25,
+          "y": 45.5,
+          "width": 25.0,
+          "height": 31.0,
+          "row_id": null
+        },
+        "dc_kw": 312.0,
+        "ac_kw": 250.0
+      },
+      {
+        "id": "B02-I07",
+        "parent_id": "B02",
+        "kind": "inverter",
+        "label": "Inverter 07",
+        "position": {
+          "x": 195.5,
+          "y": 45.5,
+          "width": 25.0,
+          "height": 31.0,
+          "row_id": null
+        },
+        "dc_kw": 312.0,
+        "ac_kw": 250.0
+      },
+      {
+        "id": "B02-I08",
+        "parent_id": "B02",
+        "kind": "inverter",
+        "label": "Inverter 08",
+        "position": {
+          "x": 221.75,
+          "y": 45.5,
+          "width": 25.0,
+          "height": 31.0,
+          "row_id": null
+        },
+        "dc_kw": 312.0,
+        "ac_kw": 250.0
+      }
+    ],
+    "map_peers": [],
+    "capacity": {
+      "dc_kw": 9984.0,
+      "ac_kw": 8000.0,
+      "mount": "fixed_tilt"
+    },
+    "site": {
+      "latitude_deg": 2.93,
+      "longitude_deg": 101.64,
+      "tilt_deg": 12.0,
+      "azimuth_deg": 180.0,
+      "timezone": "Asia/Kuala_Lumpur"
+    },
+    "counts": {
+      "block": 4,
+      "inverter": 32,
+      "module": 16640,
+      "mppt": 320,
+      "string": 640
+    },
+    "export_meter_id": "GRID-01",
+    "resources": [],
+    "observations": [],
+    "replay": null
+  },
+  {
+    "revision": 1,
+    "asset": {
+      "id": "B03",
+      "parent_id": "FARM-01",
+      "kind": "block",
+      "label": "Southwest block",
+      "position": {
+        "x": 11.0,
+        "y": 89.0,
+        "width": 108.0,
+        "height": 69.0,
+        "row_id": null
+      },
+      "dc_kw": 2496.0,
+      "ac_kw": 2000.0
+    },
+    "ancestry": [
+      {
+        "id": "FARM-01",
+        "parent_id": null,
+        "kind": "farm",
+        "label": "Solar Demo Farm",
+        "position": {
+          "x": 0.0,
+          "y": 0.0,
+          "width": 260.0,
+          "height": 192.0,
+          "row_id": null
+        },
+        "dc_kw": 9984.0,
+        "ac_kw": 8000.0
+      }
+    ],
+    "children": [
+      {
+        "id": "B03-I01",
+        "parent_id": "B03",
+        "kind": "inverter",
+        "label": "Inverter 01",
+        "position": {
+          "x": 13.0,
+          "y": 91.0,
+          "width": 25.0,
+          "height": 31.0,
+          "row_id": null
+        },
+        "dc_kw": 312.0,
+        "ac_kw": 250.0
+      },
+      {
+        "id": "B03-I02",
+        "parent_id": "B03",
+        "kind": "inverter",
+        "label": "Inverter 02",
+        "position": {
+          "x": 39.25,
+          "y": 91.0,
+          "width": 25.0,
+          "height": 31.0,
+          "row_id": null
+        },
+        "dc_kw": 312.0,
+        "ac_kw": 250.0
+      },
+      {
+        "id": "B03-I03",
+        "parent_id": "B03",
+        "kind": "inverter",
+        "label": "Inverter 03",
+        "position": {
+          "x": 65.5,
+          "y": 91.0,
+          "width": 25.0,
+          "height": 31.0,
+          "row_id": null
+        },
+        "dc_kw": 312.0,
+        "ac_kw": 250.0
+      },
+      {
+        "id": "B03-I04",
+        "parent_id": "B03",
+        "kind": "inverter",
+        "label": "Inverter 04",
+        "position": {
+          "x": 91.75,
+          "y": 91.0,
+          "width": 25.0,
+          "height": 31.0,
+          "row_id": null
+        },
+        "dc_kw": 312.0,
+        "ac_kw": 250.0
+      },
+      {
+        "id": "B03-I05",
+        "parent_id": "B03",
+        "kind": "inverter",
+        "label": "Inverter 05",
+        "position": {
+          "x": 13.0,
+          "y": 123.5,
+          "width": 25.0,
+          "height": 31.0,
+          "row_id": null
+        },
+        "dc_kw": 312.0,
+        "ac_kw": 250.0
+      },
+      {
+        "id": "B03-I06",
+        "parent_id": "B03",
+        "kind": "inverter",
+        "label": "Inverter 06",
+        "position": {
+          "x": 39.25,
+          "y": 123.5,
+          "width": 25.0,
+          "height": 31.0,
+          "row_id": null
+        },
+        "dc_kw": 312.0,
+        "ac_kw": 250.0
+      },
+      {
+        "id": "B03-I07",
+        "parent_id": "B03",
+        "kind": "inverter",
+        "label": "Inverter 07",
+        "position": {
+          "x": 65.5,
+          "y": 123.5,
+          "width": 25.0,
+          "height": 31.0,
+          "row_id": null
+        },
+        "dc_kw": 312.0,
+        "ac_kw": 250.0
+      },
+      {
+        "id": "B03-I08",
+        "parent_id": "B03",
+        "kind": "inverter",
+        "label": "Inverter 08",
+        "position": {
+          "x": 91.75,
+          "y": 123.5,
+          "width": 25.0,
+          "height": 31.0,
+          "row_id": null
+        },
+        "dc_kw": 312.0,
+        "ac_kw": 250.0
+      }
+    ],
+    "map_peers": [],
+    "capacity": {
+      "dc_kw": 9984.0,
+      "ac_kw": 8000.0,
+      "mount": "fixed_tilt"
+    },
+    "site": {
+      "latitude_deg": 2.93,
+      "longitude_deg": 101.64,
+      "tilt_deg": 12.0,
+      "azimuth_deg": 180.0,
+      "timezone": "Asia/Kuala_Lumpur"
+    },
+    "counts": {
+      "block": 4,
+      "inverter": 32,
+      "module": 16640,
+      "mppt": 320,
+      "string": 640
+    },
+    "export_meter_id": "GRID-01",
+    "resources": [],
+    "observations": [],
+    "replay": null
+  },
+  {
+    "revision": 1,
+    "asset": {
+      "id": "B04",
+      "parent_id": "FARM-01",
+      "kind": "block",
+      "label": "Southeast block",
+      "position": {
+        "x": 141.0,
+        "y": 89.0,
+        "width": 108.0,
+        "height": 69.0,
+        "row_id": null
+      },
+      "dc_kw": 2496.0,
+      "ac_kw": 2000.0
+    },
+    "ancestry": [
+      {
+        "id": "FARM-01",
+        "parent_id": null,
+        "kind": "farm",
+        "label": "Solar Demo Farm",
+        "position": {
+          "x": 0.0,
+          "y": 0.0,
+          "width": 260.0,
+          "height": 192.0,
+          "row_id": null
+        },
+        "dc_kw": 9984.0,
+        "ac_kw": 8000.0
+      }
+    ],
+    "children": [
+      {
+        "id": "B04-I01",
+        "parent_id": "B04",
+        "kind": "inverter",
+        "label": "Inverter 01",
+        "position": {
+          "x": 143.0,
+          "y": 91.0,
+          "width": 25.0,
+          "height": 31.0,
+          "row_id": null
+        },
+        "dc_kw": 312.0,
+        "ac_kw": 250.0
+      },
+      {
+        "id": "B04-I02",
+        "parent_id": "B04",
+        "kind": "inverter",
+        "label": "Inverter 02",
+        "position": {
+          "x": 169.25,
+          "y": 91.0,
+          "width": 25.0,
+          "height": 31.0,
+          "row_id": null
+        },
+        "dc_kw": 312.0,
+        "ac_kw": 250.0
+      },
+      {
+        "id": "B04-I03",
+        "parent_id": "B04",
+        "kind": "inverter",
+        "label": "Inverter 03",
+        "position": {
+          "x": 195.5,
+          "y": 91.0,
+          "width": 25.0,
+          "height": 31.0,
+          "row_id": null
+        },
+        "dc_kw": 312.0,
+        "ac_kw": 250.0
+      },
+      {
+        "id": "B04-I04",
+        "parent_id": "B04",
+        "kind": "inverter",
+        "label": "Inverter 04",
+        "position": {
+          "x": 221.75,
+          "y": 91.0,
+          "width": 25.0,
+          "height": 31.0,
+          "row_id": null
+        },
+        "dc_kw": 312.0,
+        "ac_kw": 250.0
+      },
+      {
+        "id": "B04-I05",
+        "parent_id": "B04",
+        "kind": "inverter",
+        "label": "Inverter 05",
+        "position": {
+          "x": 143.0,
+          "y": 123.5,
+          "width": 25.0,
+          "height": 31.0,
+          "row_id": null
+        },
+        "dc_kw": 312.0,
+        "ac_kw": 250.0
+      },
+      {
+        "id": "B04-I06",
+        "parent_id": "B04",
+        "kind": "inverter",
+        "label": "Inverter 06",
+        "position": {
+          "x": 169.25,
+          "y": 123.5,
+          "width": 25.0,
+          "height": 31.0,
+          "row_id": null
+        },
+        "dc_kw": 312.0,
+        "ac_kw": 250.0
+      },
+      {
+        "id": "B04-I07",
+        "parent_id": "B04",
+        "kind": "inverter",
+        "label": "Inverter 07",
+        "position": {
+          "x": 195.5,
+          "y": 123.5,
+          "width": 25.0,
+          "height": 31.0,
+          "row_id": null
+        },
+        "dc_kw": 312.0,
+        "ac_kw": 250.0
+      },
+      {
+        "id": "B04-I08",
+        "parent_id": "B04",
+        "kind": "inverter",
+        "label": "Inverter 08",
+        "position": {
+          "x": 221.75,
+          "y": 123.5,
+          "width": 25.0,
+          "height": 31.0,
+          "row_id": null
+        },
+        "dc_kw": 312.0,
+        "ac_kw": 250.0
+      }
+    ],
+    "map_peers": [],
+    "capacity": {
+      "dc_kw": 9984.0,
+      "ac_kw": 8000.0,
+      "mount": "fixed_tilt"
+    },
+    "site": {
+      "latitude_deg": 2.93,
+      "longitude_deg": 101.64,
+      "tilt_deg": 12.0,
+      "azimuth_deg": 180.0,
+      "timezone": "Asia/Kuala_Lumpur"
+    },
+    "counts": {
+      "block": 4,
+      "inverter": 32,
+      "module": 16640,
+      "mppt": 320,
+      "string": 640
+    },
+    "export_meter_id": "GRID-01",
+    "resources": [],
+    "observations": [],
+    "replay": null
+  }
+]

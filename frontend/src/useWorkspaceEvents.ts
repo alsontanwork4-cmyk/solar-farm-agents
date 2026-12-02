@@ -33,6 +33,8 @@ export function useWorkspaceEvents(persona: string, ready: boolean) {
   const [reconnects, setReconnects] = useState(0);
   const [scopeChanges, setScopeChanges] = useState(0);
   const [revision, setRevision] = useState(0);
+  const cursor = useRef(0);
+  const opened = useRef(false);
   const [factRevision, setFactRevision] = useState(0);
   const [caseProgressRevision, setCaseProgressRevision] = useState(0);
   const streamCloser = useRef<() => void>(undefined);
@@ -45,18 +47,16 @@ export function useWorkspaceEvents(persona: string, ready: boolean) {
   useEffect(() => {
     if (!ready) return;
     let stream: EventSource | undefined;
-    let cursor = 0;
-    let opened = false;
 
     function connect() {
       if (stream || !navigator.onLine) return;
-      const active = openEvents(persona, cursor);
+      const active = openEvents(persona, cursor.current);
       stream = active;
       active.onopen = () => {
         if (stream !== active) return;
         setStatus('Connected');
-        if (opened) setReconnects((count) => count + 1);
-        opened = true;
+        if (opened.current) setReconnects((count) => count + 1);
+        opened.current = true;
       };
       active.onerror = () => {
         if (stream === active) setStatus('Reconnecting');
@@ -64,10 +64,10 @@ export function useWorkspaceEvents(persona: string, ready: boolean) {
       const receive = (message: MessageEvent<string>) => {
         if (stream !== active) return;
         const id = Number(message.lastEventId);
-        if (!Number.isSafeInteger(id) || id <= cursor) return;
+        if (!Number.isSafeInteger(id) || id <= cursor.current) return;
         const event = JSON.parse(message.data) as FarmEvent;
         if (event.id !== id || event.kind !== message.type) return;
-        cursor = id;
+        cursor.current = id;
         if (event.kind === 'conversation.activity') {
           const activity = event.payload;
           if ('message_id' in activity) {

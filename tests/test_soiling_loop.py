@@ -46,8 +46,9 @@ def soiling_proxy(pixels, *, action="cleaning_block", verdict="recovered", omit_
                 return tool_response(30, "compare_action_options")
             if "verification" in checkpoint:
                 receipt = checkpoint["verification"]
-                assert receipt["verdict"] == verdict
-                if verdict != "recovered" or action == "cleaning_test_section":
+                if verdict is not None:
+                    assert receipt["verdict"] == verdict
+                if receipt["verdict"] != "recovered" or action == "cleaning_test_section":
                     return answer_response(31, decision_reply(body, "request_evidence"))
                 evidence_ids = receipt["evidence_ids"][:3]
                 corrected = any(str(item.get("content", "")).startswith("Correct the decision once.") for item in body["input"])
