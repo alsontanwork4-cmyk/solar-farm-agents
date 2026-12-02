@@ -81,6 +81,7 @@ class CaseHold(BaseModel):
     released_at: datetime | None = None
     stop_generation: str | None = None
     limit_code: str | None = None
+    required_microusd: int | None = Field(default=None, gt=0)
 
 
 class TaskOutcome(BaseModel):

@@ -133,7 +133,8 @@ def ready_step(db, clock, limits):
                 raise DiagnosisHalt('timeout', 'The original inspection step deadline expired while paused.')
             step_limits = replace(step_limits, root_seconds=seconds)
     except (DiagnosisHalt, InspectionRefusal) as exc:
-        block_step(db, clock, case, task, assignment.id, exc.code, str(exc))
+        block_step(db, clock, case, task, assignment.id, exc.code, str(exc),
+                   required=getattr(exc, 'required_microusd', None))
         return None
     deadline = monotonic() + step_limits.root_seconds
     scope = InspectionScope(WORKSPACE_ID, task.recipient, task.id, uuid4().hex, clock.run_id, clock.context_epoch,
@@ -164,8 +165,8 @@ def ready_step(db, clock, limits):
     return InspectionRun(scope, checkpoint, deadline, step_limits, job, prior)
 
 
-def block_step(db, clock, case, task, assignment_id, code, detail):
-    limit_hold(db, clock, case, task, code, detail)
+def block_step(db, clock, case, task, assignment_id, code, detail, *, required=None):
+    limit_hold(db, clock, case, task, code, detail, required)
     task_outcome(db, task, 'blocked', code, f'{detail} Farm Manager review required.')
     block_dependents(db, assignment_id, task.kind, detail)
     if code not in ('superseded', 'interrupted', 'stopped'):
@@ -223,9 +224,16 @@ def resume_paused(db, clock):
     for row in rows:
         task = read_record(CaseTask, row)
         case = load_case(db, clock, task.case_id)
+        from .case_holds import user_stopped
+
+        if user_stopped(db, case.id):
+            continue
         try:
-            require_field_work(db, case)
+            if task.kind == 'inspection_order':
+                require_field_work(db, case)
         except InspectionRefusal as exc:
+            if exc.code == 'case_hold':
+                continue
             block_step(db, clock, case, task, row['assignment_id'], exc.code, str(exc))
             continue
         save_task(db, task.model_copy(update={'state': 'ready', 'wait_condition': None}))

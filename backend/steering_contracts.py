@@ -7,7 +7,7 @@ from .peer_contracts import Identifier
 
 Direction = Literal["clean", "wait", "clarify"]
 Choice = Literal["clean", "wait", "cancel"]
-SteeringState = Literal["pending", "applied", "rejected", "superseded"]
+SteeringState = Literal["pending", "applied", "acknowledged", "rejected", "superseded"]
 
 
 class CaseVersion(BaseModel):

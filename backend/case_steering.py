@@ -197,19 +197,23 @@ def record_instruction(db, clock, case, scope, message_id, command):
     previous = db.execute("""
         SELECT record FROM case_instructions WHERE case_id = ? AND request_id IS NULL
         AND json_extract(record, '$.actor_id') = ?
-        AND json_extract(record, '$.state') IN ('pending', 'applied')
+        AND json_extract(record, '$.state') IN ('pending', 'applied', 'acknowledged')
         AND json_extract(record, '$.direction') <> 'clarify' ORDER BY rowid DESC LIMIT 1
     """, (case.id, actor)).fetchone()
     if previous and command.direction != "clarify":
         prior = HumanInstruction.model_validate_json(previous[0])
         case = change_instruction(db, clock, case, prior, "superseded", "Replaced by a later direction from its author.")
     clear = command.direction != "clarify"
+    effective = clear and actor == "alice" and command.direction != case.operator_direction
+    if effective:
+        state, detail = "pending", "Queued for the next model or tool boundary."
+    elif clear:
+        state, detail = "acknowledged", "Direction recorded. The current assignment remains in effect."
+    else:
+        state, detail = "rejected", "Clarification is needed. Select Clean or Wait to give an operational direction."
     item = HumanInstruction(
         id=f"instruction_{uuid4().hex}", actor_id=actor, asset_id=case.asset_id, direction=command.direction,
-        state="pending" if clear else "rejected", submitted_at=datetime.now(UTC),
-        submitted_against=command.case_revision,
-        detail="Queued for the next model or tool boundary." if clear else
-               "Clarification is needed. Select Clean or Wait to give an operational direction.",
+        state=state, detail=detail, submitted_at=datetime.now(UTC), submitted_against=command.case_revision,
     )
     db.execute("INSERT INTO case_instructions VALUES (?, ?, ?, NULL, ?)",
                (item.id, case.id, message_id, item.model_dump_json()))
@@ -227,7 +231,8 @@ def detect_conflict(db, clock, case):
     candidates = db.execute("""
         SELECT id, json_extract(record, '$.actor_id') AS actor, json_extract(record, '$.direction') AS direction
         FROM case_instructions WHERE case_id = ? AND request_id IS NULL
-        AND json_extract(record, '$.state') IN ('applied', 'pending') AND json_extract(record, '$.direction') <> 'clarify'
+        AND json_extract(record, '$.state') IN ('applied', 'pending', 'acknowledged')
+        AND json_extract(record, '$.direction') <> 'clarify'
         ORDER BY rowid
     """, (case.id,)).fetchall()
     if not request and (len({row["actor"] for row in candidates}) < 2
@@ -261,15 +266,19 @@ def apply_instructions(db, clock, case):
     rows = pending_rows(db, case.id)
     if not rows:
         return case
-    case = save_case(db, case, assignment_revision=case.assignment_revision + 1, revision=case.revision + 1)
     conflict = pending_request(db, case.id)
+    if not conflict:
+        case = save_case(db, case, assignment_revision=case.assignment_revision + 1, revision=case.revision + 1)
     for row in rows:
         item = HumanInstruction.model_validate_json(row[0])
         if item.actor_id == "alice" and not conflict:
             case = save_case(db, case, operator_direction=item.direction, operator_direction_id=item.id)
-        detail = ("Recorded for Operator Alice’s pending decision." if conflict else
-                  "Committed at a safe boundary. Existing assignment and verification requirements apply.")
-        case = change_instruction(db, clock, case, item, "applied", detail)
+            case = change_instruction(db, clock, case, item, "applied",
+                                      "Committed at a safe boundary. Existing assignment and verification requirements apply.")
+        else:
+            case = change_instruction(db, clock, case, item, "acknowledged", "Recorded for Operator Alice’s decision.")
+    if conflict:
+        return case
     from .case_control import retire_unbooked_orders
 
     return retire_unbooked_orders(db, clock, case)
@@ -292,7 +301,7 @@ def answer(db, clock, case, actor, command):
                               case=case, clock=clock)
     from .case_control import interrupt_for_steering, retire_unbooked_orders
 
-    case = interrupt_for_steering(db, clock, case)
+    case = interrupt_for_steering(db, clock, case, decision=True)
     changes = {"assignment_revision": case.assignment_revision + 1, "revision": case.revision + 1}
     if command.choice != "cancel":
         changes["operator_direction"] = command.choice
@@ -330,8 +339,9 @@ def change_cap(db, clock, case, actor, command, limits):
 
 
 def release_funded_holds(db, clock, case, ceiling, limits):
+    from .case_control import fund_suspended_step
     from .inspection_jobs import load_assignment, physical_balances
-    from .platform_ledger import balances
+    from .platform_ledger import balances, check_start_budget
     from .recovery_store import task_record
     from .seed import WORKSPACE_ID
 
@@ -339,11 +349,16 @@ def release_funded_holds(db, clock, case, ceiling, limits):
         if hold.kind != "budget":
             continue
         task = task_record(db, hold.causation_id)
-        if ceiling == "case_ai_microusd" and hold.limit_code == "case_limit":
-            remaining = balances(db, WORKSPACE_ID, case.budget_id, limits, datetime.now(UTC))
-            funded = (remaining["case_starts_remaining"] >= (0 if task and task.checkpoint else 1)
-                      and min(remaining["case_requests_remaining"], remaining["case_tools_remaining"],
-                              remaining["case_ai_microusd_remaining"]) > 0)
+        if ceiling == "case_ai_microusd" and hold.limit_code == "case_limit" and hold.required_microusd:
+            now = datetime.now(UTC)
+            remaining = balances(db, WORKSPACE_ID, case.budget_id, limits, now)
+            try:
+                check_start_budget(db, WORKSPACE_ID, case.budget_id, remaining, limits, now,
+                                   resuming=bool(task and task.case_id == case.id and task.checkpoint),
+                                   required=hold.required_microusd)
+            except DiagnosisHalt:
+                continue
+            funded = True
         elif ceiling == "physical_usd" and hold.limit_code == "physical_budget" and task and task.kind == "inspection_order":
             assignment = load_assignment(db, task.id.removesuffix(":inspection_order"))
             funded = min(physical_balances(db, clock, case, except_assignment=assignment.id)[:2]) >= assignment.cost_cap_usd
@@ -351,6 +366,8 @@ def release_funded_holds(db, clock, case, ceiling, limits):
             funded = False
         if funded:
             release_hold(db, hold, clock)
+            if hold.required_microusd:
+                fund_suspended_step(db, clock, case, task)
 
 
 def command_once(db, clock, scope, case_id, operation, command, execute):

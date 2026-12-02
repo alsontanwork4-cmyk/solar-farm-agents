@@ -9,7 +9,7 @@ async function direction(page: Page, name: string, option: 'clean' | 'wait', wor
   await thread.getByLabel('Case direction').selectOption(option);
   await thread.getByRole('textbox', { name: 'Message', exact: true }).fill(words);
   await thread.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(thread.getByRole('article').filter({ hasText: words }).getByText(/Applied/)).toBeVisible();
+  await expect(thread.getByRole('article').filter({ hasText: words }).getByText(/^Recorded ·/)).toBeVisible();
 }
 
 test('Bob and Alice route competing group and private directions through the shared case controls', async ({
@@ -32,10 +32,16 @@ test('Bob and Alice route competing group and private directions through the sha
       await identity.getByRole('region', { name: 'Case queue' }).getByRole('link', { name: /Production concern.*B04/ }).click();
     }
     await bob.getByRole('button', { name: 'Conversation', exact: true }).click();
+    const refreshed = page.waitForResponse(async (response) => {
+      if (new URL(response.url()).pathname !== '/api/cases/' + caseId || !response.ok()) return false;
+      const view: CaseDetail = await response.json();
+      return view.instructions?.some((item) => item.actor_id === 'bob' && item.state === 'acknowledged') ?? false;
+    });
     await direction(bob, 'Solar Operations', 'clean', 'Clean this block when authorized.');
+    await refreshed;
     const controls = page.getByRole('region', { name: 'Case controls' });
     const bobControls = bob.getByRole('region', { name: 'Case controls' });
-    await expect(controls.getByText('Assignment revision 1', { exact: true })).toBeVisible();
+    await expect(controls.getByText(/Assignment revision/)).toHaveCount(0);
     await page.getByRole('button', { name: 'Field Ops Manager DM', exact: true }).click();
     const getCase = async (): Promise<CaseDetail> => (await page.request.get('/api/cases/' + caseId)).json();
     const privateWords = 'Wait. Private crew marker SOL20-BROWSER.';

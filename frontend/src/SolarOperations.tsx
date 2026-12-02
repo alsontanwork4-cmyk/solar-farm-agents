@@ -544,6 +544,7 @@ function Turn({ turn, labels, persona, scopeChanges, stop, resolve, openCase }: 
       <Message message={request} label={labels[request.actor_id]} />
       {turn.steering && <p className="operations-note" role="status">
         {turn.steering.state === 'pending' ? 'Queued for next step' : turn.steering.state === 'applied' ? 'Applied' :
+          turn.steering.state === 'acknowledged' ? 'Recorded' :
           turn.steering.state === 'rejected' ? 'Needs clarification' : 'Superseded'} · {turn.steering.detail}
       </p>}
       {request.attachment && <EvidenceNote key={scopeChanges} persona={persona} id={request.attachment.id} />}

@@ -13,7 +13,7 @@ from .case_store import publish_case_event
 from .memory_context import FACT_PREFIX
 from .platform_config import DiagnosisHalt
 from .platform_contracts import PlatformRequest, PlatformUsage
-from .platform_ledger import check_next_tool, reserve_request, update_request
+from .platform_ledger import CaseReservationRefusal, check_next_tool, reserve_request, update_request
 from .platform_store import require_active
 from .replay import read_clock, site_for_replay
 from .storage import connect
@@ -157,14 +157,24 @@ class PlatformTrace:
             reserved_microusd=reserve, accounted_microusd=reserve,
             **self.request_extras(),
         )
+        refusal = None
         try:
             with connect(self.path) as db, db:
                 db.execute("BEGIN IMMEDIATE")
                 self.require_active(db)
                 self.check_time()
-                reserve_request(db, self.scope, self.limits, receipt)
+                try:
+                    reserve_request(db, self.scope, self.limits, receipt)
+                except CaseReservationRefusal as exc:
+                    db.execute("""
+                        UPDATE platform_roots SET controls = json_set(controls, '$.unfunded_request_microusd', ?)
+                        WHERE id = ? AND outcome IS NULL
+                    """, (exc.required_microusd, self.scope.root_id))
+                    refusal = exc
         except DiagnosisHalt as exc:
             raise self.fail(exc.code, str(exc)) from None
+        if refusal:
+            raise self.fail(refusal.code, str(refusal))
         self.requests.append(receipt)
         self.last_input = body["input"]
         self.optional_sent |= optional

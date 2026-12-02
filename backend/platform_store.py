@@ -124,7 +124,7 @@ def claim(db, clock, limits: PlatformLimits) -> Assignment | None:
         limits, resuming = remaining_attempt_limits(db, task, limits, now)
         check_start(db, WORKSPACE_ID, case.budget_id, remaining, limits, now, resuming=resuming)
     except DiagnosisHalt as exc:
-        complete(db, clock, case, task, exc.code, str(exc))
+        complete(db, clock, case, task, exc.code, str(exc), required=getattr(exc, "required_microusd", None))
         return None
     evidence = evidence_window(db, case.id)
     deadline = monotonic() + limits.root_seconds
@@ -208,14 +208,14 @@ def require_active(db, scope, *, check_steering=True):
     return case_summary(row)
 
 
-def complete(db, clock, case, task, code, detail, assessment=None, actor_id=PLATFORM):
+def complete(db, clock, case, task, code, detail, assessment=None, actor_id=PLATFORM, *, required=None):
     now = datetime.now(UTC)
     status = {
         "validated": "validated_success", "timeout": "timed_out", "invalid_output": "unvalidated",
         "stopped": "cancelled", "superseded": "cancelled", "interrupted": "cancelled",
     }.get(code, "failed")
     outcome = TaskOutcome(status=status, detail=detail, code=code, recorded_at=now)
-    limit_hold(db, clock, case, task, code, detail)
+    limit_hold(db, clock, case, task, code, detail, required)
     validated = code == "validated"
     if task.kind == INTERPRETATION:
         state = "done" if validated else "cancelled" if status == "cancelled" else "blocked"
@@ -252,6 +252,11 @@ def complete(db, clock, case, task, code, detail, assessment=None, actor_id=PLAT
     )
     db.execute("INSERT OR IGNORE INTO case_tasks VALUES (?, ?, ?, ?, ?)",
                (decision.id, case.id, decision.kind, decision.state, decision.model_dump_json()))
+    if validated:
+        db.execute("""
+            UPDATE case_tasks SET state = 'ready', record = ?
+            WHERE id = ? AND state = 'blocked' AND json_extract(record, '$.last_outcome') IS NULL
+        """, (decision.model_dump_json(), decision.id))
     return save_case(db, case, clock, "decision_ready" if validated else case.stage)
 
 

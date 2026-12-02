@@ -290,7 +290,7 @@ def claim(db, clock, limits):
         limits, resuming = remaining_attempt_limits(db, task, limits, now)
         check_start(db, WORKSPACE_ID, case.budget_id, remaining, limits, now, resuming=resuming)
     except DiagnosisHalt as exc:
-        _complete(db, clock, case, task, exc.code, str(exc))
+        _complete(db, clock, case, task, exc.code, str(exc), required=getattr(exc, "required_microusd", None))
         return None
     root = uuid4().hex
     controls = json.dumps({"root_model_limit": limits.root_turns, "root_tool_limit": limits.root_tools,
@@ -431,8 +431,8 @@ def require_active(db, scope, *, check_steering=True):
     return case_summary(row)
 
 
-def _complete(db, clock, case, task, code, detail):
-    limit_hold(db, clock, case, task, code, detail)
+def _complete(db, clock, case, task, code, detail, *, required=None):
+    limit_hold(db, clock, case, task, code, detail, required)
     status, state = {
         "validated": ("validated_success", "done"), "timeout": ("timed_out", "blocked"),
         "invalid_output": ("unvalidated", "blocked"), "stopped": ("cancelled", "cancelled"),

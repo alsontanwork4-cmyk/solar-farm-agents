@@ -4,7 +4,7 @@
 
 **GitHub:** https://github.com/alsontanwork4-cmyk/solar-farm-agents/issues/20
 
-**Status:** verified implementation in the worker checkout
+**Status:** open during consolidated acceptance fixes
 
 **Blocking issue numbers:** 18
 
@@ -28,7 +28,7 @@ When Alice and Bob give conflicting directions, the case pauses affected new act
 
 Have Bob request clean and Alice request wait for the same case; test explicit conflict resolution plus Stop/Resume in both orders, steering during a tool request and an old result arriving after Stop.
 
-The final combined application passed 11 focused and 137 affected backend tests. Eight controlled browser checks passed across the combined run and the scoped inverter Stop retry. [Verification evidence and exact commands](../../evidence/sol20/README.md)
+The initial combined application passed 11 focused and 137 affected backend tests. Eight controlled browser checks passed across the combined run and the scoped inverter Stop retry. [Verification evidence and exact commands](../evidence/sol20/README.md)
 
 ## Blocked by
 

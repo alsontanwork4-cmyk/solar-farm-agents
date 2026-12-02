@@ -163,22 +163,23 @@ def publish_case_event(db, kind, case, farm_time, wall_time, **event_details):
               revision, farm_time.isoformat(), wall_time.isoformat(), payload))
 
 
-def previous_replay_budget(db, clock, candidate, onset):
+def previous_replay_case(db, clock, candidate, onset):
     # Reset replays the same committed scenario configuration. Match the
     # observable episode, while keeping case, task and evidence IDs replay-local.
-    row = db.execute("""
-        SELECT json_extract(record, '$.budget_id') FROM operational_cases
+    return db.execute("""
+        SELECT * FROM operational_cases
         WHERE workspace_id = ? AND asset_id = ? AND category = ? AND onset_tick = ? AND run_id <> ?
-        ORDER BY rowid LIMIT 1
+        ORDER BY rowid DESC LIMIT 1
     """, (WORKSPACE_ID, candidate.asset_id, candidate.category, onset, clock.run_id)).fetchone()
-    return row[0] if row else None
 
 
-def inherit_episode_holds(db, case, previous_id):
+def inherit_episode_holds(db, case, previous_id, *, steering_only=False):
     for row in db.execute("""
         SELECT record FROM case_holds WHERE case_id = ? AND json_extract(record, '$.released_at') IS NULL
     """, (previous_id,)).fetchall():
         hold = CaseHold.model_validate_json(row["record"])
+        if steering_only and hold.kind not in ("user_stop", "instruction_conflict", "budget", "repeated_failure"):
+            continue
         suffix = hold.id.removeprefix(f"{previous_id}:")
         changes = {"id": f"{case.id}:{suffix}"}
         if suffix == "manager-stop":
@@ -226,7 +227,9 @@ def record_candidate(
         case = overlapping
     else:
         case_id = uuid4().hex
-        budget_id = previous_replay_budget(db, clock, candidate, onset) or budget_id or uuid4().hex
+        prior_replay = previous_replay_case(db, clock, candidate, onset)
+        prior_control = case_summary(prior_replay) if prior_replay else None
+        budget_id = (prior_control.budget_id if prior_control else budget_id) or uuid4().hex
         predecessor = db.execute("""
             SELECT id, run_id FROM operational_cases
             WHERE workspace_id = ? AND json_extract(record, '$.budget_id') = ?
@@ -256,6 +259,9 @@ def record_candidate(
             physical_cap_usd=physical_cap,
             weather_episode_id=candidate.weather_episode_id, milestones=Milestones(detected_at=detected_at),
             created_at=wall_time,
+            assignment_revision=prior_control.assignment_revision if prior_control else 0,
+            operator_direction=prior_control.operator_direction if prior_control else None,
+            operator_direction_id=prior_control.operator_direction_id if prior_control else None,
         )
         db.execute("""
             INSERT INTO operational_cases VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -263,6 +269,8 @@ def record_candidate(
               case.onset_tick, case.last_tick, case.weather_episode_id, case.model_dump_json()))
         if predecessor:
             inherit_episode_holds(db, case, predecessor["id"])
+        elif prior_replay:
+            inherit_episode_holds(db, case, prior_replay["id"], steering_only=True)
         task = CaseTask(
             id=f"{case.id}:diagnostic", case_id=case.id, run_id=case.run_id, replay_version=case.replay_version,
             causation_id=case.causation_id, recipient="platform_engineer", kind="diagnostic", state="ready",

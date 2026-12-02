@@ -59,12 +59,12 @@ def retire_unbooked_orders(db, clock, case):
     return case
 
 
-def interrupt_for_steering(db, clock, case):
+def interrupt_for_steering(db, clock, case, *, decision=False):
     from .inspection_jobs import assignment_job
     from .inspection_workflow import mark_waiting
     from .recovery_store import task_record
 
-    if not pending_rows(db, case.id):
+    if not decision and not pending_rows(db, case.id):
         return case
     detail = "The next case step must use the committed human direction."
     for root in active_roots(db, case.id):
@@ -141,7 +141,10 @@ def stop(db, clock, case, actor, command):
             case = load_case(db, clock, case.id)
             continue
         # Dependent wait records describe committed prerequisites or farm events.
-        if task.state == "waiting" and (not task.last_outcome or task.last_outcome.code != "paused"):
+        paused = task.inspection_resume_pending or task.manager_resume_pending or (
+            task.last_outcome and task.last_outcome.code == "paused"
+        )
+        if task.state == "waiting" and not paused:
             continue
         db.execute("INSERT INTO case_task_suspensions VALUES (?, ?, ?)", (hold.id, task.id, task.state))
         suspend_task(db, task, "cancelled", "stopped", detail)
@@ -149,10 +152,34 @@ def stop(db, clock, case, actor, command):
     return audit(db, clock, case, "stop", actor, hold.id)
 
 
+def ready_after_control(db, task, *, paused):
+    from .platform_store import save_task
+
+    code = "paused" if paused else "superseded" if task.last_outcome.code == "case_limit" else task.last_outcome.code
+    save_task(db, task.model_copy(update={
+        "state": "waiting" if paused else "ready",
+        "last_outcome": task.last_outcome.model_copy(update={"code": code}),
+        "wait_condition": "Resume the scenario clock." if paused else None,
+        "manager_resume_pending": paused and task.kind == "decision",
+        "inspection_resume_pending": task.kind.startswith("inspection_") and bool(task.checkpoint or paused),
+    }))
+
+
+def fund_suspended_step(db, clock, case, task):
+    if (not task or task.case_id != case.id or task.state != "blocked" or not task.last_outcome
+            or task.last_outcome.code != "case_limit"):
+        return
+    stop_hold = next((hold for hold in active_holds(db, case.id) if hold.kind == "user_stop"), None)
+    if stop_hold:
+        db.execute("INSERT OR IGNORE INTO case_task_suspensions VALUES (?, ?, 'blocked')", (stop_hold.id, task.id))
+    else:
+        ready_after_control(db, task, paused=clock.state == "paused")
+
+
 def resume(db, clock, case, actor, command, limits):
     from .inspection_jobs import InspectionRefusal, load_assignment, require_current_objective
     from .inspection_workflow import remaining_root_limits
-    from .platform_store import read_record, save_task
+    from .platform_store import read_record
 
     holds = active_holds(db, case.id)
     stop_hold = next((hold for hold in holds if hold.kind == "user_stop"), None)
@@ -162,15 +189,26 @@ def resume(db, clock, case, actor, command, limits):
     if other:
         raise SteeringRefusal(409, "case_held", "Clear the listed holds before resuming.", case=case, clock=clock,
                               holds=other)
-    tasks = [read_record(CaseTask, row) for row in db.execute("""
-        SELECT t.record FROM case_task_suspensions s JOIN case_tasks t ON s.task_id = t.id
-        WHERE s.stop_id = ? AND t.state = 'cancelled' AND json_extract(t.record, '$.last_outcome.code') = 'stopped'
-    """, (stop_hold.id,))]
+    rows = db.execute("""
+        SELECT t.record, CASE WHEN s.prior_state = 'blocked' THEN (
+            SELECT max(json_extract(h.record, '$.required_microusd')) FROM case_holds h
+            WHERE h.case_id = t.case_id AND json_extract(h.record, '$.causation_id') = t.id
+              AND json_extract(h.record, '$.limit_code') = 'case_limit'
+        ) END AS required
+        FROM case_task_suspensions s JOIN case_tasks t ON s.task_id = t.id
+        WHERE s.stop_id = ? AND (
+            t.state = 'cancelled' AND json_extract(t.record, '$.last_outcome.code') = 'stopped'
+            OR s.prior_state = 'blocked' AND t.state = 'blocked'
+               AND json_extract(t.record, '$.last_outcome.code') = 'case_limit'
+        )
+    """, (stop_hold.id,)).fetchall()
+    tasks = [read_record(CaseTask, row) for row in rows]
     try:
         now = datetime.now(UTC)
         remaining = balances(db, WORKSPACE_ID, case.budget_id, limits, now)
         check_start(db, WORKSPACE_ID, case.budget_id, remaining, limits, now,
-                    resuming=bool(tasks) and all(task.checkpoint for task in tasks))
+                    resuming=bool(tasks) and all(task.checkpoint for task in tasks),
+                    required=max((row["required"] for row in rows if row["required"] is not None), default=None))
         for task in tasks:
             remaining_attempt_limits(db, task, limits, now)
             if task.kind.startswith("inspection_"):
@@ -185,12 +223,5 @@ def resume(db, clock, case, actor, command, limits):
         raise SteeringRefusal(409, exc.code, str(exc), case=case, clock=clock) from None
     release_hold(db, stop_hold, clock)
     for task in tasks:
-        paused = clock.state == "paused"
-        outcome = task.last_outcome.model_copy(update={"code": "paused"}) if paused else task.last_outcome
-        save_task(db, task.model_copy(update={
-            "state": "waiting" if paused else "ready",
-            "last_outcome": outcome, "wait_condition": "Resume the scenario clock." if paused else None,
-            "manager_resume_pending": paused and task.kind == "decision",
-            "inspection_resume_pending": task.kind.startswith("inspection_") and bool(task.checkpoint or paused),
-        }))
+        ready_after_control(db, task, paused=clock.state == "paused")
     return audit(db, clock, case, "resume", actor, stop_hold.id)

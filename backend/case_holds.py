@@ -11,16 +11,22 @@ def no_hold(case_id_sql, *kinds):
         AND json_extract(shared_hold.record, '$.kind') IN ({kinds_sql}))"""
 
 
-def limit_hold(db, clock, case, task, code, detail):
+def limit_hold(db, clock, case, task, code, detail, required=None):
     if code not in LIMIT_HOLD_CODES:
         return
     failure = code == "failure_breaker"
+    if code == "case_limit" and required is None:
+        root = db.execute("""
+            SELECT json_extract(controls, '$.unfunded_request_microusd') FROM platform_roots
+            WHERE task_id = ? AND outcome IS NULL
+        """, (task.id,)).fetchone()
+        required = root[0] if root else None
     apply_hold(db, case.id, CaseHold(
         id=f"{task.id}:hold:{code}:{case.steering_revision}", kind="repeated_failure" if failure else "budget",
         actor_id=task.recipient, causation_id=task.id, reason=detail, applied_at=clock.farm_time,
         clearing_condition=("A previously authorized step must validate, or the failed steps need operator review." if failure else
                             "The relevant original allowance must have capacity for the next action."),
-        limit_code=code,
+        limit_code=code, required_microusd=required,
     ))
 
 
