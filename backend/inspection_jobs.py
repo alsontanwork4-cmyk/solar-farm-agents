@@ -169,11 +169,13 @@ def require_field_work(db, case):
 
 
 def validated(db, task_id):
+    from .memory_context import reuse_task_memory
+
     row = db.execute('''
         SELECT 1 FROM case_tasks WHERE id = ? AND state = 'done'
         AND json_extract(record, '$.last_outcome.status') = 'validated_success'
     ''', (task_id,)).fetchone()
-    return row is not None
+    return row is not None and reuse_task_memory(db, task_id)
 
 
 def load_assignment(db, assignment_id):

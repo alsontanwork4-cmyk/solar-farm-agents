@@ -9,10 +9,12 @@ from .recovery_service import ingest
 from .recovery_store import get_contract, read_model
 
 
-def electrical_findings(db, case):
+def electrical_findings(db, case, *, consumer=None, limit=12):
     """Only observations carried through validated Field Ops and Platform steps."""
+    from .memory_context import reuse_task_memory
+
     rows = db.execute("""
-        SELECT j.record AS job, json_extract(t.record, '$.inspection_account') AS report
+        SELECT t.id AS task_id, j.record AS job, json_extract(t.record, '$.inspection_account') AS report
         FROM inspection_jobs j JOIN inspection_steps s ON s.assignment_id = j.assignment_id
         JOIN case_tasks t ON t.id = s.task_id
         WHERE j.case_id = ? AND j.run_id = ? AND t.state = 'done'
@@ -20,7 +22,13 @@ def electrical_findings(db, case):
           AND json_extract(t.record, '$.last_outcome.status') = 'validated_success'
         ORDER BY j.rowid DESC LIMIT 12
     """, (case.id, case.run_id)).fetchall()
-    return [(read_model(InspectionJob, row['job']), read_model(InspectionReport, row['report'])) for row in rows]
+    findings = []
+    for row in rows:
+        if row['report'] and reuse_task_memory(db, row['task_id'], consumer):
+            findings.append((read_model(InspectionJob, row['job']), read_model(InspectionReport, row['report'])))
+            if len(findings) >= limit:
+                break
+    return findings
 
 
 def production_observation(db, frame, source):

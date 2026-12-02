@@ -79,6 +79,10 @@ def observation_view(row):
     }
 
 
+def diagnostic_operations(db, scope):
+    return {**OPERATIONS, **RECOVERY_OPERATIONS} if source_menu(db, scope) else OPERATIONS
+
+
 class PlatformFarmReads:
     def __init__(self, path: Path, scope: PlatformScope, recovery_criteria=None, check_time=None):
         self.path = path
@@ -89,8 +93,7 @@ class PlatformFarmReads:
         self.operations = OPERATIONS
         if recovery_criteria is not None:
             with connect(path) as db:
-                if source_menu(db, scope):
-                    self.operations = {**OPERATIONS, **RECOVERY_OPERATIONS}
+                self.operations = diagnostic_operations(db, scope)
 
     def read(self, name, arguments):
         if name not in self.operations:

@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from backend.api import create_app
 from backend.replay_fixture import soiling_demo
+from backend.storage import connect
 from tests.test_case_queue import replay_to
 from tests.test_field_ops import response_events
 from tests.test_inspection_jobs import eventually, function_output, intent, workflow_proxy
@@ -112,20 +113,56 @@ def soiling_proxy(pixels, *, action="cleaning_block", verdict="recovered", omit_
     return respond
 
 
-@pytest.mark.parametrize(("action", "effect", "status", "footprint", "quote", "minutes"), [
-    ("cleaning_block", "complete", "recovered", "B02", 1000, 240),
-    ("cleaning_block", "partial", "not_recovered", "B02", 1000, 240),
-    ("cleaning_block", "ineffective", "not_recovered", "B02", 1000, 240),
-    ("cleaning_test_section", "complete", "recovered", "B02-I01-M04", 120, 45),
+@pytest.mark.parametrize(("action", "effect", "status", "footprint", "quote", "minutes", "supported"), [
+    ("cleaning_block", "complete", "recovered", "B02", 1000, 240, False),
+    ("cleaning_block", "complete", "recovered", "B02", 1000, 240, True),
+    ("cleaning_block", "partial", "not_recovered", "B02", 1000, 240, False),
+    ("cleaning_block", "ineffective", "not_recovered", "B02", 1000, 240, False),
+    ("cleaning_test_section", "complete", "recovered", "B02-I01-M04", 120, 45, False),
 ])
-def test_cleaning_flows_through_roles_and_verification(tmp_path, monkeypatch, action, effect, status, footprint, quote, minutes):
+def test_cleaning_flows_through_roles_and_verification(tmp_path, monkeypatch, action, effect, status, footprint, quote, minutes,
+                                                      supported):
+    from tests.test_operations import MESSAGES, answer, decode_prompt, send as send_group, settled as settled_chat
+    from tests.test_peer_consultation import consult, finding
+    from tests.test_platform_diagnosis import assessment
+
     scope_proxy(monkeypatch)
     wall = WallClock()
     pixels = []
-    app = create_app(tmp_path / "farm.sqlite3", monotonic=wall,
+    database = tmp_path / "farm.sqlite3"
+    prompts, history = [], []
+    provider = soiling_proxy(pixels, action=action, verdict=status,
+                             close_extra_citation=action == "cleaning_block" and status == "recovered")
+
+    async def platform_proxy(request):
+        body = json.loads(request.content)
+        if supported and body["instructions"].startswith("# Platform Engineer") and (
+            output := output_json(body)
+        ):
+            result = assessment(output["evidence_id"])
+            result["hypotheses"][0]["state"] = "supported"
+            return answer_response(12, result)
+        return await provider(request)
+
+    async def operations_proxy(request):
+        body = json.loads(request.content)
+        prompts.append(body)
+        number = len(prompts)
+        if "Read-only specialist consultation." in body["instructions"]:
+            return finding(number)
+        request_text = decode_prompt(body)["Current attributed request and protected context"]["request"]["text"]
+        if request_text == "Ask Platform to assess this asset.":
+            return (consult(number) if output_json(body) is None else answer(number, "Platform provided a scoped result."))
+        if (output := output_json(body)) is None:
+            assert all("write_memory" != tool["name"] for tool in body["tools"])
+            return tool_response(number, "search_history", '{"query":"B02"}')
+        history.append(output["data"])
+        return answer(number, "Controlled result about comparable B02 outcomes.")
+
+    app = create_app(database, monotonic=wall,
                      replay_fixture=soiling_demo(cleaning_effect=effect, power_noise=0),
-                     platform_transport=httpx.MockTransport(soiling_proxy(pixels, action=action, verdict=status,
-                                                                  close_extra_citation=action == "cleaning_block" and status == "recovered")),
+                     platform_transport=httpx.MockTransport(platform_proxy),
+                     operations_transport=httpx.MockTransport(operations_proxy),
                      manager_enabled=True)
     with TestClient(app) as client:
         replay_to(client, wall, 514)
@@ -204,6 +241,38 @@ def test_cleaning_flows_through_roles_and_verification(tmp_path, monkeypatch, ac
             assert record["verdict"]["verified_at"] > after["returned_at_farm"]
         assert calculation["n_eff_post"] >= 15
         assert len(resolved["decisions"]) == 3
+        profiles = {
+            role: client.get(f"/api/agents/{role}/profile", params={"case_id": case["id"]}).json()
+            for role in ("farm_manager", "platform_engineer", "field_ops_manager")
+        }
+        for role, profile in profiles.items():
+            facts = profile["memory"]["facts"]
+            assert profile["checkpoint"]["case_id"] == case["id"]
+            assert len(facts) == int(full_recovery)
+            projection = (tmp_path / "agents" / role / "memory.md").read_text()
+            if full_recovery:
+                fact, = facts
+                case_cause = "supported" if supported else "inconclusive"
+                assert (fact["case_id"], fact["asset_id"], fact["action"], fact["cause_status"]) == (
+                    case["id"], "B02", "cleaning_block", case_cause,
+                )
+                assert fact["calculation"]["pi_after"] == calculation["pi_after"]
+                assert {record["verdict"]["id"], cleaning["id"]} <= set(fact["evidence_ids"])
+                occurrence = next(task for task in resolved["tasks"] if task["kind"] == "recovery_interpretation")
+                closure = resolved["decisions"][-1]
+                assert (fact["interpretation_task_id"], fact["closure_task_id"], fact["closure_decision_id"]) == (
+                    occurrence["id"], closure["task_id"], closure["id"],
+                )
+                assert {occurrence["id"], closure["task_id"], closure["id"]} <= set(fact["evidence_ids"])
+                attribution = next(item for item in fact["cause_attributions"] if item["disposition"] == case_cause)
+                original = next(hypothesis for hypothesis in resolved["hypotheses"] if hypothesis["id"] == attribution["hypothesis_id"])
+                assert attribution["author_id"] == "platform_engineer"
+                assert attribution["evidence_for"] == original["evidence_for"]
+                assert attribution["evidence_against"] == original["evidence_against"]
+                assert fact["id"] in projection and fact["evidence_ids"][0] in projection
+                assert profile["learning_outcome"] == "learned"
+            else:
+                assert ":memory:" not in projection
         assert work()["jobs"][1]["charged_usd"] == quote
         order = next(task for task in resolved["tasks"] if task["causation_id"] == cleaning["assignment_id"])
         tool_receipts = order["runtime_observed"]["tools"]
@@ -211,13 +280,60 @@ def test_cleaning_flows_through_roles_and_verification(tmp_path, monkeypatch, ac
             ("request_inspection", cleaning["id"]), ("request_inspection", cleaning["id"]),
         ]
         if full_recovery:
+            profile_path = "/api/agents/farm_manager/profile"
+            assert client.get(profile_path, params={"asset_id": "B03"}).json()["memory"]["facts"] == []
+            assert len(client.get(profile_path, params={"asset_id": "B02"}).json()["memory"]["facts"]) == 1
+            with connect(database) as db:
+                assert db.execute("SELECT count(*) FROM role_memory WHERE case_id = ?", (case["id"],)).fetchone()[0] == 3
+                assert db.execute("SELECT count(*) FROM role_memory_outcomes WHERE case_id = ?", (case["id"],)).fetchone()[0] == 3
             assert command(client, "reset", clock(client)).status_code == 200
+            historical = send_group(client, "historical", "Find B02 history.", asset_id="B02").json()
+            assert settled_chat(client, historical["task_id"])["task"]["state"] == "done"
+            old, = history[-1]["cases"]
+            assert (old["case_id"], old["validity"]) == (case["id"], "historical")
+            retained, = history[-1]["facts"]
+            assert retained["validity"] == "historical_outcome" and retained["verdict_id"] == record["verdict"]["id"]
+            active_prompt = decode_prompt(prompts[0])
+            assert not active_prompt["Current attributed request and protected context"]["case_id"]
+            assert "Optional completed conversation exchanges" not in active_prompt
+            assert case["id"] not in json.dumps(active_prompt) and "cleaning_block" not in json.dumps(active_prompt)
+            assert case["id"] in json.dumps(output_json(prompts[1])["data"])
+            consultation = send_group(client, "fresh-peer", "Ask Platform to assess this asset.", asset_id="B02").json()
+            settled = settled_chat(client, consultation["task_id"])
+            assert settled["task"]["state"] == "done"
+            child, = [body for body in prompts if "Read-only specialist consultation." in body["instructions"]]
+            assert case["id"] not in json.dumps(child["input"]) and "cleaning_block" not in json.dumps(child["input"])
+
+            from tests.test_agent_memory import correct
+            group = {"id": "solar-operations"}
+            patch = {"scope": "shared", "fact_id": retained["id"], "expected_revision": 1,
+                     "reason": "The outcome needs an operator evidence review."}
+            assert correct(client, group, "foreign", patch, mentions=["farm_manager"], persona="bob").status_code == 403
+            assert correct(client, group, "wrong-role", patch, mentions=["platform_engineer"]).status_code == 404
+            assert correct(client, group, "stale", {**patch, "expected_revision": 2}, mentions=["farm_manager"]).status_code == 409
+            corrected = correct(client, group, "retract", patch, mentions=["farm_manager"])
+            assert corrected.status_code == 202, corrected.text
+            audit = corrected.json()["memory_correction"]
+            assert (audit["actor_id"], audit["before"]["status"], audit["after"]["status"], audit["after"]["revision"]) == (
+                "alice", "verified", "retracted", 2,
+            )
+            assert audit["before"]["evidence_ids"] == audit["after"]["evidence_ids"]
+            assert client.get(MESSAGES, params={"message_ids": historical["message_id"]}).json()["turns"] == []
+            assert '"status": "retracted"' in (tmp_path / "agents/farm_manager/memory.md").read_text()
+            with connect(database) as db, db:
+                db.execute("DELETE FROM demo_grants WHERE role = 'engineer' AND source_id = 'synthetic-telemetry'")
+            revoked = send_group(client, "revoked", "Find B02 history after a grant change.", asset_id="B02").json()
+            assert settled_chat(client, revoked["task_id"])["task"]["state"] == "done"
+            assert history[-1]["facts"] == history[-1]["cases"] == []
+            with connect(database) as db, db:
+                db.execute("""INSERT INTO demo_grants
+                    SELECT id, 'engineer', 'farm-inspection', 'synthetic-telemetry' FROM demo_workspace""")
             replay_to(client, wall, 514)
             reset_case, = client.get("/api/cases").json()["cases"]
             assert reset_case["id"] != case["id"] and reset_case["budget_id"] == case["budget_id"]
-            history = client.get(f"/api/cases/{reset_case['id']}/inspections").json()
-            assert history["incurred_case_usd"] == 1080 and history["case_cap_usd"] == 2000
-            assert all(job["quote"]["inspection_type"] != "cleaning_block" for job in history["jobs"])
+            reset_work = client.get(f"/api/cases/{reset_case['id']}/inspections").json()
+            assert reset_work["incurred_case_usd"] == 1080 and reset_work["case_cap_usd"] == 2000
+            assert all(job["quote"]["inspection_type"] != "cleaning_block" for job in reset_work["jobs"])
 
 
 def start_soiling(client, wall):
@@ -425,3 +541,68 @@ def test_reset_releases_uncompleted_cleaning_reservation_and_retains_survey_char
         replayed_work = client.get(f"/api/cases/{replayed_case['id']}/inspections").json()
         assert replayed_work["incurred_case_usd"] == 80
         assert replayed_work["case_cap_usd"] == 2000
+
+
+def test_full_role_memory_keeps_closed_case_and_complete_unicode_provenance(tmp_path, monkeypatch):
+    scope_proxy(monkeypatch)
+    wall = WallClock()
+    database = tmp_path / "farm.sqlite3"
+    app = create_app(database, monotonic=wall, replay_fixture=soiling_demo(power_noise=0),
+                     platform_transport=httpx.MockTransport(soiling_proxy([])), manager_enabled=True)
+    with TestClient(app) as client:
+        case, path, work = start_soiling(client, wall)
+        # An existing archive is the starting state. Use two distinct limits and
+        # drive the next append through the normal numerical/Manager closure.
+        with connect(database) as db, db:
+            for number in range(40):
+                prior = f"archive-cap-{number}"
+                db.execute("""
+                    INSERT INTO operational_cases
+                    SELECT ?, workspace_id, 'archived-cap-run', 'B04', category, 'resolved', ?, ?, NULL,
+                        json_set(record,'$.id',?,'$.run_id','archived-cap-run','$.asset_id','B04','$.stage','resolved')
+                    FROM operational_cases WHERE id = ?
+                """, (prior, number, number, prior, case["id"]))
+                payload = {
+                    "case_id": prior, "run_id": "archived-cap-run", "asset_id": "B04", "affected_footprint": ["B04"],
+                    "action": "no_repair", "contract_id": f"{prior}:contract", "verdict_id": f"{prior}:verdict",
+                    "result": "consistent", "cause_status": "supported", "verified_at": "2026-01-01T09:00:00Z",
+                    "evidence_ids": [f"{prior}:verdict"], "source_ids": ["synthetic-telemetry"],
+                    "configuration": {"template": "verified-outcome-v1"},
+                    "calculation": {"id": f"{prior}:calculation", "version": "v1", "pi_ref": 1.0,
+                                    "pi_before": None, "pi_after": 1.0, "healthy_scatter": None,
+                                    "n_eff_ref": 15, "n_eff_pre": 0, "n_eff_post": 15},
+                    "limitations": [""], "validity": "historical_outcome",
+                }
+                if number == 0:
+                    base = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+                    remaining = 12_000 - len(base.encode("utf-8"))
+                    unicode_limit = "界" * (remaining // 3) + "x" * (remaining % 3)
+                    payload["limitations"] = [unicode_limit]
+                    full = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+                    assert len(full) < len(full.encode("utf-8")) == 12_000
+                    db.execute("""
+                        INSERT INTO role_memory (workspace_id, role_id, id, case_id, record)
+                        SELECT workspace_id, 'farm_manager', ?, id, ? FROM operational_cases WHERE id = ?
+                    """, (f"{prior}:manager", full, prior))
+                payload["limitations"] = ["Qualified archive."]
+                db.execute("""
+                    INSERT INTO role_memory (workspace_id, role_id, id, case_id, record)
+                    SELECT workspace_id, 'field_ops_manager', ?, id, ? FROM operational_cases WHERE id = ?
+                """, (f"{prior}:field", json.dumps(payload, separators=(",", ":")), prior))
+
+        eventually(work, lambda view: len(view["jobs"]) == 2)
+        eventually(lambda: clock(client), lambda view: not view.get("diagnostic_hold_task_id"))
+        wall.seconds += 1050 - clock(client)["tick"]
+        closed = eventually(lambda: client.get(path).json(), lambda view: view["stage"] == "resolved", seconds=15)
+        assert closed["recovery"][0]["verdict"]["window"]["status"] == "recovered"
+        for role, expected, entries in (("farm_manager", "full", 1), ("platform_engineer", "learned", 1),
+                                        ("field_ops_manager", "full", 40)):
+            view = client.get(f"/api/agents/{role}/profile", params={"case_id": case["id"]}).json()
+            assert view["learning_outcome"] == expected
+            assert view["memory"]["usage"]["entries"] == entries
+            assert view["memory"]["usage"]["max_entries"] == 40
+            assert view["memory"]["usage"]["full_cases"] == int(expected == "full")
+        all_manager = client.get("/api/agents/farm_manager/profile").json()
+        assert all_manager["memory"]["usage"]["bytes"] == 12_000
+        assert all_manager["memory"]["facts"][0]["limitations"] == [unicode_limit]
+        assert "界" in (tmp_path / "agents/farm_manager/memory.md").read_text()

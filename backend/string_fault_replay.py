@@ -28,8 +28,8 @@ def circuit_for(db, asset_id):
     return next(row['id'] for row in topology(db, asset_id) if row['kind'] == 'string')
 
 
-def repair_choices(db, case, *, current=None):
-    findings = electrical_findings(db, case)
+def repair_choices(db, case, *, current=None, consumer=None):
+    findings = electrical_findings(db, case, consumer=consumer)
     if current:
         findings.insert(0, current)
     known = {}
@@ -96,10 +96,10 @@ def observation(frame, source, circuit_boundary):
     )
 
 
-def repair_drafts(db, site, clock, case, criteria, current):
+def repair_drafts(db, site, clock, case, criteria, current, *, consumer=None):
     if db.execute("SELECT kind FROM assets WHERE id = ?", (case.asset_id,)).fetchone()[0] != 'mppt':
         return ()
-    choices = tuple(repair_choices(db, case, current=current))
+    choices = tuple(repair_choices(db, case, current=current, consumer=consumer))
     if not choices:
         return ()
     live = replay_model(db, site)

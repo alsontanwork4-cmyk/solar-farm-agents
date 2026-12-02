@@ -199,6 +199,13 @@ def test_matching_cooling_service_uses_ground_readings_exact_quote_and_independe
         assert check["evidence_id"] == f"{job['id']}:evidence:inverter-airflow"
         assert record["interpretation"]["verdict_id"] == record["verdict"]["id"]
         assert work()["incurred_case_usd"] == 310
+        profile = client.get("/api/agents/platform_engineer/profile", params={"case_id": case["id"]}).raise_for_status().json()
+        fact, = profile["memory"]["facts"]
+        assert (fact["action"], fact["service_target_id"], fact["affected_footprint"], fact["cause_status"]) == (
+            "inverter_cooling_service", INVERTER, [INVERTER], "inconclusive",
+        )
+        assert {record["verdict"]["id"], record["interpretation"]["verdict_id"], check["id"], check["evidence_id"],
+                closed["decisions"][-1]["id"]} <= set(fact["evidence_ids"])
         eventually(lambda: clock(client), lambda item: not item.get("diagnostic_hold_task_id"))
         replay_to(client, wall, 2600)
         recurrent, = [item for item in client.get("/api/cases").json()["cases"] if item["id"] != case["id"]]
@@ -430,13 +437,14 @@ def test_parent_stop_fences_late_service_and_reset_inherits_hold(tmp_path, monke
         assert fresh["remaining_case_usd"] == fresh["case_cap_usd"] - 60 and fresh["jobs"] == []
 
 
-@pytest.mark.parametrize("trip_tick", (625, 900))
-def test_committed_trip_during_settling_or_before_selected_pi_holds_recovery(tmp_path, monkeypatch, trip_tick):
-    from backend.replay_fixture import InverterFault, inverter_trip_demo
+@pytest.mark.parametrize(("trip_tick", "curtailed"), ((625, True), (900, False)))
+def test_committed_trip_during_settling_or_before_selected_pi_holds_recovery(tmp_path, monkeypatch, trip_tick, curtailed):
+    from backend.replay_fixture import ExportWindow, InverterFault, inverter_trip_demo
     from tests.test_inspection_jobs import eventually
 
     window, = inverter_trip_demo().inverter_faults
-    fixture = inverter_trip_demo(power_noise=0, inverter_faults=(
+    limits = (ExportWindow(start_tick=trip_tick, end_tick=trip_tick + 1, limit_kw=2500),) if curtailed else inverter_trip_demo().export_limits
+    fixture = inverter_trip_demo(power_noise=0, export_limits=limits, inverter_faults=(
         window.model_copy(update={"end_tick": trip_tick}),
         InverterFault(asset_id=INVERTER, start_tick=trip_tick, end_tick=trip_tick + 1, condition="component_defect"),
     ))
@@ -458,6 +466,8 @@ def test_committed_trip_during_settling_or_before_selected_pi_holds_recovery(tmp
             (task.get("last_outcome") or {}).get("code") == "closure_held" for task in view["tasks"]
         ))
         assert decision["stage"] != "resolved"
+        profile = client.get("/api/agents/platform_engineer/profile", params={"case_id": decision["id"]}).raise_for_status().json()
+        assert profile["memory"]["facts"] == []
 
 
 @pytest.mark.parametrize("gap", ("missing", "stale"))

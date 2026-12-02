@@ -98,9 +98,18 @@ def read_for_persona(db, scope, request):
 
 def snapshot_run_grants(db, root_id, workspace, role, identities, asset_id):
     """Freeze only authorities granted to every identity at the assigned asset or its descendants."""
+    db.executemany("INSERT INTO snapshot_run_receipts VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [
+        (root_id, f"{source}:{asset}:{agent}", source, asset, agent, config_revision, revision, json.dumps(generations))
+        for (source, asset, agent, config_revision, revision), generations
+        in snapshot_scope_grants(db, workspace, role, identities, asset_id)
+    ])
+
+
+def snapshot_scope_grants(db, workspace, role, identities, asset_id):
+    """Resolve the same audience and initial role scope for a root or its profile."""
     if not identities or any(identity != "farm-service" and not persona_has_topology(db, workspace, identity)
                              for identity in identities):
-        return
+        return []
     params = (workspace, asset_id, json.dumps(identities))
     rows = db.execute(AUTHORITY_SQL + """
         AND a.asset_id IN (
@@ -120,11 +129,8 @@ def snapshot_run_grants(db, root_id, workspace, role, identities, asset_id):
     # Pin potential specialists only on resource pairs the initiating role can read.
     parent_resources = {(source, asset) for (source, asset, agent, _, _), grants in grouped.items()
                         if agent == role and grants.keys() == audience}
-    db.executemany("INSERT INTO snapshot_run_receipts VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [
-        (root_id, f"{source}:{asset}:{agent}", source, asset, agent, config_revision, revision, json.dumps(generations))
-        for (source, asset, agent, config_revision, revision), generations in grouped.items()
-        if (source, asset) in parent_resources and generations.keys() == audience
-    ])
+    return [(key, grants) for key, grants in grouped.items()
+            if key[:2] in parent_resources and grants.keys() == audience]
 
 
 def run_has_snapshots(db, root_id, role):

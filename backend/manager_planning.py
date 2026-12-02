@@ -11,6 +11,7 @@ from .inspection_jobs import (
     next_start_tick, physical_balances, replay_physical_cap, reservations,
 )
 from .inspection_jobs_catalog import CATALOG, CLEANING_UNITS, ELECTRICAL_UNITS, INVERTER_UNITS, RESTORATION_UNITS, options_for
+from .inspection_jobs_contracts import InspectionJob
 from .inverter_physics import RESET
 from .manager_contracts import INSPECTION_AUTHORIZATION_MINUTES, RESTORATION_AUTHORIZATION_MINUTES
 from .manager_contracts import DecisionEstimate, PlanningOption
@@ -259,12 +260,17 @@ def power_profile(path, db, clock, case, inspections, fleet):
 def measured_branch_share(path, db, clock, case, target, anchor_tick, fleet):
     """Qualify the latest paired clamp against public aggregate readings."""
     from .replay_measurements import mppt_strings
-    from .electrical_recovery import electrical_findings
     from .string_fault_replay import circuit_for
 
-    clamp = next((job for job, report in electrical_findings(db, case)
-                  if job.quote.inspection_type == "string_current_clamp" and job.target_id == case.asset_id), None)
-    if not clamp or clamp.evidence.quality != "usable":
+    row = db.execute("""
+        SELECT record FROM inspection_jobs WHERE case_id = ? AND run_id = ?
+          AND json_extract(record, '$.status') = 'completed'
+          AND json_extract(record, '$.quote.inspection_type') = 'string_current_clamp'
+          AND json_extract(record, '$.target_id') = ?
+        ORDER BY rowid DESC LIMIT 1
+    """, (case.id, case.run_id, case.asset_id)).fetchone()
+    clamp = InspectionJob.model_validate_json(row["record"]) if row else None
+    if not clamp or not clamp.evidence or clamp.evidence.quality != "usable":
         return None
     circuit = circuit_for(db, target)
     readings = clamp.evidence.readings
@@ -415,6 +421,8 @@ def estimate(path, db, clock, case, estimate_id, page, policy, limits, now, cont
                 validated_contract = restoration_contract(db, clock, case, contract.id, target, action)
             except InspectionRefusal as error:
                 contract_problem = str(error)
+        if (electrical or inverter_service and repair) and not validated_contract:
+            continue
         scoped_profile = (
             profile if electrical or inverter_service else cleaning_profile(db, clock, validated_contract, profile, anchor_tick)
         ) if validated_contract else []

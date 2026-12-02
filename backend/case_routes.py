@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from .case_contracts import CaseDetail, CaseQueue, CaseSummary, CaseTask, WeatherInvestigation
 from .case_store import case_detail, case_summary, load_memory, save_memory
 from .contracts import ApiError
-from .demo import FarmReadScope
+from .demo import CASE_SOURCES, FarmReadScope
 from .inspection_jobs import WORK_KINDS, InspectionRefusal, load_case
 from .manager_contracts import ManagerRequest, ManagerResume
 from .manager_store import request_decision, resume_stopped, stop as stop_manager
@@ -25,7 +25,7 @@ def case_router(replay: Replay, inspection_scope: Callable[..., FarmReadScope], 
     path = replay.path
 
     def case_scope(scope: Annotated[FarmReadScope, Depends(inspection_scope)]) -> FarmReadScope:
-        if not all(scope.allows(WORKSPACE_ID, source) for source in ("synthetic-telemetry", "farm-topology")):
+        if not all(scope.allows(WORKSPACE_ID, source) for source in CASE_SOURCES):
             raise HTTPException(403, "Cases are outside this task's source scope")
         return scope
 

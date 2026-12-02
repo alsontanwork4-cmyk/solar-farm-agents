@@ -97,6 +97,8 @@ def compact_evidence(items):
 
 
 def claim(db, clock, limits: PlatformLimits) -> Assignment | None:
+    from .memory_context import reuse_task_memory
+
     if clock.state not in ("running", "finished") or clock.inference_held:
         return None
     row = db.execute(READY_PLATFORM, (WORKSPACE_ID, clock.run_id, INTERPRETATION_KIND)).fetchone()
@@ -137,7 +139,9 @@ def claim(db, clock, limits: PlatformLimits) -> Assignment | None:
     db.execute("INSERT INTO platform_roots VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL)",
                (scope.root_id, task.id, WORKSPACE_ID, case.budget_id, now.isoformat(), playbook, controls))
     db.execute("INSERT INTO platform_clock_hold VALUES (?, ?, ?)", (WORKSPACE_ID, scope.run_id, scope.root_id))
-    hypotheses = db.execute("SELECT record FROM case_hypotheses WHERE case_id = ? ORDER BY rowid LIMIT 4", (case.id,))
+    hypotheses = ()
+    if reuse_task_memory(db, f"{case.id}:diagnostic", scope.root_id):
+        hypotheses = db.execute("SELECT record FROM case_hypotheses WHERE case_id = ? ORDER BY rowid LIMIT 4", (case.id,))
     holds = db.execute("SELECT record FROM case_holds WHERE case_id = ? ORDER BY rowid LIMIT 5", (case.id,))
     checkpoint = json.dumps({
         "workspace": scope.workspace_id, "farm": FARM_ID, "simulation_run": scope.run_id, "replay_version": scope.replay_version,
@@ -191,6 +195,9 @@ def require_active(db, scope):
           scope.workspace_id, scope.run_id, scope.context_epoch, scope.tick, scope.case_id, scope.asset_id)).fetchone()
     if row is None or case_summary(row).revision != scope.case_revision:
         raise DiagnosisHalt("superseded", "The diagnostic snapshot is no longer active.")
+    from .memory_context import require_operational_dependencies
+
+    require_operational_dependencies(db, scope)
     return case_summary(row)
 
 

@@ -10,6 +10,7 @@ from agents import OpenAIResponsesModel
 
 from .ai_spend import accounted_usage, reservation_charge
 from .case_store import publish_case_event
+from .memory_context import FACT_PREFIX
 from .platform_config import DiagnosisHalt
 from .platform_contracts import PlatformRequest, PlatformUsage
 from .platform_ledger import check_next_tool, reserve_request, update_request
@@ -49,11 +50,11 @@ def optional_item(item):
         return False
     content = item.get("content")
     if isinstance(content, str):
-        return content.startswith((OPTIONAL_PREFIX, OPTIONAL_CHAT_PREFIX))
+        return content.startswith((OPTIONAL_PREFIX, OPTIONAL_CHAT_PREFIX, FACT_PREFIX))
     return (
         isinstance(content, list) and len(content) == 1 and isinstance(content[0], dict)
         and content[0].get("type") == "input_text"
-        and content[0]["text"].startswith((OPTIONAL_PREFIX, OPTIONAL_CHAT_PREFIX))
+        and content[0]["text"].startswith((OPTIONAL_PREFIX, OPTIONAL_CHAT_PREFIX, FACT_PREFIX))
     )
 
 

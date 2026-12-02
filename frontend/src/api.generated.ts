@@ -239,6 +239,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/agents/{role_id}/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Profile */
+        get: operations["get_profile_api_agents__role_id__profile_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/conversations/{conversation_id}/messages": {
         parameters: {
             query?: never;
@@ -752,6 +769,41 @@ export interface components {
              */
             missing_inputs: string[];
         };
+        /** AgentProfile */
+        AgentProfile: {
+            /**
+             * Role Id
+             * @enum {string}
+             */
+            role_id: "farm_manager" | "platform_engineer" | "field_ops_manager";
+            /** Label */
+            label: string;
+            /** Run Id */
+            run_id: string;
+            /** Context Epoch */
+            context_epoch: number;
+            /** Audience */
+            audience: string;
+            soul: components["schemas"]["AuthoredDocument"];
+            /** Playbooks */
+            playbooks: components["schemas"]["AuthoredDocument"][];
+            /** Source Ids */
+            source_ids: string[];
+            /** Snapshot Grants */
+            snapshot_grants: components["schemas"]["ProfileSnapshotGrant"][];
+            /** Meter Grants */
+            meter_grants: components["schemas"]["ProfileSnapshotGrant"][];
+            /** Tools */
+            tools: string[];
+            limits: components["schemas"]["ProfileLimits"];
+            memory: components["schemas"]["RoleMemory"];
+            current_task?: components["schemas"]["ProfileTask"] | null;
+            checkpoint?: components["schemas"]["ProfileCheckpoint"] | null;
+            /** Consultations */
+            consultations: components["schemas"]["ProfileTask"][];
+            /** Learning Outcome */
+            learning_outcome?: ("learned" | "full" | "ineligible") | null;
+        };
         /** ApiError */
         ApiError: {
             /** Detail */
@@ -792,6 +844,15 @@ export interface components {
              * @constant
              */
             validation: "validated";
+        };
+        /** AuthoredDocument */
+        AuthoredDocument: {
+            /** Id */
+            id: string;
+            /** Revision */
+            revision: string;
+            /** Text */
+            text: string;
         };
         /** Bootstrap */
         Bootstrap: {
@@ -2810,6 +2871,53 @@ export interface components {
             /** Stop Generation */
             stop_generation: string;
         };
+        /** MemoryAudit */
+        MemoryAudit: {
+            /** Message Id */
+            message_id: string;
+            /** Actor Id */
+            actor_id: string;
+            /**
+             * Role Id
+             * @enum {string}
+             */
+            role_id: "farm_manager" | "platform_engineer" | "field_ops_manager";
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "shared" | "private";
+            /**
+             * Recorded At
+             * Format: date-time
+             */
+            recorded_at: string;
+            /** Before */
+            before: components["schemas"]["OutcomeFact"] | components["schemas"]["PrivatePreference"] | null;
+            /** After */
+            after: components["schemas"]["OutcomeFact"] | components["schemas"]["PrivatePreference"];
+            /** Reason */
+            reason?: string | null;
+        };
+        /** MemoryUsage */
+        MemoryUsage: {
+            /** Entries */
+            entries: number;
+            /** Bytes */
+            bytes: number;
+            /**
+             * Max Entries
+             * @default 40
+             */
+            max_entries: number;
+            /**
+             * Max Bytes
+             * @default 12000
+             */
+            max_bytes: number;
+            /** Full Cases */
+            full_cases: number;
+        };
         /** MessageAccepted */
         MessageAccepted: {
             /** Client Message Id */
@@ -2834,6 +2942,9 @@ export interface components {
             /** Context Epoch */
             context_epoch: number;
             shared_fact?: components["schemas"]["OperationalFact"] | null;
+            memory_correction?: components["schemas"]["MemoryAudit"] | null;
+            /** Memory Clarification */
+            memory_clarification?: string | null;
         };
         /** MessageCommand */
         MessageCommand: {
@@ -2865,6 +2976,8 @@ export interface components {
             /** Attachment */
             attachment?: string | null;
             crew_report?: components["schemas"]["CrewReport"] | null;
+            /** Memory Correction */
+            memory_correction?: (components["schemas"]["SharedCorrection"] | components["schemas"]["PrivateCorrection"]) | null;
         };
         /** MeterReconciliation */
         MeterReconciliation: {
@@ -3125,6 +3238,107 @@ export interface components {
             ] | null;
             /** Break Even Hour */
             break_even_hour?: number | null;
+        };
+        /** OutcomeCause */
+        OutcomeCause: {
+            /** Hypothesis Id */
+            hypothesis_id: string;
+            /** Diagnostic Task Id */
+            diagnostic_task_id: string;
+            /**
+             * Author Id
+             * @enum {string}
+             */
+            author_id: "farm_manager" | "platform_engineer" | "field_ops_manager";
+            /** Revision */
+            revision: number;
+            /**
+             * Disposition
+             * @enum {string}
+             */
+            disposition: "supported" | "inconclusive";
+            /** Evidence For */
+            evidence_for: string[];
+            /** Evidence Against */
+            evidence_against: string[];
+        };
+        /** OutcomeFact */
+        OutcomeFact: {
+            /** Case Id */
+            case_id: string;
+            /** Run Id */
+            run_id: string;
+            /** Asset Id */
+            asset_id: string;
+            /** Affected Footprint */
+            affected_footprint: string[];
+            /** Action */
+            action: string;
+            /** Service Target Id */
+            service_target_id?: string | null;
+            /** Contract Id */
+            contract_id: string;
+            /** Verdict Id */
+            verdict_id: string;
+            /** Interpretation Task Id */
+            interpretation_task_id?: string | null;
+            /** Closure Task Id */
+            closure_task_id?: string | null;
+            /** Closure Decision Id */
+            closure_decision_id?: string | null;
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "recovered" | "consistent";
+            /**
+             * Cause Status
+             * @enum {string}
+             */
+            cause_status: "supported" | "inconclusive";
+            /**
+             * Cause Attributions
+             * @default []
+             */
+            cause_attributions: components["schemas"]["OutcomeCause"][];
+            /** Verified At */
+            verified_at: string;
+            /** Evidence Ids */
+            evidence_ids: string[];
+            /** Source Ids */
+            source_ids: string[];
+            /**
+             * Observation Source Ids
+             * @default []
+             */
+            observation_source_ids: string[];
+            /** Configuration */
+            configuration: {
+                [key: string]: string;
+            };
+            calculation: components["schemas"]["RecoveryCalculation"];
+            /** Limitations */
+            limitations: string[];
+            /**
+             * Validity
+             * @default historical_outcome
+             * @constant
+             */
+            validity: "historical_outcome";
+            /** Id */
+            id: string;
+            /**
+             * Role Id
+             * @enum {string}
+             */
+            role_id: "farm_manager" | "platform_engineer" | "field_ops_manager";
+            /** Revision */
+            revision: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "verified" | "retracted";
         };
         /** PeerResult */
         PeerResult: {
@@ -3560,6 +3774,119 @@ export interface components {
             id: string;
             /** Case Id */
             case_id: string;
+        };
+        /** PrivateCorrection */
+        PrivateCorrection: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            scope: "private";
+            /** Fact Id */
+            fact_id: string;
+            /** Expected Revision */
+            expected_revision: number;
+            /** Text */
+            text: string | null;
+        };
+        /** PrivatePreference */
+        PrivatePreference: {
+            /** Id */
+            id: string;
+            /** Revision */
+            revision: number;
+            /** Text */
+            text: string | null;
+        };
+        /** ProfileCheckpoint */
+        ProfileCheckpoint: {
+            /** Case Id */
+            case_id: string;
+            /** Asset Id */
+            asset_id: string;
+            /** Revision */
+            revision: number;
+            /** Stage */
+            stage: string;
+            /** Budget Id */
+            budget_id: string;
+            /** Remaining */
+            remaining: {
+                [key: string]: number;
+            };
+            /** Physical Cap Usd */
+            physical_cap_usd: number;
+            /** Evidence Ids */
+            evidence_ids: string[];
+            /** Recorded Holds */
+            recorded_holds: number;
+        };
+        /** ProfileLimits */
+        ProfileLimits: {
+            /** Config Revision */
+            config_revision: string;
+            /** Root Turns */
+            root_turns: number;
+            /** Root Tools */
+            root_tools: number;
+            /** Root Seconds */
+            root_seconds: number;
+            /** Request Seconds */
+            request_seconds: number;
+            /** Inactivity Seconds */
+            inactivity_seconds: number;
+            /** Input Budget */
+            input_budget: number;
+            /** Case Starts */
+            case_starts: number;
+            /** Case Turns */
+            case_turns: number;
+            /** Case Tools */
+            case_tools: number;
+            /** Case Microusd */
+            case_microusd: number;
+            /** Workspace Microusd */
+            workspace_microusd: number;
+            /** Consultation Depth */
+            consultation_depth: number;
+            /** Consultation Starts */
+            consultation_starts: number;
+            /** Consultation Turns */
+            consultation_turns: number;
+            /** Consultation Seconds */
+            consultation_seconds: number;
+            /** Stop Control */
+            stop_control: string;
+        };
+        /** ProfileSnapshotGrant */
+        ProfileSnapshotGrant: {
+            /** Source Id */
+            source_id: string;
+            /** Asset Id */
+            asset_id: string;
+            /** Configuration Revision */
+            configuration_revision: number;
+        };
+        /** ProfileTask */
+        ProfileTask: {
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** State */
+            state: string;
+            /** Deadline */
+            deadline?: string | null;
+            /**
+             * Tools
+             * @default []
+             */
+            tools: string[];
+            /**
+             * Source Ids
+             * @default []
+             */
+            source_ids: string[];
         };
         /** PublishedRain */
         PublishedRain: {
@@ -4486,6 +4813,21 @@ export interface components {
             /** Label */
             label: string;
         };
+        /** RoleMemory */
+        RoleMemory: {
+            /** Facts */
+            facts: components["schemas"]["OutcomeFact"][];
+            usage: components["schemas"]["MemoryUsage"];
+            /** Private Preferences */
+            private_preferences: components["schemas"]["PrivatePreference"][];
+            /** Private Bytes */
+            private_bytes: number;
+            /**
+             * Private Max Bytes
+             * @default 4000
+             */
+            private_max_bytes: number;
+        };
         /** SampleEligibility */
         SampleEligibility: {
             sample: components["schemas"]["RecoveryObservation"];
@@ -4598,6 +4940,20 @@ export interface components {
             physical_dc_delta_kw: number;
             /** Delivered Export Delta Kw */
             delivered_export_delta_kw: number;
+        };
+        /** SharedCorrection */
+        SharedCorrection: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            scope: "shared";
+            /** Fact Id */
+            fact_id: string;
+            /** Expected Revision */
+            expected_revision: number;
+            /** Reason */
+            reason: string;
         };
         /** SimulatorConnector */
         SimulatorConnector: {
@@ -5780,6 +6136,69 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CaseSummary"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_profile_api_agents__role_id__profile_get: {
+        parameters: {
+            query?: {
+                conversation_id?: string;
+                case_id?: string | null;
+                asset_id?: string;
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                role_id: "farm_manager" | "platform_engineer" | "field_ops_manager";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentProfile"];
                 };
             };
             /** @description Forbidden */

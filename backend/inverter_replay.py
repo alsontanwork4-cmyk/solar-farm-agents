@@ -87,12 +87,12 @@ def ground_evidence(db, model, clock, job, evidence):
     return evidence
 
 
-def service_choices(db, case, *, current=None):
+def service_choices(db, case, *, current=None, consumer=None):
     if not inverter_case(db, case):
         return
     from .electrical_recovery import electrical_findings
 
-    findings = electrical_findings(db, case)
+    findings = electrical_findings(db, case, consumer=consumer)
     if current:
         findings.insert(0, current)
     for job, report in findings:
@@ -174,7 +174,7 @@ def frame_for_source(db, model, source, tick):
     return committed_readings(db, model, source.run_id, tick)
 
 
-def service_drafts(db, site, clock, case, criteria, current):
+def service_drafts(db, site, clock, case, criteria, current, *, consumer=None):
     model = replay_model(db, site)
     unit = unit_for(model, case.asset_id)
     case_ticks = tuple(row[0] for row in db.execute("""
@@ -184,7 +184,7 @@ def service_drafts(db, site, clock, case, criteria, current):
         return ()
     latest = records(db, case.id, include_post=False)
     drafts = []
-    for choice in service_choices(db, case, current=current):
+    for choice in service_choices(db, case, current=current, consumer=consumer):
         protocol = PROTOCOLS[choice.action]
         history, baseline, followup, component = sources = tuple(RecoverySource(
             id=f'{CALIBRATION}:{case.id}:{kind}{":" + choice.action if kind == "component_test" else ""}',

@@ -20,6 +20,7 @@ from .replay_measurements import calibration_model, replay_model
 from .seed import FARM_ID, WORKSPACE_ID
 from .solar_day import END_TICK, MINUTES_PER_DAY, START_TICK, SUNRISE, civil_time, minute_of_day, solar_date, solar_time
 from .storage import connect
+from .role_memory import flush_projections
 
 SCENARIO_ID = "healthy-day"
 TICKS_PER_BATCH = 12
@@ -244,6 +245,7 @@ class Replay:
                     updated = self._finish_skip(db, site, updated, tuple(reasons), datetime.now(UTC))
                 if updated.state == "running" and clock.conversation_inference_held != updated.conversation_inference_held:
                     self._publish(db, updated, "farm.observed", datetime.now(UTC))
+            flush_projections(db, self.path.parent)
             if updated.inference_held or clock.inference_held or clock.skipping != updated.skipping:
                 self._schedule_from_now(updated)
             return result
