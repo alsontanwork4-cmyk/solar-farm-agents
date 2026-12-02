@@ -4,7 +4,7 @@
 
 **GitHub:** https://github.com/alsontanwork4-cmyk/solar-farm-agents/issues/22
 
-**Status:** open
+**Status:** verified implementation in the worker checkout
 
 **Blocking issue numbers:** 18
 
@@ -17,17 +17,19 @@ Use + Add connector to import telemetry/weather snapshots, preview mapping/quali
 
 ## Acceptance criteria
 
-- [ ] Build the connector registry and UI with name/type, configuration revision, health, last test, enabled state, capabilities/resource scope, per-role grants and last ingestion. Health, enablement and ingestion are separate states.
-- [ ] Support CSV/JSON upload with bounded parsing, mapped asset IDs/timestamps/time zones/units, source/provenance and missing/stale quality. Preview errors before committing validated records.
-- [ ] Save new connections disabled; require a successful bounded test/preview and explicit resource/agent access selection before enabling. Testing performs no physical mutation.
-- [ ] Expose imported observations through the shared bounded farm/evidence interfaces and UI. Label imports as snapshots and synthetic/public provenance accurately; do not silently overwrite simulator ground truth or make snapshots appear live.
-- [ ] Compute effective access from persona/service identity, role, task, assignment and source grant. Record revisions and recheck access on every call, including an existing run after revocation.
-- [ ] Support Test/Edit/Agent access/Disable/Remove and appropriate actionable failures. Disabled/unavailable sources return typed errors, never invented data; removing access preserves historical evidence provenance.
-- [ ] Represent the built-in Solar Simulator in the same source UI with its explicit role-specific grants and assignment-only simulated actions.
+- [x] Build the connector registry and UI with name/type, configuration revision, health, last test, enabled state, capabilities/resource scope, per-role grants and last ingestion. Health, enablement and ingestion are separate states.
+- [x] Support CSV/JSON upload with bounded parsing, mapped asset IDs/timestamps/time zones/units, source/provenance and missing/stale quality. Preview errors before committing validated records.
+- [x] Save new connections disabled; require a successful bounded test/preview and explicit resource/agent access selection before enabling. Testing performs no physical mutation.
+- [x] Expose imported observations through the shared bounded farm/evidence interfaces and UI. Label imports as snapshots and synthetic/public provenance accurately; do not silently overwrite simulator ground truth or make snapshots appear live.
+- [x] Compute effective access from persona/service identity, role, task, assignment and source grant. Record revisions and recheck access on every call, including an existing run after revocation.
+- [x] Support Test/Edit/Agent access/Disable/Remove and appropriate actionable failures. Disabled/unavailable sources return typed errors, never invented data; removing access preserves historical evidence provenance.
+- [x] Represent the built-in Solar Simulator in the same source UI with its explicit role-specific grants and assignment-only simulated actions.
 
 ## Verification
 
 Import a valid snapshot and malformed units/timestamps/assets; inspect the preview and downstream agent evidence. Revoke a grant during a run and confirm subsequent calls fail without losing historical records.
+
+The HTTP, controlled SDK/MCP/SSE, Chromium and local CLI Proxy checks passed. [Verification evidence](../../evidence/sol22/README.md)
 
 ## Blocked by
 

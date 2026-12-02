@@ -1,0 +1,66 @@
+# SOL-22 telemetry and weather connectors
+
+Implementation commit `2d62c38ae8d3fe3b730c464893084b6d5c607bc1` starts from accepted main `3d537821339686cf6d791d472b11356255f6a6d1`, which contains SOL-18 and SOL-27. The dispatch identified SOL-18 as the prerequisite. A direct GitHub closure lookup returned 404 for this worker and the accepted local merge was verified. The worker launcher selected GPT-6.2 Sol with high reasoning. Fast was requested and the effective worker tier was unavailable.
+
+## Acceptance evidence
+
+| Issue criterion | Observable proof |
+| --- | --- |
+| Registry and lifecycle | Alice saves a disabled connector. Enabling before preview returns `test_required`. Enabling before resource and role selection returns `access_required`. Health, preview and committed ingestion have separate fields. The registry and ingestion survive a backend restart. Mapped content edits clear the test and disable the source. A stale writer or old test revision receives `stale_configuration`. |
+| Bounded import | The CSV test maps an export-meter alias and converts 2,500 W to 2.5 kW. The JSON test converts 68 °F to 20 °C and distinguishes the two New York DST fallback instants. Format, row width, ambiguous mapping, known assets, units and timestamps are validated. Missing values stay null and old readings are stale, with original quality retained. The transport rejects files over 128 KiB, parsing rejects over 500 data rows, and previews show at most 20 issues and 20 records. |
+| Bounded evidence and provenance | The farm snapshot presents up to 12 imported observations for the selected asset. The scoped range endpoint accepts up to 50 observations per call. A single MCP schema supports source discovery, up to four observations, and exact evidence IDs. Measurement, capture and retrieval times have distinct fields. Imported observations retain original and converted values and units, source, configuration revision and provenance. The tests compare canonical simulator readings before and after importing. |
+| Persona, role, assignment and revocation | Controlled Responses drives the real SDK and Solar MCP. Alice's Platform task reads a granted asset and retrieves the same exact evidence as HTTP. Bob, another role and an unrelated asset fail the scope intersection. Each root freezes source/configuration and connector revisions with per-identity grant generations. Existing runs recheck authority when making calls and committing output. In one race a held run's next MCP call returns `source_unavailable`. In another, revocation cancels a provider request that already received derived evidence, including evidence from prior history. |
+| Current reads and historical audit | Revocation hides the exact artifact, dependent transcript turns, stored tool cards and resumed SSE. Chromium confirms loaded evidence and transcript disappearance after Disable. Regrant restores authorized historical records from the same IDs without restarting a blocked task. Edit retains previous configuration evidence, and Remove tombstones the connector and revokes all current reads. Committed ingestion, observations and run receipts remain durable. |
+| Built-in simulator | The Connectors view shows Solar Simulator and its role-specific reads. Field Ops lists assigned simulated inspection and maintenance. A controlled conversation with an imported-data grant has no inspection submission capability. A forced call returns `out_of_scope`, with zero cases or physical effects. |
+
+## Red and green
+
+| Public seam | Initial observation | Green check |
+| --- | --- | --- |
+| HTTP | `uv run --locked pytest -q tests/test_connectors.py -x` returned 404 on connector creation. | CSV create, preview, guarded enablement, farm read, exact evidence and tombstone. |
+| JSON and timeline | `uv run --locked pytest -q tests/test_connectors.py -k json -x` reported a timezone conflict for the invalid offset `+00:60`. | Invalid offset is a row-specific timestamp error. Valid DST offsets, missing/stale values, retention and old revisions pass. |
+| SDK, MCP and SSE | `uv run --locked pytest -q tests/test_connectors.py -k sdk -x` initially blocked the authorized snapshot read because the tool did not exist. The later `evidence_id` test got a refusal for the extra argument. | Scoped window and exact reads, transitive history and active revocation pass against controlled Responses. |
+| Chromium | `SOLAR_E2E_PORT=5387 npx playwright test tests/browser/connectors.spec.ts --workers=1` could not find the Connectors entry. | Add, invalid and valid previews, explicit access, farm and agent evidence, exact link, Disable, Remove, and Bob's read-only setup view pass. |
+
+## Local CLI Proxy
+
+One permitted Platform Engineer DM used a real `get_snapshot_evidence` call through the SDK and Solar MCP. The model reported 2.5 kW from the synthetic snapshot and named its exact observation ID. The capture used the existing ignored, mode-0600 repository-root `.env`. [Transcript and receipts](cli-proxy.json)
+
+| Measurement | Observed |
+| --- | --- |
+| Responses requests and completed MCP calls | 2 Responses, 1 MCP read |
+| Token usage | 3,423 total, 3,262 input, 161 output, 45 reasoning |
+| Configured allowance | USD 0.063420 accounted, USD 0 unconfirmed |
+| Model and returned tier | GPT-6.2 Sol returned at `default` for both requests |
+| Requested settings | High reasoning, fast tier, 600 output-token limit per request |
+| Pixels and provider billing | Zero image inputs. Provider-applied settings and actual billing were unavailable. |
+
+```sh
+SOLAR_LIVE_SNAPSHOT=1 SOLAR_SNAPSHOT_EVIDENCE=docs/evidence/sol22/cli-proxy.json \
+  uv run --locked --env-file /path/to/solar-agents/.env pytest -q tests/test_connectors.py \
+    -k cli_proxy_snapshot --tb=short
+```
+
+## Scope and integration
+
+One file maps one supported metric to known farm assets. The import stores normalized evidence, and reads reevaluate freshness at read time. Source provenance is declared by Alice during setup. Downloads, external endpoints and credentials have no role in the file workflow. The demo persona disclosure remains visible.
+
+Imported reads use the existing conversation group and DM assignments. The grant and receipt schema distinguishes the workspace service identity from human personas. The current autonomous simulator task workflows use their existing simulation, analysis and field-assignment tools. The simulator card describes built-in policies. Uploading or re-enabling a snapshot does not schedule work or promote data into facts or memory.
+
+The source checks extend the existing SOL-18 and SOL-27 audience filter and run commit fence. SOL-19 can reuse those checks when binding any future read-only consultation to an explicit audience and assignment. SOL-12 can retain snapshot evidence references when needed without changing recording or clock contracts.
+
+## Verification commands
+
+- `uv run --locked pytest -q tests/test_connectors.py -x --tb=short` passed five controlled checks. The paid opt-in was skipped in the default run and passed separately.
+- `uv run --locked pytest -q tests/test_connectors.py tests/test_persona_dms.py tests/test_portfolio.py tests/test_events.py --tb=short` passed 38 checks with one paid opt-in skip. `uv run --locked pytest -q tests/test_farm.py tests/test_operations.py --tb=short` passed 18 more checks.
+- The pre-final `npm run test:api -- --tb=short` sweep finished with 362 passes, one paid skip and three failures. The no-action assertion was comparing the workspace event revision, which increases for normal conversation events. The corrected comparison passed on the final connector check. Both afternoon cleaning variants timed out before sunrise in the sweep. The non-expiry variant passed in isolation. The expiry variant reached tick 1693 of 1830 in its isolated run and reproduced the same 20-second sunrise timeout at tick 1597 from a clean archive of accepted main `3d53782`. Commands selected `tests/test_idle_replay.py::test_afternoon_cleaning_advances_to_next_day_verification`, with `[True]` for the baseline.
+- `npm run typecheck`, including `npm run api:check`, `npm run build`, `uv lock --check` and `git diff --check` passed.
+- The combined Chromium run passed eight checks covering connectors, farm and portfolio, with two paid skips. Three Operations and DM checks remained queued after the shared farm test left the replay paused. A fresh Operations server passed the mention, reconnect and mobile check. A fresh persona server passed both DM checks. A final fresh connector server passed the upload-to-evidence flow again after the exact MCP read change.
+
+```sh
+SOLAR_E2E_PORT=5387 npx playwright test tests/browser/connectors.spec.ts tests/browser/farm.spec.ts \
+  tests/browser/persona-dms.spec.ts tests/browser/portfolio.spec.ts tests/browser/operations.spec.ts --workers=1
+SOLAR_E2E_PORT=5487 npx playwright test tests/browser/operations.spec.ts --grep 'routes explicit mentions' --workers=1
+SOLAR_E2E_PORT=5587 npx playwright test tests/browser/persona-dms.spec.ts --grep-invert 'CLI Proxy' --workers=1
+SOLAR_E2E_PORT=5687 npx playwright test tests/browser/connectors.spec.ts --workers=1
+```
