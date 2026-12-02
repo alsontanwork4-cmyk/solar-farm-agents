@@ -84,3 +84,48 @@ git diff --check
 ```
 
 Generated OpenAPI, TypeScript, Vite build, lockfile and diff checks passed. Protected architecture, project and design files and the accepted SOL-12 score archive match the integrated main. The MCP transport still emits its existing streamable HTTP deprecation warning.
+
+## Consolidated fixes from the single acceptance review
+
+The review covered `b3893b13f3d1904b3760c1f01c1d242c838fafb4` and application source `a1e249c81ec50f07d212cd2603925d9e833bd39b` over accepted main `ae407cc`. The final tested implementation is `92dd68e2e5f83ef4ce299b94388529b7b445e999`. Orca identified the follow-up worker as Codex with GPT-6.2 Sol, and the matching local process used the high reasoning override. The account configured fast service and the worker's effective tier was unavailable. These checks used controlled Responses and the existing SDK and Solar MCP connection. The two paid captures and their unknown billing stay attributable to the original source.
+
+| Finding | Public red | Verified correction |
+| --- | --- | --- |
+| Case allowance | With two requests exhausted by diagnosis, a linked Operations question still called its provider. With three requests configured, a new case ID after Reset allowed another linked call despite the same episode budget. | Operations and all consultation descendants use the canonical episode budget shared with Platform and Manager. The already exhausted episode produces zero extra calls, even after Reset. A separate inverter episode and a question without a case still run within their own allowances. Restart reassigns older linked root and child receipts to the same budget and keeps their original debit and observed records. |
+| Same-tick fact correction | A held Manager synthesis and its completed specialist used the initial crew report. Correcting the report at the same farm tick still returned the old account to the next request. | The corrected fact ID and validity are pinned in the specialist brief and evidence version. A new eligible finding replaces stale reuse and an unchanged duplicate reuses the corrected result. The earlier checkpoint remains inspectable with its superseding fact ID and unknown reservation. The original case allowance still exhausts after eight requests. |
+| Completed cross-conversation duplicate | Alice's DM received `ok` when the original group specialist was invalid or timed out. | Both outcomes stay failed with no evidence ID or validated account. A successful group duplicate returns a scoped status reference. An eligible running duplicate still yields pending without waiting, and an invalid result within the same conversation remains inspectable as a failure. |
+| Original source authority | Revoking Bob's telemetry hid the originating group task. Alice could still retrieve its peer ID from the exact DM transcript. The acceptance reviewer also reproduced the leak in resumed SSE. | A persisted link resolves the original audience and current source authority in transcript, tool history and SSE queries. Live scope change hides the original and derived exchanges consistently, and replay from the earlier cursor emits neither reference. Restoring the grant restores both original histories. Unrelated chat remains visible. |
+
+The red commands selected `diagnostic_episode_budget`, `same_tick_crew`, `dm_duplicate_reflects`, and `pending_reference_follows` individually under `uv run --locked pytest -q tests/test_peer_consultation.py -k <selector> --tb=short`. The first two budget cases, the held crew correction, both unsuccessful cross-conversation outcomes, and the exact DM retrieval each failed at the expected boundary.
+
+Targeted green commands and counts:
+
+```sh
+uv run --locked pytest -q tests/test_peer_consultation.py -k 'diagnostic_episode_budget or same_case_model_allowance' --tb=short
+uv run --locked pytest -q tests/test_peer_consultation.py -k 'same_tick_crew or paraphrases' --tb=short
+uv run --locked pytest -q tests/test_peer_consultation.py -k 'dm_duplicate_reflects or invalid_specialist_text or cross_root_duplicate' --tb=short
+uv run --locked pytest -q tests/test_peer_consultation.py -k 'pending_reference_follows or dm_duplicate_reflects or cross_root_duplicate or same_tick_crew' --tb=short
+uv run --locked pytest -q tests/test_peer_consultation.py -k 'legacy_case_id or same_tick_crew' --tb=short
+```
+
+These passed 3, 2, 5, 6, and 2 checks respectively. The last command verifies both the historical budget format and the fact each specialist actually received.
+
+```sh
+uv run --locked pytest -q tests/test_peer_consultation.py tests/test_operations.py \
+  tests/test_persona_dms.py tests/test_events.py tests/test_platform_review.py \
+  tests/test_platform_diagnosis.py tests/test_manager_review_runtime.py tests/test_portfolio.py \
+  tests/test_idle_acceptance.py tests/test_recorded_runs.py --tb=short
+npm run typecheck
+npm run build
+uv lock --check
+git diff --check
+SOLAR_E2E_PORT=8370 SOLAR_LIVE_OPERATIONS=0 SOLAR_LIVE_VISION=0 SOLAR_LIVE_PLATFORM=0 \
+  SOLAR_LIVE_MANAGER=0 SOLAR_LIVE_SOILING=0 npx playwright test \
+  tests/browser/peer-consultation.spec.ts tests/browser/operations-review.spec.ts \
+  tests/browser/persona-dms.spec.ts tests/browser/portfolio.spec.ts \
+  tests/browser/recorded.spec.ts --workers=1
+```
+
+The affected backend gate passed all 171 tests in 135.83 seconds. Chromium passed nine controlled checks and skipped three paid opt-ins. Generated OpenAPI verification, TypeScript, Vite build, the lockfile check and `git diff --check` passed. The browser checks retain the current persona and source cache reconciliation, common clock controls and read-only recorded playback. The pinned native MCP transport emitted its existing streamable HTTP deprecation warning.
+
+The demo retains inline consultations and read-only status references between roots. A restored source grant makes original records readable again through the scoped transcript or an eligible replay cursor, with their original outcome and provenance. Production authorization and a distributed wait graph remain deferred.
