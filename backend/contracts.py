@@ -100,7 +100,7 @@ class EventPayload(BaseModel):
     case_id: str | None = None
     causation_id: str | None = None
     asset_id: str | None = None
-    inspection_transition: Literal['assigned', 'scheduled', 'attending', 'completed', 'cancelled', 'failed', 'reasoning', 'stopped', 'resumed'] | None = None
+    inspection_transition: Literal['assigned', 'scheduled', 'rescheduled', 'attending', 'completed', 'cancelled', 'failed', 'reasoning', 'stopped', 'resumed'] | None = None
     inspection_job_id: str | None = None
     inspection_assignment_id: str | None = None
     manager_task_id: str | None = None

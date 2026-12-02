@@ -3,6 +3,7 @@ import json
 from .operations_contracts import ChatMessage
 from .platform_config import DiagnosisHalt
 from .platform_model import OPTIONAL_CHAT_PREFIX, input_ceiling
+from .portfolio_scope import shared_sources_sql
 
 TAIL_MESSAGES = 12
 TAIL_TOKENS = 8_000
@@ -10,7 +11,9 @@ SCOPED_TURNS = """
     SELECT c.* FROM conversation_turns c JOIN case_tasks t ON t.id = c.task_id
     WHERE c.workspace_id = ? AND c.conversation_id = ? AND c.audience = ?
       AND c.run_id = ? AND c.context_epoch = ? AND c.recipient_id = ? AND c.rowid < ?
-"""
+      AND (NOT EXISTS (SELECT 1 FROM portfolio_records p WHERE p.task_id = c.task_id) OR
+""" + shared_sources_sql("c.workspace_id", "c.conversation_id") + ")"
+
 
 
 def prior_scope(row):

@@ -67,8 +67,12 @@ class OperationsRuntime(PlatformRuntime):
             ready = db.execute("""
                 SELECT 1 FROM conversation_turns c JOIN case_tasks t ON c.task_id = t.id
                 JOIN replay_clock r ON c.workspace_id = r.workspace_id
+                LEFT JOIN replay_idle ri ON ri.workspace_id = c.workspace_id
                 WHERE t.kind = 'group_chat' AND t.state = 'ready'
                     AND (r.state <> 'paused' OR r.run_id <> c.run_id)
+                    AND (ri.trigger IS NULL OR NOT EXISTS (
+                        SELECT 1 FROM portfolio_records p WHERE p.task_id = c.task_id AND p.kind = 'daily'
+                    ))
                 LIMIT 1
             """).fetchone()
         return self.replay.case_transaction(lambda db, clock: claim(db, clock, self.limits)) if ready else None

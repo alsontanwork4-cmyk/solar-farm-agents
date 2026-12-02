@@ -36,6 +36,11 @@ class EvidenceRef(ManagerRecord):
     farm_time: datetime
 
 
+class WorkCharge(EvidenceRef):
+    charged_usd: int
+    outcome: Literal["completed", "failed", "cancelled", "scheduled", "attending"]
+
+
 class CaseOutcome(ManagerRecord):
     case_id: str
     asset_id: str
@@ -62,7 +67,7 @@ class FarmReport(PortfolioRecord):
     case_outcomes: list[CaseOutcome]
     charged_work_usd: int
     charged_job_count: int
-    work_evidence: list[EvidenceRef]
+    work_evidence: list[WorkCharge]
     limitations: list[str]
 
 
@@ -70,6 +75,7 @@ class RankedOption(ManagerRecord):
     case_id: str
     asset_id: str
     estimate_id: str | None = None
+    estimate_issued_at_farm: datetime | None = None
     option_id: str
     label: str
     economics: OptionEstimate | None = None

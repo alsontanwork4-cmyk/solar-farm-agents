@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 from .inspection_jobs import (
     calendar_revision, change_calendar, cleaning_contract, load_assignment, load_case,
-    next_start_tick, require_field_work, reservations,
+    next_start_tick, publish_inspection, require_field_work, reservations,
 )
 from .inspection_jobs_contracts import InspectionJob
 from .manager_economics import Action, SERVICE_HOURS, compare
@@ -119,6 +119,7 @@ def reprioritize(db, clock, scope, command):
     changes = []
     tick = attending_until + 1
     updates = []
+    rescheduled = []
     for job in (chosen, *(job for job in unstarted if job.id != chosen.id)):
         due_tick = tick + job.quote.farm_minutes
         start = clock.farm_time + timedelta(minutes=tick - clock.tick)
@@ -127,6 +128,7 @@ def reprioritize(db, clock, scope, command):
         if start != job.starts_at_farm:
             revised = job.model_copy(update={"starts_at_farm": start, "due_at_farm": end})
             updates.append((tick, due_tick, revised.model_dump_json(), job.id))
+            rescheduled.append(job)
             changes.append(ReservationChange(
                 job_id=job.id, case_id=job.case_id, old_start_farm=job.starts_at_farm, old_due_farm=job.due_at_farm,
                 start_farm=start, due_farm=end, before_economics=job_economics(db, clock, job, job.starts_at_farm),
@@ -136,8 +138,12 @@ def reprioritize(db, clock, scope, command):
 
     db.executemany("UPDATE inspection_jobs SET starts_tick = ?, due_tick = ?, record = ? WHERE id = ?", updates)
     revision = change_calendar(db, clock.run_id, command.resource)
+    now = datetime.now(UTC)
+    for job in rescheduled:
+        publish_inspection(db, clock, load_case(db, clock, job.case_id), job.assignment_id, "rescheduled",
+                           job_id=job.id, at=now)
     return persist(db, clock, scope.workspace_id, ScheduleRecord(
         id=record_id, run_id=clock.run_id, context_epoch=clock.context_epoch, resource=command.resource,
-        revision=revision, actor_id=scope.persona.id, farm_time=clock.farm_time, wall_time=datetime.now(UTC),
+        revision=revision, actor_id=scope.persona.id, farm_time=clock.farm_time, wall_time=now,
         changes=changes,
     ), payload)

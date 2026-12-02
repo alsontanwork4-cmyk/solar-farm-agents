@@ -1,11 +1,9 @@
 """Produce bounded reports from committed, audience-shareable ledger facts."""
 
-from datetime import datetime
-
 from .case_contracts import CaseEvidence
 from .case_store import case_summary
 from .inspection_jobs_contracts import InspectionJob
-from .portfolio_contracts import CaseOutcome, EvidenceRef
+from .portfolio_contracts import CaseOutcome, EvidenceRef, WorkCharge
 from .recovery_store import records
 
 CASE_LIMIT = 8
@@ -101,10 +99,10 @@ def report_totals(db, workspace_id, clock, start, end):
     """
     params = (workspace_id, clock.run_id, end.isoformat())
     count, unresolved = db.execute(f"""
-        SELECT count(*), count(*) FILTER (WHERE stage NOT IN {CLOSED_SQL}) {cases}
+        SELECT count(*), count(*) FILTER (WHERE stage <> 'resolved') {cases}
     """, params).fetchone()
     rows = db.execute(f"""
-        SELECT * {cases} ORDER BY stage IN {CLOSED_SQL}, last_tick DESC, id LIMIT ?
+        SELECT * {cases} ORDER BY stage = 'resolved', last_tick DESC, id LIMIT ?
     """, (*params, CASE_LIMIT)).fetchall()
     jobs = """
         FROM inspection_jobs WHERE workspace_id = ? AND run_id = ?
@@ -115,8 +113,9 @@ def report_totals(db, workspace_id, clock, start, end):
     amount, job_count = db.execute(f"SELECT coalesce(sum(json_extract(record, '$.charged_usd')), 0), count(*) {jobs}",
                                    job_params).fetchone()
     charges = [
-        EvidenceRef(id=job.id, source_id="field-ledger", author_id=job.requested_by,
-                    asset_id=job.target_id, farm_time=job.completed_at_farm)
+        WorkCharge(id=job.id, source_id="field-ledger", author_id=job.requested_by,
+                   asset_id=job.target_id, farm_time=job.completed_at_farm,
+                   charged_usd=job.charged_usd, outcome=job.status)
         for row in db.execute(f"SELECT record {jobs} ORDER BY due_tick DESC, id LIMIT ?", (*job_params, CHARGE_DETAIL_LIMIT))
         if (job := InspectionJob.model_validate_json(row[0]))
     ]

@@ -57,6 +57,7 @@ function Option({ option }: { option: RankedOption }) {
       {option.comparison_horizon_hours != null && <div>Comparison window {option.comparison_horizon_hours} hours</div>}
       {value?.break_even_hour != null && <div>Break-even at farm hour {number.format(value.break_even_hour)}</div>}
       {option.comparison_version && <div>{option.comparison_version}</div>}
+      {option.estimate_issued_at_farm && <div>Evidence as of {farm(option.estimate_issued_at_farm)}</div>}
       {option.estimate_id && <div><code>{option.estimate_id}</code></div>}
       {option.assumptions.map((item) => <p key={item}>{item}</p>)}
     </details>}
@@ -175,7 +176,9 @@ export function Portfolio({ data, error, refresh, persona, clock, connected, mod
           </dl>
           {item.evidence?.map((fact) => <p key={fact.id}>{fact.author_id} · {fact.source_id} · <code>{fact.id}</code></p>)}
         </li>)}</ul>
-        {report.work_evidence.map((fact) => <p key={fact.id}>{fact.author_id} · {fact.source_id} · <code>{fact.id}</code></p>)}
+        {report.work_evidence.map((fact) => <p key={fact.id}>
+          {usd(fact.charged_usd)} · {fact.outcome} · {fact.asset_id} · {fact.author_id} · <code>{fact.id}</code>
+        </p>)}
         <ul>{report.limitations.map((item) => <li key={item}>{item}</li>)}</ul>
       </details>)}
     </div>}

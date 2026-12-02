@@ -12,11 +12,11 @@ from .operations_store import CHAT_SOURCE, GROUP_ID, ChatError, accept, require_
 from .portfolio_contracts import FarmReport, PortfolioView, PriorityRecord, ScheduleRecord
 from .portfolio_event import PortfolioEvent
 from .portfolio_reports import report_totals
+from .portfolio_scope import SHARED_SOURCES, shared_sources_sql
 from .seed import WORKSPACE_ID
 from .solar_day import MINUTES_PER_DAY, START_TICK
 from .storage import connect
 
-SHARED_SOURCES = frozenset({CHAT_SOURCE, "farm-topology", "synthetic-telemetry"})
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS portfolio_records (
     workspace_id TEXT NOT NULL,
@@ -44,14 +44,7 @@ def initialize(path):
 
 
 def group_shares_sources(db, workspace_id):
-    return not db.execute("""
-        SELECT 1 FROM conversation_members m
-        JOIN demo_personas p ON p.id = m.member_id AND p.workspace_id = m.workspace_id
-        WHERE m.workspace_id = ? AND m.conversation_id = ? AND m.kind = 'human' AND (
-            SELECT count(*) FROM demo_grants g WHERE g.workspace_id = m.workspace_id AND g.role = p.role
-            AND g.task_id = ? AND g.source_id IN (?, ?, ?)
-        ) <> 3 LIMIT 1
-    """, (workspace_id, GROUP_ID, INSPECTION_TASK, *sorted(SHARED_SOURCES))).fetchone()
+    return bool(db.execute("SELECT " + shared_sources_sql("?", "?"), (workspace_id, GROUP_ID)).fetchone()[0])
 
 
 def require_portfolio(db, scope):
@@ -110,13 +103,13 @@ def queue_explanation(db, clock, scope, record_id, text, *, scheduled=False):
     return receipt.task_id
 
 
-def make_report(db, clock, scope, record_id, start, end, kind, command=None):
+def make_report(db, clock, scope, record_id, start, end, kind, command=None, *, explain=True):
     explanation = queue_explanation(db, clock, scope, record_id,
                                     "Explain the simulated daily farm report." if kind == "daily"
-                                    else "Prepare the simulated farm report.", scheduled=kind == "daily")
+                                    else "Prepare the simulated farm report.", scheduled=kind == "daily") if explain else None
     report = FarmReport(
         id=record_id, run_id=clock.run_id, context_epoch=clock.context_epoch, kind=kind,
-        farm_time=clock.farm_time, wall_time=datetime.now(UTC), actor_id="report-calculator",
+        farm_time=end, wall_time=datetime.now(UTC), actor_id="report-calculator",
         explanation_task_id=explanation, from_farm=start, through_farm=end,
         **report_totals(db, scope.workspace_id, clock, start, end),
     )
@@ -137,7 +130,7 @@ def report_now(db, clock, scope, command):
     return make_report(db, clock, scope, record_id, start, end, "on_demand", payload)
 
 
-def due_reports(db, current, updated):
+def due_reports(db, current, updated, *, explain=True):
     """Consume crossed replay-day boundaries, including skips, in their commit."""
     if current.run_id != updated.run_id or updated.tick <= current.tick:
         return False
@@ -159,7 +152,7 @@ def due_reports(db, current, updated):
             continue
         end = updated.farm_time - timedelta(minutes=updated.tick - boundary)
         start = end - timedelta(minutes=boundary - max(START_TICK, boundary - MINUTES_PER_DAY + 1))
-        make_report(db, updated, scope, record_id, start, end, "daily")
+        make_report(db, updated, scope, record_id, start, end, "daily", explain=explain)
         published = True
     return published
 
@@ -185,7 +178,14 @@ def task_record(db, scope):
                 record["limitations"].append(f"Showing 3 of {count} items in {field}.")
             for item in record[field]:
                 item.pop("assumptions", None)
+        if len(record["cases"]) > 4:
+            record["limitations"].append("Showing at most four case balances in this read.")
         record["cases"] = record["cases"][:4]
+    else:
+        if len(record["case_outcomes"]) > 4 or len(record["work_evidence"]) > 4:
+            record["limitations"].append("Showing at most four case outcomes and four charge references in this read.")
+        record["case_outcomes"] = record["case_outcomes"][:4]
+        record["work_evidence"] = record["work_evidence"][:4]
     return record
 
 

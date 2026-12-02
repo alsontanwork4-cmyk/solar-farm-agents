@@ -6,7 +6,7 @@ from hashlib import sha256
 
 from .case_store import case_summary
 from .inspection_jobs import (
-    MAX_RESOURCE_RESERVATIONS, InspectionRefusal, cleaning_contract, next_start_tick,
+    MAX_RESOURCE_RESERVATIONS, InspectionRefusal, cleaning_contract, inspection_repeat, next_start_tick,
     physical_balances, replay_physical_cap, reservations,
 )
 from .inspection_jobs_catalog import CATALOG
@@ -97,6 +97,10 @@ def options_for_case(db, clock, case, decision, slots, remaining, replay_remaini
                         cleaning_contract(db, clock, case, option.recovery_contract_id, option.target_id)
                     except InspectionRefusal as exc:
                         reason = str(exc)
+                elif option.kind == "inspection":
+                    prior, basis = inspection_repeat(db, clock, case, option.action, option.target_id)
+                    if prior and not basis:
+                        reason = "A repeat requires changed conditions or specific operator authorization."
                 if reason is None:
                     economics = delayed_option(estimate, action, clock.farm_time + timedelta(minutes=delay))
             delay = delay if delay is not None else option.resource_delay_minutes
@@ -104,6 +108,7 @@ def options_for_case(db, clock, case, decision, slots, remaining, replay_remaini
             reason = "Economics incomplete: " + ", ".join(economics.missing_fields)
         item = RankedOption(
             case_id=case.id, asset_id=option.target_id or case.asset_id, estimate_id=estimate.id,
+            estimate_issued_at_farm=estimate.issued_at_farm,
             option_id=option.id, label=option.label, economics=economics, delay_minutes=delay,
             benefit_hours=option.benefit_hours, blocked_reason=reason,
             comparison_horizon_hours=estimate.comparison.horizon_hours, comparison_version=estimate.comparison.version,
@@ -204,8 +209,8 @@ def explain_now(db, clock, scope, command):
     return persist(db, clock, scope.workspace_id, snapshot(db, clock, record_id, "operator", explanation=task), payload)
 
 
-def on_replay_commit(db, previous, current):
+def on_replay_commit(db, previous, current, *, explain_daily=True):
     from .portfolio_store import due_reports
 
     reconsider(db, current)
-    return due_reports(db, previous, current)
+    due_reports(db, previous, current, explain=explain_daily)

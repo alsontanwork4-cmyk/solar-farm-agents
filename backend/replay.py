@@ -336,7 +336,8 @@ class Replay:
         return updated
 
     def _notify_portfolio(self, db, previous, current):
-        return self.portfolio_update(db, previous, current) if self.portfolio_update else False
+        if self.portfolio_update:
+            self.portfolio_update(db, previous, current)
 
     def _commit_minutes(self, db, site, current, end_tick, arrived_at):
         from .cleaning_replay import collect_cleaning_samples
@@ -363,11 +364,9 @@ class Replay:
             eligible = self.inspection_captures and collect_cleaning_samples(db, clock, model)
             expire_windows(db, clock, scenario_ended=finished)
             manager_due = self.manager_enabled and advance_due(db, clock)
-            daily_due = self._notify_portfolio(db, previous, clock)
+            self._notify_portfolio(db, previous, clock)
             previous = clock
             reasons = attention_since(db, cursor)
-            if daily_due:
-                reasons.append('inference')
             if manager_due:
                 reasons.append('manager_decision')
             if eligible:

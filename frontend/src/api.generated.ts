@@ -1461,7 +1461,7 @@ export interface components {
             /** Asset Id */
             asset_id?: string | null;
             /** Inspection Transition */
-            inspection_transition?: ("assigned" | "scheduled" | "attending" | "completed" | "cancelled" | "failed" | "reasoning" | "stopped" | "resumed") | null;
+            inspection_transition?: ("assigned" | "scheduled" | "rescheduled" | "attending" | "completed" | "cancelled" | "failed" | "reasoning" | "stopped" | "resumed") | null;
             /** Inspection Job Id */
             inspection_job_id?: string | null;
             /** Inspection Assignment Id */
@@ -1584,7 +1584,7 @@ export interface components {
             /** Charged Job Count */
             charged_job_count: number;
             /** Work Evidence */
-            work_evidence: components["schemas"]["EvidenceRef"][];
+            work_evidence: components["schemas"]["WorkCharge"][];
             /** Limitations */
             limitations: string[];
         };
@@ -2917,6 +2917,8 @@ export interface components {
             asset_id: string;
             /** Estimate Id */
             estimate_id?: string | null;
+            /** Estimate Issued At Farm */
+            estimate_issued_at_farm?: string | null;
             /** Option Id */
             option_id: string;
             /** Label */
@@ -3241,7 +3243,7 @@ export interface components {
             /** Asset Id */
             asset_id?: string | null;
             /** Inspection Transition */
-            inspection_transition?: ("assigned" | "scheduled" | "attending" | "completed" | "cancelled" | "failed" | "reasoning" | "stopped" | "resumed") | null;
+            inspection_transition?: ("assigned" | "scheduled" | "rescheduled" | "attending" | "completed" | "cancelled" | "failed" | "reasoning" | "stopped" | "resumed") | null;
             /** Inspection Job Id */
             inspection_job_id?: string | null;
             /** Inspection Assignment Id */
@@ -3985,6 +3987,32 @@ export interface components {
             version: number;
             /** Command Id */
             command_id: string;
+        };
+        /** WorkCharge */
+        WorkCharge: {
+            /** Id */
+            id: string;
+            /**
+             * Source Id
+             * @enum {string}
+             */
+            source_id: "synthetic-telemetry" | "field-ledger" | "manager-ledger";
+            /** Author Id */
+            author_id: string;
+            /** Asset Id */
+            asset_id: string;
+            /**
+             * Farm Time
+             * Format: date-time
+             */
+            farm_time: string;
+            /** Charged Usd */
+            charged_usd: number;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "completed" | "failed" | "cancelled" | "scheduled" | "attending";
         };
         /** Workspace */
         Workspace: {

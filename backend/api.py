@@ -2,6 +2,7 @@ import os
 from asyncio import sleep
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from functools import partial
 from pathlib import Path
 from time import monotonic as system_monotonic
 from typing import Annotated
@@ -68,7 +69,6 @@ def create_app(
 
     mode = replay_mode or ("interactive" if os.environ.get("SOLAR_REPLAY_MODE") == "interactive" else "adaptive")
     replay = Replay(db_path, monotonic, replay_fixture, mode)
-    replay.portfolio_update = on_replay_commit
     captures = InspectionCaptureService(db_path)
     replay.inspection_captures = captures
     solar_mcp = SolarMCP(captures)
@@ -86,6 +86,7 @@ def create_app(
     replay.manager_enabled = manager is not None
     operations = OperationsRuntime(replay, solar_mcp, operations_transport, limits)
     replay.operations_enabled = True
+    replay.portfolio_update = partial(on_replay_commit, explain_daily=operations.proxy is not None)
 
     def initialize_manager():
         with connect(db_path) as db:
