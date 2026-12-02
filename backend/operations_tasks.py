@@ -79,7 +79,9 @@ def require_active(db, scope):
     row = db.execute(SELECT_TURN + """
         AND c.id = ? AND t.id = ? AND t.state = 'running' AND c.workspace_id = ? AND c.conversation_id = ?
         AND c.audience = ? AND c.caller_id = ? AND c.recipient_id = ? AND EXISTS (
-            SELECT 1 FROM platform_roots p WHERE p.id = ? AND p.task_id = t.id AND p.outcome IS NULL
+            SELECT 1 FROM platform_roots p JOIN platform_clock_hold h ON p.id = h.root_id
+            WHERE p.id = ? AND p.task_id = t.id AND p.outcome IS NULL
+              AND h.workspace_id = c.workspace_id AND h.run_id = c.run_id
         ) AND EXISTS (
             SELECT 1 FROM replay_clock r WHERE r.workspace_id = c.workspace_id
                 AND r.run_id = ? AND r.context_epoch = ? AND r.version = ?
@@ -107,7 +109,7 @@ def claim(db, clock, limits):
     if row["context_epoch"] != clock.context_epoch or row["run_id"] != clock.run_id:
         finish(db, clock, row, "superseded", "Replay reset.")
         return None
-    if clock.state == "paused":
+    if clock.state == "paused" or clock.inference_held:
         return None
     task = ChatTask.model_validate_json(row["task"])
     receipt = MessageAccepted.model_validate_json(row["accepted"])
@@ -131,6 +133,7 @@ def claim(db, clock, limits):
     })
     db.execute("INSERT INTO platform_roots VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL)",
                (task.id, task.id, row["workspace_id"], budget_id, now.isoformat(), "group_chat", controls))
+    db.execute("INSERT INTO platform_clock_hold VALUES (?, ?, ?)", (row["workspace_id"], clock.run_id, task.id))
     scope = ChatScope(
         row["workspace_id"], row["conversation_id"], row["audience"], row["caller_id"], row["recipient_id"],
         row["id"], task.id, task.id, clock.run_id, clock.context_epoch, clock.version, budget_id,
@@ -149,6 +152,10 @@ def claim(db, clock, limits):
     if receipt.consultation:
         policy += " This is a Manager-owned discussion. Explicitly state that specialist consultation is unavailable."
     return ChatRun(scope, f"{soul.strip()}\n\n{policy}", monotonic() + limits.root_seconds)
+
+
+def ready_reply(db, clock):
+    return db.execute(SELECT_TURN + " AND c.run_id = ? AND t.state = 'ready' LIMIT 1", (clock.run_id,)).fetchone() is not None
 
 
 def update_task(db, task, **changes):
@@ -194,6 +201,18 @@ def recover(db, clock):
             finish(db, clock, row, "interrupted", "The backend restarted before this reply completed.")
         else:
             finish(db, clock, row, "superseded", "Replay reset.")
+
+
+def interrupt_replay(db, clock, action):
+    reset = action == "reset"
+    rows = db.execute(SELECT_TURN + """
+        AND c.run_id = ? AND (t.state = 'running' OR (? AND t.state = 'ready'))
+    """, (clock.run_id, reset)).fetchall()
+    for row in rows:
+        if reset:
+            finish(db, clock, row, "superseded", "Replay reset.")
+        else:
+            finish(db, clock, row, "paused", "The replay state changed during this response.")
 
 
 def stop(db, clock, scope, conversation_id, task_id):

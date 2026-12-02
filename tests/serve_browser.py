@@ -38,6 +38,7 @@ def with_catalog_evaluation(app, path):
 
 first_manager_held = False
 operations_holds = {
+    'Hold the farm clock for this reply.': asyncio.Event(),
     "Hold older reply for SSE update.": asyncio.Event(),
     "Hold older reply through reconnect.": asyncio.Event(),
 }
@@ -121,11 +122,16 @@ if __name__ == "__main__":
                     asset_id="B02-I03-M04-S01", start_tick=512, end_tick=900, transmission=0.79,
                 ),)})
         recovery_browser = os.environ.get("SOLAR_E2E_RECOVERY") == "1"
+        recovery_scenario_end = recovery_browser and os.environ.get("SOLAR_RECOVERY_SCENARIO_END") == "1"
         if recovery_browser:
             from tests.test_platform_diagnosis import FIXTURE
             from tests.test_replay import WallClock
 
             fixture = FIXTURE
+            if recovery_scenario_end:
+                fixture = FIXTURE.model_copy(update={"inverter_windows": (
+                    InverterWindow(asset_id="B02-I03", start_tick=3400, end_tick=3500, output_fraction=.65),
+                )})
             wall = WallClock()
         path = Path(directory) / "farm.sqlite3"
         legacy_manager = manager_enabled and os.environ.get("SOLAR_MANAGER_FIXTURE") == "legacy"
@@ -146,6 +152,7 @@ if __name__ == "__main__":
         app = create_app(
             path, vision_transport=transport, replay_fixture=fixture, platform_enabled=platform_enabled,
             manager_enabled=manager_enabled,
+            replay_mode="interactive" if recovery_browser else None,
             platform_transport=httpx.MockTransport(fixture_transport) if platform_enabled and not live_platform else None,
             operations_transport=None if live_operations else httpx.MockTransport(operations_proxy),
             **({"monotonic": wall} if recovery_browser else {"monotonic": lambda: 8 * monotonic()} if soiling else {}),
@@ -161,7 +168,7 @@ if __name__ == "__main__":
         if recovery_browser:
             from tests.recovery_browser_fixture import with_recovery_evidence
 
-            with_recovery_evidence(app, wall)
+            with_recovery_evidence(app, wall, scenario_end=recovery_scenario_end)
         if os.environ.get("SOLAR_CATALOG_BROWSER_FIXTURE") == "1":
             with_catalog_evaluation(app, path)
         uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("SOLAR_E2E_PORT", "5187")), log_level="warning", timeout_graceful_shutdown=1)

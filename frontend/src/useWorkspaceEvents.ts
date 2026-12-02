@@ -9,6 +9,7 @@ export const eventLabels: Record<FarmEvent['kind'], string> = {
   'resources.seeded': 'Field resources seeded',
   'field_ops.run': 'Field Ops fixture proof',
   'scenario.state_changed': 'Replay state changed',
+  'scenario.skipped': 'Farm time skipped',
   'case.opened': 'Case opened in triage',
   'case.evidence_added': 'Case evidence updated',
   'case.diagnostic_activity': 'Platform task updated',
@@ -20,6 +21,7 @@ export const eventLabels: Record<FarmEvent['kind'], string> = {
   'case.verification_evidence': 'Verification evidence updated',
   'case.verification_window_ready': 'Verification verdict recorded',
   'case.verification_window_expired': 'Verification window expired',
+  'case.verification_window_scenario_ended': 'Scenario ended during verification',
   'farm.observed': 'Farm observations committed',
 };
 

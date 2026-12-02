@@ -6,7 +6,7 @@ from .recovery_contracts import (
 )
 from .recovery_store import (
     RecoveryConflict, authorize_restoration, begin_non_fault, closure_gate, evaluate, get_contract, in_scope,
-    record_return, register, require_case, source_by_id,
+    record_return, recovery_event, register, require_case, source_by_id,
 )
 from .seed import FARM_ID
 
@@ -68,13 +68,13 @@ def insert_immutable(db, table, owner_column, owner, item, source_id=None):
     return True
 
 
-def ingest(db, clock, run_id, *, sources=(), observations=(), checks=(), contract_id=None):
+def ingest(db, clock, run_id, *, sources=(), observations=(), checks=(), contract_id=None, rejected_minute=()):
     if clock.run_id != run_id:
         raise RecoveryConflict("The recovery input belongs to a different replay.")
     if checks and contract_id is None:
         raise RecoveryConflict("Component checks require a verification contract.")
     if contract_id is not None:
-        case, record, _ = get_contract(db, clock, run_id, contract_id)
+        case, record, _ = get_contract(db, clock, run_id, contract_id, include_post=False)
         if record.window_start is None:
             raise RecoveryConflict("Post-service evidence requires an activated observation window.")
 
@@ -105,4 +105,12 @@ def ingest(db, clock, run_id, *, sources=(), observations=(), checks=(), contrac
         inserted = insert_immutable(db, "recovery_checks", "contract_id", contract_id, check)
         linked = linked or inserted
     if contract_id is not None and linked:
-        evaluate(db, clock, case, record, expires=clock.farm_time > record.expires_at, evidence_changed=True)
+        if rejected_minute:
+            # The simulator supplies only this new minute, after applying the frozen
+            # gate. A rejected sample cannot change prior eligibility or supply a check.
+            for rejection in rejected_minute:
+                db.execute("UPDATE recovery_windows SET post_evidence = json_insert(post_evidence, '$[#]', json(?)) "
+                           "WHERE contract_id = ?", (rejection.model_dump_json(), contract_id))
+            recovery_event(db, clock, case, contract_id, "case.verification_evidence")
+        else:
+            evaluate(db, clock, case, record, expires=clock.farm_time > record.expires_at, evidence_changed=True)

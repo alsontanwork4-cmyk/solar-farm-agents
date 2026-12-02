@@ -7,12 +7,20 @@ from uuid import uuid4
 from .case_contracts import CaseEvidence, CaseHold, CaseTask, Hypothesis, TaskOutcome
 from .case_store import case_summary, publish_case_event, task_for_read
 from .platform_config import DiagnosisHalt, PlatformLimits
-from .platform_ledger import balances, check_start, end_open_tools
+from .platform_ledger import balances, check_start, end_open_tools, record_elapsed, remaining_attempt_limits
 from .recovery_interpretation import checkpoint_for
 from .recovery_store import INTERPRETATION, INTERPRETATION_KIND, finish_interpretation, task_record, verification_context
 from .seed import FARM_ID, WORKSPACE_ID
 
 PLATFORM = "platform_engineer"
+READY_PLATFORM = """
+    SELECT c.*, t.record AS task_record FROM case_tasks t JOIN operational_cases c ON c.id = t.case_id
+    WHERE c.workspace_id = ? AND c.run_id = ? AND t.state = 'ready'
+      AND ((t.kind = 'diagnostic' AND (c.stage = 'triage' OR (c.stage = 'investigating'
+            AND json_extract(t.record, '$.last_outcome.code') = 'paused')))
+           OR (t.kind GLOB ? AND c.stage = 'awaiting_verification'))
+    ORDER BY t.rowid LIMIT 1
+"""
 
 
 @dataclass(frozen=True)
@@ -39,6 +47,7 @@ class Assignment:
     evidence_ids: frozenset[str]
     playbook: str
     deadline: float
+    limits: PlatformLimits
     verification: dict | None = None
 
 
@@ -88,15 +97,9 @@ def compact_evidence(items):
 
 
 def claim(db, clock, limits: PlatformLimits) -> Assignment | None:
-    if clock.state not in ("running", "finished") or clock.diagnostic_hold_task_id:
+    if clock.state not in ("running", "finished") or clock.inference_held:
         return None
-    row = db.execute("""
-        SELECT c.*, t.record AS task_record FROM case_tasks t JOIN operational_cases c ON c.id = t.case_id
-        WHERE c.workspace_id = ? AND c.run_id = ? AND t.state = 'ready'
-            AND ((t.kind = 'diagnostic' AND c.stage = 'triage')
-                OR (t.kind GLOB ? AND c.stage = 'awaiting_verification'))
-        ORDER BY t.rowid LIMIT 1
-    """, (WORKSPACE_ID, clock.run_id, INTERPRETATION_KIND)).fetchone()
+    row = db.execute(READY_PLATFORM, (WORKSPACE_ID, clock.run_id, INTERPRETATION_KIND)).fetchone()
     if row is None:
         return None
     case = case_summary(row)
@@ -113,7 +116,8 @@ def claim(db, clock, limits: PlatformLimits) -> Assignment | None:
     now = datetime.now(UTC)
     remaining = balances(db, WORKSPACE_ID, case.budget_id, limits, now)
     try:
-        check_start(db, WORKSPACE_ID, case.budget_id, remaining, limits, now)
+        limits, resuming = remaining_attempt_limits(db, task, limits, now)
+        check_start(db, WORKSPACE_ID, case.budget_id, remaining, limits, now, resuming=resuming)
     except DiagnosisHalt as exc:
         complete(db, clock, case, task, exc.code, str(exc))
         return None
@@ -156,10 +160,11 @@ def claim(db, clock, limits: PlatformLimits) -> Assignment | None:
     }, separators=(",", ":"))
     save_task(db, task.model_copy(update={
         "state": "running", "replay_version": clock.version, "checkpoint": checkpoint,
-        "deadline": now + timedelta(seconds=limits.root_seconds),
+        "deadline": task.deadline if resuming and task.deadline else now + timedelta(seconds=limits.root_seconds),
+        "last_outcome": None,
     }))
     optional = json.dumps(compact_evidence(evidence[6:]), separators=(",", ":")) if len(evidence) > 6 else None
-    return Assignment(scope, checkpoint, optional, frozenset(item.id for item in evidence), playbook, deadline, verification)
+    return Assignment(scope, checkpoint, optional, frozenset(item.id for item in evidence), playbook, deadline, limits, verification)
 
 
 def require_active(db, scope):
@@ -178,6 +183,7 @@ def require_active(db, scope):
             AND json_extract(t.record, '$.recipient') = ? AND json_extract(t.record, '$.replay_version') = ?
             AND p.budget_id = ?
             AND r.workspace_id = ? AND r.run_id = ? AND r.context_epoch = ? AND r.tick = ?
+            AND r.state IN ('running', 'finished') AND r.version = json_extract(t.record, '$.replay_version')
             AND c.id = ? AND c.asset_id = ?
     """, (scope.root_id, scope.task_id, INTERPRETATION_KIND, scope.agent_id, scope.replay_version, scope.budget_id,
           scope.workspace_id, scope.run_id, scope.context_epoch, scope.tick, scope.case_id, scope.asset_id)).fetchone()
@@ -256,6 +262,7 @@ def finish(db, clock, scope, code, detail, assessment=None):
         return
     task = read_record(CaseTask, db.execute("SELECT record FROM case_tasks WHERE id = ?", (scope.task_id,)).fetchone())
     complete(db, clock, case, task, code, detail, assessment)
+    record_elapsed(db, task.id)
     terminate_root(db, scope.task_id, code)
 
 
@@ -280,10 +287,12 @@ def stop(db, clock, case_id, request, actor):
     task = CaseTask.model_validate_json(row["task_record"])
     if row["task_state"] == "cancelled":
         return task
-    if row["task_state"] not in ("ready", "running"):
+    paused = task.last_outcome and task.last_outcome.code == 'paused'
+    if row["task_state"] not in ("ready", "running") and not paused:
         raise DiagnosisHalt("superseded", "There is no ready or active Platform diagnostic to stop.")
     activity = "diagnosis" if task.kind == "diagnostic" else "interpretation"
     complete(db, clock, case_summary(row), task, "stopped", f"Platform {activity} stopped by the operator.", actor_id=actor)
+    record_elapsed(db, task.id)
     terminate_root(db, task.id, "stopped")
     return task_for_read(db, db.execute("SELECT state, record FROM case_tasks WHERE id = ?", (task.id,)).fetchone())
 
@@ -309,3 +318,37 @@ def recover_interrupted(db, clock):
         task = CaseTask.model_validate_json(row["task_record"])
         complete(db, clock, case_summary(row), task, "interrupted", "Server restarted during Platform analysis.")
         terminate_root(db, task.id, "interrupted")
+
+
+def pause_active(db, clock):
+    row = db.execute("""
+        SELECT c.*, t.record AS task_record FROM platform_clock_hold h JOIN platform_roots p ON p.id = h.root_id
+        JOIN case_tasks t ON t.id = p.task_id JOIN operational_cases c ON c.id = t.case_id
+        WHERE h.workspace_id = ? AND h.run_id = ? AND t.state = 'running'
+            AND (t.kind = 'diagnostic' OR t.kind GLOB ?)
+    """, (WORKSPACE_ID, clock.run_id, INTERPRETATION_KIND)).fetchone()
+    if row is None:
+        return
+    task = CaseTask.model_validate_json(row['task_record'])
+    now = datetime.now(UTC)
+    detail = 'Replay paused. Resume the replay to continue this Platform step.'
+    save_task(db, task.model_copy(update={
+        'state': 'waiting', 'wait_condition': detail,
+        'last_outcome': TaskOutcome(status='cancelled', code='paused', detail=detail, recorded_at=now),
+    }))
+    record_elapsed(db, task.id)
+    terminate_root(db, task.id, 'paused')
+    publish_case_event(db, 'case.diagnostic_activity', case_summary(row), clock.farm_time, now)
+
+
+def resume_paused(db, clock):
+    rows = db.execute("""
+        SELECT c.*, t.record AS task_record FROM case_tasks t JOIN operational_cases c ON c.id = t.case_id
+        WHERE c.workspace_id = ? AND c.run_id = ? AND t.state = 'waiting'
+          AND (t.kind = 'diagnostic' OR t.kind GLOB ?)
+          AND json_extract(t.record, '$.last_outcome.code') = 'paused'
+    """, (WORKSPACE_ID, clock.run_id, INTERPRETATION_KIND)).fetchall()
+    for row in rows:
+        task = CaseTask.model_validate_json(row['task_record'])
+        save_task(db, task.model_copy(update={'state': 'ready', 'wait_condition': None}))
+        publish_case_event(db, 'case.diagnostic_activity', case_summary(row), clock.farm_time, datetime.now(UTC))

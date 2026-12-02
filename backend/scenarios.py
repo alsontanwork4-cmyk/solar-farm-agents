@@ -7,7 +7,7 @@ from fastapi.concurrency import run_in_threadpool
 from .contracts import ApiError, ReplayHistory
 from .demo import FarmReadScope
 from .replay import SCENARIO_ID, Replay, ReplayConflict
-from .replay_contracts import ReplayAction, ReplayClock, ReplayCommand
+from .replay_contracts import ReplayAction, ReplayClock, ReplayCommand, ReplayModeCommand
 from .replay_history import HistoryAssetNotFound, HistoryDataset, read_history
 from .solar_day import END_TICK
 from .seed import WORKSPACE_ID
@@ -17,6 +17,11 @@ def scenario_router(
     replay: Replay, inspection_scope: Callable[..., FarmReadScope], on_reset: Callable[[], None] | None = None,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/scenarios")
+
+    def require_scenario(scenario_id):
+        # Keep the original route available to existing clients and recordings.
+        if scenario_id not in (SCENARIO_ID, replay.scenario_id):
+            raise HTTPException(404, "Unknown replay scenario")
 
     @router.get("/{scenario_id}/history", responses={status: {"model": ApiError} for status in (403, 404, 409)})
     def get_history(
@@ -30,8 +35,7 @@ def scenario_router(
         through_tick: Annotated[int | None, Query(ge=0, le=END_TICK)] = None,
         limit: Annotated[int, Query(ge=1, le=120)] = 60,
     ) -> ReplayHistory:
-        if scenario_id != SCENARIO_ID:
-            raise HTTPException(404, "Unknown replay scenario")
+        require_scenario(scenario_id)
         if not scope.allows(WORKSPACE_ID, "synthetic-telemetry"):
             raise HTTPException(403, "Replay observations are outside this task's source scope")
         response.headers["Cache-Control"] = "no-store"
@@ -53,8 +57,7 @@ def scenario_router(
         response: Response,
         scope: Annotated[FarmReadScope, Depends(inspection_scope)],
     ) -> ReplayClock:
-        if scenario_id != SCENARIO_ID:
-            raise HTTPException(404, "Unknown replay scenario")
+        require_scenario(scenario_id)
         if scope.persona.role != "operator" or not scope.allows(WORKSPACE_ID, "synthetic-telemetry"):
             raise HTTPException(403, "Replay controls require the demo operator")
         response.headers["Cache-Control"] = "no-store"
@@ -62,8 +65,24 @@ def scenario_router(
             updated = await run_in_threadpool(replay.command, action, request)
         except ReplayConflict as exc:
             raise HTTPException(409, str(exc)) from exc
-        if action == "reset" and on_reset is not None:
+        if action in ("pause", "reset") and on_reset is not None:
             on_reset()
         return updated
+
+    @router.put("/{scenario_id}/mode", responses={status: {"model": ApiError} for status in (403, 404, 409)})
+    async def change_mode(
+        scenario_id: str,
+        request: ReplayModeCommand,
+        response: Response,
+        scope: Annotated[FarmReadScope, Depends(inspection_scope)],
+    ) -> ReplayClock:
+        require_scenario(scenario_id)
+        if scope.persona.role != "operator" or not scope.allows(WORKSPACE_ID, "synthetic-telemetry"):
+            raise HTTPException(403, "Replay controls require the demo operator")
+        response.headers["Cache-Control"] = "no-store"
+        try:
+            return await run_in_threadpool(replay.command, None, request)
+        except ReplayConflict as exc:
+            raise HTTPException(409, str(exc)) from exc
 
     return router

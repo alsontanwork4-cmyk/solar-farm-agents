@@ -1,7 +1,6 @@
 """Scoped farm tools for a single committed Platform snapshot."""
 
 from collections import Counter
-from math import pi, sin
 from pathlib import Path
 from statistics import median
 from typing import Literal
@@ -22,7 +21,8 @@ from .recovery_platform import GET_RECOVERY_INPUTS, RECOVERY_OPERATIONS, REGISTE
 from .replay import site_for_replay
 from .replay_history import read_history
 from .seed import CONTROLLER_ID, FARM_ID, METER_ID, WEATHER_ID
-from .solar_day import SUNRISE, SUNSET
+from .replay_physics import daylight
+from .solar_day import minute_of_day
 from .storage import connect
 
 PLAYBOOK_DIR = Path(__file__).parent / "playbooks"
@@ -313,11 +313,11 @@ def scoped_ratings(db, asset_id, targets):
 
 def references(site, frame, weather):
     ghi = weather["ghi"]
-    projection = project_ghi_to_plane(site, frame.tick, frame.farm_time.timetuple().tm_yday,
+    projection = project_ghi_to_plane(site, minute_of_day(frame.tick), frame.farm_time.timetuple().tm_yday,
                                       number(ghi) if ghi.unit == "W/m²" else None)
     # The shared detector rule uses an intentionally broad, proposed clear-sky
     # envelope. Platform fits measured AC only, independently of the simulator.
-    clear_sky = CLEAR_SKY_PEAK * max(0.0, sin(pi * (frame.tick - SUNRISE) / (SUNSET - SUNRISE)))
+    clear_sky = CLEAR_SKY_PEAK * daylight(frame.tick)
     return compare_references(frame.tick, weather, projection, clear_sky)[0], projection
 
 

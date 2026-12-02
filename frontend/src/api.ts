@@ -12,6 +12,8 @@ export type InspectionRun = FieldOpsRun | CaptureFieldOpsRun;
 export type CaptureMetadata = components['schemas']['CaptureMetadata'];
 export type Fixture = components['schemas']['Fixture'];
 export type ReplayClock = components['schemas']['ReplayClock'];
+export type ReplaySkip = components['schemas']['ReplaySkip'];
+export type ReplayMode = NonNullable<ReplayClock['mode']>;
 export type ReplayAction = paths['/api/scenarios/{scenario_id}/{action}']['post']['parameters']['path']['action'];
 export type ObservationFrame = components['schemas']['ObservationFrame'];
 export type OperationsGroup = components['schemas']['OperationsGroup'];
@@ -141,13 +143,22 @@ export async function stopFieldOps(persona: string, runId: string) {
 }
 
 export async function commandReplay(persona: string, clock: ReplayClock, action: ReplayAction) {
-  const { data, response } = await api.POST('/api/scenarios/{scenario_id}/{action}', {
+  const { data, error, response } = await api.POST('/api/scenarios/{scenario_id}/{action}', {
     params: { path: { scenario_id: clock.scenario_id, action }, query: { demo_persona_id: persona } },
     body: { run_id: clock.run_id, version: clock.version },
   });
-  if (!data) throw new Error(response.status === 409
+  if (!data) throw new Error(typeof error?.detail === 'string' ? error.detail : response.status === 409
     ? 'The replay changed. Review the current state before trying again.'
     : 'Could not change the replay state.');
+  return data;
+}
+
+export async function changeReplayMode(persona: string, clock: ReplayClock, mode: ReplayMode) {
+  const { data, error } = await api.PUT('/api/scenarios/{scenario_id}/mode', {
+    params: { path: { scenario_id: clock.scenario_id }, query: { demo_persona_id: persona } },
+    body: { run_id: clock.run_id, version: clock.version, mode },
+  });
+  if (!data) throw new Error(typeof error?.detail === 'string' ? error.detail : 'Could not change the clock mode.');
   return data;
 }
 

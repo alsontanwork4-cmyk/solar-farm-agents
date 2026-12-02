@@ -49,7 +49,7 @@ def operations_router(replay, persona_scope, link_case, runtime):
         try:
             result = await run_in_threadpool(replay.case_transaction, lambda db, clock: stop(
                 db, clock, scope, conversation_id, task_id,
-            ))
+            ), stop_skip=True)
         except ChatError as exc:
             raise HTTPException(exc.status, str(exc)) from None
         runtime.cancel_stale()

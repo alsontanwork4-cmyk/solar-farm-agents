@@ -2,6 +2,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .replay_contracts import ScenarioId
+from .solar_day import END_TICK
+
 WeatherChannel = Literal["poa_east", "poa_west", "ghi", "ambient_temperature", "module_temperature", "wind", "rain"]
 
 
@@ -16,7 +19,7 @@ class MinuteWindow(BaseModel):
     model_config = ConfigDict(frozen=True, allow_inf_nan=False)
 
     start_tick: int = Field(ge=0)
-    end_tick: int = Field(le=1441)
+    end_tick: int = Field(le=END_TICK + 1)
 
     @model_validator(mode="after")
     def check_interval(self):
@@ -62,6 +65,7 @@ class ReplayFixture(BaseModel):
 
     model_config = ConfigDict(frozen=True, allow_inf_nan=False)
 
+    scenario_id: ScenarioId = "healthy-day"
     cloud_windows: tuple[CloudWindow, ...] = ()
     inverter_gaps: tuple[InverterGap, ...] = ()
     inverter_windows: tuple[InverterWindow, ...] = ()
@@ -89,6 +93,7 @@ class ReplayFixture(BaseModel):
 def soiling_demo(**overrides) -> ReplayFixture:
     """Private seeded deployment. Public diagnostics read committed measurements."""
     settings = {
+        "scenario_id": "soiling-recovery",
         "clouds": False,
         "weather_gaps": (),
         "physical_case_cap_usd": 2000,

@@ -234,7 +234,7 @@ class RecoveryWindow(FrozenRecord):
 class RecoveryVerdict(FrozenRecord):
     id: Identifier
     contract_id: Identifier
-    trigger: Literal["ready", "expired"]
+    trigger: Literal["ready", "expired", "scenario_ended"]
     verified_at: AwareDatetime
     window: RecoveryWindow
     pre_effect_id: Identifier | None = None
@@ -257,7 +257,7 @@ class RecoveryInterpretation(FrozenRecord):
 
 class RecoveryRecord(FrozenRecord):
     contract: RecoveryContract
-    state: Literal["registered", "waiting", "superseded", "ready", "expired"]
+    state: Literal["registered", "waiting", "superseded", "ready", "expired", "scenario_ended"]
     window_start: AwareDatetime | None = None
     expires_at: AwareDatetime | None = None
     service: RecoveryServiceReceipt | None = None

@@ -115,11 +115,11 @@ class FarmEvent(BaseModel):
     id: int
     workspace_id: str
     kind: Literal[
-        "farm.seeded", "resources.seeded", "scenario.state_changed", "farm.observed",
+        "farm.seeded", "resources.seeded", "scenario.state_changed", "scenario.skipped", "farm.observed",
         "field_ops.run", "case.opened", "case.evidence_added", "case.diagnostic_activity", "case.inspection_changed",
         "case.manager_decision", "conversation.activity",
         "case.verification_registered", "case.verification_started", "case.verification_evidence",
-        "case.verification_window_ready", "case.verification_window_expired",
+        "case.verification_window_ready", "case.verification_window_expired", "case.verification_window_scenario_ended",
     ]
     audience: Literal["workspace", "operator"]
     source_id: SourceID
