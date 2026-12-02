@@ -218,12 +218,12 @@ def test_cloud_with_local_fault_retains_equipment_case_and_blocks_broad_closure(
     with TestClient(app) as client:
         state = advance_until(client, wall, 526)
         episode, = client.get("/api/cases").json()["weather_episodes"]
-        weather = request_drop(client, state, episode)
-        path = f"/api/cases/{weather['id']}"
+        weather_id = episode["case_id"] or request_drop(client, state, episode)["id"]
+        path = f"/api/cases/{weather_id}"
         advance_until(client, wall, 544)
         result = eventually(lambda: client.get(path).json(), lambda row: len(row["decisions"]) == 2)
         cases = client.get("/api/cases").json()["cases"]
-        assert [case["id"] for case in cases if case["category"] == "weather"] == [weather["id"]]
+        assert [case["id"] for case in cases if case["category"] == "weather"] == [weather_id]
         equipment = [case for case in cases if case["category"] == "equipment"]
         assert {case["asset_id"] for case in equipment} == {fault_asset}
         local = client.get(f"/api/cases/{equipment[0]['id']}").json()
@@ -231,7 +231,7 @@ def test_cloud_with_local_fault_retains_equipment_case_and_blocks_broad_closure(
         gate, = result["recovery"]
         assert gate["verdict"]["window"]["status"] == "inconclusive"
         assert any(equipment[0]["id"] in reason for reason in gate["verdict"]["window"]["limitations"])
-        assert not memory_outcome(client, weather["id"])
+        assert not memory_outcome(client, weather_id)
 
 
 def test_clipped_follow_up_cannot_establish_normal_performance(tmp_path, monkeypatch):
