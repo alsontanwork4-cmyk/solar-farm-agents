@@ -1,0 +1,46 @@
+# SOL-17: Chat with the three agents in Solar Operations
+
+**Mode:** AFK
+
+**GitHub:** https://github.com/alsontanwork4-cmyk/solar-farm-agents/issues/17
+
+**Status:** open
+
+**Blocking issue numbers:** 10
+
+<!-- solar-v1:SOL-17 source-sha256:a2837aa871f9aa4f63f63cdab7b1e9dbea25d98734277e21791eea380dc7d818 -->
+## What to build
+
+Use the operations group to ask a role a question, request investigation and see actual named agent findings alongside the farm workflow.
+
+**Build phase:** Collaboration and sources
+
+## Acceptance criteria
+
+- [ ] Create one Solar Operations conversation with both demo personas and all three fixed agent IDs. Show membership and a collaboration pane beside the existing map/timeline.
+- [ ] Route unaddressed messages to Manager, exactly one explicit UI mention to that role and multiple mentions to a Manager-owned discussion task. Validate recipient IDs; ordinary agent prose/mentions do not start other loops.
+- [ ] Accept messages promptly with stable client_message_id and task IDs, deduplicate retries and deliver real attributed outputs/tool cards through the existing SSE stream.
+- [ ] Use the same durable task/case service as autonomous investigation. A chat request attaches to an existing matching case; it cannot bypass active case ownership or directly authorize field effects.
+- [ ] Keep current user requests/unresolved corrections protected outside A.2's rolling 12-message/8,000-token proposed tail, with complete exchanges and explicit scoped history retrieval.
+- [ ] Persist audience, actor, farm/wall timestamps and revisions. Runtime alone authors agent speakers; reconnect cannot restart completed work.
+- [ ] Until SOL-19 enables consultations, joint-discussion requests must show that capability as pending/unavailable rather than fabricate specialist replies.
+
+## Verification
+
+Send unaddressed, single-mentioned, duplicate and case-linked messages; inspect real routed runs and speaker attribution. Assert no loop on an agent's passive post or on reconnect.
+
+## Blocked by
+
+- #10 — Finish dirty-panel detection through verified cleaning recovery
+
+## Scope boundary
+
+Peer consultations and individual DMs arrive in their own slices.
+
+## Specification
+
+[Architecture](https://github.com/alsontanwork4-cmyk/solar-farm-agents/blob/53a08d10918bfdafab69c89063fed3b163adfcc8/architecture.md), sections **C.1–C.2, F.2–F.5, 1.3–3.3**; [project context](https://github.com/alsontanwork4-cmyk/solar-farm-agents/blob/53a08d10918bfdafab69c89063fed3b163adfcc8/project.md).
+
+Section H is authoritative for hackathon v1. Numerical values remain proposed demo defaults; acceptance checks are untested until implementation evidence is recorded. Implement this end-to-end slice with its relevant API, UI, persisted state and verification; source-research patterns in section G do not add deferred requirements.
+
+`ready-for-agent` means the specification is ready. Work starts only when every blocker is complete.

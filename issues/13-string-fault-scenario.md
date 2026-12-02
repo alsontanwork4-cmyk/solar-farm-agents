@@ -1,0 +1,44 @@
+# SOL-13: Diagnose and repair an observable panel or string fault
+
+**Mode:** AFK
+
+**GitHub:** https://github.com/alsontanwork4-cmyk/solar-farm-agents/issues/13
+
+**Status:** open
+
+**Blocking issue numbers:** 12
+
+<!-- solar-v1:SOL-13 source-sha256:a2837aa871f9aa4f63f63cdab7b1e9dbea25d98734277e21791eea380dc7d818 -->
+## What to build
+
+Replay a panel/string problem where agents localize the loss using electrical and field evidence, select a matching repair and verify only the supported scope.
+
+**Build phase:** Four scenarios
+
+## Acceptance criteria
+
+- [ ] Add the panel/string fixture and static playbook through existing APIs, map, case, task, evidence and evaluator contracts; keep fault labels private.
+- [ ] Use MPPT aggregate data plus authorized string-current/I–V/insulation tests to distinguish plausible causes. Do not identify a unique module from insufficient aggregate or visual data.
+- [ ] Implement connector_repair and module_replace with exact typed target, D.1 quote/duration, relevant downtime and only their matching physical effect. Unrelated repair or cleaning consumes time/cost without fixing the fault.
+- [ ] Require the same Manager authorization, Field Ops action limits and preregistered affected-scope contract. A small string fault cannot be diluted into the farm average or verified using uninformative clipped AC.
+- [ ] Expose the actual evidence, action choice, tested circuit, verification and uncertainty in the existing UI; reuse the evaluation/recording path.
+
+## Verification
+
+Run one real authored fault seed and deterministic wrong-cleaning/wrong-repair, ambiguous-image and small-scope checks. Verify a matching repair and abstain when localization is insufficient.
+
+## Blocked by
+
+- #12 — Measure and replay the first real soiling run
+
+## Scope boundary
+
+No additional agent, real electrical switching or panel-level telemetry that the farm does not have.
+
+## Specification
+
+[Architecture](https://github.com/alsontanwork4-cmyk/solar-farm-agents/blob/53a08d10918bfdafab69c89063fed3b163adfcc8/architecture.md), sections **2, 3, D.1, D.3–D.4, H.3**; [project context](https://github.com/alsontanwork4-cmyk/solar-farm-agents/blob/53a08d10918bfdafab69c89063fed3b163adfcc8/project.md).
+
+Section H is authoritative for hackathon v1. Numerical values remain proposed demo defaults; acceptance checks are untested until implementation evidence is recorded. Implement this end-to-end slice with its relevant API, UI, persisted state and verification; source-research patterns in section G do not add deferred requirements.
+
+`ready-for-agent` means the specification is ready. Work starts only when every blocker is complete.

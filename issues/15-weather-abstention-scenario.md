@@ -1,0 +1,45 @@
+# SOL-15: Explain a weather drop without unnecessary maintenance
+
+**Mode:** AFK
+
+**GitHub:** https://github.com/alsontanwork4-cmyk/solar-farm-agents/issues/15
+
+**Status:** open
+
+**Blocking issue numbers:** 12
+
+<!-- solar-v1:SOL-15 source-sha256:a2837aa871f9aa4f63f63cdab7b1e9dbea25d98734277e21791eea380dc7d818 -->
+## What to build
+
+Investigate a visible farm-wide production drop, establish whether weather explains it and close a supported non-fault case without dispatching unnecessary cleaning.
+
+**Build phase:** Four scenarios
+
+## Acceptance criteria
+
+- [ ] Add the weather scenario/playbook and visible operator 'investigate this drop' request. Do not inject a hidden healthy answer into the agent prompt.
+- [ ] Use independent irradiance references, aligned normalized output, controller limits and contradictory evidence to assess the drop; healthy cloud behavior alone must not trigger per-block agent storms.
+- [ ] Reuse one weather episode/case, preserve any localized concurrent fault and expose the underlying time-series/evidence in the map/timeline.
+- [ ] Implement the separate deterministic non-fault closure gate: consistent normalized performance, trusted references, no contradictory fault evidence and required follow-up.
+- [ ] Platform explains the gate; Manager makes a supported wait/closure decision. Uncertain references or incomplete follow-up remain inconclusive, not a forced weather diagnosis.
+- [ ] Reuse evaluation and recording to show avoided action costs separately from simulated recovered energy.
+
+## Verification
+
+Run a real visible weather investigation and deterministic ordinary-cloud, cloud-plus-local-fault and untrusted-reference variants. Assert no unnecessary job and no false non-fault closure.
+
+## Blocked by
+
+- #12 — Measure and replay the first real soiling run
+
+## Scope boundary
+
+Weather explanation does not prove every possible equipment fault absent.
+
+## Specification
+
+[Architecture](https://github.com/alsontanwork4-cmyk/solar-farm-agents/blob/53a08d10918bfdafab69c89063fed3b163adfcc8/architecture.md), sections **2, D.2–D.4, E.1, H.3**; [project context](https://github.com/alsontanwork4-cmyk/solar-farm-agents/blob/53a08d10918bfdafab69c89063fed3b163adfcc8/project.md).
+
+Section H is authoritative for hackathon v1. Numerical values remain proposed demo defaults; acceptance checks are untested until implementation evidence is recorded. Implement this end-to-end slice with its relevant API, UI, persisted state and verification; source-research patterns in section G do not add deferred requirements.
+
+`ready-for-agent` means the specification is ready. Work starts only when every blocker is complete.

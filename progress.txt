@@ -1,0 +1,7 @@
+2026-12-02 — Autonomous execution initialized
+PRD: architecture.md H; GitHub Hackathon v1 issues SOL-01–SOL-28.
+Decision: dependency-aware fresh Orca workers, GPT-6.2 Sol / high / fast, TDD at the issue-defined public seams. Coordinator reviews/integrates/closes before dispatching newly unblocked issues.
+Files: AGENTS.md, docs/agents/execution.md, Ralph runner inputs and local issue mirrors.
+Initial frontier: SOL-01. SOL-02 and SOL-03 become eligible after SOL-01 integration/closure.
+Credential direction: user selected the existing local CLI Proxy key; validate it privately for real SDK/vision checks.
+Preserved user files: design.md and docs/agent-chat-light.png, agent-chat-mockup.png, agent-settings-light.png remain untouched.

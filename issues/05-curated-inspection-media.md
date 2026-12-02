@@ -1,0 +1,45 @@
+# SOL-05: Browse a validated inspection-media catalog
+
+**Mode:** AFK
+
+**GitHub:** https://github.com/alsontanwork4-cmyk/solar-farm-agents/issues/5
+
+**Status:** open
+
+**Blocking issue numbers:** 2
+
+<!-- solar-v1:SOL-05 source-sha256:a2837aa871f9aa4f63f63cdab7b1e9dbea25d98734277e21791eea380dc7d818 -->
+## What to build
+
+Browse matched RGB/IR inspection evidence with truthful provenance and capture metadata, ready for actual simulated inspections.
+
+**Build phase:** Foundation
+
+## Acceptance criteria
+
+- [ ] Create and review 20 neutral-ID paired capture sets: two scene variants for each of the ten D.1 visual states, with RGB wide/detail and IR wide/detail views, totaling 80 image files.
+- [ ] Provide consistent before/after geometry, healthy neighboring controls, partial cleaning and glare/unusable evidence. Record generated/prerecorded provenance and any asset/license restrictions.
+- [ ] Validate the public capture schema, asset/ROI mapping, run/time IDs, four views, finite/null radiometry, ranges and delta-temperature arithmetic. Non-radiometric color images cannot acquire measured temperatures from AI guesses.
+- [ ] Keep visual-state selection keys and fixture manifests private. Public names/tool outputs must not reveal ground-truth fault labels or expected diagnoses.
+- [ ] Implement capture-time selection/binding from actual simulated physical state and compatible geometry/conditions. Freeze original evidence; a later cleaning changes later captures only. Return unavailable/inconclusive when no compatible media exists.
+- [ ] Show matching pixels, capture conditions, quality caveats and simulated radiometry labels in the evidence viewer and the Field Ops integration from SOL-02.
+
+## Verification
+
+Validate all 20 sets and 80 referenced assets; inspect matched before/after layouts and null-temperature cases. Attempt an incompatible capture and a hidden-label read; both must fail safely.
+
+## Blocked by
+
+- #2 — Prove real Field Ops vision through Solar MCP
+
+## Scope boundary
+
+These are representative templates, not unique footage of every farm module or proof of broad vision generalization.
+
+## Specification
+
+[Architecture](https://github.com/alsontanwork4-cmyk/solar-farm-agents/blob/53a08d10918bfdafab69c89063fed3b163adfcc8/architecture.md), sections **D.1, D.9, 3.2, E.5**; [project context](https://github.com/alsontanwork4-cmyk/solar-farm-agents/blob/53a08d10918bfdafab69c89063fed3b163adfcc8/project.md).
+
+Section H is authoritative for hackathon v1. Numerical values remain proposed demo defaults; acceptance checks are untested until implementation evidence is recorded. Implement this end-to-end slice with its relevant API, UI, persisted state and verification; source-research patterns in section G do not add deferred requirements.
+
+`ready-for-agent` means the specification is ready. Work starts only when every blocker is complete.

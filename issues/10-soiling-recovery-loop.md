@@ -1,0 +1,45 @@
+# SOL-10: Finish dirty-panel detection through verified cleaning recovery
+
+**Mode:** AFK
+
+**GitHub:** https://github.com/alsontanwork4-cmyk/solar-farm-agents/issues/10
+
+**Status:** open
+
+**Blocking issue numbers:** 9
+
+<!-- solar-v1:SOL-10 source-sha256:a2837aa871f9aa4f63f63cdab7b1e9dbea25d98734277e21791eea380dc7d818 -->
+## What to build
+
+Run the first complete autonomous scenario: agents detect loss, inspect actual images, choose a cleaning test/clean/wait action and verify the resulting production change.
+
+**Build phase:** Core recovery loop
+
+## Acceptance criteria
+
+- [ ] Implement cleaning_test_section and cleaning_block with D.1 costs/durations and exactly scoped complete/partial/ineffective transmission effects. Field Ops chooses within Manager's allowed objective; tests cannot authorize a whole-farm clean.
+- [ ] Extend the existing atomic job/action ledger and calendar, retaining quote/quantity/contract versions, one effect/charge per logical action and per-case/per-replay caps.
+- [ ] Connect Platform → Manager → Field Ops inspection → Platform synthesis/contract → Manager service decision → Field Ops service using real calls and the existing typed case/task dependencies.
+- [ ] Successful restorative completion enters awaiting_verification directly in code; no Field Ops/Manager relay call is needed. Qualifying-window verdict wakes Platform, then Manager decides closure or further investigation.
+- [ ] Show live role activity, before/after images, measured/expected output at the affected footprint, competing hypotheses, five milestones, costs, recovery calculations and remaining uncertainty on the map/timeline.
+- [ ] Preserve Stop/holds, deadline/budget limits and partial effects. Cleaner-looking imagery, a finished job or a persuasive agent statement cannot bypass verification or fabricate recovery.
+
+## Verification
+
+Run the real seeded soiling loop and save its trace. Repeat with ineffective and partial cleaning using deterministic service/gate fixtures; require truthful non-recovery/inconclusive outcomes and no repeated charge.
+
+## Blocked by
+
+- #9 — Let Farm Manager choose a justified next action
+
+## Scope boundary
+
+This is the first usable scenario, not completion of all v1 collaboration or other faults.
+
+## Specification
+
+[Architecture](https://github.com/alsontanwork4-cmyk/solar-farm-agents/blob/53a08d10918bfdafab69c89063fed3b163adfcc8/architecture.md), sections **1–3, D.1, D.4–D.5, E.1–E.3, F.2, F.4**; [project context](https://github.com/alsontanwork4-cmyk/solar-farm-agents/blob/53a08d10918bfdafab69c89063fed3b163adfcc8/project.md).
+
+Section H is authoritative for hackathon v1. Numerical values remain proposed demo defaults; acceptance checks are untested until implementation evidence is recorded. Implement this end-to-end slice with its relevant API, UI, persisted state and verification; source-research patterns in section G do not add deferred requirements.
+
+`ready-for-agent` means the specification is ready. Work starts only when every blocker is complete.
