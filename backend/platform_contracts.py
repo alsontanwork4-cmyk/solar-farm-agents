@@ -14,7 +14,7 @@ DiagnosisCode = Literal[
     "validated", "missing_input", "invalid_output", "provider_refusal", "provider_unavailable",
     "context_limit", "output_limit", "timeout", "root_limit", "tool_limit", "case_limit",
     "workspace_limit", "failure_breaker", "repeat_limit", "out_of_scope", "stopped", "superseded",
-    "interrupted", "provider_error", "usage_over_reserve",
+    "interrupted", "paused", "provider_error", "usage_over_reserve",
 ]
 
 

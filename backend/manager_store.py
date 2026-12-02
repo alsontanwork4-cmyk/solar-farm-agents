@@ -1,0 +1,673 @@
+import json
+from sqlite3 import IntegrityError
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+from math import ceil
+from time import monotonic
+from uuid import uuid4
+
+from .case_contracts import CaseHold, CaseTask, TaskOutcome
+from .case_store import case_summary, publish_case_event
+from .inspection_jobs import InspectionRefusal, assignment_job, authorize_manager_inspection, validated
+from .manager_contracts import DecisionEstimate, DecisionTrigger, ManagerDecision, ManagerProposal
+from .platform_config import DiagnosisHalt, PlatformLimits
+from .platform_ledger import balances, check_start
+from .platform_store import PlatformScope, evidence_window, read_record, save_task, terminate_root
+from .recovery_contracts import SupportedManagerDecision
+from .recovery_store import (
+    RecoveryConflict, authorize_restoration, closure_gate, records, task_record, update_case,
+)
+from .seed import WORKSPACE_ID
+
+MANAGER = "farm_manager"
+MANAGER_EVENT = "case.manager_decision"
+OPEN_STAGES = ("investigating", "decision_ready", "awaiting_work", "work_in_progress", "awaiting_verification")
+READY_DECISION = """
+    SELECT c.*, t.record AS task_record FROM case_tasks t JOIN operational_cases c ON c.id = t.case_id
+    WHERE c.workspace_id = ? AND c.run_id = ? AND t.state = 'ready'
+      AND (t.kind = 'decision' OR t.kind GLOB 'decision:*')
+      AND NOT EXISTS (SELECT 1 FROM case_holds h WHERE h.id = c.id || ':manager-stop'
+                      AND json_extract(h.record, '$.released_at') IS NULL)
+    ORDER BY t.rowid LIMIT 1
+"""
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS manager_decisions (
+    id TEXT PRIMARY KEY,
+    case_id TEXT NOT NULL REFERENCES operational_cases(id),
+    task_id TEXT NOT NULL UNIQUE REFERENCES case_tasks(id),
+    record TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS manager_decisions_by_case ON manager_decisions(case_id);
+CREATE TABLE IF NOT EXISTS manager_commands (
+    run_id TEXT NOT NULL,
+    command_id TEXT NOT NULL,
+    task_id TEXT NOT NULL REFERENCES case_tasks(id),
+    payload TEXT NOT NULL,
+    PRIMARY KEY (run_id, command_id)
+);
+"""
+
+
+@dataclass(frozen=True)
+class ManagerRun:
+    scope: PlatformScope
+    checkpoint: str
+    deadline: float
+    evidence_ids: tuple[str, ...]
+    repeat_assignment: str | None
+    limits: PlatformLimits
+
+
+def decisions(db, case_id):
+    return [read_record(ManagerDecision, row) for row in db.execute(
+        "SELECT record FROM manager_decisions WHERE case_id = ? ORDER BY rowid", (case_id,),
+    )]
+
+
+def latest_decision(db, case_id):
+    row = db.execute("SELECT record FROM manager_decisions WHERE case_id = ? ORDER BY rowid DESC LIMIT 1",
+                     (case_id,)).fetchone()
+    return read_record(ManagerDecision, row) if row else None
+
+
+def review_source(decision):
+    if decision and decision.next_trigger.kind == "operator_review":
+        return decision.next_trigger.source_task_id
+    return None
+
+
+def publish(db, clock, case, task_id, decision_id=None):
+    publish_case_event(db, MANAGER_EVENT, case, clock.farm_time, datetime.now(UTC),
+                       manager_task_id=task_id, manager_decision_id=decision_id)
+
+
+def _pending(db, case):
+    return db.execute("""
+        SELECT record FROM case_tasks WHERE case_id = ? AND (kind = 'decision' OR kind GLOB 'decision:*')
+        AND state IN ('ready', 'running') ORDER BY rowid LIMIT 1
+    """, (case.id,)).fetchone()
+
+
+def stop_hold(db, case):
+    row = db.execute("SELECT record FROM case_holds WHERE id = ?", (f"{case.id}:manager-stop",)).fetchone()
+    return read_record(CaseHold, row) if row else None
+
+
+def manager_stopped(db, case):
+    hold = stop_hold(db, case)
+    return hold is not None and hold.released_at is None
+
+
+def cancel_reconsiderations(db, clock, case, detail):
+    for row in db.execute("""
+        SELECT record FROM case_tasks WHERE case_id = ? AND state IN ('ready', 'waiting')
+        AND json_extract(record, '$.manager_trigger') = 'reconsideration'
+        AND json_extract(record, '$.manager_resume_pending') IS NOT 1
+    """, (case.id,)).fetchall():
+        _complete(db, clock, case, read_record(CaseTask, row), "superseded", detail)
+
+
+def enqueue(db, clock, case, reason, causation, brief, *, parent=None, due=None, repeat_assignment=None):
+    task_id = f"{case.id}:manager:{reason}:{sha256(causation.encode()).hexdigest()[:24]}"
+    prior = task_record(db, task_id)
+    if prior:
+        return prior
+    if reason in ("inspection_synthesis", "escalation"):
+        cancel_reconsiderations(db, clock, case, "Replaced by a material case event.")
+    validated_dependency = parent and reason != "escalation"
+    task = CaseTask(
+        id=task_id, case_id=case.id, run_id=clock.run_id, replay_version=clock.version,
+        kind="decision", recipient=MANAGER, manager_trigger=reason, causation_id=causation,
+        manager_repeat_assignment_id=repeat_assignment,
+        state="waiting" if due else "ready", brief=brief, parent_id=parent,
+        result_contract="manager-decision-v1", dependency_ids=[parent] if validated_dependency else [],
+        deadline=due, wait_condition=f"Reconsider at {due.isoformat()} farm time." if due else None,
+        created_at=datetime.now(UTC),
+    )
+    db.execute("INSERT INTO case_tasks VALUES (?, ?, ?, ?, ?)",
+               (task.id, case.id, f"decision:{task.id}", task.state, task.model_dump_json()))
+    if not due:
+        publish(db, clock, case, task.id)
+    return task
+
+
+def queue_escalation(db, clock, case, task_id, detail):
+    if case.stage in ("resolved", "closed_unresolved"):
+        return
+    enqueue(db, clock, case, "escalation", task_id, detail, parent=task_id)
+
+
+def reconcile_legacy_timer(db, clock, case, task):
+    # Before failed escalations started recording operator_review, their timers
+    # inherited the Manager decision as a validated parent, not the failed task.
+    source = task
+    seen = set()
+    while source.manager_trigger == "reconsideration" and source.parent_id and source.id not in seen:
+        seen.add(source.id)
+        source = task_record(db, source.parent_id)
+        if source is None or source.case_id != case.id or source.run_id != clock.run_id:
+            return False
+    if source.manager_trigger != "escalation" or not source.parent_id or validated(db, source.parent_id):
+        return False
+    save_task(db, task.model_copy(update={
+        "state": "waiting", "deadline": None, "manager_trigger": "operator_review",
+        "manager_review_source_id": source.parent_id,
+        "wait_condition": "Waiting for operator review of the original failed prerequisite.",
+    }))
+    publish(db, clock, case, task.id)
+    return True
+
+
+def request_decision(db, clock, case, request, actor):
+    if request.run_id != clock.run_id:
+        raise DiagnosisHalt("superseded", "Refresh the replay before requesting a decision.")
+    payload = json.dumps([case.id, actor, request.model_dump(mode="json", exclude_none=True)])
+    prior = db.execute("SELECT * FROM manager_commands WHERE run_id = ? AND command_id = ?",
+                       (clock.run_id, request.command_id)).fetchone()
+    if prior:
+        if prior["payload"] != payload:
+            raise DiagnosisHalt("superseded", "This command ID belongs to a different decision request.")
+        return task_record(db, prior["task_id"])
+    if request.replay_version != clock.version or request.case_revision != case.revision:
+        raise DiagnosisHalt("superseded", "Refresh the current case and replay revisions.")
+    if manager_stopped(db, case):
+        raise DiagnosisHalt("stopped", "Explicit operator Resume is required for the stopped case.")
+    legacy_row = db.execute("""
+        SELECT record FROM case_tasks WHERE case_id = ? AND state = 'waiting'
+          AND json_extract(record, '$.manager_trigger') = 'operator_review'
+          AND json_extract(record, '$.manager_resume_pending') IS NOT 1
+        ORDER BY rowid DESC LIMIT 1
+    """, (case.id,)).fetchone()
+    legacy_review = read_record(CaseTask, legacy_row) if legacy_row else None
+    reviewing_failure = review_source(latest_decision(db, case.id)) or (
+        legacy_review.manager_review_source_id if legacy_review else None
+    )
+    if (not validated(db, f"{case.id}:diagnostic") and not reviewing_failure) or case.stage not in OPEN_STAGES:
+        raise DiagnosisHalt("missing_input", "A validated open case assessment is required before a decision.")
+    if request.repeat_assignment_id:
+        job = assignment_job(db, request.repeat_assignment_id)
+        if not job or job.case_id != case.id or job.run_id != clock.run_id or job.status != "completed":
+            raise DiagnosisHalt("out_of_scope", "Select a completed inspection assignment in this case for a repeat.")
+    pending = _pending(db, case) if not request.repeat_assignment_id else None
+    brief = f"Case decision requested by demo operator {actor}."
+    if pending:
+        task = read_record(CaseTask, pending)
+    elif legacy_review:
+        task = legacy_review.model_copy(update={
+            "state": "ready", "wait_condition": None, "brief": brief, "manager_repeat_assignment_id": request.repeat_assignment_id,
+        })
+        save_task(db, task)
+        publish(db, clock, case, task.id)
+    else:
+        task = enqueue(db, clock, case, "operator_request", request.command_id, brief,
+                       repeat_assignment=request.repeat_assignment_id)
+    db.execute("INSERT INTO manager_commands VALUES (?, ?, ?, ?)", (clock.run_id, request.command_id, task.id, payload))
+    return task
+
+
+def advance_due(db, clock):
+    promoted = False
+    rows = db.execute("""
+        SELECT c.*, t.record AS task_record FROM case_tasks t JOIN operational_cases c ON c.id = t.case_id
+        WHERE c.workspace_id = ? AND c.run_id = ? AND t.state = 'waiting' AND t.kind GLOB 'decision:*'
+          AND json_extract(t.record, '$.manager_trigger') = 'reconsideration'
+          AND json_extract(t.record, '$.manager_resume_pending') IS NOT 1
+          AND json_extract(t.record, '$.deadline') <= ?
+    """, (WORKSPACE_ID, clock.run_id, clock.farm_time.isoformat())).fetchall()
+    for row in rows:
+        case = case_summary(row)
+        task = CaseTask.model_validate_json(row["task_record"])
+        if case.stage not in OPEN_STAGES:
+            _complete(db, clock, case, task, "superseded", "The decision is no longer open.")
+        elif (not reconcile_legacy_timer(db, clock, case, task)
+              and case.stage not in ("awaiting_work", "work_in_progress", "awaiting_verification")
+              and not manager_stopped(db, case) and not _pending(db, case) and not open_manager_inspection(db, case.id)):
+            save_task(db, task.model_copy(update={"state": "ready", "wait_condition": None}))
+            publish(db, clock, case, task.id)
+            promoted = True
+    return promoted
+
+
+def next_decision_tick(db, clock, end_tick):
+    if db.execute(READY_DECISION, (WORKSPACE_ID, clock.run_id)).fetchone():
+        # Let Manager claim or settle the endpoint of the last batch first.
+        return clock.tick
+    candidates = db.execute("""
+        SELECT c.id, json_extract(t.record, '$.deadline') AS deadline
+        FROM case_tasks t JOIN operational_cases c ON c.id = t.case_id
+        WHERE c.workspace_id = ? AND c.run_id = ? AND t.state = 'waiting' AND t.kind GLOB 'decision:*'
+          AND c.stage IN ('investigating', 'decision_ready')
+          AND json_extract(t.record, '$.manager_trigger') = 'reconsideration'
+          AND json_extract(t.record, '$.manager_resume_pending') IS NOT 1
+          AND NOT EXISTS (SELECT 1 FROM case_holds h WHERE h.id = c.id || ':manager-stop'
+                          AND json_extract(h.record, '$.released_at') IS NULL)
+        ORDER BY deadline
+    """, (WORKSPACE_ID, clock.run_id)).fetchall()
+    deadline = next((row["deadline"] for row in candidates if row["deadline"] and not open_manager_inspection(db, row["id"])), None)
+    if deadline is None:
+        return end_tick
+    until = datetime.fromisoformat(deadline) - clock.farm_time
+    return min(end_tick, clock.tick + max(1, ceil(until.total_seconds() / 60)))
+
+
+def open_manager_inspection(db, case_id):
+    return db.execute("""
+        SELECT 1 FROM inspection_assignments a JOIN inspection_steps s ON s.assignment_id = a.id
+        JOIN case_tasks t ON t.id = s.task_id
+        WHERE a.case_id = ? AND json_extract(a.record, '$.origin') = 'farm_manager'
+          AND t.state IN ('ready', 'running', 'waiting') LIMIT 1
+    """, (case_id,)).fetchone() is not None
+
+
+def remaining_attempt_limits(db, task, limits):
+    original = db.execute("SELECT controls FROM platform_roots WHERE task_id = ? ORDER BY rowid LIMIT 1",
+                          (task.id,)).fetchone()
+    if not original:
+        return limits, False
+    budget = json.loads(original["controls"])
+    turns, tools, seconds = db.execute("""
+        SELECT coalesce(sum((SELECT count(*) FROM platform_requests WHERE root_id = p.id)), 0),
+               coalesce(sum((SELECT count(*) FROM platform_tool_attempts WHERE root_id = p.id)), 0),
+               coalesce(sum(json_extract(p.controls, '$.elapsed_reasoning_seconds')), 0)
+        FROM platform_roots p WHERE task_id = ?
+    """, (task.id,)).fetchone()
+    turns = min(limits.root_turns, budget["root_model_limit"]) - turns
+    tools = min(limits.root_tools, budget["root_tool_limit"]) - tools
+    seconds = min(limits.root_seconds, budget["root_seconds"]) - seconds
+    if turns <= 0 or tools <= 0 or seconds <= 0:
+        raise DiagnosisHalt("root_limit", "The original Manager request, tool or reasoning-time allowance is exhausted.")
+    return replace(limits, root_turns=turns, root_tools=tools, root_seconds=seconds), True
+
+
+def claim(db, clock, limits):
+    if clock.state not in ("running", "finished") or clock.diagnostic_hold_task_id:
+        return None
+    row = db.execute(READY_DECISION, (WORKSPACE_ID, clock.run_id)).fetchone()
+    if row is None:
+        return None
+    case = case_summary(row)
+    task = CaseTask.model_validate_json(row["task_record"])
+    if case.stage in ("resolved", "closed_unresolved") or any(not validated(db, dep) for dep in task.dependency_ids):
+        _complete(db, clock, case, task, "failed_prerequisite", "A current validated prerequisite is required.")
+        return None
+    now = datetime.now(UTC)
+    remaining = balances(db, WORKSPACE_ID, case.budget_id, limits, now)
+    try:
+        limits, resuming = remaining_attempt_limits(db, task, limits)
+        check_start(db, WORKSPACE_ID, case.budget_id, remaining, limits, now, resuming=resuming)
+    except DiagnosisHalt as exc:
+        _complete(db, clock, case, task, exc.code, str(exc))
+        return None
+    root = uuid4().hex
+    controls = json.dumps({"root_model_limit": limits.root_turns, "root_tool_limit": limits.root_tools,
+                           "root_seconds": limits.root_seconds})
+    scope = PlatformScope(WORKSPACE_ID, MANAGER, task.id, root, clock.run_id, clock.context_epoch, clock.version,
+                          case.id, case.revision, case.budget_id, case.asset_id, clock.tick)
+    db.execute("INSERT INTO platform_roots VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL)",
+               (root, task.id, WORKSPACE_ID, case.budget_id, now.isoformat(), "manager_decision", controls))
+    db.execute("INSERT INTO platform_clock_hold VALUES (?, ?, ?)", (WORKSPACE_ID, clock.run_id, root))
+    diagnostic = task_record(db, f"{case.id}:diagnostic")
+    source_id = task.manager_review_source_id or task.parent_id
+    source = task_record(db, source_id) if source_id else None
+    evidence = evidence_window(db, case.id, 4)
+    latest = records(db, case.id)
+    verification = latest[-1] if latest else None
+    assessment = diagnostic.assignee_account if diagnostic else None
+    prior = latest_decision(db, case.id)
+    ids = [source.id if source else diagnostic.id] if source or diagnostic else []
+    facts = {
+        "case_id": case.id, "case_revision": case.revision, "run_id": clock.run_id, "replay_version": clock.version,
+        "context_epoch": clock.context_epoch, "case_stage": case.stage, "asset_id": case.asset_id,
+        "farm_time": clock.farm_time.isoformat(), "task_id": task.id, "trigger": task.manager_trigger or "validated Platform",
+        "brief": task.brief, "remaining_ai": remaining, "assessment": assessment.findings if assessment else None,
+        "operator_authorized_repeat_of": task.manager_repeat_assignment_id,
+        "hypotheses": [{"cause": item.cause, "state": item.state, "test": item.next_discriminating_test}
+                       for item in (assessment.hypotheses if assessment else ())],
+        "observations": [{"id": item.id, "summary": item.summary, "quality": item.quality} for item in evidence],
+        "holds": [hold.reason for hold in (read_record(CaseHold, row) for row in db.execute(
+            "SELECT record FROM case_holds WHERE case_id = ? ORDER BY rowid DESC LIMIT 8", (case.id,),
+        )) if hold.released_at is None],
+        "prior_decision": {"id": prior.id, "option": prior.option_id, "rationale": prior.rationale,
+                           "assignment_id": prior.assignment_id}
+        if prior else None,
+    }
+    if source and source.last_outcome:
+        facts["source_outcome"] = source.last_outcome.model_dump(mode="json")
+    recent_synthesis = db.execute("""
+        SELECT record FROM case_tasks WHERE case_id = ? AND kind GLOB 'inspection_synthesis:*' AND state = 'done'
+        AND json_extract(record, '$.last_outcome.status') = 'validated_success' ORDER BY rowid DESC LIMIT 1
+    """, (case.id,)).fetchone()
+    if recent_synthesis and (synthesis := read_record(CaseTask, recent_synthesis)).inspection_account:
+        report = synthesis.inspection_account
+        facts["inspection_synthesis"] = {"evidence_id": report.evidence_id, "observation": report.observation,
+                                         "limitations": report.limitations, "next_evidence": report.next_evidence}
+        ids.append(report.evidence_id)
+    if verification and verification.verdict and verification.interpretation:
+        facts["verification"] = {
+            "contract_id": verification.contract.id, "verdict_id": verification.verdict.id,
+            "verdict": verification.verdict.window.status, "footprint": verification.contract.draft.asset_id,
+            "evidence_ids": verification.interpretation.evidence_ids,
+        }
+        ids.extend([verification.verdict.id, *verification.interpretation.evidence_ids])
+    elif verification:
+        facts["recovery_contract"] = {"id": verification.contract.id, "state": verification.state,
+                                      "footprint": verification.contract.draft.asset_id}
+    ids.extend(item.id for item in evidence)
+    facts["evidence_ids"] = list(dict.fromkeys(ids))
+    checkpoint = json.dumps(facts, separators=(",", ":"))
+    save_task(db, task.model_copy(update={"state": "running", "checkpoint": checkpoint, "replay_version": clock.version,
+                                          "deadline": now + timedelta(seconds=limits.root_seconds),
+                                          "last_outcome": None, "manager_resume_pending": False}))
+    publish(db, clock, case, task.id)
+    return ManagerRun(scope, checkpoint, monotonic() + limits.root_seconds, tuple(facts["evidence_ids"]),
+                      task.manager_repeat_assignment_id, limits)
+
+
+def require_active(db, scope):
+    if scope.agent_id != MANAGER or scope.workspace_id != WORKSPACE_ID:
+        raise DiagnosisHalt("out_of_scope", "The credential has no Manager decision grant.")
+    row = db.execute("""
+        SELECT c.* FROM platform_clock_hold h JOIN platform_roots p ON p.id = h.root_id
+        JOIN replay_clock r ON r.workspace_id = h.workspace_id AND r.run_id = h.run_id
+        JOIN case_tasks t ON t.id = p.task_id JOIN operational_cases c ON c.id = t.case_id
+        WHERE h.root_id = ? AND p.task_id = ? AND p.outcome IS NULL AND p.budget_id = ?
+          AND h.workspace_id = ? AND h.run_id = ? AND r.context_epoch = ? AND r.tick = ?
+          AND r.state IN ('running', 'finished') AND c.id = ? AND c.run_id = r.run_id AND c.asset_id = ?
+          AND t.state = 'running' AND json_extract(t.record, '$.recipient') = ?
+          AND json_extract(t.record, '$.replay_version') = ? AND json_extract(c.record, '$.revision') = ?
+          AND r.version = ?
+    """, (scope.root_id, scope.task_id, scope.budget_id, scope.workspace_id, scope.run_id, scope.context_epoch,
+          scope.tick, scope.case_id, scope.asset_id, MANAGER, scope.replay_version,
+          scope.case_revision, scope.replay_version)).fetchone()
+    if row is None:
+        raise DiagnosisHalt("superseded", "The Manager's case checkpoint is no longer active.")
+    return case_summary(row)
+
+
+def _complete(db, clock, case, task, code, detail):
+    status, state = {
+        "validated": ("validated_success", "done"), "timeout": ("timed_out", "blocked"),
+        "invalid_output": ("unvalidated", "blocked"), "stopped": ("cancelled", "cancelled"),
+        "superseded": ("cancelled", "cancelled"), "interrupted": ("cancelled", "blocked"),
+    }.get(code, ("failed", "blocked"))
+    save_task(db, task.model_copy(update={"state": state, "wait_condition": None, "manager_resume_pending": False,
+        "last_outcome": TaskOutcome(code=code, detail=detail, status=status, recorded_at=datetime.now(UTC)),
+    }))
+    record_elapsed(db, task.id)
+    terminate_root(db, task.id, code)
+    if code != "validated":
+        publish(db, clock, case, task.id)
+
+
+def stop(db, clock, case, request, actor):
+    task = task_record(db, request.task_id)
+    if not task or task.case_id != case.id or task.run_id != request.run_id or task.run_id != clock.run_id or task.kind != "decision":
+        return None
+    if manager_stopped(db, case):
+        return task
+    if task.state not in ("ready", "running", "waiting"):
+        raise DiagnosisHalt("superseded", "There is no pending Manager decision to stop.")
+    active = db.execute("""
+        SELECT record FROM case_tasks WHERE case_id = ? AND state = 'running'
+          AND (kind = 'decision' OR kind GLOB 'decision:*')
+    """, (case.id,)).fetchone()
+    interrupted = read_record(CaseTask, active) if active else task if task.manager_resume_pending else None
+    hold = CaseHold(
+        id=f"{case.id}:manager-stop", reason="Farm Manager decision stopped by a teammate.",
+        clearing_condition="Operator Alice must explicitly resume the case decision.",
+        actor_id=actor, causation_id=interrupted.id if interrupted else task.id,
+        applied_at=clock.farm_time, stop_generation=uuid4().hex,
+    )
+    db.execute("""INSERT INTO case_holds VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET record=excluded.record""",
+               (hold.id, case.id, hold.model_dump_json()))
+    case = update_case(db, case, case.stage, case.milestones)
+    if interrupted:
+        _complete(db, clock, case, interrupted, "stopped", hold.reason)
+    else:
+        publish(db, clock, case, task.id)
+    return task_record(db, task.id)
+
+
+def resume_stopped(db, clock, case, request):
+    if request.run_id != clock.run_id or request.replay_version != clock.version:
+        raise DiagnosisHalt("superseded", "Refresh the current replay before resuming.")
+    hold = stop_hold(db, case)
+    if hold is None:
+        raise DiagnosisHalt("missing_input", "There is no Manager Stop to resume.")
+    if request.stop_generation != hold.stop_generation:
+        raise DiagnosisHalt("superseded", "Refresh the current Manager Stop before resuming.")
+    task = task_record(db, hold.causation_id)
+    if hold.released_at is not None:
+        return task
+    db.execute("UPDATE case_holds SET record = ? WHERE id = ?", (
+        hold.model_copy(update={"released_at": clock.farm_time}).model_dump_json(), hold.id,
+    ))
+    case = update_case(db, case, case.stage, case.milestones)
+    if task and task.state == "cancelled" and task.last_outcome and task.last_outcome.code == "stopped":
+        legacy_timer = task.manager_trigger == "reconsideration" and task.checkpoint is None and task.deadline
+        paused = clock.state == "paused" and not legacy_timer
+        delay = None
+        if legacy_timer:
+            delay = f"Reconsider at {task.deadline.isoformat()} farm time."
+        elif paused:
+            delay = "Replay paused. Resume the replay to continue this Manager decision."
+        task = task.model_copy(update={
+            "state": "waiting" if delay else "ready", "wait_condition": delay,
+            "manager_resume_pending": paused, "deadline": task.deadline if legacy_timer else None,
+        })
+        save_task(db, task)
+        if legacy_timer:
+            reconcile_legacy_timer(db, clock, case, task)
+    if clock.state in ("running", "finished"):
+        resume_paused(db, clock, case_id=case.id)
+    if task:
+        publish(db, clock, case, task.id)
+        return task_record(db, task.id)
+    return None
+
+
+def record_elapsed(db, task_id):
+    root = db.execute("SELECT * FROM platform_roots WHERE task_id = ? AND outcome IS NULL", (task_id,)).fetchone()
+    if root is None:
+        return
+    limit = json.loads(root["controls"])["root_seconds"]
+    elapsed = (datetime.now(UTC) - datetime.fromisoformat(root["started_at"])).total_seconds()
+    db.execute("UPDATE platform_roots SET controls = json_set(controls, '$.elapsed_reasoning_seconds', ?) WHERE id = ?",
+               (min(limit, elapsed) if elapsed >= 0 else limit, root["id"]))
+
+
+def pause_active(db, clock):
+    row = db.execute("""
+        SELECT c.*, t.record AS task_record FROM platform_clock_hold h JOIN platform_roots p ON p.id = h.root_id
+        JOIN case_tasks t ON t.id = p.task_id JOIN operational_cases c ON c.id = t.case_id
+        WHERE h.workspace_id = ? AND h.run_id = ? AND p.playbook = 'manager_decision' AND t.state = 'running'
+    """, (WORKSPACE_ID, clock.run_id)).fetchone()
+    if row is None:
+        return
+    case = case_summary(row)
+    task = CaseTask.model_validate_json(row["task_record"])
+    detail = "Replay paused. Resume the replay to continue this Manager decision."
+    outcome = TaskOutcome(code="paused", status="cancelled", detail=detail, recorded_at=datetime.now(UTC))
+    save_task(db, task.model_copy(update={
+        "state": "waiting", "wait_condition": detail, "deadline": None, "manager_resume_pending": True,
+        "last_outcome": outcome,
+    }))
+    record_elapsed(db, task.id)
+    terminate_root(db, task.id, "paused")
+    publish(db, clock, case, task.id)
+
+
+def resume_paused(db, clock, *, case_id=None):
+    rows = db.execute("""
+        SELECT c.*, t.record AS task_record FROM case_tasks t JOIN operational_cases c ON c.id = t.case_id
+        WHERE c.workspace_id = ? AND c.run_id = ? AND t.state = 'waiting'
+          AND json_extract(t.record, '$.manager_resume_pending') IS 1
+          AND (? IS NULL OR t.case_id = ?)
+    """, (WORKSPACE_ID, clock.run_id, case_id, case_id)).fetchall()
+    for row in rows:
+        case = case_summary(row)
+        if manager_stopped(db, case):
+            continue
+        task = CaseTask.model_validate_json(row["task_record"])
+        save_task(db, task.model_copy(update={"state": "ready", "wait_condition": None, "manager_resume_pending": False}))
+        publish(db, clock, case, task.id)
+
+
+def recover(db, clock):
+    db.execute("""
+        UPDATE case_holds AS h SET record = json_set(record, '$.stop_generation', lower(hex(randomblob(16))))
+        WHERE h.case_id IN (SELECT id FROM operational_cases WHERE workspace_id = ? AND run_id = ?)
+          AND h.id = h.case_id || ':manager-stop'
+          AND json_extract(h.record, '$.released_at') IS NULL
+          AND json_extract(h.record, '$.stop_generation') IS NULL
+    """, (WORKSPACE_ID, clock.run_id))
+    for row in db.execute("""
+        SELECT c.*, t.record AS task_record FROM case_tasks t JOIN operational_cases c ON c.id = t.case_id
+        WHERE c.workspace_id = ? AND c.run_id = ? AND t.state = 'running'
+          AND (t.kind = 'decision' OR t.kind GLOB 'decision:*')
+    """, (WORKSPACE_ID, clock.run_id)).fetchall():
+        _complete(db, clock, case_summary(row), CaseTask.model_validate_json(row["task_record"]), "interrupted",
+                  "The server restarted during Manager reasoning. An explicit operator request is required.")
+    for row in db.execute("""
+        SELECT c.*, t.record AS task_record FROM case_tasks t JOIN operational_cases c ON c.id = t.case_id
+        WHERE c.workspace_id = ? AND c.run_id = ? AND t.state IN ('ready', 'waiting')
+          AND json_extract(t.record, '$.manager_trigger') = 'reconsideration'
+          AND json_extract(t.record, '$.manager_resume_pending') IS NOT 1
+    """, (WORKSPACE_ID, clock.run_id)).fetchall():
+        reconcile_legacy_timer(db, clock, case_summary(row), CaseTask.model_validate_json(row["task_record"]))
+
+
+def select(proposal, estimates):
+    if not isinstance(proposal, ManagerProposal) or proposal.estimate_id not in estimates:
+        raise ValueError("Call compare_action_options and copy its exact estimate ID.")
+    estimate = estimates[proposal.estimate_id]
+    if not proposal.rationale.strip() or not set(proposal.evidence_ids) <= set(estimate.evidence_ids):
+        raise ValueError("Provide a rationale and cite only exact IDs from the current estimate.")
+    choice = next((item for item in estimate.options if item.id == proposal.option_id), None)
+    if choice is None:
+        raise ValueError("Use a listed option ID from this estimate.")
+    if (choice.kind in ("inspection", "restoration")) != bool(proposal.authorization):
+        raise ValueError("Only a field objective takes an authorization. Use null for other options.")
+    if choice.kind == "request_evidence" and not proposal.unresolved_questions:
+        raise ValueError("Specify the unresolved evidence question.")
+    return proposal, estimate, choice
+
+
+def validate_restoration(db, clock, case, choice, grant):
+    if grant is None or not grant.recovery_contract_id:
+        raise InspectionRefusal("recovery_contract_required", "Restoration requires a validated preregistered recovery contract.")
+    if grant.target_id != choice.target_id or grant.case_revision != case.revision:
+        raise InspectionRefusal("superseded", "Restoration must use the current case and exact target footprint.")
+    try:
+        contract = authorize_restoration(db, clock, case.run_id, grant.recovery_contract_id, grant.target_id)
+        if contract.case_id != case.id:
+            raise RecoveryConflict("The recovery contract belongs to a different case.")
+    except RecoveryConflict as exc:
+        raise InspectionRefusal("recovery_contract_required", str(exc)) from exc
+    raise InspectionRefusal("restoration_unavailable", "Restorative execution is unavailable in this build.")
+
+
+def close_case(db, clock, case, task, proposal):
+    latest = records(db, case.id)
+    record = latest[-1] if latest else None
+    if not record or not record.verdict:
+        raise InspectionRefusal("closure_held", "A current interpreted recovery verdict is required.")
+    interpretation_task_id = f"{record.contract.id}:recovery_interpretation"
+    gate = closure_gate(db, clock, SupportedManagerDecision(
+        recipient=MANAGER, action="resolve", case_id=case.id, run_id=case.run_id, contract_id=record.contract.id,
+        verdict_id=record.verdict.id, interpretation_task_id=interpretation_task_id,
+        evidence_ids=proposal.evidence_ids, rationale=proposal.rationale,
+    ))
+    if not gate.allowed:
+        raise InspectionRefusal("closure_held", " ".join(gate.reasons))
+    if task.id != f"{record.contract.id}:decision" or task.parent_id != interpretation_task_id:
+        raise InspectionRefusal("closure_held", "Only the active decision dependent on this interpretation can close the case.")
+    return update_case(db, case, "resolved", case.milestones)
+
+
+def commit(db, clock, case, task, result, policy, limits):
+    proposal, estimate, choice = result
+    if not isinstance(estimate, DecisionEstimate) or estimate.case_revision != case.revision:
+        raise InspectionRefusal("superseded", "The estimate belongs to a superseded case revision.")
+    failed_source = task.parent_id if task.manager_trigger == "escalation" else task.manager_review_source_id
+    if task.manager_trigger == "operator_request":
+        previous = review_source(latest_decision(db, case.id))
+        if previous and not validated(db, previous):
+            failed_source = previous
+    if choice.kind in ("inspection", "restoration", "close") and (
+        failed_source or not validated(db, f"{case.id}:diagnostic")
+        or any(not validated(db, dependency) for dependency in task.dependency_ids)
+    ):
+        raise InspectionRefusal("failed_prerequisite", "An escalation cannot bypass failed or unvalidated prerequisites.")
+    if choice.kind == "restoration":
+        validate_restoration(db, clock, case, choice, proposal.authorization)
+    assignment = None
+    due = clock.farm_time + timedelta(minutes=policy.reconsider_minutes)
+    trigger_kind = "reconsideration"
+    if failed_source:
+        due = None
+        trigger_kind = "operator_review"
+    if choice.kind == "close":
+        case = close_case(db, clock, case, task, proposal)
+        due = None
+        trigger_kind = "closed"
+    _complete(db, clock, case, task, "validated", "Farm Manager's scoped decision was committed.")
+    if choice.kind == "inspection":
+        remaining = balances(db, WORKSPACE_ID, case.budget_id, limits, datetime.now(UTC))
+        if min(remaining[key] for key in ("case_starts_remaining", "case_requests_remaining", "case_tools_remaining")) < 3:
+            raise InspectionRefusal("case_limit", "The original case allowance cannot complete the three inspection steps.")
+        if case.stage != "decision_ready":
+            raise InspectionRefusal("failed_prerequisite", "A decision-ready assessment is required to send Field Ops.")
+        assignment = authorize_manager_inspection(db, clock, case, task, choice, proposal.authorization)
+        case = update_case(db, case, "awaiting_work", case.milestones)
+        trigger_kind = "inspection_result"
+    decision = ManagerDecision(
+        **proposal.model_dump(), id=f"{task.id}:result", task_id=task.id, decided_at_farm=clock.farm_time,
+        estimate=estimate, chosen=choice, assignment_id=assignment.id if assignment else None,
+        next_trigger=DecisionTrigger(kind=trigger_kind, due_at_farm=due, cadence_version=policy.version,
+                                     reconsider_minutes=policy.reconsider_minutes, source_task_id=failed_source),
+    )
+    db.execute("INSERT INTO manager_decisions VALUES (?, ?, ?, ?)",
+               (decision.id, case.id, task.id, decision.model_dump_json()))
+    cancel_reconsiderations(db, clock, case, "Replaced by the latest decision.")
+    if due and case.stage != "triage":
+        enqueue(db, clock, case, "reconsideration", decision.id,
+                "Reconsider the economic decision using committed evidence and current resource availability.",
+                parent=task.id, due=due)
+    publish(db, clock, case, task.id, decision.id)
+
+
+def settle(db, clock, run, trace, code, detail, result, policy):
+    scope = run.scope
+    try:
+        case = require_active(db, scope)
+    except DiagnosisHalt:
+        # Reset and Stop already released their roots. Other supersession
+        # may settle only the original still-held root.
+        owns_root = db.execute("SELECT 1 FROM platform_clock_hold WHERE workspace_id = ? AND run_id = ? AND root_id = ?",
+                               (scope.workspace_id, scope.run_id, scope.root_id)).fetchone()
+        if clock.run_id == scope.run_id and owns_root:
+            row = db.execute("SELECT * FROM operational_cases WHERE id = ?", (scope.case_id,)).fetchone()
+            _complete(db, clock, case_summary(row), task_record(db, scope.task_id), "superseded",
+                      "The replay or case changed during Manager reasoning.")
+        return
+    task = task_record(db, scope.task_id)
+    if code == "validated" and monotonic() >= run.deadline:
+        code, detail = "timeout", "The original Manager decision deadline expired."
+    if code == "validated" and result is not None:
+        db.execute("SAVEPOINT manager_decision")
+        try:
+            commit(db, clock, case, task, result, policy, trace.limits)
+        except (InspectionRefusal, ValueError) as exc:
+            db.execute("ROLLBACK TO manager_decision")
+            code, detail = (exc.code if isinstance(exc, InspectionRefusal) else "invalid_output"), str(exc)
+        except IntegrityError:
+            db.execute("ROLLBACK TO manager_decision")
+            code, detail = "assignment_conflict", "A persisted decision or assignment conflicts with this proposal."
+        finally:
+            db.execute("RELEASE manager_decision")
+        if code == "validated":
+            return
+    db.execute("UPDATE platform_roots SET partial_output = ? WHERE id = ?", (trace.output or None, scope.root_id))
+    _complete(db, clock, case, task, code, detail)

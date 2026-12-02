@@ -46,17 +46,25 @@ def observed(db, task_id: str) -> PlatformObserved | None:
     """, (task_id,)).fetchone()
     if root is None:
         return None
-    requests = [PlatformRequest.model_validate_json(row[0]) for row in db.execute(
-        "SELECT record FROM platform_requests WHERE root_id = ? ORDER BY number", (root["id"],),
-    )]
-    tools = [PlatformToolActivity.model_validate_json(row[0]) for row in db.execute(
-        "SELECT record FROM platform_tool_attempts WHERE root_id = ? ORDER BY number", (root["id"],),
-    )]
+    roots = [root]
+    if root["playbook"] == "manager_decision":
+        roots = db.execute("SELECT * FROM platform_roots WHERE task_id = ? ORDER BY rowid", (task_id,)).fetchall()
+    requests, tools = [], []
+    for attempt in roots:
+        requests.extend(PlatformRequest.model_validate_json(row[0]) for row in db.execute(
+            "SELECT record FROM platform_requests WHERE root_id = ? ORDER BY number", (attempt["id"],),
+        ))
+        tools.extend(PlatformToolActivity.model_validate_json(row[0]) for row in db.execute(
+            "SELECT record FROM platform_tool_attempts WHERE root_id = ? ORDER BY number", (attempt["id"],),
+        ))
+    if len(roots) > 1:
+        requests = [item.model_copy(update={"number": number}) for number, item in enumerate(requests, 1)]
+        tools = [item.model_copy(update={"number": number}) for number, item in enumerate(tools, 1)]
     return PlatformObserved(
         requests=requests, tools=tools, playbook=root["playbook"], partial_output=root["partial_output"],
         accounted_microusd=sum(item.accounted_microusd for item in requests),
         unconfirmed_microusd=sum(item.accounted_microusd for item in requests if item.usage is None),
-        **json.loads(root["controls"]),
+        **json.loads(roots[0]["controls"]),
     )
 
 
@@ -68,7 +76,8 @@ def balances(db, workspace_id, budget_id, limits: PlatformLimits, now: datetime)
         WHERE p.workspace_id = ? AND p.budget_id = ?
     """, args).fetchone()
     starts = db.execute("""
-        SELECT count(*) FROM platform_roots WHERE workspace_id = ? AND budget_id = ?
+        SELECT count(DISTINCT CASE WHEN playbook = 'manager_decision' THEN 'task:' || task_id ELSE 'root:' || id END)
+        FROM platform_roots WHERE workspace_id = ? AND budget_id = ?
     """, args).fetchone()[0]
     tools = db.execute("""
         SELECT count(*) FROM platform_tool_attempts t JOIN platform_roots p ON p.id = t.root_id
@@ -96,10 +105,10 @@ def check_case_breach(db, workspace_id, budget_id):
         raise DiagnosisHalt("usage_over_reserve", "Case AI spending is blocked after a provider usage breach.")
 
 
-def check_start(db, workspace_id, budget_id, remaining, limits, now):
+def check_start(db, workspace_id, budget_id, remaining, limits, now, *, resuming=False):
     check_case_breach(db, workspace_id, budget_id)
     check_workspace_breach(db, workspace_id, now.date().isoformat())
-    if remaining["case_starts_remaining"] <= 0 or remaining["case_requests_remaining"] <= 0:
+    if (remaining["case_starts_remaining"] <= 0 and not resuming) or remaining["case_requests_remaining"] <= 0:
         raise DiagnosisHalt("case_limit", "The original case execution allowance is exhausted.")
     check_case_tools(remaining)
     if limits.root_tools <= 0:
@@ -131,8 +140,8 @@ def check_start(db, workspace_id, budget_id, remaining, limits, now):
             'validated', 'missing_input', 'invalid_output', 'provider_refusal', 'provider_unavailable',
             'context_limit', 'output_limit', 'timeout', 'root_limit', 'tool_limit', 'repeat_limit',
             'out_of_scope', 'interrupted', 'provider_error'
-        ) OR (playbook IN ('inspection_order', 'inspection_interpretation', 'inspection_synthesis')
-              AND outcome NOT IN ('validated', 'stopped', 'superseded'))
+        ) OR (playbook IN ('manager_decision', 'inspection_order', 'inspection_interpretation', 'inspection_synthesis')
+              AND outcome NOT IN ('validated', 'stopped', 'superseded', 'paused'))
         ORDER BY replace(rtrim(occurred_at, 'Z'), '+00:00', '') DESC, sequence DESC LIMIT ?
     """, (workspace_id, budget_id, limits.consecutive_failures)).fetchall()
     if len(outcomes) == limits.consecutive_failures and all(row[0] != "validated" for row in outcomes):

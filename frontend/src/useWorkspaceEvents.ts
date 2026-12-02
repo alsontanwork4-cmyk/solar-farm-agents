@@ -11,6 +11,7 @@ export const eventLabels: Record<FarmEvent['kind'], string> = {
   'case.evidence_added': 'Case evidence updated',
   'case.diagnostic_activity': 'Platform task updated',
   'case.inspection_changed': 'Assigned inspection updated',
+  'case.manager_decision': 'Farm Manager decision recorded',
   'case.verification_registered': 'Recovery contract registered',
   'case.verification_started': 'Verification window started',
   'case.verification_evidence': 'Verification evidence updated',

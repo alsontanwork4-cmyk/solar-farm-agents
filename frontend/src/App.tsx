@@ -90,7 +90,8 @@ function Workspace({ persona, asset, caseId, changePersona }: {
   const selectedCase = queue?.cases.find((item) => item.id === caseId);
   const selectedRevision = selectedCase?.revision;
   const caseActivity = stream.events.reduce((last, { id, kind, payload }) =>
-    (kind === 'case.diagnostic_activity' || kind === 'case.inspection_changed' || kind.startsWith('case.verification_'))
+    (kind === 'case.diagnostic_activity' || kind === 'case.inspection_changed'
+      || kind === 'case.manager_decision' || kind.startsWith('case.verification_'))
       && 'farm_id' in payload && payload.run_id === runId && payload.case_id === caseId
       ? id : last, 0);
   const affectedBlocks = selectedCase?.category === 'weather'

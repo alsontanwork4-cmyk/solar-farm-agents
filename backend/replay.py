@@ -57,6 +57,7 @@ class Replay:
         self._lock = Lock()
         self._next_tick_at: float | None = None
         self.inspection_captures = None
+        self.manager_enabled = False
 
     def recover(self) -> None:
         with self._lock, connect(self.path) as db:
@@ -130,6 +131,13 @@ class Replay:
                     """, (state, WORKSPACE_ID))
 
                 updated = read_clock(db, site)
+                if self.manager_enabled and action in ("pause", "resume"):
+                    from .manager_store import pause_active, resume_paused
+                    if action == "pause":
+                        pause_active(db, updated)
+                    else:
+                        resume_paused(db, updated)
+                    updated = read_clock(db, site)
                 self._publish(db, updated, "scenario.state_changed", now)
                 if action == "start":
                     detect_minutes(db, replay_model(db, site), updated, range(START_TICK, START_TICK + 1), now)
@@ -170,6 +178,11 @@ class Replay:
                     self._next_tick_at = None
                     return
                 end_tick = min(current.tick + count, END_TICK)
+                if self.manager_enabled:
+                    from .manager_store import next_decision_tick
+                    end_tick = next_decision_tick(db, current, end_tick)
+                    if end_tick == current.tick:
+                        return
                 updated = self._commit_minutes(db, site, current, end_tick, datetime.now(UTC))
             self._next_tick_at = due + (updated.tick - current.tick) * WALL_SECONDS_PER_TICK if updated.state == "running" else None
 
@@ -189,6 +202,9 @@ class Replay:
         """, (end_tick, "finished" if finished else "running", int(finished), WORKSPACE_ID))
         updated = read_clock(db, site)
         expire_windows(db, updated)
+        if self.manager_enabled:
+            from .manager_store import advance_due
+            advance_due(db, updated)
         self._publish(db, updated, "scenario.state_changed" if finished else "farm.observed", arrived_at)
         return updated
 
@@ -204,7 +220,11 @@ class Replay:
             completed = process_minute(db, site, clock, self.inspection_captures, arrived_at)
             detect_minutes(db, replay_model(db, site), current, range(tick, tick + 1), arrived_at)
             expire_windows(db, clock)
-            if completed:
+            manager_due = False
+            if self.manager_enabled:
+                from .manager_store import advance_due
+                manager_due = advance_due(db, clock)
+            if completed or manager_due:
                 break
         self._publish(db, clock, 'scenario.state_changed' if finished else 'farm.observed', arrived_at)
         return clock

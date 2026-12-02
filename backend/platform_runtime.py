@@ -113,7 +113,7 @@ class ToolGateway:
                 attempts.append(attempt)
                 if not self.allows(call.name):
                     attempt.status, attempt.code = "refused", "out_of_scope"
-                    attempt.detail = "Platform has no grant for this operation."
+                    attempt.detail = "The assigned role has no grant for this operation."
                 elif not call.call_id or call.call_id in accepted:
                     attempt.status, attempt.code = "refused", "provider_error"
                     attempt.detail = "The provider returned an empty or duplicate tool call ID."
@@ -364,13 +364,18 @@ class PlatformRuntime:
             except DiagnosisHalt:
                 finish(db, clock, assignment.scope, code, detail)
                 return
+            outcome_code, outcome_detail, account = code, detail, assessment
             if code == "validated" and monotonic() >= assignment.deadline:
-                finish(db, clock, assignment.scope, "timeout", TIMEOUT_DETAIL)
-                return
+                outcome_code, outcome_detail, account = "timeout", TIMEOUT_DETAIL, None
             db.execute("UPDATE platform_roots SET partial_output = ? WHERE id = ?", (
-                None if assessment else trace.output or None, assignment.scope.root_id,
+                None if account else trace.output or None, assignment.scope.root_id,
             ))
-            finish(db, clock, assignment.scope, code, detail, assessment)
+            finish(db, clock, assignment.scope, outcome_code, outcome_detail, account)
+            if self.replay.manager_enabled and outcome_code not in ("validated", "stopped", "interrupted", "superseded"):
+                from .case_store import case_summary
+                from .manager_store import queue_escalation
+                row = db.execute("SELECT * FROM operational_cases WHERE id = ?", (assignment.scope.case_id,)).fetchone()
+                queue_escalation(db, clock, case_summary(row), assignment.scope.task_id, outcome_detail)
 
         self.replay.case_transaction(commit)
 
