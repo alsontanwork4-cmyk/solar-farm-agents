@@ -1,0 +1,170 @@
+"""Resolve a check receipt to committed, scoped observations before using it."""
+
+from datetime import timedelta
+from functools import lru_cache
+from math import isclose
+
+from .detector import ElectricalTarget, number, usable
+from .detector_references import CLEAR_SKY_PEAK, CORROBORATION, compare_references
+from .detector_weather import farm_production
+from .recovery_numerics import BUILTIN_CHECKS, SupportedCheck, eligible, observation_interval, post_eligibility
+from .replay_measurements import MinuteSamples, replay_model
+from .replay_physics import daylight, horizontal_irradiance
+from .seed import CONTROLLER_ID, WEATHER_ID
+from .solar_day import SOLAR_MIDNIGHT
+
+
+def resolve_window_evidence(db, clock, contract, window_start, post, receipts, sample_by_id, *, affected_blocks=()):
+    start, deadline = observation_interval(contract, window_start)
+
+    @lru_cache(maxsize=None)
+    def committed_minute(farm_time):
+        from .replay import site_for_replay
+
+        minutes = (clock.farm_time - farm_time) / timedelta(minutes=1)
+        if minutes < 0 or not minutes.is_integer():
+            return None
+        tick = clock.tick - int(minutes)
+
+        def arrival_at(index):
+            row = db.execute("SELECT arrived_at FROM replay_ticks WHERE run_id = ? AND tick = ?",
+                             (contract.run_id, index)).fetchone()
+            return row[0] if row else None
+
+        if arrival_at(tick) is None:
+            return None
+        return MinuteSamples(db, replay_model(db, site_for_replay(db)), tick, arrival_at)
+
+    def weather_rejection(sample):
+        return weather_observation_rejection(sample, committed_minute(sample.farm_time))
+
+    reject_observation = weather_rejection if contract.draft.measurement == "weather_consistency" else None
+    qualified = post_eligibility(contract, window_start, post, observation_rejection=reject_observation)
+    samples = {row.sample.id: row.sample for row in eligible(qualified)}
+    sources = {source.id: source for source in contract.sources}
+    allowed = set(contract.component_checks)
+    verified = []
+    for check in receipts:
+        if (check.check not in allowed or check.run_id != contract.run_id or check.asset_id != contract.draft.asset_id
+                or not start <= check.farm_time <= min(deadline, clock.farm_time)):
+            continue
+        if check.check in BUILTIN_CHECKS:
+            sample = samples.get(check.evidence_id)
+            if sample is None or sample.farm_time != check.farm_time:
+                continue
+            observed = committed_minute(sample.farm_time)
+            if observed is None:
+                continue
+            result = builtin_result(
+                contract, check.check, sample, observed, affected_blocks, len(samples),
+            )
+            if result is not None and result == (check.outcome == "pass"):
+                verified.append(SupportedCheck(check))
+        else:
+            result = component_result(check, sample_by_id(check.evidence_id), sources)
+            if result is not None:
+                outcome = "pass" if result else "fail"
+                claim = check.outcome if check.outcome != outcome else None
+                verified.append(SupportedCheck(check.model_copy(update={"outcome": outcome}), claim))
+    return qualified, tuple(verified)
+
+
+def weather_observation_rejection(sample, observed):
+    if observed is None:
+        return "no_committed_replay_minute"
+    weather = {reading.channel: reading for reading in observed.read(WEATHER_ID)}
+    channel = sample.poa_reference_id
+    if channel not in ("poa_east", "poa_west"):
+        return "unavailable_replay_poa"
+    primary = number(weather[channel])
+    if primary is None:
+        return "unavailable_replay_poa"
+    if not isclose(primary, sample.poa_wm2, rel_tol=0, abs_tol=1e-6):
+        return "replay_poa_value_mismatch"
+
+    ghi = number(weather["ghi"])
+    site, tick = observed.model.site, observed.tick
+    projection = horizontal_irradiance(site, tick, 1, SOLAR_MIDNIGHT)
+    ghi_poa = ghi / projection if ghi is not None and projection > 0 else None
+    references, _ = compare_references(tick, weather, ghi_poa, CLEAR_SKY_PEAK * daylight(tick))
+    trusted = {reference.channel for reference in (references.east, references.west) if reference is not None}
+    if channel not in trusted:
+        return "unavailable_replay_poa"
+
+    if sample.clipped or sample.curtailed:
+        return "incomparable_operating_regime"
+    targets = [
+        ElectricalTarget(inverter.asset_id, inverter.block_id, inverter.side, inverter.dc_kw, inverter.ac_kw)
+        for inverter in observed.model.inverters
+    ]
+    readings = {target.asset_id: {reading.channel: reading for reading in observed.read(target.asset_id)}
+                for target in targets}
+    controller = next(reading for reading in observed.read(CONTROLLER_ID) if reading.channel == "state")
+    production = farm_production(tick, observed.farm_time, targets, readings, references, controller)
+    if (production.control_state != "Normal"
+            or {block.asset_id for block in production.blocks} != {target.block_id for target in targets}
+            or any(block.expected_kw is None for block in production.blocks)):
+        return "unavailable_replay_production"
+    measured = sum(block.measured_kw for block in production.blocks)
+    expected = sum(block.expected_kw for block in production.blocks)
+    # Public minute channels and their aggregates are serialized to six decimal places.
+    if not (isclose(measured, sample.measured, rel_tol=1e-9, abs_tol=1e-4)
+            and isclose(expected, sample.expected, rel_tol=1e-9, abs_tol=1e-4)):
+        return "replay_production_value_mismatch"
+    return None
+
+
+def component_result(check, observation, sources):
+    if (observation is None or observation.run_id != check.run_id or observation.asset_id != check.asset_id
+            or observation.farm_time != check.farm_time or observation.quality != "usable"
+            or observation.measured is None):
+        return None
+    source = sources.get(observation.source_id)
+    if source is None or source.kind != "component_test" or source.component_protocol.check != check.check:
+        return None
+    protocol = source.component_protocol
+    return protocol.lower <= observation.measured <= protocol.upper
+
+
+def builtin_result(contract, check, sample, observed, affected_blocks, sample_count):
+    weather = {observation.channel: observation for observation in observed.read(WEATHER_ID)}
+    if sample.poa_reference_id not in ("poa_east", "poa_west"):
+        return None
+    primary = number(weather[sample.poa_reference_id])
+    if primary is None or not isclose(primary, sample.poa_wm2, rel_tol=0, abs_tol=1e-6):
+        return None
+    if check == "follow_up":
+        return True if sample_count >= contract.criteria.post_samples else None
+    if check == "fault_absence":
+        return no_observed_fault(observed, affected_blocks)
+
+    # GHI is a distinct instrument channel projected onto the POA plane.
+    ghi = number(weather["ghi"])
+    projection = horizontal_irradiance(observed.model.site, observed.tick, 1, SOLAR_MIDNIGHT)
+    if ghi is None or projection <= 0:
+        return None
+    basis = ghi / projection
+    poa = [primary]
+    if contract.draft.measurement == "reference_consistency":
+        # Check both installed POA channels against GHI. A selected healthy
+        # channel alone cannot corroborate the corrected sensor.
+        poa = [number(weather[channel]) for channel in ("poa_east", "poa_west")]
+    if any(value is None for value in poa):
+        return None
+    if check == "data_quality":
+        return True
+    return all(abs(value - basis) <= CORROBORATION * max(value, basis, 100) for value in poa)
+
+
+def no_observed_fault(observed, affected_blocks):
+    assets = [inverter.asset_id for inverter in observed.model.inverters if inverter.block_id in affected_blocks]
+    if not assets:
+        return None
+    for asset in assets:
+        readings = {observation.channel: observation for observation in observed.read(asset)}
+        if not all(usable(readings[channel]) for channel in ("ac_power", "state", "alarm")):
+            return None
+        if (readings["alarm"].value != "None reported" or readings["state"].value != "Operating"
+                or readings["ac_power"].value <= 0):
+            return False
+    return True

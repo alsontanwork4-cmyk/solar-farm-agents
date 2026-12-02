@@ -589,6 +589,8 @@ export interface components {
             created_at: string;
             /** Evidence */
             evidence: components["schemas"]["CaseEvidence"][];
+            /** Recovery */
+            recovery?: components["schemas"]["RecoveryRecord"][];
             /** Tasks */
             tasks: components["schemas"]["CaseTask"][];
             /** Hypotheses */
@@ -758,7 +760,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "diagnostic" | "decision";
+            kind: "diagnostic" | "decision" | "verification_wait" | "recovery_interpretation";
             /**
              * State
              * @enum {string}
@@ -818,7 +820,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "farm.seeded" | "resources.seeded" | "scenario.state_changed" | "farm.observed" | "field_ops.run" | "case.opened" | "case.evidence_added" | "case.diagnostic_activity";
+            kind: "farm.seeded" | "resources.seeded" | "scenario.state_changed" | "farm.observed" | "field_ops.run" | "case.opened" | "case.evidence_added" | "case.diagnostic_activity" | "case.verification_registered" | "case.verification_started" | "case.verification_evidence" | "case.verification_window_ready" | "case.verification_window_expired";
             /**
              * Audience
              * @enum {string}
@@ -846,7 +848,7 @@ export interface components {
              */
             wall_time: string;
             /** Payload */
-            payload: components["schemas"]["EventPayload"] | components["schemas"]["FieldOpsRun"] | components["schemas"]["CaptureFieldOpsRun"];
+            payload: components["schemas"]["EventPayload"] | components["schemas"]["RecoveryEventPayload"] | components["schemas"]["FieldOpsRun"] | components["schemas"]["CaptureFieldOpsRun"];
         };
         /** FarmSnapshot */
         FarmSnapshot: {
@@ -1432,6 +1434,475 @@ export interface components {
             /** Row Id */
             row_id: string | null;
         };
+        /** RecoveryCalculation */
+        RecoveryCalculation: {
+            /** Id */
+            id: string;
+            /** Version */
+            version: string;
+            /** Pi Ref */
+            pi_ref: number | null;
+            /** Pi Before */
+            pi_before: number | null;
+            /** Pi After */
+            pi_after: number | null;
+            /** Deficit */
+            deficit?: number | null;
+            /** Gain */
+            gain?: number | null;
+            /** Allowed Residual */
+            allowed_residual?: number | null;
+            /** Residual */
+            residual?: number | null;
+            /** Restored Fraction */
+            restored_fraction?: number | null;
+            /** Minimum Gain */
+            minimum_gain?: number | null;
+            /** Tau */
+            tau?: number | null;
+            /** Deficit Noise */
+            deficit_noise?: number | null;
+            /** Healthy Scatter */
+            healthy_scatter: number | null;
+            /** N Eff Ref */
+            n_eff_ref: number;
+            /** N Eff Pre */
+            n_eff_pre: number;
+            /** N Eff Post */
+            n_eff_post: number;
+        };
+        /** RecoveryCheck */
+        RecoveryCheck: {
+            /** Id */
+            id: string;
+            /** Check */
+            check: string;
+            /** Run Id */
+            run_id: string;
+            /** Asset Id */
+            asset_id: string;
+            /**
+             * Farm Time
+             * Format: date-time
+             */
+            farm_time: string;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "pass" | "fail";
+            /** Evidence Id */
+            evidence_id: string;
+        };
+        /** RecoveryComponentProtocol */
+        RecoveryComponentProtocol: {
+            /** Check */
+            check: string;
+            /** Unit */
+            unit: string;
+            /** Lower */
+            lower: number;
+            /** Upper */
+            upper: number;
+        };
+        /** RecoveryContract */
+        RecoveryContract: {
+            /** Id */
+            id: string;
+            /** Case Id */
+            case_id: string;
+            /** Run Id */
+            run_id: string;
+            /** Version */
+            version: number;
+            /**
+             * Registered At
+             * Format: date-time
+             */
+            registered_at: string;
+            /**
+             * Registered By
+             * @enum {string}
+             */
+            registered_by: "platform_engineer" | "trusted_adapter";
+            /** Registration Task Id */
+            registration_task_id?: string | null;
+            draft: components["schemas"]["RecoveryDraft"];
+            criteria: components["schemas"]["RecoveryCriteria"];
+            /**
+             * Calculation Version
+             * @default d4-matched-mean-v1
+             * @enum {string}
+             */
+            calculation_version: "d4-matched-mean-v1" | "d4-matched-mean-v2";
+            /** Poa Anchor Wm2 */
+            poa_anchor_wm2?: number | null;
+            /** Episode Onset At */
+            episode_onset_at?: string | null;
+            /**
+             * Effective Sample Recipe
+             * @default one-per-correlation-group-and-time-bucket-v1
+             * @constant
+             */
+            effective_sample_recipe: "one-per-correlation-group-and-time-bucket-v1";
+            /** Sources */
+            sources: components["schemas"]["RecoverySource"][];
+            /** Component Checks */
+            component_checks: string[];
+            /** Pre Evidence */
+            pre_evidence: components["schemas"]["SampleEligibility"][];
+            /** Pi Ref */
+            pi_ref: number | null;
+            /** Pi Before */
+            pi_before: number | null;
+            /** Deficit */
+            deficit: number | null;
+            /** Deficit Noise */
+            deficit_noise: number | null;
+            /** Healthy Scatter */
+            healthy_scatter: number | null;
+            /** N Eff Ref */
+            n_eff_ref: number;
+            /** N Eff Pre */
+            n_eff_pre: number;
+            /** Limitations */
+            limitations: string[];
+        };
+        /** RecoveryCriteria */
+        RecoveryCriteria: {
+            /**
+             * Version
+             * @default d4-demo-v1
+             */
+            version: string;
+            /**
+             * Pre Samples
+             * @default 10
+             */
+            pre_samples: number;
+            /**
+             * Post Samples
+             * @default 15
+             */
+            post_samples: number;
+            /**
+             * Reference Samples
+             * @default 10
+             */
+            reference_samples: number;
+            /**
+             * Settling Minutes
+             * @default 5
+             */
+            settling_minutes: number;
+            /**
+             * Expiry Minutes
+             * @default 1440
+             */
+            expiry_minutes: number;
+            /**
+             * Minimum Poa
+             * @default 300
+             */
+            minimum_poa: number;
+            /**
+             * Maximum Poa Difference
+             * @default 150
+             */
+            maximum_poa_difference: number;
+            /**
+             * Minimum Restored
+             * @default 0.8
+             */
+            minimum_restored: number;
+            /**
+             * Reference Residual Fraction
+             * @default 0.02
+             */
+            reference_residual_fraction: number;
+            /**
+             * Deficit Residual Fraction
+             * @default 0.2
+             */
+            deficit_residual_fraction: number;
+            /**
+             * Residual Noise Floor
+             * @default 0.02
+             */
+            residual_noise_floor: number;
+            /**
+             * Minimum Gain Floor
+             * @default 0.03
+             */
+            minimum_gain_floor: number;
+            /**
+             * Scatter Multiplier
+             * @default 3
+             */
+            scatter_multiplier: number;
+            /**
+             * Independence Minutes
+             * @default 1
+             */
+            independence_minutes: number;
+            /**
+             * Consistency Tolerance
+             * @default 0.03
+             */
+            consistency_tolerance: number;
+        };
+        /** RecoveryDraft */
+        RecoveryDraft: {
+            /** Asset Id */
+            asset_id: string;
+            /**
+             * Measurement
+             * @enum {string}
+             */
+            measurement: "ac_pi" | "dc_pi" | "reference_consistency" | "weather_consistency";
+            /**
+             * Reference Kind
+             * @enum {string}
+             */
+            reference_kind: "healthy_history" | "unaffected_peer";
+            /** Reference Source Ids */
+            reference_source_ids: string[];
+            /** Baseline Source Ids */
+            baseline_source_ids: string[];
+            /** Post Source Ids */
+            post_source_ids: string[];
+            /**
+             * Component Source Ids
+             * @default []
+             */
+            component_source_ids: string[];
+            /**
+             * Reference From
+             * Format: date-time
+             */
+            reference_from: string;
+            /**
+             * Reference Until
+             * Format: date-time
+             */
+            reference_until: string;
+            /**
+             * Baseline From
+             * Format: date-time
+             */
+            baseline_from: string;
+            /**
+             * Baseline Until
+             * Format: date-time
+             */
+            baseline_until: string;
+            /** Expected Effect */
+            expected_effect: string;
+            /** Calibration */
+            calibration: string;
+            /**
+             * Regime
+             * @default normal
+             */
+            regime: string;
+            /**
+             * Max Poa
+             * @default 2000
+             */
+            max_poa: number;
+            /**
+             * Max Poa Difference
+             * @default 150
+             */
+            max_poa_difference: number;
+            /**
+             * Required Checks
+             * @default []
+             */
+            required_checks: string[];
+            /** Supersedes Id */
+            supersedes_id?: string | null;
+        };
+        /** RecoveryEventPayload */
+        RecoveryEventPayload: {
+            /** Farm Id */
+            farm_id: string;
+            replay?: components["schemas"]["ReplayClock"] | null;
+            /** Run Id */
+            run_id?: string | null;
+            /** Case Id */
+            case_id?: string | null;
+            /** Causation Id */
+            causation_id?: string | null;
+            /** Asset Id */
+            asset_id?: string | null;
+            /** Recovery Contract Id */
+            recovery_contract_id: string;
+            /** Recovery Verdict Id */
+            recovery_verdict_id?: string | null;
+        };
+        /** RecoveryInterpretation */
+        RecoveryInterpretation: {
+            /** Contract Id */
+            contract_id: string;
+            /** Verdict Id */
+            verdict_id: string;
+            /** Calculation Id */
+            calculation_id: string;
+            /**
+             * Finding
+             * @enum {string}
+             */
+            finding: "thresholds_met" | "excess_residual" | "failed_checks" | "normalized_consistency" | "insufficient_evidence";
+            /** Evidence Ids */
+            evidence_ids: string[];
+            /** Next Test */
+            next_test: ("inspect_failed_component" | "verify_footprint" | "obtain_trusted_reference" | "collect_eligible_samples" | "repeat_component_checks" | "review_contradictory_evidence" | "check_electrical_boundary") | null;
+        };
+        /** RecoveryObservation */
+        RecoveryObservation: {
+            /** Id */
+            id: string;
+            /** Source Id */
+            source_id: string;
+            /** Run Id */
+            run_id: string;
+            /** Asset Id */
+            asset_id: string;
+            /**
+             * Farm Time
+             * Format: date-time
+             */
+            farm_time: string;
+            /** Measured */
+            measured: number | null;
+            /** Expected */
+            expected: number | null;
+            /** Poa Wm2 */
+            poa_wm2: number | null;
+            /** Poa Reference Id */
+            poa_reference_id: string | null;
+            /**
+             * Poa Quality
+             * @enum {string}
+             */
+            poa_quality: "trusted" | "suspect" | "missing";
+            /**
+             * Quality
+             * @enum {string}
+             */
+            quality: "usable" | "stale" | "incomplete" | "contradictory";
+            /** Regime */
+            regime: string;
+            /** Correlation Group */
+            correlation_group: string;
+            /** Clipped */
+            clipped: boolean;
+            /** Curtailed */
+            curtailed: boolean;
+        };
+        /** RecoveryRecord */
+        RecoveryRecord: {
+            contract: components["schemas"]["RecoveryContract"];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "registered" | "waiting" | "superseded" | "ready" | "expired";
+            /** Window Start */
+            window_start?: string | null;
+            /** Expires At */
+            expires_at?: string | null;
+            service?: components["schemas"]["RecoveryServiceReceipt"] | null;
+            verdict?: components["schemas"]["RecoveryVerdict"] | null;
+            /**
+             * Post Evidence
+             * @default []
+             */
+            post_evidence: components["schemas"]["SampleEligibility"][];
+            interpretation?: components["schemas"]["RecoveryInterpretation"] | null;
+        };
+        /** RecoveryServiceReceipt */
+        RecoveryServiceReceipt: {
+            /** Id */
+            id: string;
+            /** Asset Id */
+            asset_id: string;
+            /**
+             * Attended At
+             * Format: date-time
+             */
+            attended_at: string;
+            /**
+             * Work Completed At
+             * Format: date-time
+             */
+            work_completed_at: string;
+            /**
+             * Returned To Service At
+             * Format: date-time
+             */
+            returned_to_service_at: string;
+        };
+        /** RecoverySource */
+        RecoverySource: {
+            /** Id */
+            id: string;
+            /** Run Id */
+            run_id: string;
+            /** Asset Id */
+            asset_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "healthy_history" | "unaffected_peer" | "faulted_baseline" | "follow_up" | "component_test";
+            /**
+             * Measurement
+             * @enum {string}
+             */
+            measurement: "ac_pi" | "dc_pi" | "reference_consistency" | "weather_consistency";
+            /** Calibration */
+            calibration: string;
+            /** Poa Reference Id */
+            poa_reference_id: string;
+            component_protocol?: components["schemas"]["RecoveryComponentProtocol"] | null;
+        };
+        /** RecoveryVerdict */
+        RecoveryVerdict: {
+            /** Id */
+            id: string;
+            /** Contract Id */
+            contract_id: string;
+            /**
+             * Trigger
+             * @enum {string}
+             */
+            trigger: "ready" | "expired";
+            /**
+             * Verified At
+             * Format: date-time
+             */
+            verified_at: string;
+            window: components["schemas"]["RecoveryWindow"];
+        };
+        /** RecoveryWindow */
+        RecoveryWindow: {
+            /** Ready */
+            ready: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "recovered" | "not_recovered" | "inconclusive" | "consistent";
+            /** Limitations */
+            limitations: string[];
+            calculation: components["schemas"]["RecoveryCalculation"];
+            /** Post Evidence */
+            post_evidence: components["schemas"]["SampleEligibility"][];
+            /** Checks */
+            checks: components["schemas"]["RecoveryCheck"][];
+        };
         /** ReplayClock */
         ReplayClock: {
             /**
@@ -1506,6 +1977,19 @@ export interface components {
             id: string;
             /** Label */
             label: string;
+        };
+        /** SampleEligibility */
+        SampleEligibility: {
+            sample: components["schemas"]["RecoveryObservation"];
+            /**
+             * Phase
+             * @enum {string}
+             */
+            phase: "reference" | "baseline" | "post";
+            /** Reasons */
+            reasons: string[];
+            /** Pi */
+            pi?: number | null;
         };
         /** SampleLink */
         SampleLink: {

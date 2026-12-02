@@ -90,6 +90,8 @@ def case_summary(row: sqlite3.Row) -> CaseSummary:
 
 
 def case_detail(db: sqlite3.Connection, row: sqlite3.Row) -> CaseDetail:
+    from .recovery_store import records as recovery_records
+
     case = case_summary(row)
     evidence = db.execute("""
         SELECT record FROM case_evidence WHERE case_id = ? ORDER BY tick, rule, subject, asset_id
@@ -99,6 +101,7 @@ def case_detail(db: sqlite3.Connection, row: sqlite3.Row) -> CaseDetail:
     holds = db.execute("SELECT record FROM case_holds WHERE case_id = ? ORDER BY rowid", (case.id,))
     return CaseDetail(
         **case.model_dump(),
+        recovery=recovery_records(db, case.id),
         hypotheses=[Hypothesis.model_validate_json(row["record"]) for row in hypotheses],
         holds=[CaseHold.model_validate_json(row["record"]) for row in holds],
         evidence=[CaseEvidence.model_validate_json(item["record"]) for item in evidence],
