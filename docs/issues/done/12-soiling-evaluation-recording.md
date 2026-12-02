@@ -4,7 +4,7 @@
 
 **GitHub:** https://github.com/alsontanwork4-cmyk/solar-farm-agents/issues/12
 
-**Status:** open for consolidated acceptance fixes
+**Status:** verified after consolidated acceptance fixes
 
 **Blocking issue numbers:** 11
 
@@ -28,7 +28,7 @@ Review a scored real soiling execution and play it back with its actual evidence
 
 Compare a recording against its original ledger/evidence and assert zero execution during playback. Run the small suite, save measured scores and report failing conditions before expanding scenarios.
 
-[SOL-12 evidence and regression commands](../evidence/sol12/README.md) record the passing archived recovery, held-out survey failure, fresh SDK timeout, scored controls and playback isolation.
+[SOL-12 evidence and regression commands](../../evidence/sol12/README.md) record the archived recovery, held-out survey failure, SDK timeout, scored controls and combined acceptance checks.
 
 ## Blocked by
 

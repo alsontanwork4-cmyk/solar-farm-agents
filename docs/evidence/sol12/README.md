@@ -75,3 +75,46 @@ The serial broad Chromium gate on the preceding source reported 15 passing, seve
 The three dedicated Chromium checks passed with `SOLAR_MANAGER_FIXTURE=stop`, `SOLAR_RECOVERY_SCENARIO_END=1` and `SOLAR_MANAGER_FIXTURE=legacy`. They verified bound Stop/Resume, the late-return inconclusive result, and persisted prerequisite failure after upgrade.
 
 `npm run test:api -- --tb=short` passed all 338 backend tests, including accepted SOL-10 recovery, SOL-11 multi-day clock controls and Solar Operations. The pinned MCP transport emitted its existing deprecation warning.
+
+## Consolidated acceptance fixes
+
+The single acceptance review examined `12987301ace3955bead36deb8b4e807452d6255f`. The fixes are in `007d85c9be18f3c3062c66e20448cf31980b0230`. The combined source `60510e9dc3ddd805d0c96664dd4724dfafb2f40b` includes accepted SOL-27 main `1cae81f8b44d3e974e92422defd89e1e94ca0d2c`. The live workspace keeps its Operations scope-change notification and portfolio refresh. Entering a recording suspends the live subscription and portfolio reads. Returning to live reconnects from the preserved cursor.
+
+| Public seam | Red | Green |
+| --- | --- | --- |
+| Chromium playback | The opening position showed the terminal outcome and five artifact links. At event 925 the numerical verdict and later Platform interpretation appeared together. At event 676 the return image link was already visible. | At event 925 the verdict is visible and the later interpretation, task and whole-archive links are absent. The return image appears after its completion event. The final position exposes the captured interpretation, original pixels, outcome, linked ledger and rejected model output. Scrub, reconnect and return to live leave the live farm, jobs and execution untouched. |
+| Recorded HTTP and SSE | Twelve matching-hash corrupt fixtures reproduced HTTP 500 for malformed JSON or HTTP 200 for wrong-shaped JSON and downloadable invalid data. The `[{}]` SSE case began HTTP 200. | The ledger, event stream, topology, history, metadata and sanitized trace reject malformed or wrong-shaped JSON with a typed HTTP 503 before streaming or download. The response contains only the generic failure. Valid recordings preserve their original bytes or decoded wire values, including historical omissions. |
+| Offline numerical evaluation | Eight counterexamples failed. The scorer accepted a coincident same-block reference case and cases from outside the frozen episode. It also credited a narrower or incompatible verdict, a mismatched contract and an unrelated closure citation. | Detection credit requires an equipment case at the supported footprint within the frozen onset and episode range. An incomplete census leaves an unobserved miss unavailable. Closure credit requires a close decision that cites the current, corresponding full-footprint production verdict and passes the expected gate. The accepted archived closures still pass. |
+
+The offline rebuild produced byte-identical `scores.v1.json`. The frozen expectations, original recordings, event IDs, images and sealed controlled traces are unchanged. The held-out survey still failed for incompatible media. The existing CLI Proxy capture still records one completed response from two actual requests and a timeout. No new provider requests were made. This continuation's session context confirms GPT-6.2 Sol and high reasoning. The account config selects fast, and the effective worker tier remains unavailable. The completed archived provider response reported `default` tier. Applied provider effort and actual billing remain unavailable.
+
+The red checks used the playback spec and `uv run --locked pytest -q tests/test_recorded_runs.py -k hash_matching --tb=short` plus `uv run --locked pytest -q tests/test_soiling_evaluation.py -k 'unrelated_equipment_episode or closure_requires_full' --tb=short`. Before merging main, the individual green suites passed one Chromium check, 16 recorded API checks and 12 evaluator checks.
+
+Combined verification commands on `60510e9`:
+
+```sh
+uv run --locked pytest -q tests/test_recorded_runs.py tests/test_soiling_evaluation.py \
+  tests/test_operations.py tests/test_events.py tests/test_portfolio.py \
+  tests/test_idle_acceptance.py tests/test_idle_equivalence.py tests/test_soiling_loop.py \
+  tests/test_soiling_controls.py tests/test_soiling_recovery_evidence.py --tb=short
+SOLAR_E2E_PORT=7490 SOLAR_LIVE_VISION=0 SOLAR_LIVE_PLATFORM=0 SOLAR_LIVE_MANAGER=0 \
+  SOLAR_LIVE_SOILING=0 SOLAR_LIVE_OPERATIONS=0 npx playwright test tests/browser/recorded.spec.ts \
+  tests/browser/operations.spec.ts tests/browser/operations-review.spec.ts \
+  tests/browser/portfolio.spec.ts tests/browser/soiling.spec.ts --workers=1
+npm run typecheck
+npm run build
+uv lock --check
+uv run --locked python -m evaluation.sol12.scoring
+git diff --exit-code -- docs/evidence/sol12/scores.v1.json
+git diff --check
+```
+
+The combined backend command passed 88 tests. The late-return setup exhausted its polling budget at tick 3390 while waiting to reach 3430. The isolated recheck passed on the same commit in 15.90 seconds. It confirmed one inconclusive verdict at scenario end, the original 24-farm-hour deadline, and preservation across restart and SSE. Together the runs cover all 89 selected cases.
+
+```sh
+uv run --locked pytest -q \
+  tests/test_idle_acceptance.py::test_scenario_end_settles_late_return_once_with_original_deadline \
+  --tb=short --durations=1
+```
+
+Eight Chromium checks passed. The paid Operations opt-in was skipped. The checks include current source authorization on already loaded conversation evidence, reconnect, the SOL-11 clock hold and the whole controlled soiling recovery loop. TypeScript, generated OpenAPI, Vite build, lockfile and clean diff checks passed.
