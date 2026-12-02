@@ -50,7 +50,7 @@ class MessageCommand(BaseModel):
 class ChatMessage(BaseModel):
     id: str
     actor_id: str
-    actor_kind: Literal["human", "agent"]
+    actor_kind: Literal["human", "agent", "system"]
     text: str
     audience: Literal["workspace"] = "workspace"
     farm_time: datetime

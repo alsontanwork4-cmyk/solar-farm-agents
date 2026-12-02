@@ -58,6 +58,7 @@ class Replay:
         self._next_tick_at: float | None = None
         self.inspection_captures = None
         self.manager_enabled = False
+        self.portfolio_update = None
 
     def recover(self) -> None:
         with self._lock, connect(self.path) as db:
@@ -149,6 +150,7 @@ class Replay:
                 self._publish(db, updated, "scenario.state_changed", now)
                 if action == "start":
                     detect_minutes(db, replay_model(db, site), updated, range(START_TICK, START_TICK + 1), now)
+                self._notify_portfolio(db, current, updated)
             self._next_tick_at = self.wall_clock() + WALL_SECONDS_PER_TICK if updated.state == "running" else None
             return updated
 
@@ -158,8 +160,11 @@ class Replay:
             with db:
                 db.execute("BEGIN IMMEDIATE")
                 clock = read_clock(db, site_for_replay(db))
+                changes = db.total_changes
                 result = operation(db, clock)
                 updated = read_clock(db, site_for_replay(db))
+                if db.total_changes != changes:
+                    self._notify_portfolio(db, clock, updated)
             if updated.diagnostic_hold_task_id:
                 self._next_tick_at = None
             elif clock.diagnostic_hold_task_id:
@@ -200,7 +205,9 @@ class Replay:
             from .cleaning_replay import waiting_for_cleaning_samples
             from .inspection_job_lifecycle import pending
             if pending(db, current.run_id) or waiting_for_cleaning_samples(db, current):
-                return self._commit_inspection_minutes(db, site, current, end_tick, arrived_at)
+                updated = self._commit_inspection_minutes(db, site, current, end_tick, arrived_at)
+                self._notify_portfolio(db, current, updated)
+                return updated
         model = replay_model(db, site)
         ticks = range(current.tick + 1, end_tick + 1)
         self._record_ticks(db, current.run_id, ticks, arrived_at)
@@ -215,7 +222,12 @@ class Replay:
             from .manager_store import advance_due
             advance_due(db, updated)
         self._publish(db, updated, "scenario.state_changed" if finished else "farm.observed", arrived_at)
+        self._notify_portfolio(db, current, updated)
         return updated
+
+    def _notify_portfolio(self, db, current, updated):
+        if self.portfolio_update:
+            self.portfolio_update(db, current, updated)
 
     def _commit_inspection_minutes(self, db, site, current, end_tick, arrived_at):
         from .cleaning_replay import collect_cleaning_samples

@@ -24,6 +24,7 @@ const stepLabels = {
 export function CaseInspections({ detail, persona, clock, activity, canBrowse, refresh }: Props) {
   const [view, setView] = useState<InspectionCase>();
   const [selected, setSelected] = useState('');
+  const [queueIfBusy, setQueueIfBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [loadError, setLoadError] = useState<string>();
@@ -58,7 +59,7 @@ export function CaseInspections({ detail, persona, clock, activity, canBrowse, r
       const draft: InspectionDemoRequest = {
         command_id: crypto.randomUUID(), run_id: clock.run_id, replay_version: clock.version,
         case_revision: current.revision, inspection_type: option.quote.inspection_type, target_id: option.target_id,
-        quantity: 1, expires_in_farm_minutes: 120,
+        quantity: 1, expires_in_farm_minutes: 120, queue_if_busy: queueIfBusy,
       };
       const command = pendingCommand?.target_id === draft.target_id && pendingCommand?.inspection_type === draft.inspection_type
         ? pendingCommand : draft;
@@ -107,6 +108,10 @@ export function CaseInspections({ detail, persona, clock, activity, canBrowse, r
       </label>
       {option && <p>{option.quote.target_unit} · {option.quote.farm_minutes} farm min · ${option.quote.cost_usd} simulated
         {option.quote.isolation && ' · Includes string isolation'}. {option.quote.observes}</p>}
+      {option && <label><input type="checkbox" checked={queueIfBusy}
+        onChange={(event) => { setQueueIfBusy(event.target.checked); setPendingCommand(undefined); }} />
+        Queue after existing reservations if the quote fits before expiry
+      </label>}
       <button type="button" onClick={() => void queue()} disabled={!option || busy || !ready || holds || clock.state !== 'running'}>
         {busy ? 'Updating…' : 'Authorize demo assignment'}
       </button>

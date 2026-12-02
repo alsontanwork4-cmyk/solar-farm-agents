@@ -1,11 +1,12 @@
 import { ClipboardList, CloudSun } from 'lucide-react';
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { investigateProductionDrop } from './api';
 import type { CaseQueueData, CaseSummary, ReplayClock } from './api';
 import { caseStages, evidenceQuality } from './caseLabels';
 import { assetHref } from './FarmMap';
 
-export function CaseQueue({ queue, selected, persona, operator, clock, connected, selectCase, error }: {
+export function CaseQueue({ queue, selected, persona, operator, clock, connected, selectCase, error, portfolio }: {
   queue: CaseQueueData | undefined;
   selected: string | undefined;
   persona: string;
@@ -14,6 +15,7 @@ export function CaseQueue({ queue, selected, persona, operator, clock, connected
   connected: boolean;
   selectCase: (caseItem: CaseSummary) => void;
   error: string | undefined;
+  portfolio?: ReactNode;
 }) {
   const [pending, setPending] = useState<string>();
   const [requestError, setRequestError] = useState<string>();
@@ -39,6 +41,7 @@ export function CaseQueue({ queue, selected, persona, operator, clock, connected
         <div className="section-title"><ClipboardList size={18} /><h2 id="case-queue-title">Case queue</h2></div>
         {queue && <span className="quiet-label">{queue.cases.length} {queue.cases.length === 1 ? 'case' : 'cases'}</span>}
       </div>
+      {portfolio}
       <div className="queue-body">
         {error && <p role="alert" className="case-problem">{error}</p>}
         {!queue && !error && <p className="timeline-empty">Loading cases…</p>}

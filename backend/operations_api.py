@@ -36,6 +36,8 @@ def operations_router(replay, persona_scope, link_case, runtime):
     @router.post("/{conversation_id}/messages", status_code=202)
     def post_message(conversation_id: str, command: MessageCommand,
                      scope: Annotated[FarmReadScope, Depends(persona_scope)]) -> MessageAccepted:
+        if command.client_message_id.startswith("portfolio:"):
+            raise HTTPException(422, "This message ID is reserved for portfolio activity.")
         try:
             return replay.case_transaction(lambda db, clock: accept(
                 db, clock, scope, conversation_id, command, link_case,

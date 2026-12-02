@@ -4,7 +4,8 @@ from uuid import uuid4
 from .case_contracts import CaseHold, CaseTask, TaskOutcome
 from .inspection_job_evidence import test_evidence
 from .inspection_jobs import (
-    WORK_KINDS, InspectionRefusal, assignment_job, cleaning_contract, load_case, publish_inspection, validated,
+    WORK_KINDS, InspectionRefusal, assignment_job, change_calendar, cleaning_contract, load_assignment, load_case,
+    publish_inspection, require_field_work, validated,
 )
 from .inspection_jobs_contracts import InspectionJob
 from .platform_store import read_record, save_task, terminate_root
@@ -46,7 +47,8 @@ def update_job(db, job):
 
 
 def release(db, job):
-    db.execute('DELETE FROM inspection_reservations WHERE job_id = ?', (job.id,))
+    if db.execute('DELETE FROM inspection_reservations WHERE job_id = ?', (job.id,)).rowcount:
+        change_calendar(db, job.run_id, job.quote.resource)
 
 
 def update_milestones(db, case, changes):
@@ -75,6 +77,7 @@ def escalate_manager_case(db, clock, case, task, assignment_id, detail):
 
 
 def attend(db, clock, row, job, case, arrived_at):
+    change_calendar(db, clock.run_id, job.quote.resource)
     if job.quote.isolation:
         db.execute('INSERT INTO inspection_isolation VALUES (?, ?, ?, ?, ?)',
                    (job.id, clock.run_id, job.target_id, clock.tick, row['due_tick']))
@@ -152,13 +155,17 @@ def process_minute(db, site, clock, captures, arrived_at):
         job = read_record(InspectionJob, row)
         case = load_case(db, clock, job.case_id)
         if job.status == 'scheduled' and row['starts_tick'] == clock.tick:
-            if job.recovery_contract_id:
-                try:
+            try:
+                require_field_work(db, case)
+                assignment = load_assignment(db, job.assignment_id)
+                if job.due_at_farm > assignment.expires_at_farm:
+                    raise InspectionRefusal("assignment_expired", "Original authorization expires before completion.")
+                if job.recovery_contract_id:
                     cleaning_contract(db, clock, case, job.recovery_contract_id, job.target_id)
-                except InspectionRefusal as exc:
-                    cancel_scheduled_cleaning(db, clock, case, job, str(exc), arrived_at)
-                    completed = True
-                    continue
+            except InspectionRefusal as exc:
+                cancel_scheduled_work(db, clock, case, job, exc, arrived_at)
+                completed = True
+                continue
             attend(db, clock, row, job, case, arrived_at)
         elif job.status == 'attending' and row['due_tick'] == clock.tick:
             complete_job(db, site, clock, captures, job, case, arrived_at)
@@ -166,11 +173,13 @@ def process_minute(db, site, clock, captures, arrived_at):
     return completed
 
 
-def cancel_scheduled_cleaning(db, clock, case, job, reason, arrived_at):
+def cancel_scheduled_work(db, clock, case, job, error, arrived_at):
+    reason = str(error)
     update_job(db, job.model_copy(update={'status': 'cancelled', 'reserved_usd': 0, 'problem': reason}))
     release(db, job)
     order = step(db, job.assignment_id, 'inspection_order')
-    task_outcome(db, order, 'blocked', 'case_hold', reason)
+    task_outcome(db, order, 'blocked', error.code, reason)
+    block_dependents(db, job.assignment_id, 'inspection_order', reason)
     case = escalate_manager_case(db, clock, case, order, job.assignment_id, reason)
     publish_inspection(db, clock, case, job.assignment_id, 'cancelled', job_id=job.id, at=arrived_at)
 

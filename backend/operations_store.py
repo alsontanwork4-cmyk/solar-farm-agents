@@ -111,7 +111,7 @@ def require_group(db, scope, conversation_id):
     return group
 
 
-def accept(db, clock, scope, conversation_id, command, link_case):
+def accept(db, clock, scope, conversation_id, command, link_case, *, system_actor=None):
     group = require_group(db, scope, conversation_id)
     payload = command.model_dump_json()
     caller = scope.persona.id
@@ -130,7 +130,7 @@ def accept(db, clock, scope, conversation_id, command, link_case):
         raise ChatError(422, "Mention an agent who belongs to Solar Operations.")
     now = datetime.now(UTC)
     message = ChatMessage(
-        id=f"msg_{uuid4().hex}", actor_id=caller, actor_kind="human", text=command.text,
+        id=f"msg_{uuid4().hex}", actor_id=system_actor or caller, actor_kind="system" if system_actor else "human", text=command.text,
         farm_time=clock.farm_time, wall_time=now, client_message_id=command.client_message_id,
         mentions=command.mentions, correction=command.correction, resolves=command.resolves,
     )
@@ -173,7 +173,7 @@ def accept(db, clock, scope, conversation_id, command, link_case):
     """, (message.id, scope.workspace_id, group.id, caller, command.client_message_id, recipient,
           group.audience, clock.run_id, clock.context_epoch, clock.version, task_id, payload,
           receipt.model_dump_json(), message.model_dump_json(), command.correction))
-    publish(db, clock, receipt.message_id, caller, message=message, task=None if existing_task else task)
+    publish(db, clock, receipt.message_id, message.actor_id, message=message, task=None if existing_task else task)
     return receipt
 
 

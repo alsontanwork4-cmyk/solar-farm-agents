@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowUp, MessageSquare, SendHorizontal } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { loadConversation, sendMessage, stopReply } from './api';
 import type { AgentID, CaseSummary, ChatCommand, ChatMessage, ChatTurn, OperationsGroup } from './api';
 import { assetHref } from './FarmMap';
@@ -9,6 +10,7 @@ import './operations.css';
 const MAX_MESSAGE_IDS = 30;
 
 const toolLabels: Record<string, string> = {
+  read_portfolio_record: 'Read portfolio record',
   get_farm_context: 'Read farm context',
   get_case_evidence: 'Read case evidence',
   get_field_method: 'Read field method',
@@ -24,6 +26,7 @@ type Props = {
   selectedCase?: CaseSummary;
   assetId: string;
   canStartCase: boolean;
+  portfolio?: ReactNode;
   openCase: (id: string, assetId: string) => void;
 };
 
@@ -32,7 +35,7 @@ function clientMessageId() {
 }
 
 export function SolarOperations({
-  group, persona, epoch, subscribeConversation, reconnects, selectedCase, assetId, canStartCase, openCase,
+  group, persona, epoch, subscribeConversation, reconnects, selectedCase, assetId, canStartCase, openCase, portfolio,
 }: Props) {
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const loadedTurns = useRef(new Map<string, ChatTurn>());
@@ -56,7 +59,7 @@ export function SolarOperations({
   const olderHeight = useRef<number | undefined>(undefined);
   const knownTasks = useRef(new Map<string, string>());
   const linkedCase = selectedCase?.id === linkedCaseId ? selectedCase : undefined;
-  const labels = Object.fromEntries(group.members.map(({ id, label }) => [id, label]));
+  const labels: Record<string, string> = { ...Object.fromEntries(group.members.map(({ id, label }) => [id, label])), report_scheduler: 'Report scheduler' };
 
   const merge = useCallback((items: ChatTurn[]) => {
     const byId = loadedTurns.current;
@@ -228,6 +231,7 @@ export function SolarOperations({
           </ul>
         </details>
       </header>
+      {portfolio}
       <div className="operations-thread" ref={scroll} aria-label="Conversation messages" tabIndex={0}
         onScroll={({ currentTarget: list }) => setFollow(list.scrollHeight - list.clientHeight - list.scrollTop < 24)}>
         {before && <button className="operations-load" type="button" disabled={loadingOlder} onClick={loadOlder}>

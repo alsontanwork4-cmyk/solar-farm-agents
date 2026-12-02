@@ -1,11 +1,13 @@
 """Build planning inputs from case evidence and committed public farm observations."""
 
-from math import ceil
 from statistics import median
 
 from .detector import number, usable
 from .detector_quality import COLLECTION_RATIO, STATION_LOAD_KW, reconcile_meter_vs_inverters
-from .inspection_jobs import InspectionRefusal, cleaning_contract, get_available, inspection_repeat, physical_balances, replay_physical_cap
+from .inspection_jobs import (
+    MAX_RESOURCE_RESERVATIONS, InspectionRefusal, cleaning_contract, get_available, inspection_repeat,
+    next_start_tick, physical_balances, replay_physical_cap, reservations,
+)
 from .inspection_jobs_catalog import CATALOG, CLEANING_UNITS, options_for
 from .manager_contracts import DecisionEstimate, PlanningOption
 from .manager_economics import (
@@ -42,6 +44,8 @@ SERVICE_BENEFITS = {
 
 def catalog_page(db, clock, case, page, authorized_repeat=None):
     calendar = {resource: get_available(db, clock, resource) for resource in ("crew", "drone")}
+    delays = {resource: next_start_tick(db, clock, resource) - clock.tick for resource in calendar}
+    full = {resource for resource in calendar if len(reservations(db, clock, resource)) >= MAX_RESOURCE_RESERVATIONS}
     remaining_case, remaining_workspace, _ = physical_balances(db, clock, case)
     scope = sorted(options_for(db, case), key=lambda pair: (pair[1] != case.asset_id, pair[1], pair[0]))
     field_work_held = has_hold(db, case.id, "field_work")
@@ -49,16 +53,16 @@ def catalog_page(db, clock, case, page, authorized_repeat=None):
     items = []
     for action, target in scope[offset:offset + PAGE_SIZE]:
         quote = CATALOG[action]
-        delay = max(1, ceil((calendar[quote.resource].next_available_at_farm - clock.farm_time).total_seconds() / 60))
+        delay = delays[quote.resource]
         reason = None
         if clock.state != "running" or clock.tick + delay + quote.farm_minutes > END_TICK:
             reason = "Outside the current replay's field-work window."
+        elif quote.resource in full:
+            reason = "The shared resource queue is full."
         elif field_work_held:
             reason = "Field work is held."
         elif quote.cost_usd > min(remaining_case, remaining_workspace):
             reason = "Insufficient simulated physical allowance."
-        elif calendar[quote.resource].scheduled_job_id:
-            reason = "The resource has a pending job."
         else:
             prior, basis = inspection_repeat(db, clock, case, action, target, authorized_repeat)
             if prior and not basis:
@@ -265,7 +269,7 @@ def cleaning_profile(db, clock, contract, profile, anchor_tick):
 
 
 def estimate(path, db, clock, case, estimate_id, page, policy, limits, now, contextual_ids, authorized_repeat=None):
-    inspections, _, calendar = catalog_page(db, clock, case, page, authorized_repeat)
+    inspections, _, _ = catalog_page(db, clock, case, page, authorized_repeat)
     fleet = inverter_ratings(db)
     profile, fractions, loss_id, anchor_tick, assumptions, missing_boundary = power_profile(path, db, clock, case, inspections, fleet)
     physical_case, physical_workspace, incurred = physical_balances(db, clock, case)
@@ -303,7 +307,7 @@ def estimate(path, db, clock, case, estimate_id, page, policy, limits, now, cont
         ))
     options.extend(inspections)
     kind = db.execute("SELECT kind FROM assets WHERE id = ?", (case.asset_id,)).fetchone()[0]
-    delay = max(1, ceil((calendar["crew"].next_available_at_farm - clock.farm_time).total_seconds() / 60))
+    delay = next_start_tick(db, clock, "crew") - clock.tick
     block = next((rating.block_id for rating in scope_inverters(db, case.asset_id, fleet)), None)
     contract = latest.contract if latest and latest.state == "registered" else None
     contract_target = contract.draft.asset_id if contract else None
@@ -335,8 +339,8 @@ def estimate(path, db, clock, case, estimate_id, page, policy, limits, now, cont
                 reason = None
                 if clock.state != "running" or clock.tick + delay + duration > END_TICK:
                     reason = "Outside the current replay's field-work window."
-                elif calendar["crew"].scheduled_job_id:
-                    reason = "The shared crew has a pending job."
+                elif len(reservations(db, clock, "crew")) >= MAX_RESOURCE_RESERVATIONS:
+                    reason = "The shared crew queue is full."
                 elif quote > min(physical_case, physical_workspace):
                     reason = "Insufficient original simulated physical allowance."
                 elif not scoped_profile:

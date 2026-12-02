@@ -32,6 +32,9 @@ from .operations_api import operations_router
 from .operations_cases import link_case
 from .operations_runtime import OperationsRuntime
 from .operations_store import initialize as initialize_operations
+from .portfolio_api import portfolio_router
+from .portfolio_priorities import on_replay_commit
+from .portfolio_store import initialize as initialize_portfolio
 from .platform_config import PlatformLimits
 from .platform_runtime import PlatformRuntime
 from .recovery_contracts import RecoveryCriteria
@@ -62,6 +65,7 @@ def create_app(
         replay_fixture = soiling_demo()
 
     replay = Replay(db_path, monotonic, replay_fixture)
+    replay.portfolio_update = on_replay_commit
     captures = InspectionCaptureService(db_path)
     replay.inspection_captures = captures
     solar_mcp = SolarMCP(captures)
@@ -91,6 +95,7 @@ def create_app(
         await run_in_threadpool(initialize_inspection_jobs, db_path)
         await run_in_threadpool(initialize_manager)
         await run_in_threadpool(initialize_operations, db_path)
+        await run_in_threadpool(initialize_portfolio, db_path)
         await run_in_threadpool(captures.restrict_legacy_rgb_jobs)
         await run_in_threadpool(replay.recover)
         if platform:
@@ -140,6 +145,7 @@ def create_app(
     app.include_router(operations_router(
         replay, inspection_scope, lambda *args: link_case(*args, manager_enabled=manager is not None), operations,
     ))
+    app.include_router(portfolio_router(replay, inspection_scope))
     app.include_router(inspection_jobs_router(replay, inspection_scope, inspections))
 
     @app.get("/api/bootstrap", responses={403: {"model": ApiError}})

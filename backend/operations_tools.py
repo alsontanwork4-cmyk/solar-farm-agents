@@ -19,6 +19,7 @@ from .platform_config import DiagnosisHalt
 from .platform_reads import NoArguments
 from .platform_store import compact_evidence, evidence_window
 from .seed import FARM_ID
+from .portfolio_store import task_record as portfolio_task_record
 from .storage import connect
 
 
@@ -32,12 +33,15 @@ class FieldMethod(NoArguments):
 
 
 class ChatReads:
-    def __init__(self, path, scope, check_time):
+    def __init__(self, path, scope, check_time, *, portfolio=False):
         self.path = path
         self.scope = scope
         self.check_time = check_time
         self.operations = {}
         self.schemas = {}
+        if portfolio:
+            self.add("read_portfolio_record", NoArguments, "Read the frozen output, attributed evidence and its limitations.")
+            return
         self.add("search_history", HistoryArguments,
                  "Retrieve up to four complete earlier exchanges for your role, by exact message ID or text.")
         if "synthetic-telemetry" in scope.source_ids:
@@ -82,6 +86,11 @@ class ChatReads:
                                retryable=True)
 
     def read(self, db, turn, name, args):
+        if name == "read_portfolio_record":
+            record = portfolio_task_record(db, self.scope)
+            if record is None:
+                raise DiagnosisHalt("out_of_scope", "The portfolio record is outside this task's replay and audience.")
+            return record
         if name == "search_history":
             return search(db, turn, query=args.query, message_id=args.message_id)
         if name == "get_case_evidence":

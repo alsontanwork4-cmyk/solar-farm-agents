@@ -74,6 +74,11 @@ async def operations_proxy(request):
     from tests.test_platform_diagnosis import result_from, tool_response
 
     body = json.loads(request.content)
+    if any(tool.get("name") == "read_portfolio_record" for tool in body["tools"]):
+        if not any(item.get("type") == "function_call_output" for item in body["input"]):
+            return tool_response(1, "read_portfolio_record")
+        report = result_from(body)["data"]
+        return answer(2, f"Simulated field charges are USD {report['charged_work_usd']}.")
     if not any(item.get("type") == "function_call_output" for item in body["input"]):
         question = decode_prompt(body)["Current attributed request and protected context"]["request"]["text"]
         if hold := operations_holds.get(question):
