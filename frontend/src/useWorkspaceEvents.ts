@@ -7,6 +7,8 @@ export const eventLabels: Record<FarmEvent['kind'], string> = {
   'resources.seeded': 'Field resources seeded',
   'field_ops.run': 'Field Ops fixture proof',
   'scenario.state_changed': 'Replay state changed',
+  'case.opened': 'Case opened in triage',
+  'case.evidence_added': 'Case evidence updated',
   'farm.observed': 'Farm observations committed',
 };
 
@@ -43,7 +45,7 @@ export function useWorkspaceEvents(persona: string, ready: boolean) {
         if (event.id !== id || event.kind !== message.type) return;
         cursor = id;
         setRevision(event.workspace_revision);
-        if (event.kind !== 'farm.observed') setEvents((history) => [...history, event]);
+        if (event.kind !== 'farm.observed' && event.kind !== 'case.evidence_added') setEvents((history) => [...history, event]);
       };
       for (const kind of Object.keys(eventLabels)) {
         active.addEventListener(kind, receive);

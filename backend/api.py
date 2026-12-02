@@ -13,6 +13,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from fastapi.staticfiles import StaticFiles
 
+from .case_routes import case_router
 from .contracts import ApiError, Bootstrap, FarmEvent, FarmSnapshot
 from .demo import FarmReadScope, inspect_bootstrap, resolve_inspection_scope
 from .events import event_cursor, replay_events
@@ -65,6 +66,7 @@ def create_app(
         return scope
 
     app.include_router(scenario_router(replay, inspection_scope))
+    app.include_router(case_router(db_path, inspection_scope))
 
     @app.get("/api/bootstrap", responses={403: {"model": ApiError}})
     def get_bootstrap(response: Response, scope: Annotated[FarmReadScope, Depends(inspection_scope)]) -> Bootstrap:

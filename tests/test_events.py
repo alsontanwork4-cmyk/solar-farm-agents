@@ -109,3 +109,41 @@ def test_sse_replays_committed_replay_minutes_and_state_transitions(tmp_path):
         assert [event["workspace_revision"] for event in events] == [2, 3, 4, 5]
         assert replay(port, "bob", last_id=events[1]["id"]) == events[2:]
         assert replay(port, last_id=events[-1]["id"]) == []
+
+
+def test_case_sse_replays_one_opening_then_excludes_the_completed_run_after_reset(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from backend.replay_fixture import InverterWindow, ReplayFixture
+    from tests.test_replay import WallClock, clock, command, wait_for_tick
+
+    path = tmp_path / "farm.sqlite3"
+    wall = WallClock()
+    fixture = ReplayFixture(
+        clouds=False, weather_gaps=(),
+        inverter_windows=(InverterWindow(asset_id="B02-I03", start_tick=511, end_tick=526, output_fraction=0.62),),
+    )
+    app = create_app(path, monotonic=wall, replay_fixture=fixture)
+    with TestClient(app) as client:
+        assert command(client, "start", clock(client)).status_code == 200
+        wall.seconds = 8
+        current = wait_for_tick(client, 518)
+        case, = client.get("/api/cases").json()["cases"]
+
+    with serve(create_app(path, monotonic=wall)) as port:
+        permitted = replay(port, "bob", last_id=2)
+        case_events = [event for event in permitted if event["kind"].startswith("case.")]
+        opened, = [event for event in case_events if event["kind"] == "case.opened"]
+        assert opened["payload"]["case_id"] == case["id"]
+        assert opened["payload"]["run_id"] == current["run_id"]
+        assert opened["payload"]["asset_id"] == "B02-I03"
+        assert opened["payload"]["causation_id"] == case["causation_id"]
+        assert len({event["id"] for event in case_events}) == len(case_events) > 1
+        assert all(event["entity_id"] == case["id"] for event in case_events)
+        assert not any("output_fraction" in json.dumps(event) for event in case_events)
+        assert [event for event in replay(port, last_id=opened["id"]) if event["kind"].startswith("case.")] == case_events[1:]
+
+    with TestClient(create_app(path, monotonic=wall)) as client:
+        assert command(client, "reset", clock(client)).status_code == 200
+    with serve(create_app(path, monotonic=wall)) as port:
+        assert not any(event["kind"].startswith("case.") for event in replay(port, "bob", last_id=2))

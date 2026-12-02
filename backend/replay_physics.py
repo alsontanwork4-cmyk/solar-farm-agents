@@ -118,6 +118,10 @@ class HealthyReplay:
             for center, width, depth in ((615, 17, 0.35), (674, 12, 0.17), (920, 25, 0.4)):
                 intensity = depth * (1 + 0.12 * normal(self.fixture.seed, center, side))
                 cloud -= intensity * exp(-0.5 * ((tick - center - offset) / width)**2)
+        cloud *= min(
+            (window.poa_fraction for window in self.fixture.cloud_windows if window.start_tick <= tick < window.end_tick),
+            default=1,
+        )
         poa = CLEAR_POA * sun * max(0.15, min(1, cloud))
         ambient = 24 + 8 * sun
         wind = 2.0 + 0.45 * cos(2 * pi * tick / 720) + 0.15 * normal(self.fixture.seed, tick, f"{side}:wind")
@@ -156,10 +160,17 @@ class HealthyReplay:
     def _generate(self, tick: int, previous: Minute | None) -> Minute:
         weather = {side: self._weather(tick, side) for side in ("east", "west")}
         temperature = {side: 1 - 0.0035 * (w.module - 25) for side, w in weather.items()}
+        windows = {
+            window.asset_id: window for window in self.fixture.inverter_windows
+            if window.start_tick <= tick < window.end_tick
+        }
         available = {
             i.asset_id: i.dc_kw * weather[i.side].poa / 1000 * temperature[i.side] * self.fixture.transmission * self.fixture.health
             for i in self.inverters
         }
+        for asset_id, window in windows.items():
+            if asset_id in available:
+                available[asset_id] *= 0 if window.tripped else window.output_fraction
         efficiency = {id: 0.96 + 0.02 * min(1, dc / 150) for id, dc in available.items()}
         unconstrained = {id: dc * efficiency[id] for id, dc in available.items()}
         inverter_capped = {i.asset_id: min(i.ac_kw, unconstrained[i.asset_id]) for i in self.inverters}
@@ -181,7 +192,9 @@ class HealthyReplay:
             metered_ac = self._power_reading(tick, f"{id}:ac", ac)
             interval = metered_ac * HOURS_PER_TICK if previous else 0.0
             state = "Operating"
-            if ac == 0:
+            if id in windows and windows[id].tripped:
+                state = "Tripped"
+            elif ac == 0:
                 state = "Standby"
             elif curtailed:
                 state = "Curtailed"

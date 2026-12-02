@@ -1,11 +1,23 @@
 import { ClipboardList, GitCommitHorizontal } from 'lucide-react';
-import type { FarmEvent } from './api';
+import { CaseDetails } from './CaseDetails';
+import type { CaseDetail, FarmEvent } from './api';
 import { assetHref } from './FarmMap';
 import { eventLabels } from './useWorkspaceEvents';
 
-export function CaseTimeline({ events, revision }: { events: FarmEvent[]; revision: number }) {
+export function CaseTimeline({ events, revision, detail, hasCases, runId, error }: {
+  events: FarmEvent[];
+  revision: number;
+  detail?: CaseDetail;
+  hasCases: boolean;
+  runId?: string;
+  error?: string;
+}) {
   const latestByRun = new Map(events.filter((event) => event.kind === 'field_ops.run').map((event) => [event.entity_id, event.id]));
-  const activity = events.filter((event) => event.kind !== 'field_ops.run' || latestByRun.get(event.entity_id) === event.id);
+  const activity = events.filter((event) => {
+    if (event.kind === 'field_ops.run') return latestByRun.get(event.entity_id) === event.id;
+    if (event.kind === 'case.evidence_added') return false;
+    return !('farm_id' in event.payload && event.payload.case_id && event.payload.run_id !== runId);
+  });
   return (
     <section className="card timeline-card" id="case-timeline" aria-labelledby="timeline-title">
       <div className="section-top">
@@ -13,7 +25,10 @@ export function CaseTimeline({ events, revision }: { events: FarmEvent[]; revisi
         <span className="quiet-label">Snapshot revision {revision}</span>
       </div>
       <div className="timeline-body">
-        <p className="timeline-empty">No cases have been opened.</p>
+        {error && <p role="alert" className="case-problem">{error}</p>}
+        {detail ? <CaseDetails detail={detail} /> : (
+          <p className="timeline-empty">{hasCases ? 'Select a case to see its evidence and task.' : 'No cases have been opened.'}</p>
+        )}
         {activity.length > 0 && (
           <>
             <h3>Workspace activity</h3>
@@ -24,7 +39,9 @@ export function CaseTimeline({ events, revision }: { events: FarmEvent[]; revisi
                   {'farm_id' in event.payload ? (<>
                     <div>
                       <span>{event.payload.replay ? `Replay ${event.payload.replay.state}` : eventLabels[event.kind]}</span>
-                      <a href={assetHref(event.payload.farm_id)}>{event.payload.farm_id}</a>
+                      <a href={assetHref(event.payload.asset_id ?? event.payload.farm_id, event.payload.case_id ?? undefined)}>
+                        {event.payload.asset_id ?? event.payload.farm_id}
+                      </a>
                     </div>
                     <time dateTime={event.farm_time} title={`Farm ${event.farm_time} · Committed ${event.wall_time}`}>
                       {event.payload.replay ? `${event.payload.replay.solar_time} solar` : `${event.farm_time.slice(11, 16)} civil`}
