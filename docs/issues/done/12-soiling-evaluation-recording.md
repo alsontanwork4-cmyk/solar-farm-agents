@@ -4,7 +4,7 @@
 
 **GitHub:** https://github.com/alsontanwork4-cmyk/solar-farm-agents/issues/12
 
-**Status:** open
+**Status:** verified implementation in the worker checkout
 
 **Blocking issue numbers:** 11
 
@@ -17,16 +17,18 @@ Review a scored real soiling execution and play it back with its actual evidence
 
 ## Acceptance criteria
 
-- [ ] Freeze evaluator-only seed/cause/footprint/onset/action/gate expectations before evaluation, inaccessible to agent tools. Score only after the decision trace is fixed.
-- [ ] Start with an authored soiling seed, held-out soiling and no-fault controls plus partial/ineffective-cleaning and no-window checks. Separate deterministic fixture validation from paid live runs.
-- [ ] Report farm-time detection delay, false/missed cases, supported localization/abstention, unnecessary action cost, net simulated value, recovery/false closure and real model calls/cost/wall latency with denominators.
-- [ ] Capture versioned role/model/playbook/catalog, clock, evidence, task/tool/action and sanitized SDK trace references. Retain invalid outputs and actual failures; do not overwrite them with a successful story.
-- [ ] Add recorded-run selection and playback of captured events/images/model outputs with a prominent Recorded execution label. Disable effectful controls; playback produces no calls, jobs or charges.
-- [ ] Record the actual integration outcome and fixture limitations. A small reused media pool does not establish real-farm accuracy, savings or vision generalization.
+- [x] Freeze evaluator-only seed/cause/footprint/onset/action/gate expectations before evaluation, inaccessible to agent tools. Score only after the decision trace is fixed.
+- [x] Start with an authored soiling seed, held-out soiling and no-fault controls plus partial/ineffective-cleaning and no-window checks. Separate deterministic fixture validation from paid live runs.
+- [x] Report farm-time detection delay, false/missed cases, supported localization/abstention, unnecessary action cost, net simulated value, recovery/false closure and real model calls/cost/wall latency with denominators.
+- [x] Capture versioned role/model/playbook/catalog, clock, evidence, task/tool/action and sanitized SDK trace references. Retain invalid outputs and actual failures; do not overwrite them with a successful story.
+- [x] Add recorded-run selection and playback of captured events/images/model outputs with a prominent Recorded execution label. Disable effectful controls; playback produces no calls, jobs or charges.
+- [x] Record the actual integration outcome and fixture limitations. A small reused media pool does not establish real-farm accuracy, savings or vision generalization.
 
 ## Verification
 
 Compare a recording against its original ledger/evidence and assert zero execution during playback. Run the small suite, save measured scores and report failing conditions before expanding scenarios.
+
+[SOL-12 evidence and regression commands](../../evidence/sol12/README.md) record the passing archived recovery, held-out survey failure, fresh SDK timeout, scored controls and playback isolation.
 
 ## Blocked by
 
