@@ -22,6 +22,8 @@ from .field_ops_api import field_ops_router, initialize_field_ops_access
 from .field_ops_runtime import FieldOpsRuntime
 from .inspection_api import initialize_inspection_access, inspection_router
 from .inspection_capture import InspectionCaptureService
+from .platform_config import PlatformLimits
+from .platform_runtime import PlatformRuntime
 from .replay import Replay
 from .replay_fixture import ReplayFixture
 from .scenarios import scenario_router
@@ -34,6 +36,9 @@ def create_app(
     db_path: Path | None = None, *, monotonic: Callable[[], float] = system_monotonic,
     replay_fixture: ReplayFixture | None = None,
     vision_transport: httpx.AsyncBaseTransport | None = None,
+    platform_transport: httpx.AsyncBaseTransport | None = None,
+    platform_limits: PlatformLimits | None = None,
+    platform_enabled: bool | None = None,
 ) -> FastAPI:
     if db_path is None:
         db_path = Path(os.environ.get("SOLAR_DB_PATH", "data/workspaces/solar-demo/farm.sqlite3"))
@@ -41,7 +46,11 @@ def create_app(
     replay = Replay(db_path, monotonic, replay_fixture)
     captures = InspectionCaptureService(db_path)
     solar_mcp = SolarMCP(captures)
-    field_ops = FieldOpsRuntime(db_path, solar_mcp, vision_transport)
+    limits = platform_limits or PlatformLimits.configured()
+    field_ops = FieldOpsRuntime(db_path, solar_mcp, vision_transport, limits)
+    if platform_enabled is None:
+        platform_enabled = platform_transport is not None or os.environ.get("SOLAR_PLATFORM_AUTODISPATCH") != "0"
+    platform = PlatformRuntime(replay, solar_mcp, platform_transport, limits) if platform_enabled else None
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -50,11 +59,15 @@ def create_app(
         await run_in_threadpool(initialize_inspection_access, db_path)
         await run_in_threadpool(captures.initialize)
         await run_in_threadpool(replay.recover)
+        if platform:
+            await run_in_threadpool(platform.recover)
         async with solar_mcp.lifespan():
             field_ops.initialize(WORKSPACE_ID)
             try:
                 async with create_task_group() as tasks:
                     tasks.start_soon(replay.run)
+                    if platform:
+                        tasks.start_soon(platform.run)
                     try:
                         yield
                     finally:
@@ -70,8 +83,13 @@ def create_app(
             raise HTTPException(403, "Unknown demo persona")
         return scope
 
-    app.include_router(scenario_router(replay, inspection_scope, field_ops.cancel_stale_capture))
-    app.include_router(case_router(db_path, inspection_scope))
+    def cancel_stale_runs():
+        field_ops.cancel_stale_capture()
+        if platform:
+            platform.cancel_stale()
+
+    app.include_router(scenario_router(replay, inspection_scope, cancel_stale_runs))
+    app.include_router(case_router(db_path, inspection_scope, platform))
 
     @app.get("/api/bootstrap", responses={403: {"model": ApiError}})
     def get_bootstrap(response: Response, scope: Annotated[FarmReadScope, Depends(inspection_scope)]) -> Bootstrap:

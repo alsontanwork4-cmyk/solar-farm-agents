@@ -7,6 +7,7 @@ from .case_correlation import CLOSED_STAGES, CaseEpisode, correlate_episode
 from .case_initial_context import evidence_hold, initial_hypothesis
 from .contracts import EventPayload
 from .detector import REFERENCE_VERSION, RULES_VERSION, Candidate, DetectorMemory
+from .platform_ledger import observed
 from .replay_contracts import ReplayClock
 from .seed import FARM_ID, WORKSPACE_ID
 
@@ -100,8 +101,13 @@ def case_detail(db: sqlite3.Connection, row: sqlite3.Row) -> CaseDetail:
         hypotheses=[Hypothesis.model_validate_json(row["record"]) for row in hypotheses],
         holds=[CaseHold.model_validate_json(row["record"]) for row in holds],
         evidence=[CaseEvidence.model_validate_json(item["record"]) for item in evidence],
-        tasks=[CaseTask.model_validate_json(task["record"]).model_copy(update={"state": task["state"]}) for task in tasks],
+        tasks=[task_for_read(db, task) for task in tasks],
     )
+
+
+def task_for_read(db, row):
+    task = CaseTask.model_validate_json(row["record"])
+    return task.model_copy(update={"state": row["state"], "runtime_observed": observed(db, task.id)})
 
 
 def asset_path(db: sqlite3.Connection, asset_id: str) -> list[str]:
@@ -129,7 +135,8 @@ def publish_case_event(db, kind, case, farm_time, wall_time):
             workspace_id, kind, audience, source_id, entity_id, entity_revision,
             workspace_revision, farm_time, wall_time, payload
         ) VALUES (?, ?, 'workspace', 'synthetic-telemetry', ?, ?, ?, ?, ?, ?)
-    """, (WORKSPACE_ID, kind, case.id, case.revision, revision, farm_time.isoformat(), wall_time.isoformat(), payload))
+        """, (WORKSPACE_ID, kind, case.id, revision if kind == "case.diagnostic_activity" else case.revision,
+              revision, farm_time.isoformat(), wall_time.isoformat(), payload))
 
 
 def record_candidate(

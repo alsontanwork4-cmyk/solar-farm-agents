@@ -12,6 +12,7 @@ from openai.types.responses import ResponseTextDeltaEvent
 from openai.types.shared import Reasoning
 from pydantic import TypeAdapter
 
+from .ai_spend import accounted_usage, reserve_workspace, settle_workspace
 from .events import CURRENT_CAPTURE_EVENT
 from .field_ops_contracts import CaptureFieldOpsRun, FieldOpsRun, FieldOpsUsage, InspectionRun, RunStatus
 from .field_ops_media import FIELD_OPS, FIELD_OPS_SOURCE, FIXTURES, FixtureID, MissingFrame
@@ -21,6 +22,7 @@ from .field_ops_model import (
 )
 from .inspection_capture import CaptureMissing
 from .inspection_contracts import INSPECTION_SOURCE
+from .platform_config import DiagnosisHalt, PlatformLimits
 from .seed import WORKSPACE_ID
 from .solar_mcp import FRAME_TOOL, FieldOpsScope, SolarMCP
 from .storage import connect
@@ -54,10 +56,14 @@ class Job:
 
 
 class FieldOpsRuntime:
-    def __init__(self, path: Path, solar: SolarMCP, transport: httpx.AsyncBaseTransport | None = None):
+    def __init__(
+        self, path: Path, solar: SolarMCP, transport: httpx.AsyncBaseTransport | None = None,
+        limits: PlatformLimits | None = None,
+    ):
         self.path = path
         self.solar = solar
         self.transport = transport
+        self.limits = limits or PlatformLimits.configured()
         self.proxy: ProxySettings | None = None
         self.job: Job | None = None
 
@@ -200,12 +206,32 @@ class FieldOpsRuntime:
             )
             self.publish(scope.workspace_id, run)
 
+        def reserve(number, request):
+            estimate = (request.input_token_ceiling * self.limits.input_usd_per_million
+                        + request.max_output_tokens * self.limits.output_usd_per_million)
+            try:
+                with connect(self.path) as db, db:
+                    db.execute("BEGIN IMMEDIATE")
+                    if isinstance(run, CaptureFieldOpsRun) and not db.execute("""
+                        SELECT 1 FROM replay_clock WHERE workspace_id = ? AND run_id = ? AND context_epoch = ?
+                    """, (scope.workspace_id, run.simulation_run_id, run.context_epoch)).fetchone():
+                        raise VisionFailure("The simulation changed during the inspection.")
+                    reserve_workspace(db, scope.workspace_id, run.id, number, self.limits, estimate, datetime.now(UTC))
+            except DiagnosisHalt as exc:
+                raise VisionFailure(str(exc)) from None
+
+        def reconcile(number, request):
+            amount = accounted_usage(self.limits, request.input_tokens, request.output_tokens, request.total_tokens)
+            if amount is not None:
+                with connect(self.path) as db, db:
+                    settle_workspace(db, scope.workspace_id, run.id, number, amount)
+
         status: RunStatus = "failed"
         problem = None
         try:
             if run.status == "stopping":
                 raise asyncio.CancelledError()
-            trace = ModelTrace(self.solar.read_selection(scope), scope.task_id, record_trace, ensure_current)
+            trace = ModelTrace(self.solar.read_selection(scope), scope.task_id, record_trace, ensure_current, reserve, reconcile)
             if self.proxy is None:
                 raise VisionFailure("Configure the local CLI Proxy to run Field Ops.")
             async with asyncio.timeout(ROOT_SECONDS):

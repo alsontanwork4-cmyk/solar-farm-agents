@@ -69,6 +69,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cases/{case_id}/diagnostic/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop Diagnostic */
+        post: operations["stop_diagnostic_api_cases__case_id__diagnostic_stop_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cases/weather/{episode_id}/investigations": {
         parameters: {
             query?: never;
@@ -322,6 +339,30 @@ export interface components {
             revision: number;
             /** Event Cursor */
             event_cursor: number;
+        };
+        /** CandidateHypothesis */
+        CandidateHypothesis: {
+            /** Cause */
+            cause: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "proposed" | "supported" | "refuted" | "inconclusive";
+            /**
+             * Evidence For
+             * @description Bare exact evidence IDs only. No explanations, prefixes, or suffixes.
+             */
+            evidence_for: string[];
+            /**
+             * Evidence Against
+             * @description Bare exact evidence IDs only. No explanations, prefixes, or suffixes.
+             */
+            evidence_against: string[];
+            /** Uncertainty */
+            uncertainty: string;
+            /** Next Discriminating Test */
+            next_discriminating_test: string;
         };
         /** Capacity */
         Capacity: {
@@ -715,9 +756,9 @@ export interface components {
             recipient: string;
             /**
              * Kind
-             * @constant
+             * @enum {string}
              */
-            kind: "diagnostic";
+            kind: "diagnostic" | "decision";
             /**
              * State
              * @enum {string}
@@ -738,11 +779,20 @@ export interface components {
             /** Wait Condition */
             wait_condition?: string | null;
             last_outcome?: components["schemas"]["TaskOutcome"] | null;
+            assignee_account?: components["schemas"]["PlatformAssessment"] | null;
+            runtime_observed?: components["schemas"]["PlatformObserved"] | null;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+        };
+        /** DiagnosisStop */
+        DiagnosisStop: {
+            /** Run Id */
+            run_id: string;
+            /** Task Id */
+            task_id: string;
         };
         /** EventPayload */
         EventPayload: {
@@ -768,7 +818,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "farm.seeded" | "resources.seeded" | "scenario.state_changed" | "farm.observed" | "field_ops.run" | "case.opened" | "case.evidence_added";
+            kind: "farm.seeded" | "resources.seeded" | "scenario.state_changed" | "farm.observed" | "field_ops.run" | "case.opened" | "case.evidence_added" | "case.diagnostic_activity";
             /**
              * Audience
              * @enum {string}
@@ -1243,6 +1293,127 @@ export interface components {
              */
             role: "operator" | "engineer";
         };
+        /** PlatformAssessment */
+        PlatformAssessment: {
+            /**
+             * Disposition
+             * @enum {string}
+             */
+            disposition: "assessed" | "inconclusive";
+            /** Findings */
+            findings: string;
+            /** Hypotheses */
+            hypotheses: components["schemas"]["CandidateHypothesis"][];
+        };
+        /** PlatformObserved */
+        PlatformObserved: {
+            /** Requests */
+            requests: components["schemas"]["PlatformRequest"][];
+            /** Tools */
+            tools: components["schemas"]["PlatformToolActivity"][];
+            /** Playbook */
+            playbook?: string | null;
+            /** Partial Output */
+            partial_output?: string | null;
+            /**
+             * Accounted Microusd
+             * @default 0
+             */
+            accounted_microusd: number;
+            /**
+             * Unconfirmed Microusd
+             * @default 0
+             */
+            unconfirmed_microusd: number;
+            /** Root Model Limit */
+            root_model_limit?: number | null;
+            /** Root Tool Limit */
+            root_tool_limit?: number | null;
+            /** Root Seconds */
+            root_seconds?: number | null;
+        };
+        /** PlatformRequest */
+        PlatformRequest: {
+            /** Number */
+            number: number;
+            /** Model Requested */
+            model_requested: string;
+            /** Effort */
+            effort: string;
+            /** Service Tier Requested */
+            service_tier_requested: string | null;
+            /** Input Token Ceiling */
+            input_token_ceiling: number;
+            /** Input Budget */
+            input_budget: number;
+            /** Response Token Ceiling */
+            response_token_ceiling: number;
+            /** Image Count */
+            image_count: number;
+            /** Config Version */
+            config_version: string;
+            /** Pricing Version */
+            pricing_version: string;
+            /** Input Ceiling Usd Per Million */
+            input_ceiling_usd_per_million: number;
+            /** Output Ceiling Usd Per Million */
+            output_ceiling_usd_per_million: number;
+            /** Reserved Microusd */
+            reserved_microusd: number;
+            /** Accounted Microusd */
+            accounted_microusd: number;
+            /** Http Status */
+            http_status?: number | null;
+            /** Response Id */
+            response_id?: string | null;
+            /** Response Status */
+            response_status?: string | null;
+            /** Model Returned */
+            model_returned?: string | null;
+            /** Service Tier Returned */
+            service_tier_returned?: string | null;
+            usage?: components["schemas"]["PlatformUsage"] | null;
+        };
+        /** PlatformToolActivity */
+        PlatformToolActivity: {
+            /** Number */
+            number: number;
+            /** Operation */
+            operation: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "running" | "ok" | "refused" | "failed" | "cancelled";
+            /**
+             * Recorded At
+             * Format: date-time
+             */
+            recorded_at: string;
+            /** Evidence Id */
+            evidence_id?: string | null;
+            /** Code */
+            code?: string | null;
+            /** Detail */
+            detail?: string | null;
+            /** Evidence */
+            evidence?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** PlatformUsage */
+        PlatformUsage: {
+            /** Input Tokens */
+            input_tokens: number;
+            /** Output Tokens */
+            output_tokens: number;
+            /** Total Tokens */
+            total_tokens: number;
+            /** Cached Input Tokens */
+            cached_input_tokens: number | null;
+            /** Reasoning Tokens */
+            reasoning_tokens: number | null;
+        };
         /** Position */
         Position: {
             /** X */
@@ -1290,6 +1461,8 @@ export interface components {
              * @constant
              */
             farm_seconds_per_wall_second: 60;
+            /** Diagnostic Hold Task Id */
+            diagnostic_hold_task_id?: string | null;
         };
         /** ReplayCommand */
         ReplayCommand: {
@@ -1387,6 +1560,8 @@ export interface components {
              * Format: date-time
              */
             recorded_at: string;
+            /** Code */
+            code?: ("validated" | "missing_input" | "invalid_output" | "provider_refusal" | "provider_unavailable" | "context_limit" | "output_limit" | "timeout" | "root_limit" | "tool_limit" | "case_limit" | "workspace_limit" | "failure_breaker" | "repeat_limit" | "out_of_scope" | "stopped" | "superseded" | "interrupted" | "provider_error") | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -1673,6 +1848,70 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_diagnostic_api_cases__case_id__diagnostic_stop_post: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiagnosisStop"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseTask"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

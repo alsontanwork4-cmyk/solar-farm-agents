@@ -3,6 +3,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
+from .platform_contracts import DiagnosisCode, PlatformAssessment, PlatformObserved
+
 CaseStage = Literal[
     "triage", "investigating", "decision_ready", "awaiting_work", "work_in_progress",
     "awaiting_verification", "resolved", "closed_unresolved",
@@ -78,6 +80,7 @@ class TaskOutcome(BaseModel):
     status: Literal["validated_success", "failed", "timed_out", "unvalidated", "cancelled"]
     detail: str
     recorded_at: datetime
+    code: DiagnosisCode | None = None
 
 
 class CaseTask(BaseModel):
@@ -87,7 +90,7 @@ class CaseTask(BaseModel):
     replay_version: int
     causation_id: str
     recipient: str
-    kind: Literal["diagnostic"]
+    kind: Literal["diagnostic", "decision"]
     state: TaskState
     brief: str
     parent_id: str | None = None
@@ -97,6 +100,8 @@ class CaseTask(BaseModel):
     checkpoint: str | None = None
     wait_condition: str | None = None
     last_outcome: TaskOutcome | None = None
+    assignee_account: PlatformAssessment | None = None
+    runtime_observed: PlatformObserved | None = None
     created_at: datetime
 
 

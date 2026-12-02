@@ -1,10 +1,12 @@
 import base64
 import json
+import sqlite3
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 import httpx
+from anyio import to_thread
 from agents.mcp import MCPServerStreamableHttp
 from mcp.server.lowlevel import Server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
@@ -16,6 +18,10 @@ from starlette.routing import Mount
 from .field_ops_media import FIELD_OPS, FIXTURES, FixtureID, MissingFrame, frame_bytes
 from .inspection_capture import CaptureFrame, CaptureMissing, InspectionCaptureService
 from .inspection_contracts import INSPECTION_SOURCE
+from .platform_config import DiagnosisHalt
+from .platform_reads import OPERATIONS, PlatformFarmReads, args_model
+from .platform_store import PLATFORM
+from .replay import ReplayConflict
 from .seed import WORKSPACE_ID
 
 FRAME_TOOL = "get_selected_frames"
@@ -68,6 +74,14 @@ class SolarMCP:
 
         @server.list_tools()
         async def list_tools() -> list[Tool]:
+            request = server.request_context.request
+            platform = request.scope.get("solar_platform_reads") if isinstance(request, Request) else None
+            if isinstance(platform, PlatformFarmReads):
+                return [Tool(
+                    name=operation, description=description,
+                    inputSchema=args_model(operation).model_json_schema(),
+                    annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False),
+                ) for operation, description in OPERATIONS.items()]
             return [Tool(
                 name=FRAME_TOOL,
                 description="Read the RGB and colorized IR frames already selected for this Field Ops task.",
@@ -78,6 +92,22 @@ class SolarMCP:
         @server.call_tool(validate_input=False)
         async def get_selected_frames(name: str, arguments: dict) -> CallToolResult:
             request = server.request_context.request
+            platform = request.scope.get("solar_platform_reads") if isinstance(request, Request) else None
+            if isinstance(platform, PlatformFarmReads):
+                try:
+                    data = await to_thread.run_sync(platform.read, name, arguments, abandon_on_cancel=True)
+                    return _platform_result(status="ok", data=data)
+                except (DiagnosisHalt, ReplayConflict) as exc:
+                    return _platform_result(
+                        status="refused", code=exc.code if isinstance(exc, DiagnosisHalt) else "superseded",
+                        detail=str(exc), retryable=False,
+                    )
+                except sqlite3.OperationalError as exc:
+                    if getattr(exc, "sqlite_errorcode", 0) & 0xff not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                        raise
+                    return _platform_result(
+                        status="failed", code="transient_read", detail="The snapshot read was temporarily busy.", retryable=True,
+                    )
             scope = request.scope.get("solar_field_ops_scope") if isinstance(request, Request) else None
             if name != FRAME_TOOL or not isinstance(scope, FieldOpsScope) or not scope.allows_frames():
                 return _tool_error("Selected frames are outside this task's scope.")
@@ -128,22 +158,40 @@ class SolarMCP:
     async def connect(self, trusted_scope: FieldOpsScope):
         if not self._ready or not trusted_scope.allows_frames():
             raise PermissionError("Solar MCP requires a ready service and a scoped Field Ops task.")
+        async with self._connect("solar_field_ops_scope", trusted_scope, MCP_TIMEOUT) as client:
+            yield client
 
+    @asynccontextmanager
+    async def connect_platform(self, reads: PlatformFarmReads, timeout: float):
+        if not self._ready or reads.scope.workspace_id != WORKSPACE_ID or reads.scope.agent_id != PLATFORM:
+            raise PermissionError("Solar MCP requires a ready service and a scoped Platform diagnostic.")
+        async with self._connect("solar_platform_reads", reads, timeout) as client:
+            yield client
+
+    @asynccontextmanager
+    async def _connect(self, scope_key, trusted_scope, timeout):
         async def scoped_app(scope, receive, send):
             # Scope is carried internally by the transport, outside the model's arguments and HTTP headers.
-            await self._internal_app({**scope, "solar_field_ops_scope": trusted_scope}, receive, send)
+            await self._internal_app({**scope, scope_key: trusted_scope}, receive, send)
 
         def http_client(**options):
             return httpx.AsyncClient(transport=httpx.ASGITransport(app=scoped_app), trust_env=False, **options)
 
         async with MCPServerStreamableHttp(
             name="Solar MCP",
-            params={"url": "http://localhost/solar-mcp/", "httpx_client_factory": http_client, "timeout": MCP_TIMEOUT},
-            client_session_timeout_seconds=MCP_TIMEOUT,
+            params={"url": "http://localhost/solar-mcp/", "httpx_client_factory": http_client, "timeout": timeout},
+            client_session_timeout_seconds=timeout,
             cache_tools_list=True,
+            max_retry_attempts=0,
         ) as client:
             yield client
 
 
 def _tool_error(message: str) -> CallToolResult:
     return CallToolResult(isError=True, content=[TextContent(type="text", text=message)])
+
+
+def _platform_result(**payload):
+    return CallToolResult(isError=payload["status"] != "ok", content=[
+        TextContent(type="text", text=json.dumps(payload, separators=(",", ":"))),
+    ])

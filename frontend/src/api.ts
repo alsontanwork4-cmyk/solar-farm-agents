@@ -136,6 +136,7 @@ export type CaseQueueData = components['schemas']['CaseQueue'];
 export type CaseSummary = components['schemas']['CaseSummary'];
 export type CaseDetail = components['schemas']['CaseDetail'];
 export type CaseEvidence = components['schemas']['CaseEvidence'];
+export type CaseTask = components['schemas']['CaseTask'];
 
 export async function loadCaseQueue(persona: string, signal: AbortSignal) {
   const { data } = await api.GET('/api/cases', {
@@ -150,6 +151,15 @@ export async function loadCase(persona: string, caseId: string, signal: AbortSig
     params: { path: { case_id: caseId }, query: { demo_persona_id: persona } }, signal, cache: 'no-store',
   });
   if (!data) throw new Error('Could not load case evidence.');
+  return data;
+}
+
+export async function stopDiagnosis(persona: string, task: CaseTask) {
+  const { data, error } = await api.POST('/api/cases/{case_id}/diagnostic/stop', {
+    params: { path: { case_id: task.case_id }, query: { demo_persona_id: persona } },
+    body: { run_id: task.run_id, task_id: task.id },
+  });
+  if (!data) throw new Error(typeof error?.detail === 'string' ? error.detail : 'Could not stop Platform diagnosis.');
   return data;
 }
 

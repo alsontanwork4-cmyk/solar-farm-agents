@@ -1,0 +1,272 @@
+import json
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from time import monotonic
+from uuid import uuid4
+
+from .case_contracts import CaseEvidence, CaseHold, CaseTask, Hypothesis, TaskOutcome
+from .case_store import case_summary, publish_case_event, task_for_read
+from .platform_config import DiagnosisHalt, PlatformLimits
+from .platform_ledger import balances, check_start, end_open_tools
+from .seed import FARM_ID, WORKSPACE_ID
+
+PLATFORM = "platform_engineer"
+
+
+@dataclass(frozen=True)
+class PlatformScope:
+    workspace_id: str
+    agent_id: str
+    task_id: str
+    root_id: str
+    run_id: str
+    context_epoch: int
+    replay_version: int
+    case_id: str
+    case_revision: int
+    budget_id: str
+    asset_id: str
+    tick: int
+
+
+@dataclass(frozen=True)
+class Assignment:
+    scope: PlatformScope
+    checkpoint: str
+    optional_evidence: str | None
+    evidence_ids: frozenset[str]
+    playbook: str
+    deadline: float
+
+
+def read_record(model, row):
+    return model.model_validate_json(row["record"])
+
+
+def save_task(db, task):
+    db.execute("UPDATE case_tasks SET state = ?, record = ? WHERE id = ?",
+               (task.state, task.model_dump_json(), task.id))
+
+
+def save_case(db, case, clock, stage):
+    now = datetime.now(UTC)
+    case = case.model_copy(update={"stage": stage, "revision": case.revision + 1})
+    db.execute("UPDATE operational_cases SET stage = ?, record = ? WHERE id = ?",
+               (stage, case.model_dump_json(), case.id))
+    publish_case_event(db, "case.diagnostic_activity", case, clock.farm_time, now)
+    return case
+
+
+def evidence_window(db, case_id, take=12) -> list[CaseEvidence]:
+    return [read_record(CaseEvidence, row) for row in db.execute("""
+        SELECT record FROM case_evidence WHERE case_id = ?
+        ORDER BY tick DESC, rule, subject, asset_id LIMIT ?
+    """, (case_id, take))]
+
+
+def choose_playbook(case, evidence):
+    if any(item.rule in ("alarm", "unexpected_zero") for item in evidence):
+        return "inverter"
+    if case.category in ("weather", "reference"):
+        return "weather"
+    if case.category in ("telemetry", "meter"):
+        return "coverage"
+    if any(item.rule == "loss" and any(link.sample_id.endswith(":dc_power") for link in item.samples)
+           for item in evidence):
+        return "string-mppt"
+    return "soiling"
+
+
+def compact_evidence(items):
+    return [{
+        "id": item.id, "asset": item.asset_id, "tick": item.tick, "quality": item.quality,
+        "observation": item.summary, "metrics": item.metrics, "reference": item.trusted_reference,
+    } for item in items]
+
+
+def claim(db, clock, limits: PlatformLimits) -> Assignment | None:
+    if clock.state not in ("running", "finished") or clock.diagnostic_hold_task_id:
+        return None
+    row = db.execute("""
+        SELECT c.* FROM case_tasks t JOIN operational_cases c ON c.id = t.case_id
+        WHERE c.workspace_id = ? AND c.run_id = ? AND c.stage = 'triage'
+            AND t.kind = 'diagnostic' AND t.state = 'ready'
+        ORDER BY t.rowid LIMIT 1
+    """, (WORKSPACE_ID, clock.run_id)).fetchone()
+    if row is None:
+        return None
+    case = case_summary(row)
+    task = read_record(CaseTask, db.execute(
+        "SELECT record FROM case_tasks WHERE case_id = ? AND kind = 'diagnostic'", (case.id,),
+    ).fetchone())
+    now = datetime.now(UTC)
+    remaining = balances(db, WORKSPACE_ID, case.budget_id, limits, now)
+    try:
+        check_start(db, WORKSPACE_ID, case.budget_id, remaining, limits)
+    except DiagnosisHalt as exc:
+        complete(db, clock, case, task, exc.code, str(exc))
+        return None
+    evidence = evidence_window(db, case.id)
+    deadline = monotonic() + limits.root_seconds
+    playbook = choose_playbook(case, evidence)
+    case = save_case(db, case, clock, "investigating")
+    scope = PlatformScope(
+        WORKSPACE_ID, PLATFORM, task.id, uuid4().hex, clock.run_id, clock.context_epoch,
+        clock.version, case.id, case.revision, case.budget_id, case.asset_id, clock.tick,
+    )
+    controls = json.dumps({
+        "root_model_limit": limits.root_turns, "root_tool_limit": limits.root_tools, "root_seconds": limits.root_seconds,
+    })
+    db.execute("INSERT INTO platform_roots VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL)",
+               (scope.root_id, task.id, WORKSPACE_ID, case.budget_id, now.isoformat(), playbook, controls))
+    db.execute("INSERT INTO platform_clock_hold VALUES (?, ?, ?)", (WORKSPACE_ID, scope.run_id, scope.root_id))
+    hypotheses = db.execute("SELECT record FROM case_hypotheses WHERE case_id = ? ORDER BY rowid LIMIT 4", (case.id,))
+    holds = db.execute("SELECT record FROM case_holds WHERE case_id = ? ORDER BY rowid LIMIT 5", (case.id,))
+    checkpoint = json.dumps({
+        "workspace": scope.workspace_id, "farm": FARM_ID, "simulation_run": scope.run_id, "replay_version": scope.replay_version,
+        "context_epoch": scope.context_epoch, "committed_tick": scope.tick, "farm_time": clock.farm_time.isoformat(),
+        "case": case.id, "case_revision": scope.case_revision, "task": scope.task_id, "asset_scope": case.asset_path,
+        "asset_id": case.asset_id, "assignment": task.brief, "last_signal_tick": case.last_tick,
+        "category": case.category, "evidence_quality": case.evidence_quality,
+        "observations": compact_evidence(evidence[:6]),
+        "prior_hypotheses": [{
+            "cause": item.cause, "state": item.state, "uncertainty": item.limitations,
+            "next_test": item.next_discriminating_test,
+        } for item in (read_record(Hypothesis, row) for row in hypotheses)],
+        "holds": [read_record(CaseHold, row).model_dump(mode="json") for row in holds],
+        "inference_barrier": "held on committed tick", "next_trigger": "validated Platform assessment",
+        "original_allowances_remaining": balances(db, WORKSPACE_ID, scope.budget_id, limits, now),
+        "result_contract": task.result_contract,
+    }, separators=(",", ":"))
+    save_task(db, task.model_copy(update={
+        "state": "running", "replay_version": clock.version, "checkpoint": checkpoint,
+        "deadline": now + timedelta(seconds=limits.root_seconds),
+    }))
+    optional = json.dumps(compact_evidence(evidence[6:]), separators=(",", ":")) if len(evidence) > 6 else None
+    return Assignment(scope, checkpoint, optional, frozenset(item.id for item in evidence), playbook, deadline)
+
+
+def require_active(db, scope):
+    if scope.agent_id != PLATFORM or scope.workspace_id != WORKSPACE_ID:
+        raise DiagnosisHalt("out_of_scope", "This credential has no Platform diagnostic grant.")
+    row = db.execute("""
+        SELECT c.* FROM platform_roots p
+        JOIN platform_clock_hold h ON h.root_id = p.id AND p.workspace_id = h.workspace_id
+        JOIN replay_clock r ON r.workspace_id = h.workspace_id AND r.run_id = h.run_id
+        JOIN case_tasks t ON t.id = p.task_id
+        JOIN operational_cases c ON c.id = t.case_id AND c.run_id = r.run_id AND c.workspace_id = r.workspace_id
+        WHERE p.id = ? AND p.task_id = ? AND p.outcome IS NULL
+            AND t.kind = 'diagnostic' AND t.state = 'running'
+            AND json_extract(t.record, '$.recipient') = ? AND json_extract(t.record, '$.replay_version') = ?
+            AND p.budget_id = ?
+            AND r.workspace_id = ? AND r.run_id = ? AND r.context_epoch = ? AND r.tick = ?
+            AND c.id = ? AND c.asset_id = ? AND c.stage = 'investigating'
+    """, (scope.root_id, scope.task_id, scope.agent_id, scope.replay_version, scope.budget_id,
+          scope.workspace_id, scope.run_id, scope.context_epoch, scope.tick, scope.case_id, scope.asset_id)).fetchone()
+    if row is None or case_summary(row).revision != scope.case_revision:
+        raise DiagnosisHalt("superseded", "The diagnostic snapshot is no longer active.")
+    return case_summary(row)
+
+
+def complete(db, clock, case, task, code, detail, assessment=None, actor_id=PLATFORM):
+    now = datetime.now(UTC)
+    status = {
+        "validated": "validated_success", "timeout": "timed_out", "invalid_output": "unvalidated",
+        "stopped": "cancelled", "superseded": "cancelled", "interrupted": "cancelled",
+    }.get(code, "failed")
+    outcome = TaskOutcome(status=status, detail=detail, code=code, recorded_at=now)
+    validated = code == "validated"
+    save_task(db, task.model_copy(update={
+        "state": "done" if validated else "cancelled" if status == "cancelled" else "blocked",
+        "last_outcome": outcome, "assignee_account": assessment,
+    }))
+    if assessment is not None:
+        for number, hypothesis in enumerate(assessment.hypotheses, 1):
+            item = Hypothesis(
+                id=f"{task.id}:hypothesis:{number}", asset_id=case.asset_id,
+                author_id=PLATFORM, revision=1, limitations=[hypothesis.uncertainty],
+                **hypothesis.model_dump(exclude={"uncertainty"}),
+            )
+            db.execute("INSERT INTO case_hypotheses VALUES (?, ?, ?)", (item.id, case.id, item.model_dump_json()))
+    else:
+        hold = CaseHold(
+            id=f"{case.id}:diagnostic:{code}", reason=detail, actor_id=actor_id,
+            causation_id=case.causation_id, applied_at=clock.farm_time,
+            clearing_condition="Operator review and a validated diagnostic are required to proceed.",
+        )
+        db.execute("INSERT OR IGNORE INTO case_holds VALUES (?, ?, ?)", (hold.id, case.id, hold.model_dump_json()))
+    decision = CaseTask(
+        id=f"{case.id}:decision", case_id=case.id, run_id=case.run_id, replay_version=clock.version,
+        recipient="farm_manager", kind="decision", state="ready" if validated else "blocked",
+        causation_id=task.id, dependency_ids=[task.id], parent_id=task.id, result_contract="manager-decision-v1",
+        brief="Review Platform's assessment and decide the next case step.",
+        wait_condition=None if validated else f"Platform diagnostic prerequisite: {detail}", created_at=now,
+    )
+    db.execute("INSERT OR IGNORE INTO case_tasks VALUES (?, ?, ?, ?, ?)",
+               (decision.id, case.id, decision.kind, decision.state, decision.model_dump_json()))
+    save_case(db, case, clock, "decision_ready" if validated else case.stage)
+
+
+def finish(db, clock, scope, code, detail, assessment=None):
+    try:
+        case = require_active(db, scope)
+    except DiagnosisHalt:
+        # Reset and Stop committed the task state and released this barrier already.
+        # A same-replay supersession can still own the old barrier.
+        db.execute("DELETE FROM platform_clock_hold WHERE root_id = ?", (scope.root_id,))
+        db.execute("UPDATE platform_roots SET outcome = 'superseded' WHERE id = ? AND outcome IS NULL",
+                   (scope.root_id,))
+        return
+    task = read_record(CaseTask, db.execute("SELECT record FROM case_tasks WHERE id = ?", (scope.task_id,)).fetchone())
+    complete(db, clock, case, task, code, detail, assessment)
+    terminate_root(db, scope.task_id, code)
+
+
+def terminate_root(db, task_id, code):
+    end_open_tools(db, task_id, code)
+    db.execute("DELETE FROM platform_clock_hold WHERE root_id IN (SELECT id FROM platform_roots WHERE task_id = ?)",
+               (task_id,))
+    db.execute("UPDATE platform_roots SET outcome = ? WHERE task_id = ? AND outcome IS NULL", (code, task_id))
+
+
+def stop(db, clock, case_id, request, actor):
+    if clock.run_id != request.run_id:
+        return None
+    row = db.execute("""
+        SELECT c.*, t.record AS task_record, t.state AS task_state FROM operational_cases c
+        JOIN case_tasks t ON t.case_id = c.id
+        WHERE c.id = ? AND c.run_id = ? AND c.workspace_id = ? AND t.id = ? AND t.kind = 'diagnostic'
+    """, (case_id, request.run_id, WORKSPACE_ID, request.task_id)).fetchone()
+    if row is None:
+        return None
+    task = CaseTask.model_validate_json(row["task_record"])
+    if row["task_state"] == "cancelled":
+        return task
+    if row["task_state"] not in ("ready", "running"):
+        raise DiagnosisHalt("superseded", "There is no ready or active Platform diagnostic to stop.")
+    complete(db, clock, case_summary(row), task, "stopped", "Platform diagnosis stopped by the operator.", actor_id=actor)
+    terminate_root(db, task.id, "stopped")
+    return task_for_read(db, db.execute("SELECT state, record FROM case_tasks WHERE id = ?", (task.id,)).fetchone())
+
+
+def fence_replay(db, clock, now):
+    rows = db.execute("""
+        SELECT t.record FROM case_tasks t JOIN operational_cases c ON c.id = t.case_id
+        WHERE c.workspace_id = ? AND c.run_id = ? AND t.state IN ('running', 'ready', 'waiting')
+    """, (WORKSPACE_ID, clock.run_id)).fetchall()
+    for row in rows:
+        task = read_record(CaseTask, row)
+        outcome = TaskOutcome(status="cancelled", code="superseded", detail="Replay reset.", recorded_at=now)
+        save_task(db, task.model_copy(update={"state": "cancelled", "last_outcome": outcome}))
+        terminate_root(db, task.id, "superseded")
+
+
+def recover_interrupted(db, clock):
+    rows = db.execute("""
+        SELECT c.*, t.record as task_record FROM case_tasks t JOIN operational_cases c ON c.id = t.case_id
+        WHERE c.workspace_id = ? AND c.run_id = ? AND t.kind = 'diagnostic' AND t.state = 'running'
+    """, (WORKSPACE_ID, clock.run_id)).fetchall()
+    for row in rows:
+        task = CaseTask.model_validate_json(row["task_record"])
+        complete(db, clock, case_summary(row), task, "interrupted", "Server restarted during Platform analysis.")
+        terminate_root(db, task.id, "interrupted")

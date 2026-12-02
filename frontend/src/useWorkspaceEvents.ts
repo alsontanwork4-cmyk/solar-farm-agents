@@ -9,6 +9,7 @@ export const eventLabels: Record<FarmEvent['kind'], string> = {
   'scenario.state_changed': 'Replay state changed',
   'case.opened': 'Case opened in triage',
   'case.evidence_added': 'Case evidence updated',
+  'case.diagnostic_activity': 'Platform diagnosis updated',
   'farm.observed': 'Farm observations committed',
 };
 
@@ -50,7 +51,8 @@ export function useWorkspaceEvents(persona: string, ready: boolean) {
           setEvents((history) => [
             ...(event.kind === 'scenario.state_changed' && clock?.state === 'ready'
               ? history.filter(({ payload }) => !('context' in payload && payload.context === 'simulation_capture'
-                && (payload.simulation_run_id !== clock.run_id || payload.context_epoch !== clock.context_epoch)))
+                && (payload.simulation_run_id !== clock.run_id || payload.context_epoch !== clock.context_epoch))
+                && !('farm_id' in payload && payload.case_id && payload.run_id !== clock.run_id))
               : history),
             event,
           ]);

@@ -4,17 +4,20 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 
-from .case_contracts import CaseDetail, CaseQueue, CaseSummary, WeatherInvestigation
+from .case_contracts import CaseDetail, CaseQueue, CaseSummary, CaseTask, WeatherInvestigation
 from .case_store import case_detail, case_summary, load_memory, save_memory
 from .contracts import ApiError
 from .demo import FarmReadScope
+from .platform_config import DiagnosisHalt
+from .platform_contracts import DiagnosisStop
+from .platform_runtime import PlatformRuntime
 from .replay import read_clock, site_for_replay
 from .seed import WORKSPACE_ID
 from .storage import connect
 from .weather_store import WeatherEpisodeNotFound, WeatherRequestConflict, request_investigation, weather_episodes
 
 
-def case_router(path: Path, inspection_scope: Callable[..., FarmReadScope]) -> APIRouter:
+def case_router(path: Path, inspection_scope: Callable[..., FarmReadScope], platform: PlatformRuntime | None) -> APIRouter:
     router = APIRouter(prefix="/api/cases")
 
     def case_scope(scope: Annotated[FarmReadScope, Depends(inspection_scope)]) -> FarmReadScope:
@@ -52,6 +55,20 @@ def case_router(path: Path, inspection_scope: Callable[..., FarmReadScope]) -> A
             if row is None:
                 raise HTTPException(404, "Case not found in this replay")
             return case_detail(db, row)
+
+    @router.post("/{case_id}/diagnostic/stop", responses={code: {"model": ApiError} for code in (403, 404, 409)})
+    async def stop_diagnostic(
+        case_id: str, request: DiagnosisStop, scope: Annotated[FarmReadScope, Depends(case_scope)],
+    ) -> CaseTask:
+        if platform is None:
+            raise HTTPException(404, "Platform dispatch is unavailable")
+        try:
+            task = await platform.stop(case_id, request, scope.persona.id)
+        except DiagnosisHalt as exc:
+            raise HTTPException(409, str(exc)) from exc
+        if task is None:
+            raise HTTPException(404, "Diagnostic not found in this replay")
+        return task
 
     @router.post(
         "/weather/{episode_id}/investigations", status_code=202,

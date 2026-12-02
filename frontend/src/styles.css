@@ -455,6 +455,13 @@ h4 { color: var(--ink); font-size: 14px; }
 .case-task > div { display: flex; align-items: baseline; gap: 6px 12px; flex-wrap: wrap; }
 .case-task span, .case-task p { color: var(--muted); }
 .case-task p { margin-top: 4px; }
+.case-task .case-problem { color: var(--danger, #973c24); }
+.case-stop { margin-top: 8px; }
+.case-evidence-link {
+  margin: 3px 0 0 4px; color: var(--accent); background: none; border: 0;
+  text-decoration: underline; text-align: left; overflow-wrap: anywhere;
+}
+.diagnostic-record { font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 20rem; overflow: auto; }
 .case-hypothesis { margin-top: 8px; font-size: 13px; }
 .case-hypothesis > p { margin: 5px 0 0 12px; color: var(--muted); }
 .case-evidence { margin-top: 8px; }

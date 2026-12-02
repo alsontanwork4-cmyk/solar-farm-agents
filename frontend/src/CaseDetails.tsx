@@ -1,4 +1,6 @@
-import type { CaseDetail, CaseEvidence } from './api';
+import { useState } from 'react';
+import { stopDiagnosis } from './api';
+import type { CaseDetail, CaseEvidence, CaseTask } from './api';
 import { caseStages, evidenceQuality } from './caseLabels';
 
 const milestoneLabels: Record<keyof CaseDetail['milestones'], string> = {
@@ -24,7 +26,7 @@ const metrics: Record<string, string> = {
   irradiance_match_difference: 'Power and irradiance difference',
 };
 
-export function CaseDetails({ detail }: { detail: CaseDetail }) {
+export function CaseDetails({ detail, persona, refresh }: { detail: CaseDetail; persona: string; refresh: () => void }) {
   const latest = [...detail.evidence].reverse();
   return (
     <div className="case-details">
@@ -43,18 +45,17 @@ export function CaseDetails({ detail }: { detail: CaseDetail }) {
           </div>;
         })}
       </dl>
-      {detail.tasks.map((task) => <div className="case-task" key={task.id}>
-        <div><strong>{task.recipient === 'platform_engineer' ? 'Platform Engineer' : task.recipient}</strong>
-          <span>{taskStates[task.state]} · Diagnostic assessment</span></div>
-        <p>{task.brief}</p>
-      </div>)}
+      {detail.tasks.map((task) => <TaskActivity task={task} persona={persona} refresh={refresh} key={task.id} />)}
       {detail.holds?.filter((hold) => !hold.released_at).map((hold) => <p key={hold.id} className="case-problem">
         {hold.reason} {hold.clearing_condition}
       </p>)}
       {detail.hypotheses?.map((hypothesis) => <details key={hypothesis.id} className="case-hypothesis">
         <summary>{hypothesis.cause} · {hypothesis.state}</summary>
+        <p className="case-rule-note">{hypothesis.author_id === 'platform_engineer' ? 'Platform Engineer' : 'Detector'}</p>
         <p>{hypothesis.next_discriminating_test}</p>
         {hypothesis.limitations.map((limitation) => <p key={limitation}>{limitation}</p>)}
+        <EvidenceReferences label="Supporting evidence" ids={hypothesis.evidence_for} />
+        <EvidenceReferences label="Contrary evidence" ids={hypothesis.evidence_against} />
       </details>)}
       <h3>Evidence</h3>
       <p className="case-rule-note">Proposed demo rules · {evidenceQuality[detail.evidence_quality]}</p>
@@ -69,10 +70,91 @@ export function CaseDetails({ detail }: { detail: CaseDetail }) {
   );
 }
 
+const readLabels: Record<string, string> = {
+  get_farm_context: 'Electrical scope and ratings',
+  check_data_quality: 'Telemetry quality and operating state',
+  reconcile_irradiance: 'POA and GHI comparison',
+  compare_peers: 'Electrical peer comparison',
+  estimate_expected_output: 'Archive-based expected output',
+  estimate_loss: 'Eligible interval shortfall',
+  reconcile_meter: 'Grid meter and inverter coverage',
+  get_evidence: 'Diagnostic playbook read',
+};
+
+function TaskActivity({ task, persona, refresh }: { task: CaseTask; persona: string; refresh: () => void }) {
+  const [stopping, setStopping] = useState(false);
+  const [stopError, setStopError] = useState<string>();
+  const diagnostic = task.kind === 'diagnostic';
+  const hasActiveRun = diagnostic && task.state === 'running';
+  const observed = task.runtime_observed;
+  const account = task.assignee_account;
+  const metered = observed?.requests.filter((request) => request.usage) ?? [];
+  const totalTokens = metered.reduce((sum, request) => sum + (request.usage?.total_tokens ?? 0), 0);
+  async function stop() {
+    setStopping(true);
+    setStopError(undefined);
+    try {
+      await stopDiagnosis(persona, task);
+      refresh();
+    } catch (error) {
+      setStopError(error instanceof Error ? error.message : 'Could not stop Platform diagnosis.');
+    } finally {
+      setStopping(false);
+    }
+  }
+  return (
+    <article className="case-task" aria-label={diagnostic ? 'Platform Engineer diagnosis' : 'Farm Manager decision'}>
+      <div><strong>{diagnostic ? 'Platform Engineer' : 'Farm Manager'}</strong>
+        <span>{taskStates[task.state]} · {diagnostic ? 'Diagnostic assessment' : 'Case decision'}</span></div>
+      <p>{task.brief}</p>
+      {hasActiveRun && <button className="case-stop" type="button" onClick={() => void stop()} disabled={stopping}>
+        {stopping ? 'Stopping…' : 'Stop Platform diagnosis'}
+      </button>}
+      {stopError && <p role="alert" className="case-problem">{stopError}</p>}
+      {task.last_outcome && <p role="status" className={task.last_outcome.status === 'validated_success' ? undefined : 'case-problem'}>
+        {task.last_outcome.detail}
+      </p>}
+      {task.wait_condition && <p className="case-problem">{task.wait_condition}</p>}
+      {account && <p><strong>{account.disposition === 'inconclusive' ? 'Inconclusive' : 'Assessment'}</strong> · {account.findings}</p>}
+      {observed?.partial_output && !account && <details className="case-hypothesis">
+        <summary>Partial, unvalidated output</summary><pre className="diagnostic-record">{observed.partial_output}</pre>
+      </details>}
+      {observed?.tools.map((tool) => <details className="case-hypothesis" id={tool.evidence_id ?? undefined} key={tool.number}>
+        <summary>{readLabels[tool.operation] ?? 'Scoped read'} · {tool.status}</summary>
+        {tool.detail && <p>{tool.detail}</p>}
+        {tool.evidence_id && <p><code>{tool.evidence_id}</code></p>}
+        {tool.evidence && <pre className="diagnostic-record">{JSON.stringify(tool.evidence, null, 2)}</pre>}
+      </details>)}
+      {observed && <details className="case-hypothesis">
+        <summary>Runtime and usage · {observed.requests.length}{observed.root_model_limit ? `/${observed.root_model_limit}` : ''}
+          {' model requests · '}{observed.tools.length}{observed.root_tool_limit ? `/${observed.root_tool_limit}` : ''} tool attempts</summary>
+        <p>{totalTokens.toLocaleString()} reported tokens across {metered.length} requests.</p>
+        <p>AI allowance used ${((observed.accounted_microusd ?? 0) / 1_000_000).toFixed(4)} at the configured ceiling.
+          {(observed.unconfirmed_microusd ?? 0) > 0 && ' Includes reservations for requests with unconfirmed usage.'}</p>
+        {observed.requests.map((request) => <p key={request.number}>
+          Request {request.number} · {request.model_returned ?? request.model_requested} · {request.input_token_ceiling.toLocaleString()}/
+          {request.input_budget.toLocaleString()} estimated input tokens · {request.service_tier_returned ?? 'tier unconfirmed'}
+        </p>)}
+      </details>}
+    </article>
+  );
+}
+
+function EvidenceReferences({ label, ids }: { label: string; ids: string[] }) {
+  if (!ids.length) return null;
+  return <p>{label} {ids.map((id) => <button type="button" className="case-evidence-link" key={id} onClick={() => {
+    const evidence = document.getElementById(id);
+    if (evidence instanceof HTMLDetailsElement) {
+      evidence.open = true;
+      evidence.querySelector('summary')?.focus();
+    }
+  }}>{id}</button>)}</p>;
+}
+
 function Evidence({ item }: { item: CaseEvidence }) {
   return (
     <li>
-      <details>
+      <details id={item.id}>
         <summary>
           <time dateTime={item.farm_time}>{item.farm_time.slice(11, 16)} civil</time>
           <span>{item.summary}</span>

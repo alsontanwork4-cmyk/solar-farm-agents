@@ -1,0 +1,3 @@
+Soiling screening v1 · Electrical performance and soiling context in project.md §§3–4.
+
+Use for persistent local shortfall under comparable irradiance with no clear trip. Check aligned power, data gaps, corroborated weather and controller limits first. Compare the AC shortfall against independent archive and peer references. Look for evidence that could instead indicate shading, a restricted inverter or a string fault. Aggregate power alone cannot identify deposits. Propose a representative matched field observation or controlled clean-test with an unchanged comparison area and comparable post-test sunlight. Do not treat recovery as proof of the exact cause.
