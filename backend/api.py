@@ -8,9 +8,8 @@ from typing import Annotated
 
 import httpx
 from anyio import create_task_group
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from fastapi.staticfiles import StaticFiles
 
@@ -35,7 +34,7 @@ from .operations_runtime import OperationsRuntime
 from .operations_store import initialize as initialize_operations
 from .platform_config import PlatformLimits
 from .platform_runtime import PlatformRuntime
-from .recorded_runs import recording_router
+from .recorded_runs import ReadOnlyRecordedContext, recording_router
 from .recovery_contracts import RecoveryCriteria
 from .recovery_service import RecoveryService
 from .replay import Replay
@@ -142,13 +141,7 @@ def create_app(
         if manager:
             manager.cancel_stale()
 
-    @app.middleware("http")
-    async def reject_recorded_commands(request: Request, call_next):
-        if (request.url.path.startswith("/api/") and request.method not in {"GET", "HEAD", "OPTIONS"}
-                and ("x-solar-recorded-run" in request.headers or "recorded_run_id" in request.query_params)):
-            return JSONResponse({"detail": "Recorded execution is read-only."}, status_code=409)
-        return await call_next(request)
-
+    app.add_middleware(ReadOnlyRecordedContext)
     app.include_router(recording_router(inspection_scope))
     app.include_router(scenario_router(replay, inspection_scope, cancel_stale_runs))
     app.include_router(case_router(replay, inspection_scope, platform, manager))

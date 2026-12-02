@@ -1,11 +1,12 @@
 import { ClipboardList, GitCommitHorizontal } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { CaseDetails } from './CaseDetails';
 import type { CaseDetail, FarmEvent, ReplayClock } from './api';
 import { assetHref } from './FarmMap';
 import { ReplaySkipDetails } from './ReplayPanel';
 import { eventLabels } from './useWorkspaceEvents';
 
-export function CaseTimeline({ events, revision, detail, hasCases, runId, error, persona, refresh, clock, canBrowse, inspectionActivity }: {
+export function CaseTimeline({ events, revision, detail, hasCases, runId, error, persona, refresh, clock, canBrowse, inspectionActivity, recordedPane }: {
   events: FarmEvent[];
   revision: number;
   detail?: CaseDetail;
@@ -17,6 +18,7 @@ export function CaseTimeline({ events, revision, detail, hasCases, runId, error,
   canBrowse: boolean;
   inspectionActivity: number;
   refresh: () => void;
+  recordedPane?: ReactNode;
 }) {
   const latestByRun = new Map(events.filter((event) => event.kind === 'field_ops.run').map((event) => [event.entity_id, event.id]));
   const activity = events.filter((event) => {
@@ -37,10 +39,10 @@ export function CaseTimeline({ events, revision, detail, hasCases, runId, error,
       </div>
       <div className="timeline-body">
         {error && <p role="alert" className="case-problem">{error}</p>}
-        {detail ? <CaseDetails key={detail.id} detail={detail} persona={persona} refresh={refresh}
+        {recordedPane ?? (detail ? <CaseDetails key={detail.id} detail={detail} persona={persona} refresh={refresh}
           clock={clock} canBrowse={canBrowse} inspectionActivity={inspectionActivity} /> : (
           <p className="timeline-empty">{hasCases ? 'Select a case to see its evidence and task.' : 'No cases have been opened.'}</p>
-        )}
+        ))}
         {activity.length > 0 && (
           <>
             <h3>Workspace activity</h3>
@@ -52,9 +54,10 @@ export function CaseTimeline({ events, revision, detail, hasCases, runId, error,
                     <div>
                       <span>{event.kind === 'scenario.skipped' ? eventLabels[event.kind] : event.payload.replay ? `Replay ${event.payload.replay.state}` : event.payload.inspection_transition
                         ? `Inspection ${event.payload.inspection_transition}` : eventLabels[event.kind]}</span>
+                      {recordedPane ? <small>{event.payload.asset_id ?? event.payload.farm_id} · event {event.id}</small> :
                       <a href={assetHref(event.payload.asset_id ?? event.payload.farm_id, event.payload.case_id ?? undefined)}>
                         {event.payload.asset_id ?? event.payload.farm_id}
-                      </a>
+                      </a>}
                       {event.kind === 'scenario.skipped' && event.payload.replay?.last_skip && (
                         <div><ReplaySkipDetails skip={event.payload.replay.last_skip} /></div>
                       )}

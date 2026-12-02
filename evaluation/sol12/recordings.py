@@ -58,7 +58,8 @@ def entry(run_id, title, outcome, revision, directory, *, clocks, limitations):
     if (directory / "sse-events.json").is_file():
         artifacts.append(link(directory / "sse-events.json", "events", "sse-ledger"))
     artifacts.extend(link(image, "image", image.stem) for image in sorted(directory.glob("*.jpg")))
-    for name, kind in (("pre-effect-public-history.json.gz", "public_history"), ("sdk-spans.json", "sdk_spans")):
+    for name, kind in (("pre-effect-public-history.json.gz", "public_history"), ("sdk-spans.json", "sdk_spans"),
+                       ("capture.json", "capture_metadata")):
         if (directory / name).is_file():
             artifacts.append(link(directory / name, kind))
     return {"id": run_id, "title": title, "provider": "cli-proxy", "source_revision": revision, "outcome": outcome,

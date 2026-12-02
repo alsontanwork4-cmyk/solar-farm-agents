@@ -546,3 +546,13 @@ h4 { color: var(--ink); font-size: 14px; }
 .recovery-interpretation { margin: 8px 0; font-size: 13px; }
 .recovery-interpretation p { margin: 5px 0; }
 .recovery-interpretation code { display: block; }
+.recorded-controls { padding: 1rem; }
+.recorded-controls > p { overflow-wrap: anywhere; }
+.recorded-scrubber { display: flex; align-items: end; flex-wrap: wrap; gap: .6rem; }
+.recorded-scrubber label { display: grid; gap: .2rem; flex: 1 1 16rem; }
+.recorded-scrubber input { width: 100%; }
+.recorded-provenance { overflow-wrap: anywhere; }
+.recorded-provenance dd { margin: .15rem 0 .5rem; }
+.recorded-evidence { margin: .5rem 0; overflow-wrap: anywhere; }
+.recorded-evidence img { display: block; max-width: min(100%, 32rem); border-radius: .35rem; }
+.workspace-actions select { max-width: min(24rem, 85vw); }

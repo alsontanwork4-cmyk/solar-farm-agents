@@ -331,6 +331,66 @@
           "path": "sol10/cli-proxy-run-6/img_681efa64bef646ea97200a761bbee49f.jpg"
         }
       ]
+    },
+    {
+      "id": "sol12-live-diagnosis",
+      "title": "Platform diagnosis \u00b7 native SDK trace",
+      "provider": "cli-proxy",
+      "source_revision": "da4b3321a8bc9a5dbcf9ca69355f0fa332a16aa0",
+      "outcome": "timed_out",
+      "source_versions": {
+        "backend/agents/farm_manager/soul.md": "e8d3ac8a9baaf0446c2d40a271572a588b89d04ef08315165840f8116f2c4598",
+        "backend/agents/platform_engineer/soul.md": "6ae998e4743f76a92619c31634f0660da181580269f2f0e1b959e8e7325471d8",
+        "backend/agents/platform_engineer/inspection.md": "d0b49692d553c71e8480a57d6a6da5c36c6156e2f85d510a503def876541fbe0",
+        "backend/agents/field_ops_manager/soul.md": "9e84585be983ec054eb3a0e02206dce533bf8672c99bf418683ee04fb233c48a",
+        "backend/agents/field_ops_manager/inspection.md": "02442aa5a5410a0dff6dfdc7573010b52deca51e87e68c85607e04c409f4d363",
+        "backend/playbooks/soiling.md": "f61505431e924e8a9ccfa5b1167922820f4a982821f1ae1290ad22f64202c5a8",
+        "backend/playbooks/weather.md": "b5db65a215d4b70060ce5bd3d728b5467c8ec2b237029e495772a930a0f9b8e6",
+        "backend/playbooks/coverage.md": "95dbcf533940363efc909ae3916e10af69948d532df882e74137315bd1f627e7",
+        "backend/playbooks/inverter.md": "da250e9642abfa40f31b20529c3f7c3b3f1f45ddf28205face38cad3bc84b43e",
+        "backend/playbooks/string-mppt.md": "12b53291f17c620de6df1fb1c6f63cc02a27e9f5bc4f36b0f2fbce2f4ad5e4b6",
+        "backend/inspection_jobs_catalog.py": "4e01c082f58c5b8e91eca47f4a71bf4f19a9f3bb5280faf5882a8742f7538531",
+        "backend/media/inspection_catalog/manifest.json": "99baec3b5e670415f597e4b9b33a477fedc347a42854b4a664df67156a1e2fed",
+        "backend/platform_config.py": "4d3f8c43125f3686e0d87fd2c8c2e90c2ac414682b24c8fba22d44a6fdee24dd",
+        "backend/solar_day.py": "3005df00944a2a5c4b6159db2ad55bf1cab33cc112fb1070cbe9da76606a2f25",
+        "uv.lock": "fb898b1cbe474e54477616c65d5037d59041a1ea51874d51419295ea511083c1",
+        "clock": "interactive public replay with injected time"
+      },
+      "limitations": [
+        "Bounded capture of the Platform diagnosis only. Manager dispatch was disabled.",
+        "Native SDK spans contain IDs, approved span types and wall timings only.",
+        "Actual provider charges and applied reasoning effort are unavailable."
+      ],
+      "artifacts": [
+        {
+          "id": "case-ledger",
+          "kind": "case_ledger",
+          "sha256": "d6d313eb96d652d8df3efbf9d557751f0e03094495f81598193b195e38386da9",
+          "provenance": "docs/evidence/sol12/live-sdk-diagnosis/trace.json.gz",
+          "path": "sol12/live-sdk-diagnosis/trace.json.gz"
+        },
+        {
+          "id": "sse-ledger",
+          "kind": "events",
+          "sha256": "d9586be04b4411d5ec59bb00b93b5783871be03773609e0464c0245ee2ae4866",
+          "provenance": "docs/evidence/sol12/live-sdk-diagnosis/sse-events.json",
+          "path": "sol12/live-sdk-diagnosis/sse-events.json"
+        },
+        {
+          "id": "sdk-spans.json",
+          "kind": "sdk_spans",
+          "sha256": "63bc1c739dcbfb73a3669f8c9552430b0db63eee1d1548ca4fcbdd31d8ba4529",
+          "provenance": "docs/evidence/sol12/live-sdk-diagnosis/sdk-spans.json",
+          "path": "sol12/live-sdk-diagnosis/sdk-spans.json"
+        },
+        {
+          "id": "capture.json",
+          "kind": "capture_metadata",
+          "sha256": "da94db3271c243b8f3699126682723feeae0e563a6e7f70334e6d0a8713992a0",
+          "provenance": "docs/evidence/sol12/live-sdk-diagnosis/capture.json",
+          "path": "sol12/live-sdk-diagnosis/capture.json"
+        }
+      ]
     }
   ]
 }

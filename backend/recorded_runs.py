@@ -8,12 +8,13 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import JSONResponse, Response
 from fastapi.sse import EventSourceResponse, ServerSentEvent
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+from starlette.datastructures import Headers, QueryParams
 
 from .case_contracts import CaseDetail
 from .contracts import FarmEvent, FarmSnapshot
 from .demo import FarmReadScope
-from .inspection_jobs_contracts import InspectionCaseView
+from .inspection_jobs_contracts import InspectionCaseView, InspectionOption
 from .seed import WORKSPACE_ID
 
 EVIDENCE = Path(__file__).resolve().parents[1] / "docs" / "evidence"
@@ -30,14 +31,19 @@ class RecordingSummary(BaseModel):
 
 class RecordedArtifact(BaseModel):
     id: str
-    kind: Literal["case_ledger", "events", "image", "public_history", "sdk_spans"]
+    kind: Literal["case_ledger", "events", "image", "public_history", "sdk_spans", "capture_metadata"]
     sha256: str
     provenance: str
 
 
+class RecordedWork(InspectionCaseView):
+    # Earlier ledgers did not retain the live options form.
+    options: list[InspectionOption] = Field(default_factory=list)
+
+
 class RecordedLedger(BaseModel):
     detail: CaseDetail
-    work: InspectionCaseView
+    work: RecordedWork
 
 
 class RecordedRun(RecordingSummary):
@@ -68,6 +74,21 @@ class RecordingIndex(BaseModel):
     topology_path: str
     topology_sha256: str
     runs: list[StoredRecording]
+
+
+class ReadOnlyRecordedContext:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if (scope["type"] == "http" and scope["path"].startswith("/api/")
+                and scope["method"] not in {"GET", "HEAD", "OPTIONS"}
+                and ("x-solar-recorded-run" in Headers(scope=scope)
+                     or "recorded_run_id" in QueryParams(scope["query_string"]))):
+            response = JSONResponse({"detail": "Recorded execution is read-only."}, status_code=409)
+            await response(scope, receive, send)
+            return
+        await self.app(scope, receive, send)
 
 
 def artifact_bytes(path: str, digest: str) -> bytes:

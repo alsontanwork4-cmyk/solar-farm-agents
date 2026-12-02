@@ -6,9 +6,10 @@ import { CaseTimeline } from './CaseTimeline';
 import { FarmMap, assetHref } from './FarmMap';
 import { FieldOps } from './FieldOps';
 import { ReplayPanel } from './ReplayPanel';
+import { RecordedPlayback } from './RecordedPlayback';
 import { SolarOperations } from './SolarOperations';
-import { loadBootstrap, loadCase, loadCaseQueue, loadSnapshot } from './api';
-import type { Bootstrap, CaseDetail, CaseQueueData, FarmSnapshot } from './api';
+import { loadBootstrap, loadCase, loadCaseQueue, loadRecordings, loadSnapshot } from './api';
+import type { Bootstrap, CaseDetail, CaseQueueData, FarmSnapshot, RecordingSummary } from './api';
 import { useWorkspaceEvents } from './useWorkspaceEvents';
 
 function selection() {
@@ -59,7 +60,9 @@ function Workspace({ persona, asset, caseId, changePersona }: {
   const [detailError, setDetailError] = useState<{ caseId: string; message: string }>();
   const [request, retry] = useState(0);
   const [conversationOpen, setConversationOpen] = useState(false);
-  const stream = useWorkspaceEvents(persona, !!bootstrap);
+  const [recording, setRecording] = useState(() => new URLSearchParams(window.location.search).get('recording') ?? '');
+  const [recordings, setRecordings] = useState<RecordingSummary[]>([]);
+  const stream = useWorkspaceEvents(persona, !!bootstrap && !recording);
   const { reconnects, revision } = stream;
   const canInspectFrames = bootstrap?.scope.source_ids.includes('field-ops-fixtures');
   const canBrowseCatalog = bootstrap?.scope.source_ids.includes('inspection-media');
@@ -67,6 +70,23 @@ function Workspace({ persona, asset, caseId, changePersona }: {
   const replay = latestReplay && (!snapshot?.replay || latestReplay.version > snapshot.replay.version) ? latestReplay : snapshot?.replay;
 
   useEffect(() => {
+    const controller = new AbortController();
+    void loadRecordings(persona, controller.signal).then((items) => {
+      if (!controller.signal.aborted) setRecordings(items);
+    }).catch(() => undefined);
+    return () => controller.abort();
+  }, [persona]);
+
+  function selectRecording(id: string) {
+    const url = new URL(window.location.href);
+    if (id) url.searchParams.set('recording', id);
+    else url.searchParams.delete('recording');
+    window.history.replaceState(null, '', url);
+    setRecording(id);
+  }
+
+  useEffect(() => {
+    if (recording) return;
     const controller = new AbortController();
     loadBootstrap(persona, controller.signal).then((data) => {
       if (controller.signal.aborted) return;
@@ -76,16 +96,17 @@ function Workspace({ persona, asset, caseId, changePersona }: {
       if (!controller.signal.aborted) setBootstrapError(error.message);
     });
     return () => controller.abort();
-  }, [persona, request, reconnects]);
+  }, [persona, request, reconnects, recording]);
 
   useEffect(() => {
+    if (recording) return;
     const controller = new AbortController();
     setSnapshotError(undefined);
     loadSnapshot(persona, asset, controller.signal)
       .then((data) => { if (!controller.signal.aborted) setSnapshot(data); })
       .catch((error: Error) => { if (!controller.signal.aborted) setSnapshotError(error.message); });
     return () => controller.abort();
-  }, [persona, asset, request, reconnects, revision]);
+  }, [persona, asset, request, reconnects, revision, recording]);
 
   const runId = snapshot?.replay?.run_id;
   const queue = caseQueue?.run_id === runId ? caseQueue : undefined;
@@ -108,7 +129,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
   }
 
   useEffect(() => {
-    if (!runId) return;
+    if (!runId || recording) return;
     const controller = new AbortController();
     loadCaseQueue(persona, controller.signal).then((data) => {
       if (controller.signal.aborted) return;
@@ -118,10 +139,10 @@ function Workspace({ persona, asset, caseId, changePersona }: {
       if (!controller.signal.aborted) setCaseError(reason.message);
     });
     return () => controller.abort();
-  }, [persona, runId, revision, reconnects, request]);
+  }, [persona, runId, revision, reconnects, request, recording]);
 
   useEffect(() => {
-    if (!caseId || !runId || selectedRevision === undefined) return;
+    if (!caseId || !runId || selectedRevision === undefined || recording) return;
     const controller = new AbortController();
     loadCase(persona, caseId, controller.signal).then((data) => {
       if (controller.signal.aborted) return;
@@ -131,7 +152,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
       if (!controller.signal.aborted) setDetailError({ caseId, message: reason.message });
     });
     return () => controller.abort();
-  }, [persona, runId, caseId, selectedRevision, caseActivity, reconnects, request]);
+  }, [persona, runId, caseId, selectedRevision, caseActivity, reconnects, request, recording]);
 
   const error = bootstrapError ?? snapshotError;
 
@@ -140,32 +161,40 @@ function Workspace({ persona, asset, caseId, changePersona }: {
       <aside className="sidebar">
         <div className="brand"><div className="brand-icon"><Sun size={23} /></div><span>Solar Operations</span></div>
         <nav className="workspace-nav" aria-label="Workspace">
-          {destinations.map(({ id, label, Icon }) => (
+          {destinations.filter(({ id }) => !recording || id === 'farm-map' || id === 'case-timeline').map(({ id, label, Icon }) => (
             <button key={id} type="button" onClick={() => visit(id)}>
               <Icon size={17} /> {label}
             </button>
           ))}
-          {group && <button type="button" onClick={() => visit('solar-operations')}><MessageSquare size={17} /> Conversation</button>}
-          {canInspectFrames && <button type="button" onClick={() => visit('field-ops')}>
+          {!recording && group && <button type="button" onClick={() => visit('solar-operations')}><MessageSquare size={17} /> Conversation</button>}
+          {!recording && canInspectFrames && <button type="button" onClick={() => visit('field-ops')}>
             <Camera size={17} /> Field Ops
           </button>}
-          {canBrowseCatalog && <button type="button" onClick={() => visit('inspection-media')}>
+          {!recording && canBrowseCatalog && <button type="button" onClick={() => visit('inspection-media')}>
             <Aperture size={17} /> Inspection media
           </button>}
         </nav>
         <div className="sidebar-status">
-          <Radio size={16} /><div><strong>Controlled demo</strong>{canInspectFrames && <span>Field Ops fixture proof available</span>}</div>
+          <Radio size={16} /><div><strong>Controlled demo</strong>{!recording && canInspectFrames && <span>Field Ops fixture proof available</span>}</div>
         </div>
       </aside>
       <main className="workspace">
         <header className="workspace-header">
           <div>
             <p className="workspace-name">{snapshot?.ancestry[0]?.label ?? snapshot?.asset.label ?? 'Solar Demo Farm'}</p>
-            <h1>Farm inspector</h1>
+            <h1>{recording ? 'Recorded execution' : 'Farm inspector'}</h1>
           </div>
           <div className="workspace-actions">
             <span className="demo-label">Simulation demo</span>
-            {bootstrap && <span className="connection" role="status" aria-label="Event connection" data-status={stream.status}>{stream.status}</span>}
+            {!recording && bootstrap && <span className="connection" role="status" aria-label="Event connection" data-status={stream.status}>{stream.status}</span>}
+            {(recording || !!recordings.length) && <label className="persona"><span>Execution view</span>
+              <select value={recording} onChange={(event) => selectRecording(event.target.value)}>
+                <option value="">Live workspace</option>
+                {recording && !recordings.some((item) => item.id === recording) &&
+                  <option value={recording}>Selected recording</option>}
+                {recordings.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+              </select>
+            </label>}
             {bootstrap && (
               <label className="persona"><span>Demo persona</span>
                 <select value={persona} onChange={(e) => changePersona(e.target.value)}>
@@ -175,6 +204,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
             )}
           </div>
         </header>
+        {recording ? <RecordedPlayback key={recording} id={recording} persona={persona} /> : <>
         {error && (
           <div className="card error" role="alert">
             <p>{error}</p>
@@ -237,6 +267,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
             </div>
           </>
         )}
+        </>}
       </main>
     </div>
   );
