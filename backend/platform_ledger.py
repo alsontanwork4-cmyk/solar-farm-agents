@@ -108,15 +108,32 @@ def check_start(db, workspace_id, budget_id, remaining, limits, now):
         raise DiagnosisHalt("case_limit", "The original case AI allowance is exhausted.")
     if remaining["workspace_today_ai_microusd_remaining"] <= 0:
         raise DiagnosisHalt("workspace_limit", "Today's workspace AI allowance is exhausted.")
+    # An inspection order yields its inference root while the job is pending.
+    # Use one terminal task outcome per executed order and place it when the
+    # result committed, even when other steps ran after that order was booked.
+    # Both timestamp sources are UTC. Normalize their suffixes without losing precision.
     outcomes = db.execute("""
-        SELECT outcome FROM platform_roots
-        WHERE workspace_id = ? AND budget_id = ? AND (outcome IN (
+        WITH steps AS (
+            SELECT r.rowid AS sequence, r.playbook,
+                   CASE WHEN r.playbook = 'inspection_order'
+                        THEN json_extract(t.record, '$.last_outcome.code') ELSE r.outcome END AS outcome,
+                   CASE WHEN r.playbook = 'inspection_order'
+                        THEN json_extract(t.record, '$.last_outcome.recorded_at') ELSE r.started_at END AS occurred_at
+            FROM platform_roots r
+            LEFT JOIN case_tasks t ON t.id = r.task_id AND r.playbook = 'inspection_order'
+            WHERE r.workspace_id = ? AND r.budget_id = ?
+              AND (r.playbook <> 'inspection_order'
+                   OR (t.state IN ('done', 'blocked') AND r.rowid = (
+                       SELECT max(prior.rowid) FROM platform_roots prior WHERE prior.task_id = r.task_id
+                   )))
+        )
+        SELECT outcome FROM steps WHERE outcome IN (
             'validated', 'missing_input', 'invalid_output', 'provider_refusal', 'provider_unavailable',
             'context_limit', 'output_limit', 'timeout', 'root_limit', 'tool_limit', 'repeat_limit',
             'out_of_scope', 'interrupted', 'provider_error'
         ) OR (playbook IN ('inspection_order', 'inspection_interpretation', 'inspection_synthesis')
-              AND outcome NOT IN ('validated', 'stopped', 'superseded')))
-        ORDER BY rowid DESC LIMIT ?
+              AND outcome NOT IN ('validated', 'stopped', 'superseded'))
+        ORDER BY replace(rtrim(occurred_at, 'Z'), '+00:00', '') DESC, sequence DESC LIMIT ?
     """, (workspace_id, budget_id, limits.consecutive_failures)).fetchall()
     if len(outcomes) == limits.consecutive_failures and all(row[0] != "validated" for row in outcomes):
         raise DiagnosisHalt("failure_breaker", "Consecutive unsuccessful case steps require operator review.")

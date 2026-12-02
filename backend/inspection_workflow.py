@@ -140,7 +140,7 @@ def mark_waiting(db, task, job):
     save_task(db, task.model_copy(update={
         'state': 'waiting', 'wait_condition': f'Waiting for farm-time completion of {job.id}.',
     }))
-    terminate_root(db, task.id, 'validated')
+    terminate_root(db, task.id, 'job_committed')
 
 
 def account_interrupted_time(db, owner):

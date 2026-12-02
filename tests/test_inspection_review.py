@@ -17,7 +17,7 @@ from mcp.types import ImageContent
 
 from backend.inspection_capture import InspectionCaptureService
 from backend.platform_config import PlatformLimits
-from backend.replay_fixture import InverterWindow, IrradianceReference, ReplayFixture
+from backend.replay_fixture import CloudWindow, InverterWindow, IrradianceReference, ReplayFixture
 from backend.solar_mcp import FRAME_TOOL, FieldOpsScope, SolarMCP
 from backend.storage import connect
 from tests.serve_browser import with_catalog_evaluation
@@ -494,6 +494,125 @@ def test_failed_inspection_steps_share_the_case_breaker_across_assignments(tmp_p
             repeated, _ = case_ready(client, wall)
             assert repeated["budget_id"] == case["budget_id"]
             assert repeated["tasks"][0]["last_outcome"]["code"] == "failure_breaker"
+
+
+def test_two_failed_jobs_trip_the_case_breaker_before_the_third_order(tmp_path, monkeypatch):
+    scope_proxy(monkeypatch)
+    order_calls = []
+    invalid = False
+
+    async def proxy(request):
+        body = json.loads(request.content)
+        if body["instructions"].startswith("INSPECTION ORDER"):
+            order_calls.append(body)
+            if invalid and not function_output(body):
+                return tool_response(1, "request_inspection", json.dumps(intent(body, quantity=2)))
+        return await workflow_proxy(request)
+
+    wall = WallClock()
+    fixture = FIXTURE.model_copy(update={
+        "cloud_windows": (CloudWindow(start_tick=530, end_tick=570, poa_fraction=0.4),),
+    })
+    with TestClient(app_for(tmp_path, wall, proxy, fixture=fixture)) as client:
+        case, base = case_ready(client, wall)
+        route = base + "/demo-assignments"
+        detail = f"/api/cases/{case['id']}"
+        for due in (540, 566):
+            payload = demo_request(client, client.get(detail).json(), "drone_rgb", "B02", command_id=f"drone-{due}")
+            response = client.post(route, json=payload)
+            assert response.status_code == 202, response.text
+            assignment = response.json()
+            order = lambda: read_step(client, case["id"], assignment["id"], "inspection_order")
+            booked = eventually(order, lambda task: task["state"] == "waiting")["runtime_observed"]
+            assert len(booked["requests"]) == 2 and booked["accounted_microusd"] > 0
+            replay_to(client, wall, due)
+            assert order()["last_outcome"]["code"] == "missing_input"
+            assert order()["runtime_observed"] == booked
+            job = job_for(client, base, assignment)
+            assert (job["status"], job["charged_usd"]) == ("failed", 80)
+            assert client.post(route, json=payload).json() == assignment
+            assert job_for(client, base, assignment) == job
+
+        assert len(order_calls) == 4
+        invalid = True
+        response = client.post(route, json=demo_request(client, client.get(detail).json()))
+        assert response.status_code == 202
+        third = response.json()
+        rejected = eventually(lambda: read_step(client, case["id"], third["id"], "inspection_order"),
+                              lambda task: task["state"] == "blocked")
+        assert rejected["last_outcome"]["code"] == "failure_breaker"
+        assert rejected["runtime_observed"] is None and len(order_calls) == 4
+
+    with TestClient(app_for(tmp_path, wall, proxy, fixture=fixture)) as client:
+        assert command(client, "reset", clock(client)).status_code == 200
+        replayed, _ = case_ready(client, wall)
+        assert replayed["budget_id"] == case["budget_id"]
+        assert replayed["tasks"][0]["last_outcome"]["code"] == "failure_breaker"
+        assert replayed["tasks"][0]["runtime_observed"] is None and len(order_calls) == 4
+
+
+@pytest.mark.parametrize("prior_failure", [True, False])
+def test_pending_order_is_neutral_until_success_commits(tmp_path, monkeypatch, prior_failure):
+    scope_proxy(monkeypatch)
+    order_calls = []
+    invalid = False
+
+    async def proxy(request):
+        body = json.loads(request.content)
+        if body["instructions"].startswith("INSPECTION ORDER"):
+            order_calls.append(body)
+            if invalid and not function_output(body):
+                return tool_response(1, "request_inspection", json.dumps(intent(body, quantity=2)))
+        return await workflow_proxy(request)
+
+    wall = WallClock()
+    fixture = FIXTURE.model_copy(update={
+        "cloud_windows": (CloudWindow(start_tick=530, end_tick=551, poa_fraction=0.4),),
+    }) if prior_failure else FIXTURE
+    with TestClient(app_for(tmp_path, wall, proxy, fixture=fixture)) as client:
+        case, base = case_ready(client, wall)
+        detail = f"/api/cases/{case['id']}"
+        route = base + "/demo-assignments"
+
+        def submit(command_id, action="drone_rgb", asset="B02"):
+            payload = demo_request(client, client.get(detail).json(), action, asset, command_id=command_id)
+            response = client.post(route, json=payload)
+            assert response.status_code == 202, response.text
+            assignment = response.json()
+            assert client.post(route, json=payload).json() == assignment
+            return assignment
+
+        def order(assignment):
+            return read_step(client, case["id"], assignment["id"], "inspection_order")
+
+        if prior_failure:
+            failed_job = submit("before-pending")
+            eventually(lambda: order(failed_job), lambda task: task["state"] == "waiting")
+            replay_to(client, wall, 540)
+            assert order(failed_job)["last_outcome"]["code"] == "missing_input"
+        pending = submit("book-and-wait")
+        eventually(lambda: order(pending), lambda task: task["state"] == "waiting")
+        assert job_for(client, base, pending)["status"] == "scheduled"
+
+        invalid = True
+        for index in range(1 if prior_failure else 2):
+            invalid_order = submit(f"invalid-{index}", "string_current_clamp", MPPT)
+            result = eventually(lambda: order(invalid_order), lambda task: task["state"] == "blocked")
+            assert result["last_outcome"]["code"] == "invalid_arguments"
+        assert len(order_calls) == 6
+        refused = submit("held-during-pending", "string_current_clamp", MPPT)
+        result = eventually(lambda: order(refused), lambda task: task["state"] == "blocked")
+        assert result["last_outcome"]["code"] == "failure_breaker"
+        assert result["runtime_observed"] is None and len(order_calls) == 6
+
+        invalid = False
+        replay_to(client, wall, 566 if prior_failure else 540)
+        assert job_for(client, base, pending)["status"] == "completed"
+        assert order(pending)["last_outcome"]["status"] == "validated_success"
+        assert wait_synthesis(client, case, pending)["state"] == "done"
+        next_order = submit("after-terminal-success", "string_current_clamp", MPPT)
+        eventually(lambda: order(next_order), lambda task: task["state"] == "waiting")
+        assert len(order_calls) == 8
 
 
 class SharedWall:
