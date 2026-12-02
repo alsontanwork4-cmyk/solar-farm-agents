@@ -6,7 +6,7 @@ from hashlib import sha256
 
 from .case_store import case_summary
 from .operations_contracts import MessageCommand
-from .operations_store import CHAT_SOURCE, GROUP_ID, ChatError, accept, require_group
+from .operations_store import CHAT_SOURCE, GROUP_ID, ChatError, accept, require_conversation
 from .portfolio_contracts import FarmReport, PortfolioView, PriorityRecord, ScheduleRecord
 from .portfolio_event import PortfolioEvent
 from .portfolio_reports import report_totals
@@ -49,7 +49,7 @@ def group_shares_sources(db, workspace_id):
 def require_portfolio(db, scope):
     if not SHARED_SOURCES <= scope.source_ids:
         raise ChatError(403, "The portfolio requires shared farm and conversation sources.")
-    require_group(db, scope, GROUP_ID)
+    require_conversation(db, scope, GROUP_ID)
     if not group_shares_sources(db, scope.workspace_id):
         raise ChatError(403, "Solar Operations no longer shares the required farm sources.")
 
@@ -97,7 +97,7 @@ def queue_explanation(db, clock, scope, record_id, text):
         db, clock, scope, GROUP_ID,
         MessageCommand(client_message_id=f"portfolio:{clock.context_epoch}:{record_id}",
                        context_epoch=clock.context_epoch, text=text),
-        lambda *_: (None, None),
+        lambda *_, private: (None, None),
     )
     return receipt.task_id
 

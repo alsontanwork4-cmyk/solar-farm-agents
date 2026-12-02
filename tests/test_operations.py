@@ -52,7 +52,7 @@ def stop(client, task_id, persona="bob"):
 
 def test_group_membership_explicit_routing_and_idempotency(tmp_path):
     with TestClient(create_app(tmp_path / "farm.sqlite3")) as client:
-        group, = client.get("/api/bootstrap").json()["conversations"]
+        group, = [item for item in client.get("/api/bootstrap").json()["conversations"] if item["audience"] == "workspace"]
         assert group["label"] == "Solar Operations"
         assert [member["id"] for member in group["members"]] == [
             "alice", "bob", "farm_manager", "platform_engineer", "field_ops_manager",
@@ -414,10 +414,12 @@ def test_held_chat_is_fenced_without_replay(action, tmp_path, monkeypatch):
             assert closed.wait(2)
     assert closed.wait(2)
     with TestClient(create_app(path, **options)) as client:
-        assert send(client, "old", mentions=["field_ops_manager"], context_epoch=old_clock["context_epoch"]).json() == receipt
+        retry = send(client, "old", mentions=["field_ops_manager"], context_epoch=old_clock["context_epoch"])
         if action == "reset":
+            assert retry.status_code == 409
             assert transcript(client) == []
         else:
+            assert retry.json() == receipt
             turn = settled(client, receipt["task_id"])
             assert turn["reply"] is None
             assert turn["task"]["code"] == {"stop": "stopped", "restart": "interrupted", "pause": "paused"}[action]

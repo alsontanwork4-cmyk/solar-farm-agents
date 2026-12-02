@@ -1,8 +1,8 @@
 import { ArrowDown, ArrowUp, MessageSquare, SendHorizontal } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { loadConversation, sendMessage, stopReply } from './api';
-import type { AgentID, CaseSummary, ChatCommand, ChatMessage, ChatTurn, OperationsGroup } from './api';
+import { loadConversation, loadPrivateEvidence, sendMessage, stopReply } from './api';
+import type { AgentID, CaseSummary, ChatCommand, ChatMessage, ChatTurn, OperationalFact, OperationsGroup } from './api';
 import { assetHref } from './FarmMap';
 import type { SubscribeConversation } from './useWorkspaceEvents';
 import './operations.css';
@@ -14,6 +14,7 @@ const toolLabels: Record<string, string> = {
   get_farm_context: 'Read farm context',
   get_case_evidence: 'Read case evidence',
   get_field_method: 'Read field method',
+  get_private_evidence: 'Read private evidence',
   search_history: 'Search conversation history',
 };
 
@@ -21,6 +22,10 @@ type Props = {
   group: OperationsGroup;
   persona: string;
   epoch: number;
+  farmTime: string;
+  factRevision: number;
+  caseProgressRevision: number;
+  roles?: Array<{ id: string; label: string }>;
   subscribeConversation: SubscribeConversation;
   reconnects: number;
   scopeChanges: number;
@@ -35,11 +40,17 @@ function clientMessageId() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
+function awaitingReply(turn: ChatTurn) {
+  return turn.task?.state === 'ready' || turn.task?.state === 'running';
+}
+
 export function SolarOperations({
-  group, persona, epoch, subscribeConversation, reconnects, scopeChanges, selectedCase, assetId, canStartCase, openCase, portfolio,
+  group, persona, epoch, farmTime, factRevision, caseProgressRevision, roles, subscribeConversation, reconnects,
+  scopeChanges, selectedCase, assetId, canStartCase, openCase, portfolio,
 }: Props) {
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const loadedTurns = useRef(new Map<string, ChatTurn>());
+  const refreshLoaded = useRef<(select: (turn: ChatTurn) => unknown) => void>(() => {});
   const loadedIds = useRef(new Set<string>());
   const accessGeneration = useRef(scopeChanges);
   const [before, setBefore] = useState<string | null>();
@@ -47,6 +58,9 @@ export function SolarOperations({
   const [loaded, setLoaded] = useState(false);
   const [problem, setProblem] = useState('');
   const [text, setText] = useState('');
+  const [attachment, setAttachment] = useState('');
+  const [sharedFacts, setSharedFacts] = useState<OperationalFact[]>([]);
+  const [report, setReport] = useState<{ revision?: number; availability: string }>();
   const [mentions, setMentions] = useState<AgentID[]>([]);
   const [purpose, setPurpose] = useState<NonNullable<ChatCommand['intent']>>('question');
   const [linkedCaseId, setLinkedCaseId] = useState<string>();
@@ -62,7 +76,10 @@ export function SolarOperations({
   const olderHeight = useRef<number | undefined>(undefined);
   const knownTasks = useRef(new Map<string, string>());
   const linkedCase = selectedCase?.id === linkedCaseId ? selectedCase : undefined;
-  const labels = Object.fromEntries(group.members.map(({ id, label }) => [id, label]));
+  const labels = Object.fromEntries([...(roles ?? []), ...group.members].map(({ id, label }) => [id, label]));
+  const isDM = group.audience !== 'workspace';
+  const today = farmTime.slice(0, 10);
+  const currentFact = sharedFacts.find((fact) => fact.valid_from.slice(0, 10) === today);
 
   const merge = useCallback((items: ChatTurn[], reconciledIds: string[] = []) => {
     const byId = loadedTurns.current;
@@ -76,11 +93,22 @@ export function SolarOperations({
       loadedIds.current.add(item.request.id);
       const previous = byId.get(item.request.id);
       if (previous && item.revision < previous.revision) continue;
-      byId.set(item.request.id, previous && !previous.unresolved_correction
-        ? { ...item, unresolved_correction: false } : item);
+      byId.set(item.request.id, {
+        ...item,
+        unresolved_correction: item.unresolved_correction && previous?.unresolved_correction !== false,
+        case_progress: previous?.case_progress && item.case_progress
+          && previous.case_progress.revision > item.case_progress.revision ? previous.case_progress : item.case_progress,
+      });
     }
     setTurns([...byId.values()].sort((a, b) => a.request.wall_time.localeCompare(b.request.wall_time)));
   }, []);
+
+  const mergeTranscriptPage = useCallback((items: ChatTurn[]) => {
+    merge(items);
+    // A terminal SSE can arrive before a stale page first makes its turn visible.
+    const pendingIds = new Set(items.filter(awaitingReply).map((turn) => turn.request.id));
+    if (pendingIds.size) refreshLoaded.current((turn) => pendingIds.has(turn.request.id) && awaitingReply(turn));
+  }, [merge]);
 
   useLayoutEffect(() => {
     accessGeneration.current = scopeChanges;
@@ -89,16 +117,19 @@ export function SolarOperations({
 
   useEffect(() => {
     const controller = new AbortController();
+    const generation = accessGeneration.current;
     loadConversation(persona, group.id, { signal: controller.signal }).then((page) => {
-      if (controller.signal.aborted || page.context_epoch !== epoch) return;
-      merge(page.turns);
+      if (controller.signal.aborted || page.context_epoch !== epoch || generation !== accessGeneration.current) return;
+      mergeTranscriptPage(page.turns);
+      setSharedFacts((current) => (page.shared_facts?.[0]?.revision ?? 0) >= (current[0]?.revision ?? 0)
+        ? page.shared_facts ?? [] : current);
       setBefore((current) => current === undefined ? page.next_before_message_id ?? null : current);
       setLoaded(true);
     }).catch((error: Error) => {
       if (!controller.signal.aborted) setProblem(error.message);
     });
     return () => controller.abort();
-  }, [persona, group.id, epoch, reconnects, scopeChanges, reload, merge]);
+  }, [persona, group.id, epoch, reconnects, scopeChanges, reload, mergeTranscriptPage, factRevision]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -108,7 +139,7 @@ export function SolarOperations({
     let timer: number | undefined;
 
     function schedule() {
-      if (!reading && timer === undefined) {
+      if (!controller.signal.aborted && !reading && timer === undefined) {
         timer = window.setTimeout(() => {
           timer = undefined;
           void reconcile();
@@ -152,6 +183,12 @@ export function SolarOperations({
       if (latestNeeded || pending.size) schedule();
     });
 
+    refreshLoaded.current = (select) => {
+      for (const turn of loadedTurns.current.values()) {
+        if (select(turn)) pending.add(turn.request.id);
+      }
+      if (pending.size) schedule();
+    };
     if (reconnects || scopeChanges) {
       for (const id of loadedIds.current) pending.add(id);
       if (pending.size) schedule();
@@ -162,6 +199,14 @@ export function SolarOperations({
       window.clearTimeout(timer);
     };
   }, [persona, group.id, epoch, reconnects, scopeChanges, merge, subscribeConversation]);
+
+  useEffect(() => {
+    if (caseProgressRevision) refreshLoaded.current((turn) => turn.case_progress);
+  }, [caseProgressRevision]);
+
+  useEffect(() => {
+    if (factRevision) refreshLoaded.current((turn) => turn.task);
+  }, [factRevision]);
 
   useLayoutEffect(() => {
     const list = scroll.current;
@@ -194,7 +239,7 @@ export function SolarOperations({
       if (page.context_epoch !== epoch || generation !== accessGeneration.current) return;
       setBefore(page.next_before_message_id ?? null);
       if (scroll.current) olderHeight.current = scroll.current.scrollHeight - scroll.current.scrollTop;
-      merge(page.turns);
+      mergeTranscriptPage(page.turns);
     } catch {
       setProblem('Could not load earlier messages.');
     } finally {
@@ -211,17 +256,23 @@ export function SolarOperations({
         merge([...loadedTurns.current.values()].filter((turn) => command.resolves?.includes(turn.request.id))
           .map((turn) => ({ ...turn, unresolved_correction: false })));
       }
-      setText('');
-      setMentions([]);
-      setPurpose('question');
-      setCorrection(false);
-      setResolution(undefined);
+      if (command.crew_report) {
+        setReport(undefined);
+      } else {
+        setText('');
+        setAttachment('');
+        setMentions([]);
+        setPurpose('question');
+        setCorrection(false);
+        setResolution(undefined);
+      }
       setFailed(undefined);
       setFollow(true);
       setReload((count) => count + 1);
     } catch (error) {
       setFailed(command);
       setProblem(error instanceof Error ? error.message : 'Could not confirm this message.');
+      if (command.crew_report) setReload((count) => count + 1);
     } finally {
       setSending(false);
       composer.current?.focus();
@@ -238,12 +289,12 @@ export function SolarOperations({
   }
 
   return (
-    <section className="operations card" id="solar-operations" aria-labelledby="operations-title">
+    <section className="operations card" aria-labelledby={`${group.id}-title`}>
       <header className="operations-header">
-        <h2 id="operations-title"><MessageSquare size={17} aria-hidden="true" />{group.label}</h2>
+        <h2 id={`${group.id}-title`}><MessageSquare size={17} aria-hidden="true" />{group.label}</h2>
         <details className="operations-members" open>
           <summary>Members</summary>
-          <ul aria-label="Solar Operations members">
+          <ul aria-label={`${group.label} members`}>
             {group.members.map((member) => <li key={member.id}>{member.label}</li>)}
           </ul>
         </details>
@@ -251,12 +302,27 @@ export function SolarOperations({
       {portfolio}
       <div className="operations-thread" ref={scroll} aria-label="Conversation messages" tabIndex={0}
         onScroll={({ currentTarget: list }) => setFollow(list.scrollHeight - list.clientHeight - list.scrollTop < 24)}>
+        {!!sharedFacts.length && <details className="operations-facts" open>
+          <summary>Shared crew availability</summary>
+          {sharedFacts.map((fact) => <div key={fact.id}>
+            <strong>{fact.statement}</strong>
+            <p className="operations-note">
+              Operator-reported by Operator Alice · {fact.resource_id} · {fact.valid_from.slice(0, 10)} farm day · revision {fact.revision}
+              {sharedFacts.some((entry) => entry.supersedes_id === fact.id) ? ' · Superseded'
+                : fact.valid_from.slice(0, 10) !== today ? ' · Expired' : ''}
+              {fact.supersedes_id ? ' · Correction' : ''}
+            </p>
+          </div>)}
+        </details>}
         {before && <button className="operations-load" type="button" disabled={loadingOlder} onClick={loadOlder}>
           <ArrowUp size={14} aria-hidden="true" /> Earlier messages
         </button>}
-        {loaded && !turns.length && <p className="operations-empty">Ask about the farm or mention an agent for a direct reply.</p>}
+        {loaded && !turns.length && <p className="operations-empty">
+          {isDM ? 'Start a private conversation with this agent.' : 'Ask about the farm or mention an agent for a direct reply.'}
+        </p>}
         {turns.map((turn) => (
-          <Turn key={turn.request.id} turn={turn} labels={labels} stop={stop} openCase={openCase}
+          <Turn key={turn.request.id} turn={turn} labels={labels} persona={persona}
+            scopeChanges={scopeChanges} stop={stop} openCase={openCase}
             resolve={turn.unresolved_correction && turn.request.actor_id === persona ? () => {
               setPurpose('question');
               setResolution(turn.request.id);
@@ -275,25 +341,35 @@ export function SolarOperations({
         void submit({
           text, mentions: purpose === 'investigate' ? [] : mentions, intent: purpose, correction,
           case_id: linkedCase?.id, asset_id: linkedCase?.asset_id ?? assetId,
+          attachment: isDM && (linkedCase || purpose === 'investigate') ? attachment.trim() || undefined : undefined,
           resolves: resolution ? [resolution] : [], context_epoch: epoch, client_message_id: clientMessageId(),
         });
       }}>
         {problem && <p role="alert" className="operations-problem">{problem}</p>}
         {failed && <div className="operations-controls">
           <button type="button" disabled={sending} onClick={() => void submit(failed)}>Retry same message</button>
-          <button type="button" disabled={sending} onClick={() => { setFailed(undefined); setProblem(''); }}>Edit draft</button>
+          <button type="button" disabled={sending} onClick={() => {
+            if (failed.crew_report) setReport(undefined);
+            setFailed(undefined);
+            setProblem('');
+          }}>Edit draft</button>
         </div>}
         <fieldset disabled={sending || !!failed}>
-          <div className="operations-mentions" role="group" aria-label="Mention agents">
+          {!isDM && <div className="operations-mentions" role="group" aria-label="Mention agents">
             {group.members.filter((member) => member.kind === 'agent').map((member) => {
               const id = member.id as AgentID;
               return <button key={id} type="button" disabled={purpose === 'investigate'} aria-pressed={mentions.includes(id)} onClick={() =>
                 setMentions((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id])
               }>@{member.label}</button>;
             })}
-          </div>
-          <textarea ref={composer} aria-label="Message" placeholder={purpose === 'investigate' ? 'What should the case investigate?' : 'Message Solar Operations…'}
+          </div>}
+          <textarea ref={composer} aria-label="Message" placeholder={purpose === 'investigate' ? 'What should the case investigate?' : `Message ${group.label}…`}
             value={text} maxLength={16000} rows={3} onChange={(event) => setText(event.target.value)} required />
+          {isDM && (linkedCase || purpose === 'investigate') && <details className="operations-tools">
+            <summary>Attach private evidence note</summary>
+            <textarea aria-label="Private evidence note" maxLength={800} rows={2} value={attachment}
+              onChange={(event) => setAttachment(event.target.value)} />
+          </details>}
           <div className="operations-controls">
             <label>
               <span className="operations-sr">Message purpose</span>
@@ -311,19 +387,39 @@ export function SolarOperations({
             {purpose === 'question' && <label><input type="checkbox" checked={correction}
               onChange={(event) => setCorrection(event.target.checked)} /> Keep as correction</label>}
             {resolution && <button type="button" onClick={() => setResolution(undefined)}>Clear correction resolution</button>}
+            {isDM && persona === 'alice' && <button type="button" aria-expanded={!!report}
+              onClick={() => setReport((active) => active ? undefined : { revision: currentFact?.revision, availability: '' })}>
+              Report crew availability
+            </button>}
             <button className="operations-send" type="submit" disabled={!text.trim()}>
               <SendHorizontal size={14} aria-hidden="true" /> Send
             </button>
           </div>
+          {report && <div className="operations-controls">
+            <label>Cleaning crew availability
+              <select value={report.availability} onChange={(event) =>
+                setReport({ ...report, availability: event.target.value })}>
+                <option value="">Select for this farm day</option>
+                <option value="available">Available</option>
+                <option value="unavailable">Unavailable</option>
+              </select>
+            </label>
+            <button type="button" disabled={!report.availability} onClick={() => void submit({
+              crew_report: { available: report.availability === 'available', expected_revision: report.revision },
+              context_epoch: epoch, client_message_id: clientMessageId(), intent: 'question', correction: false,
+            })}>{report.revision ? 'Share correction' : 'Share report'}</button>
+          </div>}
         </fieldset>
       </form>
     </section>
   );
 }
 
-function Turn({ turn, labels, stop, resolve, openCase }: {
+function Turn({ turn, labels, persona, scopeChanges, stop, resolve, openCase }: {
   turn: ChatTurn;
   labels: Record<string, string>;
+  persona: string;
+  scopeChanges: number;
   stop: (taskId: string) => Promise<void>;
   resolve?: () => void;
   openCase: Props['openCase'];
@@ -335,6 +431,8 @@ function Turn({ turn, labels, stop, resolve, openCase }: {
   return (
     <article className="operations-turn" aria-label={`Message from ${labels[request.actor_id]}`}>
       <Message message={request} label={labels[request.actor_id]} />
+      {request.attachment && <EvidenceNote key={scopeChanges} persona={persona} id={request.attachment.id} />}
+      {accepted.shared_fact && <p className="operations-note">Shared with Solar Operations</p>}
       {resolve && <button className="operations-inline" type="button" onClick={resolve}>Resolve correction</button>}
       {caseId && caseAssetId && <p className="operations-note">
         <a href={assetHref(caseAssetId, caseId)} onClick={(event) => {
@@ -345,6 +443,7 @@ function Turn({ turn, labels, stop, resolve, openCase }: {
         {accepted.case_task_recipient_id && <>
           {' · '}{labels[accepted.case_task_recipient_id]} case task <code>{accepted.task_id}</code>
         </>}
+        {turn.case_progress && <> · {turn.case_progress.stage.replaceAll('_', ' ')} · task {turn.case_progress.task_state}</>}
       </p>}
       {accepted.consultation && <p className="operations-note">Specialist consultation is unavailable.</p>}
       {active && task && <div className="operations-note operations-turn-control">
@@ -352,6 +451,7 @@ function Turn({ turn, labels, stop, resolve, openCase }: {
         <button type="button" className="operations-inline" onClick={() => void stop(task.id)}>Stop reply</button>
       </div>}
       {reply && <Message message={reply} label={labels[reply.actor_id]} />}
+      {task?.checkpoint_invalidated_by && <p className="operations-note">A later crew report superseded this reply’s context.</p>}
       {task?.detail && (task.state === 'blocked' || task.state === 'cancelled') &&
         <p className="operations-problem">{labels[task.recipient_id]} · {task.detail}</p>}
       {!!tools.length && <details className="operations-tools">
@@ -365,6 +465,29 @@ function Turn({ turn, labels, stop, resolve, openCase }: {
       </details>}
     </article>
   );
+}
+
+function EvidenceNote({ persona, id }: { persona: string; id: string }) {
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState<string>();
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    if (!open || note !== undefined) return;
+    const controller = new AbortController();
+    setError(false);
+    loadPrivateEvidence(persona, id, controller.signal).then((content) => {
+      if (!controller.signal.aborted) setNote(content);
+    }).catch(() => {
+      if (!controller.signal.aborted) setError(true);
+    });
+    return () => controller.abort();
+  }, [persona, id, note, open]);
+
+  return <div className="operations-tools">
+    <button type="button" aria-expanded={open} onClick={() => setOpen((shown) => !shown)}>{open ? 'Hide' : 'View'} private evidence</button>
+    {open && (error ? <p role="alert">Private evidence is unavailable.</p>
+      : note === undefined ? <p role="status">Loading evidence…</p> : <pre>{note}</pre>)}
+  </div>;
 }
 
 function Message({ message, label }: { message: ChatMessage; label?: string }) {

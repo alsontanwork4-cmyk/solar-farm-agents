@@ -117,6 +117,7 @@ class CaseTask(BaseModel):
     deadline: datetime | None = None
     result_contract: str
     checkpoint: str | None = None
+    checkpoint_invalidated_by: str | None = None
     wait_condition: str | None = None
     last_outcome: TaskOutcome | None = None
     assignee_account: PlatformAssessment | None = None

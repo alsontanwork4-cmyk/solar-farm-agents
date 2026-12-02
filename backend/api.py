@@ -134,6 +134,8 @@ def create_app(
     app.state.recovery = recovery
 
     def inspection_scope(demo_persona_id: Annotated[str, Query()] = "alice") -> FarmReadScope:
+        if demo_persona_id not in ("alice", "bob"):
+            raise HTTPException(403, "Unknown demo persona")
         scope = resolve_inspection_scope(db_path, demo_persona_id)
         if scope is None:
             raise HTTPException(403, "Unknown demo persona")
@@ -153,7 +155,9 @@ def create_app(
     app.include_router(scenario_router(replay, inspection_scope, cancel_stale_runs))
     app.include_router(case_router(replay, inspection_scope, platform, manager))
     app.include_router(operations_router(
-        replay, inspection_scope, lambda *args: link_case(*args, manager_enabled=manager is not None), operations,
+        replay, inspection_scope, lambda *args, **kwargs: link_case(
+            *args, **kwargs, manager_enabled=manager is not None,
+        ), operations,
     ))
     app.include_router(portfolio_router(replay, inspection_scope))
     app.include_router(inspection_jobs_router(replay, inspection_scope, inspections))

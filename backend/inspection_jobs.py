@@ -8,6 +8,7 @@ from .inspection_jobs_contracts import (
     InspectionAssignment, InspectionCaseView, InspectionJob, InspectionOption, InspectionRepeatBasis, ResourceAvailability,
 )
 from .manager_contracts import INSPECTION_AUTHORIZATION_MINUTES
+from .operations_facts import invalidated_by
 from .platform_store import read_record
 from .seed import WORKSPACE_ID
 from .solar_day import END_TICK
@@ -180,6 +181,18 @@ def load_assignment(db, assignment_id):
 def assignment_job(db, assignment_id):
     row = db.execute('SELECT record FROM inspection_jobs WHERE assignment_id = ?', (assignment_id,)).fetchone()
     return read_record(InspectionJob, row) if row else None
+
+
+def require_current_objective(db, assignment):
+    if assignment.origin != 'farm_manager':
+        return
+    order = db.execute("""
+        SELECT json_extract(t.record, '$.parent_id')
+        FROM inspection_steps s JOIN case_tasks t ON t.id = s.task_id
+        WHERE s.assignment_id = ? AND json_extract(t.record, '$.kind') = 'inspection_order'
+    """, (assignment.id,)).fetchone()
+    if order and invalidated_by(db, order[0]):
+        raise InspectionRefusal('superseded', 'A corrected crew report superseded the Manager objective.')
 
 
 def inspection_repeat(db, clock, case, action, target_id, authorized_repeat=None):
@@ -461,6 +474,7 @@ def reserve_job(db, clock, case, assignment, order):
     if assignment_job(db, assignment.id):
         raise InspectionRefusal('logical_action_conflict', 'This assignment already ordered its authorized unit.')
     require_field_work(db, case)
+    require_current_objective(db, assignment)
     # The grant records its original control version. The execution fence
     # validates the live control version, and Reset changes the run and epoch.
     if assignment.origin == 'farm_manager' and assignment.case_revision != case.revision:

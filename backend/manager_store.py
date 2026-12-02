@@ -12,6 +12,7 @@ from .case_store import case_summary, publish_case_event
 from .inspection_jobs import InspectionRefusal, assignment_job, authorize_manager_inspection, validated
 from .inspection_jobs_catalog import CLEANING_UNITS
 from .manager_contracts import DecisionEstimate, DecisionTrigger, ManagerDecision, ManagerProposal
+from .operations_facts import bind_fact, expired_checkpoint_fact, invalidated_by
 from .platform_config import DiagnosisHalt, PlatformLimits
 from .platform_ledger import balances, check_start, record_elapsed, remaining_attempt_limits
 from .platform_store import PlatformScope, evidence_window, read_record, save_task, terminate_root
@@ -297,6 +298,15 @@ def claim(db, clock, limits):
     verification = latest[-1] if latest else None
     assessment = diagnostic.assignee_account if diagnostic else None
     prior = latest_decision(db, case.id)
+    prior_decision = None
+    if prior:
+        prior_decision = {"id": prior.id, "option": prior.option_id, "assignment_id": prior.assignment_id}
+        if replacement := invalidated_by(db, prior.task_id):
+            prior_decision["checkpoint_invalidated_by"] = replacement
+        elif expired := expired_checkpoint_fact(db, prior.task_id, clock.farm_time):
+            prior_decision["checkpoint_fact_expired"] = expired.id
+        else:
+            prior_decision["rationale"] = prior.rationale
     ids = [source.id if source else diagnostic.id] if source or diagnostic else []
     facts = {
         "case_id": case.id, "case_revision": case.revision, "run_id": clock.run_id, "replay_version": clock.version,
@@ -310,9 +320,7 @@ def claim(db, clock, limits):
         "holds": [hold.reason for hold in (read_record(CaseHold, row) for row in db.execute(
             "SELECT record FROM case_holds WHERE case_id = ? ORDER BY rowid DESC LIMIT 8", (case.id,),
         )) if hold.released_at is None],
-        "prior_decision": {"id": prior.id, "option": prior.option_id, "rationale": prior.rationale,
-                           "assignment_id": prior.assignment_id}
-        if prior else None,
+        "prior_decision": prior_decision,
     }
     if source and source.last_outcome:
         facts["source_outcome"] = source.last_outcome.model_dump(mode="json")
@@ -345,6 +353,8 @@ def claim(db, clock, limits):
             ids.append(verification.contract.id)
     ids.extend(item.id for item in evidence)
     facts["evidence_ids"] = list(dict.fromkeys(ids))
+    if fact := bind_fact(db, clock, WORKSPACE_ID, task.id):
+        facts["operational_facts"] = [fact.model_dump(mode="json")]
     checkpoint = json.dumps(facts, separators=(",", ":"))
     save_task(db, task.model_copy(update={"state": "running", "checkpoint": checkpoint, "replay_version": clock.version,
                                           "deadline": task.deadline if resuming and task.checkpoint and task.deadline else
@@ -373,6 +383,8 @@ def require_active(db, scope):
           scope.case_revision, scope.replay_version)).fetchone()
     if row is None:
         raise DiagnosisHalt("superseded", "The Manager's case checkpoint is no longer active.")
+    if invalidated_by(db, scope.task_id):
+        raise DiagnosisHalt("superseded", "A corrected crew report superseded the Manager's checkpoint.")
     return case_summary(row)
 
 
@@ -636,15 +648,14 @@ def settle(db, clock, run, trace, code, detail, result, policy):
     scope = run.scope
     try:
         case = require_active(db, scope)
-    except DiagnosisHalt:
+    except DiagnosisHalt as exc:
         # Reset and Stop already released their roots. Other supersession
         # may settle only the original still-held root.
         owns_root = db.execute("SELECT 1 FROM platform_clock_hold WHERE workspace_id = ? AND run_id = ? AND root_id = ?",
                                (scope.workspace_id, scope.run_id, scope.root_id)).fetchone()
         if clock.run_id == scope.run_id and owns_root:
             row = db.execute("SELECT * FROM operational_cases WHERE id = ?", (scope.case_id,)).fetchone()
-            _complete(db, clock, case_summary(row), task_record(db, scope.task_id), "superseded",
-                      "The replay or case changed during Manager reasoning.")
+            _complete(db, clock, case_summary(row), task_record(db, scope.task_id), "superseded", str(exc))
         return
     task = task_record(db, scope.task_id)
     if code == "validated" and monotonic() >= run.deadline:

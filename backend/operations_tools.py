@@ -15,6 +15,7 @@ from .manager_tools import tool_result
 from .operations_access import record_sources, tool_sources
 from .operations_context import search
 from .operations_contracts import Identifier
+from .operations_store import private_artifact
 from .operations_tasks import require_active
 from .platform_config import DiagnosisHalt
 from .platform_reads import NoArguments
@@ -33,6 +34,10 @@ class FieldMethod(NoArguments):
     method: Annotated[str, Field(min_length=1, max_length=32)]
 
 
+class PrivateEvidenceArguments(NoArguments):
+    artifact_id: Identifier
+
+
 class ChatReads:
     def __init__(self, path, scope, check_time, *, portfolio=False):
         self.path = path
@@ -48,6 +53,9 @@ class ChatReads:
         if "synthetic-telemetry" in scope.source_ids:
             self.add("get_case_evidence", NoArguments,
                      "Read the linked case's committed stage and observed evidence at its actual scope.")
+            if scope.audience == scope.caller_id:
+                self.add("get_private_evidence", PrivateEvidenceArguments,
+                         "Read a private evidence note by ID in this conversation and linked case.")
         if "farm-topology" in scope.source_ids:
             self.add("get_farm_context", NoArguments, "Read the selected asset and its permitted current observations.")
         if scope.agent_id == "field_ops_manager":
@@ -100,6 +108,13 @@ class ChatReads:
             return record
         if name == "get_case_evidence":
             return self.case_evidence(db)
+        if name == "get_private_evidence":
+            scope = self.scope
+            artifact = private_artifact(db, args.artifact_id, scope.workspace_id, scope.caller_id,
+                                        conversation_id=scope.conversation_id, sequence=turn["sequence"])
+            if not artifact or artifact["case_id"] != scope.case_id:
+                raise DiagnosisHalt("out_of_scope", "No evidence note is available at that ID in this DM and case.")
+            return dict(artifact)
         if name == "get_field_method":
             method = CATALOG.get(args.method)
             if not method:

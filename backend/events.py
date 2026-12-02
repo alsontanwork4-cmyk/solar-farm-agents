@@ -26,7 +26,7 @@ def event_rows(db: sqlite3.Connection, scope: FarmReadScope, after: int, newest_
     limit = 1 if newest_first else 100
     return db.execute(f"""
         SELECT * FROM farm_events
-        WHERE workspace_id = ? AND id > ? AND audience IN ('workspace', ?)
+        WHERE workspace_id = ? AND id > ? AND audience IN ('workspace', ?, ?)
             AND source_id IN ({placeholders}) AND {CURRENT_CAPTURE_EVENT}
             AND (kind NOT IN ('conversation.activity', 'portfolio.changed') OR EXISTS (
                 SELECT 1 FROM conversation_members AS member
@@ -35,6 +35,11 @@ def event_rows(db: sqlite3.Connection, scope: FarmReadScope, after: int, newest_
                   AND member.conversation_id = json_extract(payload, '$.conversation_id')
                   AND clock.run_id = json_extract(payload, '$.run_id')
                   AND clock.context_epoch = json_extract(payload, '$.context_epoch')
+            ))
+            AND (kind <> 'farm.operational_fact' OR EXISTS (
+                SELECT 1 FROM replay_clock AS clock WHERE clock.workspace_id = farm_events.workspace_id
+                    AND clock.run_id = json_extract(payload, '$.fact.run_id')
+                    AND clock.context_epoch = json_extract(payload, '$.fact.context_epoch')
             ))
             AND ((kind <> 'portfolio.changed' AND NOT EXISTS (
                 SELECT 1 FROM portfolio_records p
@@ -53,7 +58,7 @@ def event_rows(db: sqlite3.Connection, scope: FarmReadScope, after: int, newest_
         ORDER BY id {order}
         LIMIT ?
     """, (
-        scope.workspace_id, after, scope.persona.role, *scope.source_ids,
+        scope.workspace_id, after, scope.persona.role, scope.persona.id, *scope.source_ids,
         scope.persona.id, SHARED_SOURCES <= scope.source_ids, "farm-topology" in scope.source_ids, limit,
     ))
 

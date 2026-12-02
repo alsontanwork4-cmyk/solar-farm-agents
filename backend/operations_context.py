@@ -2,9 +2,11 @@ import json
 
 from .operations_access import permitted_sources_sql, source_uses
 from .operations_contracts import ChatMessage
+from .operations_facts import bound_fact, day_start
 from .platform_config import DiagnosisHalt
 from .platform_model import OPTIONAL_CHAT_PREFIX, input_ceiling
 from .portfolio_scope import shared_sources_sql
+from .replay import read_clock, site_for_replay
 
 TAIL_MESSAGES = 12
 TAIL_TOKENS = 8_000
@@ -17,12 +19,28 @@ SCOPED_TURNS = """
     "c.id", "c.workspace_id", "c.conversation_id",
 )
 
+CURRENT_EXCHANGES = """
+    AND t.kind = 'group_chat' AND t.state = 'done' AND c.reply IS NOT NULL
+    AND NOT EXISTS (
+        SELECT 1 FROM operational_facts f WHERE f.id IN (
+            json_extract(c.accepted, '$.shared_fact.id'),
+            (SELECT fact_id FROM operational_fact_dependencies WHERE task_id = t.id)
+        ) AND (f.valid_from <> ? OR EXISTS (
+            SELECT 1 FROM operational_facts replacement WHERE replacement.supersedes_id = f.id
+        ))
+    )
+"""
 
 
 def prior_scope(row):
     return tuple(row[key] for key in (
         "workspace_id", "conversation_id", "audience", "run_id", "context_epoch", "recipient_id", "sequence",
     ))
+
+
+def current_exchange_scope(db, row):
+    today = day_start(read_clock(db, site_for_replay(db)).farm_time)
+    return (*prior_scope(row), today.isoformat())
 
 
 def attributed(raw, limit=None):
@@ -32,6 +50,7 @@ def attributed(raw, limit=None):
         "id": message.id, "actor": message.actor_id, "kind": message.actor_kind,
         "farm_time": message.farm_time.isoformat(), "text": text if limit is None else text[:limit],
         **({"mentions": message.mentions} if message.mentions else {}),
+        **({"private_attachment": message.attachment.model_dump()} if message.attachment else {}),
         **({"excerpt": True} if limit is not None and len(text) > limit else {}),
     }
 
@@ -63,12 +82,12 @@ def inputs(db, row, scope, budget):
         "asset_id": scope.asset_id, "authority": "conversation_read_only",
         "request": request, "unresolved_corrections": corrections,
     }
+    if fact := bound_fact(db, scope.task_id):
+        protected["operational_facts"] = [fact.model_dump(mode="json")]
     tail = []
     sources = set()
-    for pair in db.execute(SCOPED_TURNS + """
-        AND t.kind = 'group_chat' AND t.state = 'done' AND c.reply IS NOT NULL
-        ORDER BY c.rowid DESC LIMIT ?
-    """, (*prior_scope(row), TAIL_MESSAGES // 2)):
+    for pair in db.execute(SCOPED_TURNS + CURRENT_EXCHANGES + " ORDER BY c.rowid DESC LIMIT ?",
+                           (*current_exchange_scope(db, row), TAIL_MESSAGES // 2)):
         candidate = [exchange(pair), *tail]
         if input_ceiling(candidate)[0] > TAIL_TOKENS:
             break
@@ -86,8 +105,8 @@ def inputs(db, row, scope, budget):
 
 
 def search(db, row, *, query=None, message_id=None):
-    sql = SCOPED_TURNS + " AND t.kind = 'group_chat' AND t.state = 'done' AND c.reply IS NOT NULL"
-    params = prior_scope(row)
+    sql = SCOPED_TURNS + CURRENT_EXCHANGES
+    params = current_exchange_scope(db, row)
     if message_id:
         sql += " AND (c.id = ? OR c.id || ':reply' = ?)"
         params += (message_id, message_id)

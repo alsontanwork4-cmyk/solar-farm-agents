@@ -1,11 +1,13 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, model_validator
 
+from .case_contracts import CaseStage, TaskState
 from .platform_contracts import PlatformObserved, PlatformToolActivity
 
 AgentID = Literal["farm_manager", "platform_engineer", "field_ops_manager"]
+ConversationAudience = Literal["workspace", "alice", "bob"]
 ChatState = Literal["ready", "running", "blocked", "done", "cancelled"]
 Identifier = Annotated[str, StringConstraints(min_length=1, max_length=128, pattern=r"^[a-zA-Z0-9:_-]+$")]
 
@@ -19,8 +21,36 @@ class GroupMember(BaseModel):
 class OperationsGroup(BaseModel):
     id: str
     label: str
-    audience: Literal["workspace"] = "workspace"
+    audience: ConversationAudience = "workspace"
     members: list[GroupMember]
+
+
+class CrewReport(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    available: StrictBool
+    expected_revision: int | None = Field(default=None, ge=1, strict=True)
+
+
+class OperationalFact(BaseModel):
+    id: str
+    run_id: str
+    context_epoch: int
+    farm_id: str
+    resource_id: Literal["CREW-01"] = "CREW-01"
+    statement: str
+    available: bool
+    reported_by: Literal["alice"] = "alice"
+    status: Literal["operator_reported"] = "operator_reported"
+    valid_from: datetime
+    valid_until: datetime
+    reported_at: datetime
+    revision: int
+    supersedes_id: str | None = None
+
+
+class OperationalFactEvent(BaseModel):
+    fact: OperationalFact
 
 
 class MessageCommand(BaseModel):
@@ -28,16 +58,24 @@ class MessageCommand(BaseModel):
 
     client_message_id: Identifier
     context_epoch: int = Field(ge=1)
-    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=16000)]
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=16000)] | None = None
     mentions: list[AgentID] = Field(default_factory=list, max_length=3)
     intent: Literal["question", "investigate"] = "question"
     case_id: Identifier | None = None
     asset_id: Identifier | None = None
     correction: bool = False
     resolves: list[Identifier] = Field(default_factory=list, max_length=12)
+    attachment: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=800)] | None = None
+    crew_report: CrewReport | None = None
 
     @model_validator(mode="after")
     def validate_command(self):
+        if self.crew_report:
+            if (self.text is not None or self.mentions or self.intent != "question" or self.case_id or self.asset_id
+                    or self.correction or self.resolves or self.attachment is not None):
+                raise ValueError("A confirmed crew report is a separate structured message.")
+        elif self.text is None:
+            raise ValueError("Enter a message or submit a structured crew report.")
         if len(set(self.mentions)) != len(self.mentions) or len(set(self.resolves)) != len(self.resolves):
             raise ValueError("Mention and correction IDs must be unique.")
         if self.intent == "investigate" and (not (self.case_id or self.asset_id) or self.correction or self.resolves):
@@ -47,12 +85,17 @@ class MessageCommand(BaseModel):
         return self
 
 
+class PrivateArtifact(BaseModel):
+    id: str
+    case_id: str
+
+
 class ChatMessage(BaseModel):
     id: str
     actor_id: str
     actor_kind: Literal["human", "agent"]
     text: str
-    audience: Literal["workspace"] = "workspace"
+    audience: ConversationAudience = "workspace"
     farm_time: datetime
     wall_time: datetime
     revision: int = 1
@@ -60,6 +103,7 @@ class ChatMessage(BaseModel):
     mentions: list[AgentID] = Field(default_factory=list)
     correction: bool = False
     resolves: list[str] = Field(default_factory=list)
+    attachment: PrivateArtifact | None = None
 
 
 class MessageAccepted(BaseModel):
@@ -72,15 +116,7 @@ class MessageAccepted(BaseModel):
     case_asset_id: str | None = None
     case_task_recipient_id: AgentID | None = None
     context_epoch: int
-
-    @model_validator(mode="after")
-    def identify_case_task_recipient(self):
-        # Older stored receipts may label a case task as a chat reply.
-        if self.case_task_recipient_id:
-            self.recipient_id = self.case_task_recipient_id
-            self.consultation = None
-        return self
-
+    shared_fact: OperationalFact | None = None
 
 class ChatTask(BaseModel):
     id: str
@@ -95,6 +131,13 @@ class ChatTask(BaseModel):
     code: str | None = None
     detail: str | None = None
     stopped_by: str | None = None
+    checkpoint_invalidated_by: str | None = None
+
+
+class CaseChatProgress(BaseModel):
+    stage: CaseStage
+    revision: int
+    task_state: TaskState
 
 
 class ChatTurn(BaseModel):
@@ -103,6 +146,7 @@ class ChatTurn(BaseModel):
     task: ChatTask | None = None
     reply: ChatMessage | None = None
     runtime_observed: PlatformObserved | None = None
+    case_progress: CaseChatProgress | None = None
     unresolved_correction: bool
     revision: int
 
@@ -111,6 +155,7 @@ class ChatPage(BaseModel):
     context_epoch: int
     turns: list[ChatTurn]
     next_before_message_id: str | None = None
+    shared_facts: list[OperationalFact] = Field(default_factory=list)
 
 
 class ChatEvent(BaseModel):

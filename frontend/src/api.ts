@@ -21,6 +21,7 @@ export type ChatTurn = components['schemas']['ChatTurn'];
 export type ChatMessage = components['schemas']['ChatMessage'];
 export type ChatCommand = components['schemas']['MessageCommand'];
 export type ChatEvent = components['schemas']['ChatEvent'];
+export type OperationalFact = components['schemas']['OperationalFact'];
 export type AgentID = NonNullable<ChatCommand['mentions']>[number];
 export type RecordedRun = components['schemas']['RecordedRun'];
 export type RecordingSummary = components['schemas']['RecordingSummary'];
@@ -47,6 +48,15 @@ export function recordedArtifactUrl(persona: string, runId: string, artifactId: 
   return `/api/recorded-runs/${encodeURIComponent(runId)}/artifacts/${encodeURIComponent(artifactId)}?${
     new URLSearchParams({ demo_persona_id: persona })
   }`;
+}
+
+export async function loadPrivateEvidence(persona: string, artifact_id: string, signal: AbortSignal) {
+  const { data } = await api.GET('/api/evidence/{artifact_id}/content', {
+    params: { path: { artifact_id }, query: { demo_persona_id: persona } },
+    parseAs: 'text', signal, cache: 'no-store',
+  });
+  if (data === undefined) throw new Error('Private evidence is unavailable.');
+  return data;
 }
 
 export async function loadConversation(persona: string, conversation_id: string, options?: {
