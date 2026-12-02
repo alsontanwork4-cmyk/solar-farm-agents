@@ -82,6 +82,9 @@ class PlatformTrace:
         self.limits = limits
         self.root_deadline = assignment.deadline
         self.io_deadline: float | None = None
+        self.request_deadline = self.root_deadline
+        self.correction_deadline = self.root_deadline
+        self.correction_pending = False
         self.requests: list[PlatformRequest] = []
         self.halt: DiagnosisHalt | None = None
         self.output = ""
@@ -111,7 +114,7 @@ class PlatformTrace:
 
     @property
     def expires_at(self):
-        return min(self.root_deadline, self.io_deadline) if self.io_deadline is not None else self.root_deadline
+        return min(self.correction_deadline, self.io_deadline if self.io_deadline is not None else self.root_deadline)
 
     def check_time(self):
         if monotonic() >= self.expires_at:
@@ -176,6 +179,9 @@ class PlatformTrace:
         if refusal:
             raise self.fail(refusal.code, str(refusal))
         self.requests.append(receipt)
+        if self.correction_pending:
+            self.output = ""
+            self.correction_pending = False
         self.last_input = body["input"]
         self.optional_sent |= optional
         self.terminal_text = False
@@ -196,6 +202,24 @@ class PlatformTrace:
             self.require_active(db)
             self.check_time()
             return spend_step_allowance(db, getattr(self.scope, 'tool_tree_id', self.scope.root_id), allowance)
+
+    def begin_correction(self):
+        from .platform_ledger import spend_step_allowance
+
+        self.correction_deadline = self.request_deadline
+        with connect(self.path) as db, db:
+            db.execute('BEGIN IMMEDIATE')
+            self.require_active(db)
+            self.check_time()
+            if not spend_step_allowance(db, self.scope.root_id, 'structured_output_correction'):
+                return False
+            if self.output:
+                db.execute("""
+                    UPDATE platform_roots SET controls = json_set(controls, '$.pre_correction_output', ?)
+                    WHERE id = ? AND outcome IS NULL
+                """, (self.output, self.scope.root_id))
+        self.correction_pending = True
+        return True
 
     def update(self, receipt):
         # Reconcile only this request's pre-existing reservation, including after reset.
@@ -288,7 +312,8 @@ class PlatformResponses(OpenAIResponsesModel):
         trace = self.trace
         limits = trace.limits
         started = monotonic()
-        hard_deadline = started + limits.request_seconds
+        hard_deadline = min(trace.correction_deadline, started + limits.request_seconds)
+        trace.request_deadline = hard_deadline
         trace.io_deadline = min(hard_deadline, started + limits.inactivity_seconds)
         completed_items = set()
         try:

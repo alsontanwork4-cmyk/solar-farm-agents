@@ -256,19 +256,22 @@ function StepCard({ task, stop, disabled }: { task: CaseTask; stop: () => void; 
   const active = task.state === 'running' || (task.kind === 'inspection_order' && ['ready', 'waiting'].includes(task.state));
   return <div className="case-task inspection-step" aria-label={`${role} ${label.toLowerCase()}`} role="article">
     <div><strong>{role}</strong><span>{label} · {task.state}</span></div>
-    {task.wait_condition && task.kind === 'inspection_order' && <p>{task.wait_condition}</p>}
+    {task.wait_condition && <p>{task.wait_condition}</p>}
+    {runtime?.yield_reason && <p>{runtime.yield_reason}</p>}
     {task.last_outcome && <p role="status" className={task.state === 'blocked' ? 'case-problem' : undefined}>{task.last_outcome.detail}</p>}
     {report?.claims && <><p>{report.disposition === 'inconclusive' && <strong>Inconclusive · </strong>}{report.observation}</p>
       <p>{report.limitations}</p><p>{report.next_evidence}</p></>}
     {report && !report.claims && <details><summary>Historical, unvalidated claim scope</summary><p>{report.observation}</p></details>}
     {active && <button className="case-stop" type="button" onClick={stop} disabled={disabled}>Stop case inspections</button>}
     {runtime && <details>
-      <summary>{runtime.requests.length} model requests · {runtime.tools.length} tool attempts</summary>
+      <summary>{runtime.requests.length}{runtime.root_model_limit != null ? `/${runtime.root_model_limit}` : ''}
+        {' model requests · '}{runtime.tools.length}{runtime.root_tool_limit != null ? `/${runtime.root_tool_limit}` : ''} tool attempts</summary>
       {!report && runtime.partial_output && <pre className="diagnostic-record">{runtime.partial_output}</pre>}
       {runtime.prior_partial_outputs?.map((output, index) =>
         <pre key={index} className="diagnostic-record">{output}</pre>)}
       {runtime.tools.map((tool) => <p key={tool.number}>{tool.operation} · {tool.status}{tool.detail && ` · ${tool.detail}`}</p>)}
-      <p>AI allowance used ${((runtime.accounted_microusd ?? 0) / 1_000_000).toFixed(4)} at configured ceilings.</p>
+      <p>AI allowance used ${((runtime.accounted_microusd ?? 0) / 1_000_000).toFixed(6)} at configured ceilings.
+        {(runtime.unconfirmed_microusd ?? 0) > 0 && ' Includes reservations for requests with unconfirmed usage.'}</p>
     </details>}
   </div>;
 }

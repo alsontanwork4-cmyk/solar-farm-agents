@@ -21,6 +21,7 @@ InspectionOutcomeCode = Literal[
     'recovery_contract_required', 'restoration_unavailable', 'closure_held', 'assignment_conflict',
     'repeat_without_new_basis',
     'unresolved_job',
+    'notification_registration_failed',
 ]
 
 

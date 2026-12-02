@@ -2,7 +2,10 @@ import json
 from dataclasses import replace
 from datetime import UTC, datetime
 
-from .ai_spend import check_workspace_breach, reservation_charge, reserve_workspace, settle_workspace, workspace_spent
+from .ai_spend import (
+    check_workspace_breach, pin_workspace_cap, reservation_charge, reserve_workspace, settle_workspace,
+    workspace_cap, workspace_spent,
+)
 from .custom_mcp_contracts import READ_CUSTOM
 from .platform_config import DiagnosisHalt, PlatformLimits
 from .platform_contracts import PlatformObserved, PlatformRequest, PlatformToolActivity
@@ -53,7 +56,7 @@ def observed(db, task_id: str) -> PlatformObserved | None:
     if root is None:
         return None
     roots = db.execute("SELECT * FROM platform_roots WHERE task_id = ? ORDER BY rowid", (task_id,)).fetchall()
-    requests, tools = [], []
+    requests, tools, prior_outputs = [], [], []
     for attempt in roots:
         requests.extend(PlatformRequest.model_validate_json(row[0]) for row in db.execute(
             "SELECT record FROM platform_requests WHERE root_id = ? ORDER BY number", (attempt["id"],),
@@ -61,21 +64,37 @@ def observed(db, task_id: str) -> PlatformObserved | None:
         tools.extend(PlatformToolActivity.model_validate_json(row[0]) for row in db.execute(
             "SELECT record FROM platform_tool_attempts WHERE root_id = ? ORDER BY number", (attempt["id"],),
         ))
+        if original_output := json.loads(attempt["controls"]).get("pre_correction_output"):
+            if original_output != attempt["partial_output"]:
+                prior_outputs.append(original_output)
+        if attempt["id"] != root["id"] and attempt["partial_output"]:
+            prior_outputs.append(attempt["partial_output"])
     if len(roots) > 1:
         requests = [item.model_copy(update={"number": number}) for number, item in enumerate(requests, 1)]
         tools = [item.model_copy(update={"number": number}) for number, item in enumerate(tools, 1)]
     return PlatformObserved(
         requests=requests, tools=tools, playbook=root["playbook"], partial_output=root["partial_output"],
-        prior_partial_outputs=[attempt["partial_output"] for attempt in roots[:-1] if attempt["partial_output"]],
+        prior_partial_outputs=prior_outputs,
         accounted_microusd=sum(item.accounted_microusd for item in requests),
         unconfirmed_microusd=sum(item.accounted_microusd for item in requests if item.usage is None),
         **json.loads(roots[0]["controls"]),
     )
 
 
-def balances(db, workspace_id, budget_id, limits: PlatformLimits, now: datetime) -> dict[str, int]:
-    from .case_steering import policy_cap
+def configured_case_caps(limits):
+    return {"case_starts": limits.case_starts, "case_turns": limits.case_turns, "case_tools": limits.case_tools,
+            "case_ai_microusd": limits.case_microusd}
 
+
+def case_caps(db, budget_id, limits):
+    caps = configured_case_caps(limits)
+    caps.update((row["ceiling"], row["amount"]) for row in db.execute(
+        "SELECT ceiling, amount FROM case_policy_caps WHERE budget_id = ?", (budget_id,),
+    ) if row["ceiling"] in caps)
+    return caps
+
+
+def balances(db, workspace_id, budget_id, limits: PlatformLimits, now: datetime) -> dict[str, int]:
     args = (workspace_id, budget_id)
     requests, spent = db.execute("""
         SELECT count(*), coalesce(sum(accounted), 0)
@@ -90,15 +109,15 @@ def balances(db, workspace_id, budget_id, limits: PlatformLimits, now: datetime)
         SELECT count(*) FROM platform_tool_attempts t JOIN platform_roots p ON p.id = t.root_id
         WHERE p.workspace_id = ? AND p.budget_id = ?
     """, args).fetchone()[0]
-    cap = policy_cap(db, budget_id, "case_ai_microusd")
+    caps = case_caps(db, budget_id, limits)
+    day = now.astimezone(UTC).date().isoformat()
+    workspace_remaining = workspace_cap(db, workspace_id, day, limits) - workspace_spent(db, workspace_id, day)
     return {
-        "case_starts_remaining": limits.case_starts - starts,
-        "case_requests_remaining": limits.case_turns - requests,
-        "case_tools_remaining": limits.case_tools - tools,
-        "case_ai_microusd_remaining": (limits.case_microusd if cap is None else cap) - spent,
-        "workspace_today_ai_microusd_remaining": limits.workspace_microusd - workspace_spent(
-            db, workspace_id, now.date().isoformat(),
-        ),
+        "case_starts_remaining": caps["case_starts"] - starts,
+        "case_requests_remaining": caps["case_turns"] - requests,
+        "case_tools_remaining": caps["case_tools"] - tools,
+        "case_ai_microusd_remaining": caps["case_ai_microusd"] - spent,
+        "workspace_today_ai_microusd_remaining": workspace_remaining,
     }
 
 
@@ -196,6 +215,11 @@ def check_start_budget(db, workspace_id, budget_id, remaining, limits, now, *, r
 
 
 def check_start(db, workspace_id, budget_id, remaining, limits, now, *, resuming=False, required=None):
+    # Set the lifetime allowance on the first execution decision. Subsequent
+    # deployment defaults apply to new cases and new UTC days.
+    db.executemany("INSERT OR IGNORE INTO case_policy_caps VALUES (?, ?, ?)",
+                   ((budget_id, key, value) for key, value in configured_case_caps(limits).items()))
+    pin_workspace_cap(db, workspace_id, now.astimezone(UTC).date().isoformat(), limits)
     check_start_budget(db, workspace_id, budget_id, remaining, limits, now, resuming=resuming, required=required)
     # An inspection order yields its inference root while the job is pending.
     # Use one terminal task outcome per executed order and place it when the

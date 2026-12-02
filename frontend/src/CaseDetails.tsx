@@ -153,6 +153,8 @@ function TaskActivity({ task, persona, refresh, managerCanStop }: {
     : task.kind === 'verification_wait' ? 'Verification window' : 'Farm Manager decision';
   const observed = task.runtime_observed;
   const account = task.assignee_account;
+  const partialOutputs = [...(observed?.prior_partial_outputs ?? []),
+    ...(observed?.partial_output && !account ? [observed.partial_output] : [])];
   const metered = observed?.requests.filter((request) => request.usage) ?? [];
   const totalTokens = metered.reduce((sum, request) => sum + (request.usage?.total_tokens ?? 0), 0);
   async function stop() {
@@ -188,8 +190,9 @@ function TaskActivity({ task, persona, refresh, managerCanStop }: {
           </button></>}
       </p>}
       {account && <p><strong>{account.disposition === 'inconclusive' ? 'Inconclusive' : 'Assessment'}</strong> · {account.findings}</p>}
-      {observed?.partial_output && !account && <details className="case-hypothesis">
-        <summary>Partial, unvalidated output</summary><pre className="diagnostic-record">{observed.partial_output}</pre>
+      {!!partialOutputs.length && <details className="case-hypothesis">
+        <summary>Partial, unvalidated output</summary>
+        {partialOutputs.map((output, index) => <pre className="diagnostic-record" key={index}>{output}</pre>)}
       </details>}
       {observed?.tools.map((tool) => <details className="case-hypothesis" id={tool.evidence_id ?? undefined} key={tool.number}>
         <summary>{readLabels[tool.operation] ?? 'Scoped read'} · {tool.status}</summary>

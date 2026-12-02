@@ -103,8 +103,8 @@ class ReplayFixture(BaseModel):
     transmission: float = Field(default=0.995, ge=0, le=1)
     health: float = Field(default=1, ge=0, le=1)
     # Persisted on deployment before the first replay. Cases retain their original cap.
-    physical_case_cap_usd: int = Field(default=800, ge=0, le=2000)
-    physical_replay_cap_usd: int = Field(default=2400, ge=0, le=10000)
+    physical_case_cap_usd: int = Field(default=2000, ge=0, le=2000)
+    physical_replay_cap_usd: int = Field(default=10000, ge=0, le=10000)
     cleaning_effect: Literal["complete", "partial", "ineffective"] = "complete"
     export_limits: tuple[ExportWindow, ...] = (
         ExportWindow(start_tick=795, end_tick=825, limit_kw=5400),
@@ -146,6 +146,8 @@ def soiling_demo(**overrides) -> ReplayFixture:
 def string_fault_demo(**overrides) -> ReplayFixture:
     settings = {
         "scenario_id": "string-fault",
+        "physical_case_cap_usd": 800,
+        "physical_replay_cap_usd": 2400,
         "monitor_mppt": True,
         "clouds": False,
         "weather_gaps": (),
@@ -168,6 +170,7 @@ def inverter_trip_demo(**overrides) -> ReplayFixture:
         "clouds": False,
         "weather_gaps": (),
         "physical_case_cap_usd": 1500,
+        "physical_replay_cap_usd": 2400,
         "inverter_faults": (
             InverterFault(asset_id="B02-I01", start_tick=512, end_tick=END_TICK + 1,
                           condition="cooling_restriction"),
@@ -179,6 +182,8 @@ def inverter_trip_demo(**overrides) -> ReplayFixture:
 def weather_drop_demo(**overrides) -> ReplayFixture:
     settings = {
         "scenario_id": "weather-drop",
+        "physical_case_cap_usd": 800,
+        "physical_replay_cap_usd": 2400,
         "clouds": False,
         "weather_gaps": (),
         "monitor_mppt": True,

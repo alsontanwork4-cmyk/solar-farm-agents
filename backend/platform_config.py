@@ -8,7 +8,7 @@ from os import environ
 class PlatformLimits:
     # USD per million tokens, equivalently whole microdollars per token. These
     # are accounting ceilings for the proxy, whose invoice is unavailable.
-    version: str = "platform-limits-v2"
+    version: str = "platform-limits-v3"
     pricing_version: str = "cli-proxy-conservative-ceiling-v2"
     model: str = "gpt-6.2-sol"
     effort: str = "high"
