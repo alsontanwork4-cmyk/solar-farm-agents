@@ -26,9 +26,9 @@ from .platform_config import DiagnosisHalt, PlatformLimits
 from .seed import WORKSPACE_ID
 from .solar_mcp import FRAME_TOOL, FieldOpsScope, SolarMCP
 from .storage import connect
+from .agent_settings import disabled_tools, role_instructions
 
 MAX_OBSERVATION_CHARS = 2_400
-SOUL = Path(__file__).parent / "agents" / FIELD_OPS / "soul.md"
 FIXTURE_ASSIGNMENT = (
     "This assignment is a read-only check on two synthetic inspection views of the same asset. "
     "It grants only one call to `get_selected_frames` for the selection already bound to this task. "
@@ -196,6 +196,9 @@ class FieldOpsRuntime:
         def ensure_current():
             if not self.current(scope.workspace_id, run):
                 raise VisionFailure("The simulation changed during the inspection.")
+            with connect(self.path) as db:
+                if FRAME_TOOL in disabled_tools(db, scope.workspace_id, scope.agent_id):
+                    raise VisionFailure("Enable selected inspection frames in Field Ops agent settings to inspect images.")
 
         def record_trace():
             assert trace is not None
@@ -276,7 +279,7 @@ class FieldOpsRuntime:
             client = AsyncOpenAI(base_url=proxy.base_url, api_key=proxy.key, http_client=http, max_retries=0)
             assignment = CAPTURE_ASSIGNMENT if isinstance(run, CaptureFieldOpsRun) else FIXTURE_ASSIGNMENT
             agent = Agent(
-                name="Field Ops Manager", instructions=f"{SOUL.read_text().rstrip()}\n\n{assignment}\n", mcp_servers=[mcp],
+                name="Field Ops Manager", instructions=f"{role_instructions(self.path, scope.workspace_id, scope.agent_id)}\n\n{assignment}\n", mcp_servers=[mcp],
                 model=BoundedResponsesModel(client, trace, self.limits),
                 model_settings=ModelSettings(
                     tool_choice=FRAME_TOOL, parallel_tool_calls=False, max_tokens=MAX_OUTPUT_TOKENS, store=False,

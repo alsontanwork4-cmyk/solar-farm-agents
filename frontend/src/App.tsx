@@ -1,4 +1,4 @@
-import { ArrowUpRight, Cable, Camera, ChevronDown, ChevronRight, ClipboardList, HardHat, Menu, MessageSquare, Monitor, PanelRight, Sun, X } from 'lucide-react';
+import { ArrowUpRight, Cable, Camera, ChevronDown, ChevronRight, ClipboardList, Menu, MessageSquare, PanelRight, Sun, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { AssetDetails } from './AssetDetails';
 import { CaseQueue } from './CaseQueue';
@@ -15,6 +15,8 @@ import { loadBootstrap, loadCase, loadCaseQueue, loadRecordings, loadSnapshot } 
 import type { Bootstrap, CaseDetail, CaseQueueData, FarmSnapshot, RecordingSummary, ReplayClock } from './api';
 import { useWorkspaceEvents } from './useWorkspaceEvents';
 import { FarmContext } from './FarmContext';
+import { AgentAvatar } from './AgentAvatar';
+import type { AgentID } from './api';
 
 function selection() {
   const location = new URLSearchParams(window.location.hash.slice(1));
@@ -22,7 +24,6 @@ function selection() {
 }
 
 type WorkspaceView = 'chat' | 'farm' | 'inspection' | 'connectors';
-const agentIcons = { farm_manager: Sun, platform_engineer: Monitor, field_ops_manager: HardHat };
 
 function initialView(): WorkspaceView {
   const view = new URLSearchParams(window.location.search).get('view');
@@ -246,8 +247,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
           {!recording && conversations.filter((item) => item.audience === persona).map((item) =>
             <button className="workspace-dm" key={item.id} type="button" aria-label={item.label} aria-pressed={view === 'chat' && visibleThread === item.id}
               onClick={() => openConversation(item.id)}>
-              {(() => { const Icon = agentIcons[item.members.find((member) => member.kind === 'agent')?.id as keyof typeof agentIcons] ?? MessageSquare;
-                return <Icon size={17} strokeWidth={1.7} />; })()}
+              <AgentAvatar role={item.members.find((member) => member.kind === 'agent')?.id as AgentID} size={27} />
               {item.label.replace(/ DM$/, '')}
             </button>)}
           {!recording && <span className="nav-label nav-label-agents">Resources</span>}

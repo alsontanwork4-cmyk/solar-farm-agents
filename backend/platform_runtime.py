@@ -4,7 +4,6 @@ import re
 from contextlib import aclosing, nullcontext
 from datetime import UTC, datetime
 from itertools import chain
-from pathlib import Path
 from time import monotonic
 
 import httpx
@@ -31,8 +30,8 @@ from .recovery_interpretation import validate_interpretation
 from .recovery_platform import RECOVERY_OPERATIONS, REGISTER_RECOVERY
 from .recovery_store import INTERPRETATION_KIND
 from .storage import connect
+from .agent_settings import disabled_tools, role_instructions
 
-SOUL = Path(__file__).parent / "agents" / "platform_engineer" / "soul.md"
 MODULE_ID = re.compile(r"\b(?:B\d+-I\d+-M\d+-S\d+-P\d+|(?:panel|module)\s*#?\d{1,2})\b", re.IGNORECASE)
 TOOL_RESULT_BYTE_LIMIT = 8_192
 
@@ -68,7 +67,9 @@ class ToolGateway:
         self.trace = trace
         self.scope = trace.scope
         self.mcp = mcp
-        self.operations = operations
+        with connect(trace.path) as db:
+            self.disabled_tools = disabled_tools(db, self.scope.workspace_id, self.scope.agent_id)
+        self.operations = tuple(name for name in operations if name not in self.disabled_tools)
         self.allowance = allowance if allowance is not None else ToolAllowance()
         self.evidence: set[str] = set()
         self.serial = asyncio.Lock()
@@ -179,6 +180,8 @@ class ToolGateway:
             self.trace.check_time()
             with connect(self.trace.path) as db:
                 self.trace.require_active(db)
+                if operation in disabled_tools(db, self.scope.workspace_id, self.scope.agent_id):
+                    raise self.trace.fail("out_of_scope", "This tool was disabled in the agent settings.")
             attempt = self.pending.pop(context.tool_call_id, None)
             if attempt is None or attempt.operation != operation:
                 raise self.trace.fail("provider_error", "The SDK tool call does not match an audited provider attempt.")
@@ -428,7 +431,7 @@ class PlatformRuntime:
             client = AsyncOpenAI(base_url=self.proxy.base_url, api_key=self.proxy.key, http_client=http, max_retries=0)
             gateway = ToolGateway(trace, mcp, reads.operations if reads else ())
             instructions = (
-                f"{SOUL.read_text()}\nSelected static playbook\n{playbook_text(assignment.playbook)}\n"
+                f"{role_instructions(self.path, assignment.scope.workspace_id, assignment.scope.agent_id)}\nSelected static playbook\n{playbook_text(assignment.playbook)}\n"
                 "Static playbook index: soiling, string-mppt, inverter, weather, coverage.\n"
                 "Task authority: selected farm and committed snapshot, initial diagnostic assessment only."
             )

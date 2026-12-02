@@ -3,6 +3,10 @@ import { loadAgentProfile } from './api';
 import type { AgentID, AgentProfile } from './api';
 import { assetHref } from './FarmMap';
 import type { SubscribeConversation } from './useWorkspaceEvents';
+import { AgentAvatar } from './AgentAvatar';
+import { AgentSettingsEditor } from './AgentSettingsEditor';
+import type { SettingsTab } from './AgentSettingsEditor';
+import { Connectors } from './Connectors';
 
 export type CorrectionSelection = {
   role: AgentID;
@@ -28,6 +32,9 @@ type Props = {
   close: () => void;
   correct: (selection: CorrectionSelection) => void;
   openCase: (caseId: string, assetId: string) => void;
+  initialTab?: SettingsTab;
+  agents?: { id: AgentID; label: string }[];
+  selectRole?: (role: AgentID) => void;
 };
 
 function display(value: string) {
@@ -35,9 +42,10 @@ function display(value: string) {
 }
 
 export function AgentProfilePanel({ role, label, persona, conversationId, caseId, assetId, connected, epoch, operator, close, correct,
-  openCase, caseProgressRevision, caseRevision, subscribeConversation }: Props) {
+  openCase, caseProgressRevision, caseRevision, subscribeConversation, initialTab = 'activity', agents, selectRole }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [taskRevision, advanceTaskRevision] = useState(0);
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
   const requestRevision = `${taskRevision}:${caseProgressRevision}:${caseRevision ?? ''}`;
   const [result, setResult] = useState<{ revision: string; profile?: AgentProfile; error?: string }>();
   const current = result?.revision === requestRevision;
@@ -68,16 +76,28 @@ export function AgentProfilePanel({ role, label, persona, conversationId, caseId
     return () => controller.abort();
   }, [persona, role, conversationId, caseId, assetId, connected, epoch, requestRevision]);
 
-  return <dialog ref={dialog} className="agent-profile" aria-label={`${label} profile`} onClose={close}>
+  return <dialog ref={dialog} className="agent-profile agent-settings-panel" aria-label={`${label} profile`} onClose={close}>
     <header>
-      <h2>{label}</h2>
+      <div className="settings-agent-identity"><AgentAvatar role={role} size={44} /><div><span>Agent settings</span><h2>{label}</h2></div></div>
       <button type="button" onClick={() => dialog.current?.close()}>Close profile</button>
     </header>
+    {agents && agents.length > 1 && <label className="settings-agent-picker">Agent
+      <select aria-label="Agent to configure" value={role} onChange={(event) => selectRole?.(event.target.value as AgentID)}>
+        {agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.label}</option>)}
+      </select></label>}
+    <nav className="agent-settings-tabs" aria-label="Agent settings sections">
+      {([['soul', 'soul.md'], ['memory', 'memory.md'], ['tools', 'Tools'], ['connectors', 'Connectors'], ['activity', 'Activity']] as const).map(([id, title]) =>
+        <button type="button" key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>{title}</button>)}
+    </nav>
+    <AgentSettingsEditor role={role} persona={persona} operator={operator} connected={connected} tab={tab}
+      saved={() => advanceTaskRevision((revision) => revision + 1)} />
+    {tab === 'connectors' && <Connectors agentRole={role} persona={persona} operator={operator} connected={connected}
+      scopeChanges={taskRevision} refreshFarm={() => advanceTaskRevision((revision) => revision + 1)} />}
     {!connected && <p role="status">Reconnecting…</p>}
     {connected && current && result.error && <p role="alert">{result.error}</p>}
     {connected && !current && <p role="status">Loading profile…</p>}
     {connected && profile && <div hidden={!current}>
-      <section>
+      <section hidden={tab !== 'activity'}>
         <h3>Current assignment</h3>
         {profile.current_task ? <p>
           {display(profile.current_task.kind)} · {profile.current_task.state} · <code>{profile.current_task.id}</code>
@@ -119,13 +139,8 @@ export function AgentProfilePanel({ role, label, persona, conversationId, caseId
           </dl>
         </details>
       </section>
-      <section>
+      <section hidden={tab !== 'activity'}>
         <h3>Instructions</h3>
-        <details>
-          <summary>Authored soul</summary>
-          <p>Revision <code>{profile.soul.revision}</code></p>
-          <pre>{profile.soul.text}</pre>
-        </details>
         <details>
           <summary>Static playbooks</summary>
           {profile.playbooks.map((playbook) => <details key={playbook.id}>
@@ -135,7 +150,7 @@ export function AgentProfilePanel({ role, label, persona, conversationId, caseId
           </details>)}
         </details>
       </section>
-      <section>
+      <section hidden={tab !== 'memory'}>
         <h3>Verified outcome memory</h3>
         <p>{profile.memory.usage.entries} / {profile.memory.usage.max_entries} role entries · {profile.memory.usage.bytes.toLocaleString()} / {profile.memory.usage.max_bytes.toLocaleString()} UTF-8 bytes</p>
         {profile.memory.usage.full_cases > 0 && <p>Memory full for {profile.memory.usage.full_cases} closed outcomes. The case records are available in history.</p>}
@@ -178,7 +193,7 @@ export function AgentProfilePanel({ role, label, persona, conversationId, caseId
           </button>}
         </details>)}
       </section>
-      {profile.audience !== 'workspace' && <section>
+      {profile.audience !== 'workspace' && <section hidden={tab !== 'memory'}>
         <h3>Private preferences</h3>
         <p>{profile.memory.private_bytes.toLocaleString()} / {profile.memory.private_max_bytes.toLocaleString()} UTF-8 bytes</p>
         {!profile.memory.private_preferences.length && <p>No private preferences recorded.</p>}

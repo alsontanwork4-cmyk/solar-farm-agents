@@ -25,10 +25,28 @@ export type ChatEvent = components['schemas']['ChatEvent'];
 export type OperationalFact = components['schemas']['OperationalFact'];
 export type AgentID = NonNullable<ChatCommand['mentions']>[number];
 export type AgentProfile = components['schemas']['AgentProfile'];
+export type AgentSettings = components['schemas']['AgentSettings'];
+export type SettingsEdit = components['schemas']['SettingsEdit'];
 export type RecordedRun = components['schemas']['RecordedRun'];
 export type RecordingSummary = components['schemas']['RecordingSummary'];
 
 const api = createClient<paths>();
+
+export async function loadAgentSettings(persona: string, role_id: AgentID, signal: AbortSignal) {
+  const { data } = await api.GET('/api/agents/{role_id}/settings', {
+    params: { path: { role_id }, query: { demo_persona_id: persona } }, signal, cache: 'no-store',
+  });
+  if (!data) throw new Error('Could not load agent settings.');
+  return data;
+}
+
+export async function saveAgentSettings(persona: string, role_id: AgentID, body: SettingsEdit) {
+  const { data, error } = await api.PATCH('/api/agents/{role_id}/settings', {
+    params: { path: { role_id }, query: { demo_persona_id: persona } }, body,
+  });
+  if (!data) throw new Error(typeof error?.detail === 'string' ? error.detail : 'Could not save agent settings.');
+  return data;
+}
 
 export async function loadAgentProfile(persona: string, role_id: AgentID, conversation_id: string,
   case_id: string | undefined, asset_id: string, signal: AbortSignal) {

@@ -1,7 +1,9 @@
-import { ArrowDown, ArrowUp, ArrowUpRight, HardHat, Monitor, SendHorizontal, SlidersHorizontal, Sun } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpRight, SendHorizontal, Settings2, SlidersHorizontal } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { AgentProfilePanel } from './AgentProfilePanel';
+import { AgentAvatar } from './AgentAvatar';
+import type { SettingsTab } from './AgentSettingsEditor';
 import type { CorrectionSelection } from './AgentProfilePanel';
 import { caseVersion, loadConversation, loadPrivateEvidence, sendMessage, stopReply } from './api';
 import type { AgentID, CaseSummary, ChatCommand, ChatMessage, ChatTurn, OperationalFact, OperationsGroup, ReplayClock } from './api';
@@ -96,6 +98,7 @@ export function SolarOperations({
   const [follow, setFollow] = useState(true);
   const [announcement, setAnnouncement] = useState('');
   const [profileRole, setProfileRole] = useState<AgentID>();
+  const [profileTab, setProfileTab] = useState<SettingsTab>('activity');
   const profileOpener = useRef<HTMLButtonElement | null>(null);
   const [memoryCorrection, setMemoryCorrection] = useState<CorrectionSelection>();
   const memoryInput = useRef<HTMLTextAreaElement>(null);
@@ -116,7 +119,6 @@ export function SolarOperations({
   const staleFrames = !!frameSelection?.ids.length && selectedFrames.length !== frameSelection.ids.length;
   const today = farmTime.slice(0, 10);
   const agentId = group.members.find((member) => member.kind === 'agent')?.id;
-  const AgentIcon = !isDM ? Sun : agentId === 'platform_engineer' ? Monitor : agentId === 'field_ops_manager' ? HardHat : Sun;
   const agentDescription = !isDM ? 'One conversation. Three specialists.' : agentId === 'platform_engineer'
     ? 'Production analysis & recovery verification' : agentId === 'field_ops_manager'
       ? 'Inspection evidence & field operations' : 'Your farm coordinator';
@@ -358,8 +360,11 @@ export function SolarOperations({
   return (
     <section className="operations card" aria-labelledby={`${group.id}-title`}>
       <header className="operations-header">
-        <div className="thread-heading"><span className="thread-avatar"><AgentIcon size={19} strokeWidth={1.6} /></span>
+        <div className="thread-heading"><AgentAvatar role={agentId as AgentID} size={40} />
           <div><h2 id={`${group.id}-title`}>{group.label}</h2><p>{agentDescription}</p></div>
+          <button type="button" className="agent-settings-opener" onClick={(event) => {
+            profileOpener.current = event.currentTarget; setProfileTab('soul'); setProfileRole(agentId as AgentID);
+          }}><Settings2 size={15} /> Agent settings</button>
         </div>
         <details className="operations-members" open>
           <summary>Members</summary>
@@ -368,14 +373,16 @@ export function SolarOperations({
               {member.kind === 'agent' ? <button type="button" className="operations-inline"
                 aria-label={`${member.label} profile`} onClick={(event) => {
                   profileOpener.current = event.currentTarget;
+                  setProfileTab('activity');
                   setProfileRole(member.id as AgentID);
                 }}>{member.label}</button> : member.label}
             </li>)}
           </ul>
         </details>
       </header>
-      {profileRole && <AgentProfilePanel key={`${persona}:${generation}:${connected}:${selectedCase?.id ?? ''}:${assetId}`}
+      {profileRole && <AgentProfilePanel key={`${profileRole}:${persona}:${generation}:${connected}:${selectedCase?.id ?? ''}:${assetId}`}
         role={profileRole} label={labels[profileRole] ?? profileRole} persona={persona} conversationId={group.id}
+        initialTab={profileTab} selectRole={setProfileRole} agents={group.members.filter((member) => member.kind === 'agent').map((member) => ({ id: member.id as AgentID, label: member.label }))}
         caseId={selectedCase?.id} assetId={assetId} connected={connected} epoch={epoch} operator={operator} close={closeProfile}
         caseRevision={selectedCase?.revision} caseProgressRevision={caseProgressRevision} subscribeConversation={subscribeConversation}
         correct={selectMemory} openCase={openCase} />}
@@ -398,7 +405,7 @@ export function SolarOperations({
           <ArrowUp size={14} aria-hidden="true" /> Earlier messages
         </button>}
         {loaded && !turns.length && <div className="conversation-welcome">
-          <span className="welcome-symbol"><AgentIcon size={34} strokeWidth={1.1} /></span>
+          <AgentAvatar role={agentId as AgentID} size={64} />
           <p className="welcome-eyebrow">{isDM ? group.label.replace(/ DM$/, '') : 'SOLAR OPERATIONS'}</p>
           <h3>{isDM ? 'Let’s take a closer look.' : 'Your farm. Working together.'}</h3>
           <p className="operations-empty">{isDM ? 'Ask a question, follow the evidence, and work through the next step.'

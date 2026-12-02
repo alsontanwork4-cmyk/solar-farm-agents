@@ -24,7 +24,8 @@ from .operations_access import (
 from .operations_contracts import ChatTask
 from .operations_facts import bound_fact, expired_checkpoint_fact, invalidated_by
 from .operations_store import CHAT_SOURCE, private_artifact, publish
-from .operations_tasks import ROLE_SOURCES, SOULS, ChatRun, require_active
+from .operations_tasks import ROLE_SOURCES, ChatRun, require_active
+from .agent_settings import instructions as settings_instructions
 from .case_steering import committed_direction
 from .operations_tools import FieldMethod
 from .peer_contracts import AssigneeAccount, ConsultPeer, EvidenceScope, PeerTask, SpecialistFinding
@@ -288,7 +289,7 @@ class PeerConsultations:
         limits = replace(trace.limits, root_turns=turns, root_seconds=(deadline - started).total_seconds())
         check_start(db, scope.workspace_id, scope.budget_id,
                     balances(db, scope.workspace_id, scope.budget_id, limits, started), limits, started, resuming=True)
-        soul = (SOULS / command.recipient_id / "soul.md").read_text()
+        soul = settings_instructions(db, scope.workspace_id, command.recipient_id)
         task_id = f"peer_{uuid4().hex}"
         child_snapshot_sources = set().union(*(item[3] for item in selected.values()
                                                if item[0] in ("get_snapshot_evidence", READ_PINNED_CUSTOM)))
@@ -425,7 +426,7 @@ class ConsultationGateway(ToolGateway):
     def __init__(self, trace, mcp, reads, service, run, parent=None):
         super().__init__(trace, mcp, reads.operations, allowance=parent.allowance if parent else None)
         self.reads, self.service, self.run = reads, service, run
-        self.consults = not reads.portfolio and (not run.scope.peer or run.scope.peer.depth < MAX_DEPTH)
+        self.consults = CONSULT not in self.disabled_tools and not reads.portfolio and (not run.scope.peer or run.scope.peer.depth < MAX_DEPTH)
 
     def allows(self, operation):
         return self.consults if operation == CONSULT else super().allows(operation)

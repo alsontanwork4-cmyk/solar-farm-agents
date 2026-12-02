@@ -18,6 +18,14 @@ The optional desktop context panel shows current farm capacity, selected asset/c
 
 The URL preserves the selected `view` and `thread`. An asset deep link without an explicit view opens farm inspection. Farm overview retains the existing map, replay controls, queue, timeline and evidence tools.
 
+### Agent settings and connectors
+
+Each chat has an explicit **Agent settings** button. The panel separates **soul.md**, **memory.md**, **Tools**, **Connectors** and **Activity**. In the team conversation, its agent selector switches between the three roles. Individual chats open their own agent. Small custom robot avatars identify the sunny Farm Manager, the glasses-wearing Platform Engineer and the hard-hat Field Ops Manager.
+
+Operator Alice can save a role's instructions, shared memory notes and disabled tools. These documents live in the workspace SQLite database, using the authored `backend/agents/<role>/soul.md` as the initial default; the editor does not overwrite source-controlled files. Saves use revision checks to reject a stale overwrite. New conversations, consultations and operational runs read the saved instructions and notes. Verified outcome records and private preferences retain their existing evidence and audience rules. Tool settings only restrict the runtime's task permissions; they cannot grant new capabilities or bypass connector access. Disabling a tool also blocks subsequent gateway execution in an already active run.
+
+The global Connectors page starts with compact source rows. Expanding a row reveals metadata and management controls; a newly created source opens for setup. An agent's Connectors tab lists its assigned sources and offers a way to show other workspace sources for assignment. Its access form edits that role's grants while preserving other agents. **Disconnect agent** revokes only the selected role. Global source configuration, disabling and removal remain on the main Connectors page.
+
 ## What to borrow from OpenMausBot
 
 | Observed in the upstream design or source | Application to Solar Operations |

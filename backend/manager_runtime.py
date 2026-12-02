@@ -1,5 +1,4 @@
 import asyncio
-from pathlib import Path
 from time import monotonic
 
 import httpx
@@ -17,8 +16,7 @@ from .platform_config import DiagnosisHalt
 from .platform_model import PlatformResponses, PlatformTrace, input_ceiling
 from .platform_runtime import PlatformRuntime, ToolGateway, consume
 from .storage import connect
-
-SOUL = Path(__file__).parent / "agents" / "farm_manager" / "soul.md"
+from .agent_settings import role_instructions
 
 
 class ManagerTrace(PlatformTrace):
@@ -119,7 +117,7 @@ class ManagerRuntime(PlatformRuntime):
             client = AsyncOpenAI(base_url=self.proxy.base_url, api_key=self.proxy.key, http_client=http, max_retries=0)
             gateway = ManagerGateway(trace, mcp, tools)
             agent = Agent(
-                name="Farm Manager", instructions=f"FARM MANAGER DECISION\n{SOUL.read_text()}",
+                name="Farm Manager", instructions=f"FARM MANAGER DECISION\n{role_instructions(self.path, run.scope.workspace_id, run.scope.agent_id)}",
                 tools=await gateway.sdk_tools(), model=PlatformResponses(client, trace, gateway), output_type=ManagerProposal,
                 model_settings=ModelSettings(
                     parallel_tool_calls=False, max_tokens=limits.response_reserve, store=False,

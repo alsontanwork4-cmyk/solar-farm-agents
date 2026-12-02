@@ -3,6 +3,8 @@ import type { FormEvent } from 'react';
 import { editConnector, removeConnector, testCustomMcp } from './connectorApi';
 import type { MCPConnector, MCPSetup, SnapshotEdit } from './connectorApi';
 import { grantSummary, SnapshotAccess } from './SnapshotSetup';
+import { ConnectorRow } from './ConnectorRow';
+import type { AgentID } from './api';
 
 export function CustomMcpForm({ connector, reconnect, busy, save, cancel, chooseSnapshot }: {
   connector?: MCPConnector; reconnect?: boolean; busy: boolean; save: (config: MCPSetup) => void;
@@ -49,8 +51,9 @@ export function CustomMcpForm({ connector, reconnect, busy, save, cancel, choose
   </form>;
 }
 
-export function CustomMcpCard({ connector, persona, refresh, replace }: {
+export function CustomMcpCard({ connector, persona, refresh, replace, expanded, agentRole }: {
   connector: MCPConnector; persona: string; refresh: () => void; replace: (next?: MCPConnector) => void;
+  expanded?: boolean; agentRole?: AgentID;
 }) {
   const [panel, setPanel] = useState<'edit' | 'reconnect' | 'access' | 'remove'>();
   const [busy, setBusy] = useState(false);
@@ -76,11 +79,8 @@ export function CustomMcpCard({ connector, persona, refresh, replace }: {
     });
   }
 
-  return <article className="connector-card" aria-label={connector.name} data-source-id={connector.id}>
-    <div className="connector-head">
-      <div><h3>{connector.name}</h3><p className="muted">Custom MCP · Streamable HTTP · Synthetic demo</p></div>
-      <span className="connector-state" data-enabled={connector.enabled}>{connector.enabled ? 'Enabled' : 'Disabled'}</span>
-    </div>
+  return <ConnectorRow name={connector.name} id={connector.id} kind="mcp" enabled={connector.enabled}
+    health={issue ? 'failed' : connector.health} expanded={expanded} subtitle="Custom MCP · Streamable HTTP">
     <dl className="connector-meta">
       <div><dt>Endpoint</dt><dd>{connector.config.endpoint}</dd></div>
       <div><dt>Configuration</dt><dd>Revision {connector.configuration_revision}</dd></div>
@@ -95,18 +95,20 @@ export function CustomMcpCard({ connector, persona, refresh, replace }: {
     {issue && <p role="alert" className="snapshot-issues">{issue.detail}</p>}
     <div className="snapshot-actions">
       <button type="button" disabled={busy} onClick={() => void perform(async () => { await testCustomMcp(persona, connector); })}>Test</button>
-      <button type="button" disabled={busy} onClick={() => show('edit')}>Edit</button>
+      {!agentRole && <button type="button" disabled={busy} onClick={() => show('edit')}>Edit</button>}
       {issue?.code === 'source_auth' && <button type="button" disabled={busy} onClick={() => show('reconnect')}>Reconnect</button>}
       <button type="button" disabled={busy} onClick={() => show('access')}>Agent access</button>
-      {connector.enabled ? <button type="button" disabled={busy}
+      {connector.enabled ? !agentRole && <button type="button" disabled={busy}
         onClick={() => update({ revision: connector.revision, enabled: false })}>Disable</button>
         : <button type="button" className="primary-action" disabled={busy || !canEnable}
           onClick={() => update({ revision: connector.revision, enabled: true })}>Enable connector</button>}
-      <button type="button" disabled={busy} onClick={() => show('remove')}>Remove</button>
+      {agentRole ? connector.grants.some((grant) => grant.role === agentRole) && <button type="button" disabled={busy}
+        onClick={() => update({ revision: connector.revision, grants: connector.grants.filter((grant) => grant.role !== agentRole) })}>Disconnect agent</button>
+        : <button type="button" disabled={busy} onClick={() => show('remove')}>Remove</button>}
     </div>
     {(panel === 'edit' || panel === 'reconnect') && <CustomMcpForm key={panel} connector={connector} reconnect={panel === 'reconnect'}
       busy={busy} cancel={() => show()} save={(config) => update({ revision: connector.revision, config })} />}
-    {panel === 'access' && <SnapshotAccess key={connector.revision} connector={connector} busy={busy} save={update} cancel={() => show()} />}
+    {panel === 'access' && <SnapshotAccess key={connector.revision} connector={connector} busy={busy} save={update} cancel={() => show()} agentRole={agentRole} />}
     {panel === 'remove' && <div className="snapshot-form">
       <p>Remove {connector.name} and revoke its current grants?</p>
       <div className="snapshot-actions">
@@ -117,5 +119,5 @@ export function CustomMcpCard({ connector, persona, refresh, replace }: {
       </div>
     </div>}
     {error && <p role="alert" className="snapshot-issues">{error}</p>}
-  </article>;
+  </ConnectorRow>;
 }

@@ -8,6 +8,8 @@ from pathlib import Path
 from time import monotonic
 from uuid import uuid4
 
+from .agent_settings import instructions as settings_instructions
+
 from .connector_reads import meter_run_receipts, receipt_is_current, snapshot_run_grants, used_snapshots_current
 from .case_holds import no_hold
 from .case_steering import acknowledge_idle, require_boundary
@@ -222,7 +224,7 @@ def claim(db, clock, limits):
     except DiagnosisHalt as exc:
         finish(db, clock, row, exc.code, str(exc))
         return None
-    soul = (SOULS / task.recipient_id / "soul.md").read_text()
+    soul = settings_instructions(db, row["workspace_id"], task.recipient_id)
     role_revision = sha256(soul.encode()).hexdigest()
     # Interactive replies can receive the report directly or through history.
     if not db.execute("SELECT 1 FROM portfolio_records WHERE task_id = ?", (task.id,)).fetchone():

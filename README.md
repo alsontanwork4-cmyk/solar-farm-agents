@@ -31,6 +31,8 @@ uv run --locked uvicorn backend.api:app --host 127.0.0.1 --port 8000
 
 Open [Solar Operations](http://127.0.0.1:8000) in a browser. **Team chat** is the landing view; the sidebar opens individual agents, **Farm overview**, cases, inspections and connectors. In **Farm overview**, select **Start** in **Healthy day replay**. FastAPI serves the built UI, [API docs](http://127.0.0.1:8000/docs) and the event stream on the same origin. The replay continues in the backend when the browser closes. See [replay controls, measurements and model assumptions](docs/healthy-replay.md).
 
+Open an agent chat and select **Agent settings** to edit its instructions (`soul.md`), shared memory notes (`memory.md`), tool permissions and connector access. Select Operator Alice to save shared settings. Settings persist per agent in the workspace database and apply to new runs. Verified outcome memory and private preferences remain separately scoped. See [agent settings and connector behavior](docs/design.md#agent-settings-and-connectors).
+
 The first startup seeds `data/workspaces/solar-demo/farm.sqlite3`. Later startups reuse that file. Set `SOLAR_DB_PATH` in the server environment to choose a different SQLite file. The farm inspector and frame previews work without a provider key.
 
 For a live Field Ops run, supply `OPENAI_BASE_URL` pointing to the local CLI Proxy `/v1` endpoint and `OPENAI_API_KEY` in the backend environment or an ignored `.env` at the repository root. Select **Operator Alice**, open **Field Ops**, select a fixture and click **Run inspection**. **Stop** cancels an active stream and preserves the partial observation and reported usage. **Run evidence and usage** shows the associated run, trace, frames and Solar MCP call.

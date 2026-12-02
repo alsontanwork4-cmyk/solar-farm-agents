@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from .ai_spend import AI_SPEND_SCHEMA
+from .agent_settings import SCHEMA as AGENT_SETTINGS_SCHEMA
 from .case_store import CASE_SCHEMA, CASE_TASKS_SCHEMA
 from .platform_ledger import CLOCK_HOLD_SCHEMA, PLATFORM_SCHEMA
 from .contracts import EventPayload
@@ -152,7 +153,7 @@ def initialize(path: Path) -> None:
         from .case_steering import SCHEMA as STEERING_SCHEMA
 
         db.executescript(SCHEMA + CASE_SCHEMA + WEATHER_SCHEMA + PLATFORM_SCHEMA + AI_SPEND_SCHEMA + RECOVERY_SCHEMA
-                         + MEMORY_SCHEMA + STEERING_SCHEMA)
+                         + MEMORY_SCHEMA + STEERING_SCHEMA + AGENT_SETTINGS_SCHEMA)
         allow_conversation_tasks(db)
         allow_parallel_conversation_holds(db)
         with db:

@@ -10,6 +10,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from .ai_spend import workspace_cap
+from .agent_settings import disabled_tools, documents
 from .case_correlation import CLOSED_STAGES
 from .case_store import case_summary
 from .inspection_import_store import PREFIX as MEDIA_PREFIX, people_can_read, selection_current
@@ -219,8 +220,9 @@ def profile(db, path, clock, caller, role_id, conversation_id, case_id, asset_id
     return AgentProfile(
         role_id=role_id, label=charter["label"], audience=conversation.audience,
         run_id=clock.run_id, context_epoch=clock.context_epoch,
-        soul=document("soul", (SOULS / role_id / "soul.md").read_text(encoding="utf-8")),
-        playbooks=playbooks, source_ids=sorted(sources), tools=chat_tools, snapshot_grants=snapshots, meter_grants=meters,
+        soul=document("soul", documents(db, workspace_id, role_id)["soul"]),
+        playbooks=playbooks, source_ids=sorted(sources),
+        tools=[tool for tool in chat_tools if tool not in disabled_tools(db, workspace_id, role_id)], snapshot_grants=snapshots, meter_grants=meters,
         inspection_grants=inspection_grants,
         limits=ProfileLimits(
             config_revision=limits.config_stamp, root_turns=limits.root_turns, root_tools=limits.root_tools,

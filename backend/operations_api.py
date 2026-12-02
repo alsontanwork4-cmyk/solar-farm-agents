@@ -5,6 +5,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, PlainTextResponse
 
 from .agent_profiles import AgentProfile, profile
+from .agent_settings import AgentSettings, SettingsEdit, read_settings, save_settings
 from .connector_contracts import ImportedObservation
 from .case_steering import SteeringRefusal
 from .connector_reads import exact as exact_snapshot_evidence
@@ -27,6 +28,26 @@ def operations_router(replay, persona_scope, link_case, runtime):
     router = APIRouter(prefix="/api", responses={
         status: {"model": ApiError} for status in (403, 404, 409)
     })
+
+    @router.get("/agents/{role_id}/settings")
+    def get_settings(role_id: AgentID, response: Response,
+                     scope: Annotated[FarmReadScope, Depends(persona_scope)]) -> AgentSettings:
+        response.headers["Cache-Control"] = "no-store"
+        with connect(replay.path) as db:
+            return read_settings(db, scope.workspace_id, role_id)
+
+    @router.patch("/agents/{role_id}/settings")
+    def update_settings(role_id: AgentID, edit: SettingsEdit, response: Response,
+                        scope: Annotated[FarmReadScope, Depends(persona_scope)]) -> AgentSettings:
+        response.headers["Cache-Control"] = "no-store"
+        if scope.persona.role != "operator":
+            raise HTTPException(403, "Select Operator Alice to change shared agent settings.")
+        try:
+            with connect(replay.path) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                return save_settings(db, scope.workspace_id, role_id, edit)
+        except ChatError as exc:
+            raise HTTPException(exc.status, str(exc)) from None
 
     @router.get("/agents/{role_id}/profile")
     def get_profile(role_id: AgentID, response: Response,

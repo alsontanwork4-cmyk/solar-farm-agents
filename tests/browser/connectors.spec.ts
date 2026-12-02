@@ -7,6 +7,8 @@ test('Alice previews a snapshot, grants scoped agent evidence, and can disable a
   await page.getByRole('button', { name: 'Connectors', exact: true }).click();
   const registry = page.getByRole('region', { name: 'Connectors' });
   await expect(registry.getByText('Solar Simulator', { exact: true })).toBeVisible();
+  await expect(registry.getByText('Approved simulated maintenance')).toBeHidden();
+  await registry.getByLabel('Manage Solar Simulator', { exact: true }).click();
   await expect(registry.getByText('Approved simulated maintenance')).toBeVisible();
   await registry.getByRole('button', { name: '+ Add connector', exact: true }).click();
   await registry.getByLabel('Connector name').fill('Grid training sample');

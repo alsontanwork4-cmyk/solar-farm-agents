@@ -1,6 +1,7 @@
 import asyncio
 import json
 from pathlib import Path
+from .agent_settings import role_instructions
 from time import monotonic
 
 import httpx
@@ -182,7 +183,7 @@ class InspectionRuntime(PlatformRuntime):
             client = AsyncOpenAI(base_url=self.proxy.base_url, api_key=self.proxy.key, http_client=http, max_retries=0)
             gateway = InspectionGateway(trace, mcp, tools.operations, expected)
             role_policy = POLICY / scope.agent_id
-            instructions = '\n\n'.join((scope.kind.upper().replace('_', ' '), (role_policy / 'soul.md').read_text(),
+            instructions = '\n\n'.join((scope.kind.upper().replace('_', ' '), role_instructions(self.path, scope.workspace_id, scope.agent_id),
                                         (role_policy / 'inspection.md').read_text()))
             if GET_RECOVERY_INPUTS in tools.operations and run.job and run.job.quote.inspection_type == 'sensor_check':
                 instructions += (

@@ -324,6 +324,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/agents/{role_id}/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Settings */
+        get: operations["get_settings_api_agents__role_id__settings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Settings */
+        patch: operations["update_settings_api_agents__role_id__settings_patch"];
+        trace?: never;
+    };
     "/api/agents/{role_id}/profile": {
         parameters: {
             query?: never;
@@ -941,6 +959,24 @@ export interface components {
             consultations: components["schemas"]["ProfileTask"][];
             /** Learning Outcome */
             learning_outcome?: ("learned" | "full" | "ineligible") | null;
+        };
+        /** AgentSettings */
+        AgentSettings: {
+            /** Revision */
+            revision: number;
+            /** Soul */
+            soul: string;
+            /** Memory */
+            memory: string;
+            /** Disabled Tools */
+            disabled_tools: string[];
+            /**
+             * Role Id
+             * @enum {string}
+             */
+            role_id: "farm_manager" | "platform_engineer" | "field_ops_manager";
+            /** Tools */
+            tools: components["schemas"]["SettingsTool"][];
         };
         /** ApiError */
         ApiError: {
@@ -5635,6 +5671,24 @@ export interface components {
             /** Delivered Export Delta Kw */
             delivered_export_delta_kw: number;
         };
+        /** SettingsEdit */
+        SettingsEdit: {
+            /** Revision */
+            revision: number;
+            /** Soul */
+            soul: string;
+            /** Memory */
+            memory: string;
+            /** Disabled Tools */
+            disabled_tools: string[];
+        };
+        /** SettingsTool */
+        SettingsTool: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+        };
         /** SharedCorrection */
         SharedCorrection: {
             /**
@@ -7303,6 +7357,130 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SteeringError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_settings_api_agents__role_id__settings_get: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                role_id: "farm_manager" | "platform_engineer" | "field_ops_manager";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentSettings"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_settings_api_agents__role_id__settings_patch: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                role_id: "farm_manager" | "platform_engineer" | "field_ops_manager";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingsEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentSettings"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             /** @description Validation Error */
