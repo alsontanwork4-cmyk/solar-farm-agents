@@ -52,6 +52,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/field-ops/runs/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Latest */
+        get: operations["latest_api_field_ops_runs_latest_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/field-ops/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start */
+        post: operations["start_api_field_ops_runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/field-ops/runs/{run_id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop */
+        post: operations["stop_api_field_ops_runs__run_id__stop_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/field-ops/fixtures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Fixtures */
+        get: operations["get_fixtures_api_field_ops_fixtures_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/field-ops/frames/{frame_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Frame */
+        get: operations["get_frame_api_field_ops_frames__frame_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -128,7 +213,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "farm.seeded" | "resources.seeded";
+            kind: "farm.seeded" | "resources.seeded" | "field_ops.run";
             /**
              * Audience
              * @enum {string}
@@ -138,7 +223,7 @@ export interface components {
              * Source Id
              * @enum {string}
              */
-            source_id: "farm-topology" | "synthetic-telemetry" | "field-resources";
+            source_id: "farm-topology" | "synthetic-telemetry" | "field-resources" | "field-ops-fixtures";
             /** Entity Id */
             entity_id: string;
             /** Entity Revision */
@@ -155,7 +240,8 @@ export interface components {
              * Format: date-time
              */
             wall_time: string;
-            payload: components["schemas"]["EventPayload"];
+            /** Payload */
+            payload: components["schemas"]["EventPayload"] | components["schemas"]["FieldOpsRun"];
         };
         /** FarmSnapshot */
         FarmSnapshot: {
@@ -181,10 +267,231 @@ export interface components {
             /** Observations */
             observations: components["schemas"]["Observation"][];
         };
+        /** FieldOpsRun */
+        FieldOpsRun: {
+            /** Id */
+            id: string;
+            /** Trace Id */
+            trace_id: string;
+            /**
+             * Agent Id
+             * @default field_ops_manager
+             * @constant
+             */
+            agent_id: "field_ops_manager";
+            /**
+             * Fixture Id
+             * @enum {string}
+             */
+            fixture_id: "F-017" | "F-041";
+            /** Evidence Ids */
+            evidence_ids: string[];
+            /**
+             * Revision
+             * @default 1
+             */
+            revision: number;
+            /**
+             * Status
+             * @default running
+             * @enum {string}
+             */
+            status: "running" | "stopping" | "completed" | "failed" | "stopped" | "timed_out";
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Observation
+             * @default
+             */
+            observation: string;
+            /**
+             * Delta Count
+             * @default 0
+             */
+            delta_count: number;
+            /** Problem */
+            problem: string | null;
+            /** Tool Call Id */
+            tool_call_id: string | null;
+            /** Requests */
+            requests: components["schemas"]["ModelRequestReceipt"][];
+            usage: components["schemas"]["FieldOpsUsage"];
+        };
+        /** FieldOpsUsage */
+        FieldOpsUsage: {
+            /**
+             * Requests
+             * @default 0
+             */
+            requests: number;
+            /**
+             * Input Tokens
+             * @default 0
+             */
+            input_tokens: number;
+            /**
+             * Output Tokens
+             * @default 0
+             */
+            output_tokens: number;
+            /**
+             * Total Tokens
+             * @default 0
+             */
+            total_tokens: number;
+            /**
+             * Complete
+             * @default true
+             */
+            complete: boolean;
+            /** Billed Cost Usd */
+            billed_cost_usd: number | null;
+        };
+        /** Fixture */
+        Fixture: {
+            /**
+             * Id
+             * @enum {string}
+             */
+            id: "F-017" | "F-041";
+            /**
+             * Asset Id
+             * @default B02-I03-M04-S01
+             */
+            asset_id: string;
+            /**
+             * Source Id
+             * @default field-ops-fixtures
+             * @constant
+             */
+            source_id: "field-ops-fixtures";
+            /**
+             * Captured At
+             * @default 2026-12-02T09:00:00+08:00
+             */
+            captured_at: string;
+            /**
+             * Capture View
+             * @default overhead
+             * @constant
+             */
+            capture_view: "overhead";
+            /**
+             * Provenance
+             * @default synthetic_fixture
+             * @constant
+             */
+            provenance: "synthetic_fixture";
+            /** Frames */
+            frames: components["schemas"]["Frame"][];
+        };
+        /** Frame */
+        Frame: {
+            /** Id */
+            id: string;
+            /**
+             * Modality
+             * @enum {string}
+             */
+            modality: "RGB" | "IR";
+            /**
+             * Media Type
+             * @enum {string}
+             */
+            media_type: "image/jpeg" | "image/png";
+            /**
+             * Width Px
+             * @default 480
+             */
+            width_px: number;
+            /**
+             * Height Px
+             * @default 320
+             */
+            height_px: number;
+            /**
+             * Roi
+             * @default [
+             *       0,
+             *       0,
+             *       480,
+             *       320
+             *     ]
+             */
+            roi: [
+                number,
+                number,
+                number,
+                number
+            ];
+            /** Radiometry */
+            radiometry?: null;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** ImageReceipt */
+        ImageReceipt: {
+            /** Evidence Id */
+            evidence_id: string;
+            /**
+             * Media Type
+             * @enum {string}
+             */
+            media_type: "image/jpeg" | "image/png";
+            /** Sha256 */
+            sha256: string;
+            /** Byte Count */
+            byte_count: number;
+        };
+        /** ModelRequestReceipt */
+        ModelRequestReceipt: {
+            /** Model */
+            model: string;
+            /** Effort */
+            effort: string;
+            /** Service Tier Requested */
+            service_tier_requested: string | null;
+            /** Max Output Tokens */
+            max_output_tokens: number;
+            /** Input Token Ceiling */
+            input_token_ceiling: number;
+            /**
+             * Input Path
+             * @enum {string}
+             */
+            input_path: "selection" | "mcp_tool_output";
+            /** Images */
+            images: components["schemas"]["ImageReceipt"][];
+            /** Tool Call Id */
+            tool_call_id: string | null;
+            /** Http Status */
+            http_status: number | null;
+            /** Response Status */
+            response_status: string | null;
+            /** Response Id */
+            response_id: string | null;
+            /** Model Returned */
+            model_returned: string | null;
+            /** Service Tier Returned */
+            service_tier_returned: string | null;
+            /** Input Tokens */
+            input_tokens: number | null;
+            /** Output Tokens */
+            output_tokens: number | null;
+            /** Total Tokens */
+            total_tokens: number | null;
+            /** Cached Input Tokens */
+            cached_input_tokens: number | null;
+            /** Reasoning Tokens */
+            reasoning_tokens: number | null;
         };
         /** Observation */
         Observation: {
@@ -272,7 +579,7 @@ export interface components {
             /** Task Id */
             task_id: string;
             /** Source Ids */
-            source_ids: ("farm-topology" | "synthetic-telemetry" | "field-resources")[];
+            source_ids: ("farm-topology" | "synthetic-telemetry" | "field-resources" | "field-ops-fixtures")[];
         };
         /** Site */
         Site: {
@@ -286,6 +593,14 @@ export interface components {
             azimuth_deg: number;
             /** Timezone */
             timezone: string;
+        };
+        /** StartFieldOpsRun */
+        StartFieldOpsRun: {
+            /**
+             * Fixture Id
+             * @enum {string}
+             */
+            fixture_id: "F-017" | "F-041";
         };
         /** ValidationError */
         ValidationError: {
@@ -436,6 +751,242 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    latest_api_field_ops_runs_latest_get: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FieldOpsRun"] | null;
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_api_field_ops_runs_post: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartFieldOpsRun"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FieldOpsRun"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_api_field_ops_runs__run_id__stop_post: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FieldOpsRun"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_fixtures_api_field_ops_fixtures_get: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fixture"][];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_frame_api_field_ops_frames__frame_id__get: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                frame_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

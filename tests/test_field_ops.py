@@ -1,0 +1,250 @@
+import asyncio
+import base64
+import json
+import time
+from hashlib import sha256
+from threading import Event
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from mcp.types import ImageContent, TextContent
+
+from backend.api import create_app
+from backend.solar_mcp import FieldOpsScope, SolarMCP
+from tests.test_events import replay, serve
+
+
+def test_solar_mcp_returns_only_the_server_selected_frames():
+    async def inspect():
+        solar = SolarMCP()
+        scope = FieldOpsScope("solar-demo", "field_ops_manager", "proof-test", "F-017")
+        with pytest.raises(PermissionError):
+            async with solar.connect(scope):
+                pytest.fail("Opened before the session manager was ready")
+        async with solar.lifespan(), solar.connect(scope) as client:
+            with pytest.raises(PermissionError):
+                async with solar.connect(FieldOpsScope("solar-demo", "farm_manager", "proof-test", "F-017")):
+                    pytest.fail("Non-Field Ops role received a client")
+            assert [tool.name for tool in await client.list_tools()] == ["get_selected_frames"]
+            rejected = await client.call_tool("get_selected_frames", {"agent_id": "farm_manager", "fixture_id": "F-041"})
+            assert rejected.isError
+            assert not any(isinstance(block, ImageContent) for block in rejected.content)
+
+            selected = await client.call_tool("get_selected_frames", {})
+            assert not selected.isError
+            metadata, rgb, ir = selected.content
+            assert isinstance(metadata, TextContent)
+            receipt = json.loads(metadata.text)
+            assert receipt["task_id"] == "proof-test"
+            assert receipt["fixture_id"] == "F-017"
+            assert [frame["id"] for frame in receipt["frames"]] == ["F-017-RGB", "F-017-IR"]
+            assert receipt["frames"][1]["radiometry"] is None
+            for block, media_type, signature in [(rgb, "image/jpeg", b"\xff\xd8"), (ir, "image/png", b"\x89PNG")]:
+                assert isinstance(block, ImageContent)
+                assert block.mimeType == media_type
+                assert base64.b64decode(block.data).startswith(signature)
+
+    asyncio.run(inspect())
+
+
+def test_fixture_catalog_serves_distinct_rgb_and_ir_pixels_only_to_the_operator(tmp_path):
+    with TestClient(create_app(tmp_path / "farm.sqlite3")) as client:
+        catalog = client.get("/api/field-ops/fixtures")
+        assert catalog.status_code == 200
+        assert [fixture["id"] for fixture in catalog.json()] == ["F-017", "F-041"]
+        for modality, media_type in [("RGB", "image/jpeg"), ("IR", "image/png")]:
+            first, second = [client.get(f"/api/field-ops/frames/{name}-{modality}") for name in ("F-017", "F-041")]
+            assert first.status_code == second.status_code == 200
+            assert first.headers["content-type"] == second.headers["content-type"] == media_type
+            assert len(first.content) > 1_000 and len(second.content) > 1_000
+            assert first.content != second.content
+
+        assert client.get("/api/field-ops/fixtures?demo_persona_id=bob").status_code == 403
+        assert client.get("/api/field-ops/frames/F-017-RGB?demo_persona_id=bob").status_code == 403
+        assert client.get("/api/field-ops/frames/unknown").status_code == 404
+        assert client.post("/solar-mcp/", json={}).status_code in {404, 405}
+
+
+def response_events(number, output, deltas=()):
+    response = {
+        "id": f"resp_test_{number}", "object": "response", "created_at": 0,
+        "model": "gpt-6.2-sol", "status": "completed", "output": output,
+        "tools": [], "tool_choice": "none", "parallel_tool_calls": False,
+        "usage": {"input_tokens": 310, "output_tokens": 20, "total_tokens": 330,
+                  "input_tokens_details": {"cached_tokens": 0}, "output_tokens_details": {"reasoning_tokens": 0}},
+    }
+    events = [
+        {"type": "response.output_text.delta", "delta": delta, "item_id": "msg_test", "output_index": 0,
+         "content_index": 0, "logprobs": []} for delta in deltas
+    ]
+    events.append({"type": "response.completed", "response": response})
+    body = "".join(f"data: {json.dumps(dict(event, sequence_number=i))}\n\n" for i, event in enumerate(events))
+    return httpx.Response(200, headers={"content-type": "text/event-stream"}, text=body)
+
+
+def select_frames_response():
+    return response_events(1, [{
+        "type": "function_call", "id": "fc_test", "call_id": "call_test", "name": "get_selected_frames",
+        "arguments": "{}", "status": "completed",
+    }])
+
+
+def observe_response():
+    observation = "The RGB frame has a bright patch in the upper left."
+    return response_events(2, [{
+        "type": "message", "id": "msg_test", "role": "assistant", "status": "completed",
+        "content": [{"type": "output_text", "text": observation, "annotations": [], "logprobs": []}],
+    }], ["The RGB frame ", "has a bright patch in the upper left."])
+
+
+def settled(client):
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        run = client.get("/api/field-ops/runs/latest").json()
+        if run["status"] in {"completed", "failed", "stopped", "timed_out"}:
+            return run
+        time.sleep(0.01)
+    raise AssertionError("Field Ops run did not settle")
+
+
+def test_streamed_runner_sends_the_displayed_pixels_and_persists_receipts(tmp_path, monkeypatch):
+    requests = []
+
+    async def proxy(request):
+        requests.append(json.loads(request.content))
+        return select_frames_response() if len(requests) == 1 else observe_response()
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-proxy-key")
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://127.0.0.1:8317/v1")
+    path = tmp_path / "farm.sqlite3"
+    with TestClient(create_app(path, vision_transport=httpx.MockTransport(proxy))) as client:
+        result = client.post("/api/field-ops/runs", json={"fixture_id": "F-017"})
+        assert result.status_code == 202
+        assert result.json()["status"] == "running"
+        run = settled(client)
+        assert run["status"] == "completed", run
+        assert run["agent_id"] == "field_ops_manager"
+        assert run["tool_call_id"] == "call_test"
+        assert run["trace_id"] == result.json()["trace_id"]
+        assert run["observation"] == "The RGB frame has a bright patch in the upper left."
+        assert run["usage"]["total_tokens"] == 660
+        assert run["usage"]["complete"]
+        assert len(requests) == 2 and all(request["stream"] for request in requests)
+        assert all(request["max_output_tokens"] == 1200 and request["reasoning"]["effort"] == "high" for request in requests)
+        output = next(item for item in requests[1]["input"] if item.get("type") == "function_call_output")
+        text, rgb, ir = output["output"]
+        receipt = json.loads(text["text"])
+        assert receipt["task_id"] == run["id"] and receipt["fixture_id"] == "F-017"
+        for evidence, block in zip(run["requests"][1]["images"], [rgb, ir], strict=True):
+            mime, encoded = block["image_url"].split(";base64,")
+            image = client.get(f'/api/field-ops/frames/{evidence["evidence_id"]}')
+            assert image.headers["content-type"] == mime.removeprefix("data:")
+            assert base64.b64decode(encoded) == image.content
+            assert evidence["sha256"] == sha256(image.content).hexdigest()
+        assert client.get("/api/field-ops/runs/latest?demo_persona_id=bob").status_code == 403
+        assert client.post("/api/field-ops/runs", json={"fixture_id": "F-017", "agent_id": "farm_manager"}).status_code == 422
+
+    with serve(create_app(path)) as port:
+        events = replay(port, last_id=2)
+        assert events and all(event["kind"] == "field_ops.run" and event["audience"] == "operator" for event in events)
+        assert [event["entity_revision"] for event in events] == list(range(1, len(events) + 1))
+        assert any(event["payload"]["observation"] == "The RGB frame " for event in events[:-1])
+        assert events[-1]["payload"]["trace_id"] == run["trace_id"]
+        assert events[-1]["payload"]["evidence_ids"] == ["F-017-RGB", "F-017-IR"]
+        assert events[-1]["payload"]["status"] == "completed"
+        assert replay(port, "bob", last_id=1) == []
+
+
+class HoldAfterDelta(httpx.AsyncByteStream):
+    def __init__(self):
+        self.closed = Event()
+
+    async def __aiter__(self):
+        yield (b'data: {"type":"response.output_text.delta","delta":"A visible patch",'
+               b'"sequence_number":0,"item_id":"msg_held","content_index":0,"output_index":0,"logprobs":[]}\n\n')
+        await asyncio.Event().wait()
+
+    async def aclose(self):
+        self.closed.set()
+
+
+def held_proxy(stream=None):
+    async def proxy(request):
+        body = json.loads(request.content)
+        if not any(item.get("type") == "function_call_output" for item in body["input"]):
+            return select_frames_response()
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=stream or HoldAfterDelta())
+
+    return httpx.MockTransport(proxy)
+
+
+def test_stop_closes_the_provider_stream_and_preserves_the_partial_run(tmp_path, monkeypatch):
+    stream = HoldAfterDelta()
+    monkeypatch.setenv("OPENAI_API_KEY", "test-proxy-key")
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://127.0.0.1:8317/v1")
+    path = tmp_path / "farm.sqlite3"
+    with TestClient(create_app(path, vision_transport=held_proxy(stream))) as client:
+        first = client.post("/api/field-ops/runs", json={"fixture_id": "F-017"}).json()
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            partial = client.get("/api/field-ops/runs/latest").json()
+            if partial["observation"]:
+                break
+            time.sleep(0.01)
+        assert partial["observation"] == "A visible patch"
+        assert partial["status"] == "running"
+        assert client.post("/api/field-ops/runs", json={"fixture_id": "F-041"}).status_code == 409
+        stop_url = f'/api/field-ops/runs/{first["id"]}/stop'
+        assert client.post(stop_url, params={"demo_persona_id": "bob"}).status_code == 403
+        assert client.post(stop_url).json()["status"] == "stopping"
+        stopped = settled(client)
+        assert stream.closed.wait(2)
+        assert stopped["status"] == "stopped"
+        assert stopped["observation"] == "A visible patch"
+        assert stopped["usage"]["total_tokens"] == 330 and not stopped["usage"]["complete"]
+
+        next_run = client.post("/api/field-ops/runs", json={"fixture_id": "F-041"})
+        assert next_run.status_code == 202
+        assert client.post(stop_url).json() == stopped
+        assert client.get("/api/field-ops/runs/latest").json()["id"] == next_run.json()["id"]
+
+    with TestClient(create_app(path)) as client:
+        assert client.get("/api/field-ops/runs/latest").json()["status"] == "stopped"
+
+
+@pytest.mark.parametrize("deadline", ["idle", "request", "root"])
+def test_timeout_closes_the_stream_and_releases_the_run(tmp_path, monkeypatch, deadline):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-proxy-key")
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://127.0.0.1:8317/v1")
+    boundaries = {
+        "idle": "backend.field_ops_model.INACTIVITY_SECONDS",
+        "request": "backend.field_ops_model.REQUEST_SECONDS",
+        "root": "backend.field_ops_runtime.ROOT_SECONDS",
+    }
+    monkeypatch.setattr(boundaries[deadline], 0.3)
+    stream = HoldAfterDelta()
+    with TestClient(create_app(tmp_path / "farm.sqlite3", vision_transport=held_proxy(stream))) as client:
+        assert client.post("/api/field-ops/runs", json={"fixture_id": "F-041"}).status_code == 202
+        run = settled(client)
+        assert run["status"] == "timed_out"
+        assert run["observation"] == "A visible patch"
+        assert not run["usage"]["complete"]
+        assert stream.closed.wait(2)
+        assert client.post("/api/field-ops/runs", json={"fixture_id": "F-041"}).status_code == 202
+
+
+def test_missing_image_fails_before_contacting_the_provider(tmp_path, monkeypatch):
+    requests = []
+    monkeypatch.setattr("backend.field_ops_media.FIXTURE_DIRECTORY", tmp_path)
+    monkeypatch.setenv("OPENAI_API_KEY", "test-proxy-key")
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://127.0.0.1:8317/v1")
+    with TestClient(create_app(tmp_path / "farm.sqlite3", vision_transport=httpx.MockTransport(requests.append))) as client:
+        assert client.get("/api/field-ops/frames/F-017-RGB").status_code == 404
+        assert client.post("/api/field-ops/runs", json={"fixture_id": "F-017"}).status_code == 202
+        run = settled(client)
+        assert run["status"] == "failed"
+        assert run["problem"] == "Missing selected image: F-017-RGB"
+        assert run["usage"]["requests"] == 0
+        assert run["observation"] == ""
+        assert requests == []

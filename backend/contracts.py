@@ -3,6 +3,8 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from .field_ops_contracts import FieldOpsRun
+
 PanelKind = Literal["block", "inverter", "mppt", "string", "module"]
 AssetKind = Literal[
     "farm", "block", "inverter", "mppt", "string", "module",
@@ -48,7 +50,7 @@ class Resource(BaseModel):
     label: str
 
 
-SourceID = Literal["farm-topology", "synthetic-telemetry", "field-resources"]
+SourceID = Literal["farm-topology", "synthetic-telemetry", "field-resources", "field-ops-fixtures"]
 
 
 class Workspace(BaseModel):
@@ -92,7 +94,7 @@ class EventPayload(BaseModel):
 class FarmEvent(BaseModel):
     id: int
     workspace_id: str
-    kind: Literal["farm.seeded", "resources.seeded"]
+    kind: Literal["farm.seeded", "resources.seeded", "field_ops.run"]
     audience: Literal["workspace", "operator"]
     source_id: SourceID
     entity_id: str
@@ -100,7 +102,7 @@ class FarmEvent(BaseModel):
     workspace_revision: int
     farm_time: datetime
     wall_time: datetime
-    payload: EventPayload
+    payload: EventPayload | FieldOpsRun
 
 
 class ApiError(BaseModel):

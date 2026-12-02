@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
 
+import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.sse import EventSourceResponse, ServerSentEvent
@@ -14,18 +15,30 @@ from .contracts import ApiError, Bootstrap, FarmEvent, FarmSnapshot
 from .demo import FarmReadScope, inspect_bootstrap, resolve_inspection_scope
 from .events import event_cursor, replay_events
 from .farm import read_snapshot
-from .seed import FARM_ID
+from .field_ops_api import field_ops_router, initialize_field_ops_access
+from .field_ops_runtime import FieldOpsRuntime
+from .seed import FARM_ID, WORKSPACE_ID
+from .solar_mcp import SolarMCP
 from .storage import connect, initialize
 
 
-def create_app(db_path: Path | None = None) -> FastAPI:
+def create_app(db_path: Path | None = None, *, vision_transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
     if db_path is None:
         db_path = Path(os.environ.get("SOLAR_DB_PATH", "data/workspaces/solar-demo/farm.sqlite3"))
+
+    solar_mcp = SolarMCP()
+    field_ops = FieldOpsRuntime(db_path, solar_mcp, vision_transport)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         initialize(db_path)
-        yield
+        initialize_field_ops_access(db_path)
+        async with solar_mcp.lifespan():
+            field_ops.initialize(WORKSPACE_ID)
+            try:
+                yield
+            finally:
+                await field_ops.close(WORKSPACE_ID)
 
     app = FastAPI(title="Solar Operations API", version="0.1.0", lifespan=lifespan)
 
@@ -79,6 +92,8 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 yield ServerSentEvent(comment="caught up", retry=1500)
                 announced = True
             await sleep(0.5)
+
+    app.include_router(field_ops_router(inspection_scope, field_ops))
 
     frontend = Path(__file__).resolve().parents[1] / "frontend" / "dist"
     if (frontend / "index.html").is_file():

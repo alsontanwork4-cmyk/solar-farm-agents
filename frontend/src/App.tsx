@@ -1,8 +1,9 @@
-import { ClipboardList, MapPinned, Radio, SquareStack, Sun } from 'lucide-react';
+import { Camera, ClipboardList, MapPinned, Radio, SquareStack, Sun } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { AssetDetails } from './AssetDetails';
 import { CaseTimeline } from './CaseTimeline';
 import { FarmMap, assetHref } from './FarmMap';
+import { FieldOps } from './FieldOps';
 import { loadBootstrap, loadSnapshot } from './api';
 import type { Bootstrap, FarmSnapshot } from './api';
 import { useWorkspaceEvents } from './useWorkspaceEvents';
@@ -49,6 +50,7 @@ function Workspace({ persona, asset, changePersona }: {
   const [request, retry] = useState(0);
   const stream = useWorkspaceEvents(persona, !!bootstrap);
   const { reconnects, revision } = stream;
+  const canInspectFrames = bootstrap?.scope.source_ids.includes('field-ops-fixtures');
 
   useEffect(() => {
     const controller = new AbortController();
@@ -83,9 +85,12 @@ function Workspace({ persona, asset, changePersona }: {
               <Icon size={17} /> {label}
             </button>
           ))}
+          {canInspectFrames && <button type="button" onClick={() => document.getElementById('field-ops')?.scrollIntoView()}>
+            <Camera size={17} /> Field Ops
+          </button>}
         </nav>
         <div className="sidebar-status">
-          <Radio size={16} /><div><strong>AI execution inactive</strong><span>Inspector only</span></div>
+          <Radio size={16} /><div><strong>Controlled demo</strong><span>{canInspectFrames ? 'Field Ops available' : 'Inspector only'}</span></div>
         </div>
       </aside>
       <main className="workspace">
@@ -122,6 +127,7 @@ function Workspace({ persona, asset, changePersona }: {
               <FarmMap snapshot={snapshot} />
               <AssetDetails snapshot={snapshot} />
             </div>
+            {canInspectFrames && <FieldOps persona={persona} events={stream.events} />}
             <CaseTimeline events={stream.events} revision={snapshot.revision} />
           </>
         )}

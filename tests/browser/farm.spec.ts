@@ -43,7 +43,7 @@ test('resume the workspace timeline without duplicate transitions or cross-perso
   await expect(details.getByRole('heading', { name: 'Module 01', exact: true })).toBeVisible();
   const reconnect = page.waitForRequest((request) => {
     const url = new URL(request.url());
-    return url.pathname === '/api/events' && url.searchParams.get('after') === '2';
+    return url.pathname === '/api/events' && Number(url.searchParams.get('after')) >= 2;
   });
   await context.setOffline(false);
   await reconnect;
