@@ -90,6 +90,9 @@ export function ReplayPanel({ snapshotClock, persona, operator, connection, refr
         </div>
       </div>
       <div className="replay-body">
+        {clock.diagnostic_hold_task_id && <p className="case-rule-note" role="status">
+          Farm time held for Platform Engineer diagnosis.
+        </p>}
         <dl className="replay-readouts">
           <div><dt>Local solar time</dt><dd><time aria-label="Local solar time" dateTime={clock.solar_time}>{clock.solar_time}</time></dd></div>
           <div><dt>Simulated civil time</dt><dd><time dateTime={clock.farm_time}>{clock.farm_time.slice(11, 16)} {civilZone}</time></dd></div>

@@ -54,7 +54,7 @@ class ProxySettings:
 class ModelTrace:
     """Verify the serialized request at the HTTP boundary without storing raw model traffic."""
 
-    def __init__(self, selection: FrameSelection, task_id: str, changed, ensure_current):
+    def __init__(self, selection: FrameSelection, task_id: str, changed, ensure_current, reserve, reconcile):
         self.metadata = selection.metadata
         self.task_id = task_id
         self.changed = changed
@@ -62,6 +62,8 @@ class ModelTrace:
         self.failure: str | None = None
         self.expected = [image_receipt(frame.id, frame.media_type, frame.data) for frame in selection.frames]
         self.ensure_current = ensure_current
+        self.reserve = reserve
+        self.reconcile = reconcile
 
     async def outgoing(self, request: httpx.Request):
         try:
@@ -102,11 +104,13 @@ class ModelTrace:
         input_estimate = text_budget + IMAGE_TOKEN_RESERVE * len(images)
         if input_estimate > MAX_INPUT_ESTIMATE:
             raise VisionFailure("The selected evidence exceeds the Field Ops input budget.")
-        self.requests.append(ModelRequestReceipt(
+        receipt = ModelRequestReceipt(
             model=body["model"], effort=body["reasoning"]["effort"], service_tier_requested=body.get("service_tier"),
             max_output_tokens=body["max_output_tokens"], input_token_ceiling=input_estimate,
             input_path="mcp_tool_output" if images else "selection", images=images, tool_call_id=call_id,
-        ))
+        )
+        self.reserve(len(self.requests) + 1, receipt)
+        self.requests.append(receipt)
         self.changed()
 
     def validate_metadata(self, text: str):
@@ -152,6 +156,7 @@ class ModelTrace:
             request.total_tokens = usage.total_tokens
             request.cached_input_tokens = getattr(getattr(usage, "input_tokens_details", None), "cached_tokens", None)
             request.reasoning_tokens = getattr(getattr(usage, "output_tokens_details", None), "reasoning_tokens", None)
+            self.reconcile(len(self.requests), request)
         self.changed()
 
 

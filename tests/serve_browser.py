@@ -1,9 +1,11 @@
 import os
+import json
 from contextlib import asynccontextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import uvicorn
+import httpx
 
 from backend.api import create_app
 from backend.replay_fixture import CloudWindow, InverterWindow, ReplayFixture
@@ -32,14 +34,28 @@ def with_catalog_evaluation(app, path):
     app.router.lifespan_context = lifespan
 
 
+async def diagnosis_proxy(request):
+    from tests.test_platform_diagnosis import answer_response, assessment, tool_response
+
+    inputs = json.loads(request.content)["input"]
+    result = next((item for item in inputs if item.get("type") == "function_call_output"), None)
+    if result is None:
+        return tool_response(1, "check_data_quality")
+    evidence = json.loads(result["output"])
+    return answer_response(2, assessment(evidence["evidence_id"]))
+
+
 if __name__ == "__main__":
     with TemporaryDirectory() as directory:
         transport = None
+        platform_enabled = os.environ.get("SOLAR_E2E_PLATFORM") == "1"
+        live_platform = platform_enabled and os.environ.get("SOLAR_LIVE_PLATFORM") == "1"
         if os.environ.get("SOLAR_LIVE_VISION") != "1":
             from tests.test_field_ops import held_proxy
 
-            os.environ["OPENAI_API_KEY"] = "browser-test-proxy-key"
-            os.environ["OPENAI_BASE_URL"] = "http://127.0.0.1:8317/v1"
+            if not live_platform:
+                os.environ["OPENAI_API_KEY"] = "browser-test-proxy-key"
+                os.environ["OPENAI_BASE_URL"] = "http://127.0.0.1:8317/v1"
             transport = held_proxy()
         fixture = None
         if os.environ.get("SOLAR_E2E_CASES") == "1":
@@ -48,8 +64,15 @@ if __name__ == "__main__":
                 inverter_windows=(InverterWindow(asset_id="B02-I03", start_tick=512, end_tick=543, output_fraction=0.65),),
                 cloud_windows=(CloudWindow(start_tick=516, end_tick=542, poa_fraction=0.67),),
             )
+        if platform_enabled:
+            from tests.test_platform_diagnosis import FIXTURE, GAP_FIXTURE
+
+            fixture = GAP_FIXTURE if os.environ.get("SOLAR_PLATFORM_FIXTURE") == "data-gap" else FIXTURE
         path = Path(directory) / "farm.sqlite3"
-        app = create_app(path, vision_transport=transport, replay_fixture=fixture)
+        app = create_app(
+            path, vision_transport=transport, replay_fixture=fixture, platform_enabled=platform_enabled,
+            platform_transport=httpx.MockTransport(diagnosis_proxy) if platform_enabled and not live_platform else None,
+        )
         if os.environ.get("SOLAR_CATALOG_BROWSER_FIXTURE") == "1":
             with_catalog_evaluation(app, path)
         uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("SOLAR_E2E_PORT", "5187")), log_level="warning", timeout_graceful_shutdown=1)

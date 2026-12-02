@@ -1,0 +1,422 @@
+import asyncio
+import json
+import re
+from collections import Counter
+from contextlib import aclosing
+from datetime import UTC, datetime
+from itertools import chain
+from pathlib import Path
+from time import monotonic
+
+import httpx
+from agents import Agent, FunctionTool, ModelSettings, RunConfig, Runner
+from agents.exceptions import MaxTurnsExceeded, ModelBehaviorError
+from fastapi.concurrency import run_in_threadpool
+from mcp.shared.exceptions import McpError
+from mcp.types import CONNECTION_CLOSED
+from openai import APITimeoutError, AsyncOpenAI
+from openai.types.shared import Reasoning
+
+from .case_store import publish_case_event
+from .field_ops_model import ProxySettings
+from .platform_config import DiagnosisHalt, PlatformLimits
+from .platform_contracts import PlatformAssessment
+from .platform_ledger import begin_tool, update_tool
+from .platform_model import OPTIONAL_PREFIX, TIMEOUT_DETAIL, PlatformResponses, PlatformTrace
+from .platform_reads import OPERATIONS, PlatformFarmReads, playbook_text
+from .platform_store import claim, finish, recover_interrupted, require_active, stop
+from .replay import read_clock, site_for_replay
+from .storage import connect
+
+SOUL = Path(__file__).parent / "agents" / "platform_engineer" / "soul.md"
+MODULE_ID = re.compile(r"\b(?:B\d+-I\d+-M\d+-S\d+-P\d+|(?:panel|module)\s*#?\d{1,2})\b", re.IGNORECASE)
+TOOL_RESULT_BYTE_LIMIT = 8_192
+
+
+class ToolGateway:
+    def __init__(self, trace, mcp):
+        self.trace = trace
+        self.scope = trace.scope
+        self.mcp = mcp
+        self.fingerprints: Counter = Counter()
+        self.evidence: set[str] = set()
+        self.retried = False
+        self.serial = asyncio.Lock()
+        self.pending = {}
+
+    def allows(self, operation):
+        return operation in OPERATIONS
+
+    def begin(self, operation):
+        self.trace.check_time()
+        try:
+            with connect(self.trace.path) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                require_active(db, self.scope)
+                self.trace.check_time()
+                return begin_tool(db, self.scope, self.trace.limits, operation)
+        except DiagnosisHalt as exc:
+            raise self.trace.fail(exc.code, str(exc)) from None
+
+    def complete(self, attempt, arguments, result):
+        self.trace.check_time()
+        data = result.get("data")
+        attempt.status = result["status"]
+        attempt.code = result.get("code")
+        attempt.detail = result.get("detail")
+        if data is not None:
+            attempt.evidence_id = f"{self.scope.root_id}:read:{attempt.number}"
+            attempt.evidence = data
+        with connect(self.trace.path) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            case = require_active(db, self.scope)
+            self.trace.check_time()
+            update_tool(db, self.scope.root_id, attempt)
+            clock = read_clock(db, site_for_replay(db))
+            publish_case_event(db, "case.diagnostic_activity", case, clock.farm_time, datetime.now(UTC))
+        fingerprint = json.dumps([attempt.operation, arguments, result], sort_keys=True, separators=(",", ":"))
+        self.fingerprints[fingerprint] += 1
+        if self.fingerprints[fingerprint] >= 3:
+            raise self.trace.fail("repeat_limit", "Three identical reads returned the same result without new evidence.")
+        if attempt.evidence_id:
+            if attempt.operation != "get_evidence":
+                self.evidence.add(attempt.evidence_id)
+            result["evidence_id"] = attempt.evidence_id
+        return json.dumps(result, separators=(",", ":"))
+
+    def audit_batch(self, calls, *, blocked=None):
+        first = next(calls, None)
+        if first is None:
+            return
+        accepted = {}
+        attempts = []
+        refusal = None
+        overflow = None
+        with connect(self.trace.path) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            case = require_active(db, self.scope)
+            self.trace.check_time()
+            for call in chain((first,), calls):
+                try:
+                    attempt = begin_tool(db, self.scope, self.trace.limits, call.name)
+                except DiagnosisHalt as exc:
+                    overflow = exc
+                    break
+                attempts.append(attempt)
+                if not self.allows(call.name):
+                    attempt.status, attempt.code = "refused", "out_of_scope"
+                    attempt.detail = "Platform has no grant for this operation."
+                elif not call.call_id or call.call_id in accepted:
+                    attempt.status, attempt.code = "refused", "provider_error"
+                    attempt.detail = "The provider returned an empty or duplicate tool call ID."
+                else:
+                    accepted[call.call_id] = attempt
+                if attempt.status == "refused" and refusal is None:
+                    refusal = DiagnosisHalt(attempt.code, attempt.detail)
+            halt = blocked or overflow or refusal
+            if halt:
+                for attempt in attempts:
+                    if attempt.status == "running":
+                        attempt.status, attempt.code = "cancelled", halt.code
+                        attempt.detail = "The batch was blocked before execution."
+                    update_tool(db, self.scope.root_id, attempt)
+            if attempts:
+                clock = read_clock(db, site_for_replay(db))
+                publish_case_event(db, "case.diagnostic_activity", case, clock.farm_time, datetime.now(UTC))
+        if blocked:
+            # The terminal response owns the outcome. Its calls were counted
+            # above and never registered for execution.
+            return
+        if halt:
+            raise self.trace.fail(halt.code, str(halt))
+        self.pending = accepted
+
+    async def invoke(self, operation, context, raw_arguments):
+        if context.context is not self.scope:
+            raise self.trace.fail("out_of_scope", "The SDK tool call lacks the active diagnostic scope.")
+        async with self.serial:
+            self.trace.check_time()
+            with connect(self.trace.path) as db:
+                require_active(db, self.scope)
+            attempt = self.pending.pop(context.tool_call_id, None)
+            if attempt is None or attempt.operation != operation:
+                raise self.trace.fail("provider_error", "The SDK tool call does not match an audited provider attempt.")
+            limits = self.trace.limits
+            self.trace.io_deadline = monotonic() + min(limits.inactivity_seconds, limits.request_seconds)
+            try:
+                try:
+                    arguments = json.loads(raw_arguments)
+                    if not isinstance(arguments, dict):
+                        raise ValueError()
+                except ValueError:
+                    return self.complete(attempt, None, tool_problem(
+                        "refused", "invalid_arguments", "Supply a JSON object matching this read's schema.",
+                    ))
+                while True:
+                    outcome = await self.read(operation, arguments)
+                    reply = self.complete(attempt, arguments, outcome)
+                    if outcome.get("code") in ("superseded", "out_of_scope", "timeout"):
+                        raise self.trace.fail(outcome["code"], outcome["detail"])
+                    if not outcome.get("retryable") or self.retried:
+                        return reply
+                    self.retried = True
+                    attempt = self.begin(operation)
+            finally:
+                self.trace.io_deadline = None
+
+    async def read(self, operation, arguments):
+        try:
+            self.trace.check_time()
+            async with asyncio.timeout(self.trace.expires_at - monotonic()):
+                result = await self.mcp.call_tool(operation, arguments)
+            self.trace.check_time()
+            if len(result.content) == 1 and result.content[0].type == "text":
+                text = result.content[0].text
+                if len(text.encode()) > TOOL_RESULT_BYTE_LIMIT:
+                    return tool_problem("failed", "read_result_limit", "This read exceeded the bounded evidence size.")
+                decoded = json.loads(text)
+                if isinstance(decoded, dict) and decoded.get("status") in ("ok", "refused", "failed"):
+                    return decoded
+            return tool_problem("failed", "invalid_read", "Solar MCP returned an unexpected read result.")
+        except (TimeoutError, httpx.TimeoutException):
+            return tool_problem("failed", "timeout", "The Solar MCP read exceeded the useful-activity deadline.")
+        except httpx.TransportError:
+            return tool_problem("failed", "transient_read", "The read transport was interrupted.", retryable=True)
+        except McpError as exc:
+            if exc.error.code in (408, -32001):
+                return tool_problem("failed", "timeout", "The Solar MCP read exceeded its deadline.")
+            if exc.error.code == CONNECTION_CLOSED:
+                return tool_problem("failed", "transient_read", "The read connection closed.", retryable=True)
+            return tool_problem("failed", "invalid_read", "Solar MCP could not complete the read.")
+        except ValueError:
+            return tool_problem("failed", "invalid_read", "Solar MCP returned an unexpected read result.")
+
+    async def sdk_tools(self):
+        tools = [self.sdk_tool(tool) for tool in await self.mcp.list_tools() if self.allows(tool.name)]
+        if {tool.name for tool in tools} != set(OPERATIONS):
+            raise DiagnosisHalt("provider_unavailable", "The scoped Solar MCP reads are unavailable.")
+        return tools
+
+    def sdk_tool(self, tool):
+        async def invoke(context, arguments):
+            return await self.invoke(tool.name, context, arguments)
+
+        return FunctionTool(tool.name, tool.description or "", tool.inputSchema, invoke)
+
+
+def tool_problem(status, code, detail, *, retryable=False):
+    return {"status": status, "code": code, "detail": detail, "retryable": retryable}
+
+
+def validate_assessment(value, assignment, gateway, trace):
+    if not isinstance(value, PlatformAssessment):
+        raise ValueError("Return the complete PlatformAssessment JSON contract.")
+    allowed = set(assignment.evidence_ids) | gateway.evidence
+    if not trace.optional_sent and assignment.optional_evidence:
+        allowed.difference_update(item["id"] for item in json.loads(assignment.optional_evidence))
+    cited = set()
+    causes = set()
+    for item in value.hypotheses:
+        supporting, contrary = set(item.evidence_for), set(item.evidence_against)
+        if not (supporting | contrary) <= allowed or supporting & contrary:
+            raise ValueError("Use exact reference IDs from this case or successful tools, with separate evidence for and against.")
+        if (item.state == "supported" and not supporting) or (item.state == "refuted" and not contrary):
+            raise ValueError("Supported or refuted hypotheses require the corresponding evidence.")
+        causes.add(" ".join(item.cause.casefold().split()))
+        cited.update(supporting | contrary)
+    if causes & {""} or len(causes) != len(value.hypotheses) or not (cited & gateway.evidence):
+        raise ValueError("Give distinct competing hypotheses and cite evidence from at least one completed numerical or quality read.")
+    if MODULE_ID.search(value.model_dump_json()):
+        raise ValueError("Keep all conclusions at the instrumented electrical scope.")
+    return value
+
+
+class PlatformRuntime:
+    def __init__(self, replay, solar, transport=None, limits=None):
+        self.replay = replay
+        self.path = replay.path
+        self.solar = solar
+        self.transport = transport
+        self.limits = limits or PlatformLimits.configured()
+        self.proxy = ProxySettings.load()
+        self.active = None
+        self.assignment = None
+        self.trace = None
+
+    def recover(self):
+        self.replay.case_transaction(recover_interrupted)
+
+    async def run(self):
+        try:
+            while True:
+                if self.active is not None and self.active.done():
+                    await self.active
+                    self.active = self.assignment = self.trace = None
+                if self.active is not None:
+                    if self.is_active():
+                        if monotonic() >= self.trace.expires_at:
+                            outcome = self.trace.fail("timeout", TIMEOUT_DETAIL)
+                            self.settle(self.assignment, self.trace, outcome.code, str(outcome))
+                            self.cancel_stale()
+                    else:
+                        self.cancel_stale()
+                elif assignment := await run_in_threadpool(self.claim_ready):
+                    self.assignment = assignment
+                    self.trace = PlatformTrace(self.path, assignment, self.limits)
+                    self.active = asyncio.create_task(self.execute(assignment, self.trace))
+                await asyncio.sleep(0.1)
+        finally:
+            if self.active is not None:
+                self.active.cancel()
+                await asyncio.gather(self.active, return_exceptions=True)
+
+    def claim_ready(self):
+        # An idle queue performs no write transaction and no provider request.
+        with connect(self.path) as db:
+            ready = db.execute("""
+                SELECT 1 FROM case_tasks t JOIN operational_cases c ON c.id = t.case_id
+                JOIN replay_clock r ON r.run_id = c.run_id AND r.workspace_id = c.workspace_id
+                WHERE t.kind = 'diagnostic' AND t.state = 'ready' AND r.state IN ('running', 'finished') LIMIT 1
+            """).fetchone()
+        return self.replay.case_transaction(lambda db, clock: claim(db, clock, self.limits)) if ready else None
+
+    def is_active(self):
+        with connect(self.path) as db:
+            try:
+                require_active(db, self.assignment.scope)
+                return True
+            except DiagnosisHalt:
+                return False
+
+    def cancel_stale(self):
+        if self.active is not None and not self.active.cancelling() and not self.is_active():
+            self.active.cancel()
+
+    async def stop(self, case_id, request, actor):
+        active = self.assignment is not None and self.assignment.scope.task_id == request.task_id
+        if active and self.trace:
+            try:
+                self.trace.persist_partial(force=True)
+            except DiagnosisHalt:
+                pass
+        task = self.replay.case_transaction(lambda db, clock: stop(db, clock, case_id, request, actor))
+        if active and task and self.active:
+            self.active.cancel()
+        return task
+
+    async def execute(self, assignment, trace):
+        code, detail = "provider_error", "Platform diagnosis ended before completion."
+        assessment = None
+        try:
+            if self.proxy is None:
+                raise DiagnosisHalt("provider_unavailable", "Configure the local CLI Proxy to run Platform diagnosis.")
+            async with asyncio.timeout(assignment.deadline - monotonic()):
+                assessment = await self.run_agent(assignment, trace)
+            trace.check_time()
+            code, detail = "validated", "Platform assessment validated. Farm Manager decision is ready."
+        except asyncio.CancelledError:
+            code, detail = "interrupted", "Platform diagnosis was interrupted."
+        except (TimeoutError, APITimeoutError):
+            code, detail = "timeout", TIMEOUT_DETAIL
+        except DiagnosisHalt as exc:
+            code, detail = exc.code, str(exc)
+        except MaxTurnsExceeded:
+            code, detail = "root_limit", "The original diagnostic model-turn allowance is exhausted."
+        except Exception as exc:
+            if trace.halt:
+                code, detail = trace.halt.code, str(trace.halt)
+            else:
+                detail = f"Platform diagnosis encountered a runtime error ({type(exc).__name__})."
+        finally:
+            self.settle(assignment, trace, code, detail, assessment if code == "validated" else None)
+
+    def settle(self, assignment, trace, code, detail, assessment=None):
+        def commit(db, clock):
+            try:
+                require_active(db, assignment.scope)
+            except DiagnosisHalt:
+                finish(db, clock, assignment.scope, code, detail)
+                return
+            if code == "validated" and monotonic() >= assignment.deadline:
+                finish(db, clock, assignment.scope, "timeout", TIMEOUT_DETAIL)
+                return
+            db.execute("UPDATE platform_roots SET partial_output = ? WHERE id = ?", (
+                None if assessment else trace.output or None, assignment.scope.root_id,
+            ))
+            finish(db, clock, assignment.scope, code, detail, assessment)
+
+        self.replay.case_transaction(commit)
+
+    async def run_agent(self, assignment, trace):
+        limits = self.limits
+        reads = PlatformFarmReads(self.path, assignment.scope)
+        async with httpx.AsyncClient(
+            transport=self.transport, timeout=limits.inactivity_seconds, trust_env=False,
+            event_hooks={"request": [trace.outgoing], "response": [trace.incoming]},
+        ) as http, self.solar.connect_platform(reads, limits.inactivity_seconds) as mcp:
+            client = AsyncOpenAI(base_url=self.proxy.base_url, api_key=self.proxy.key, http_client=http, max_retries=0)
+            gateway = ToolGateway(trace, mcp)
+            instructions = (
+                f"{SOUL.read_text()}\nSelected static playbook\n{playbook_text(assignment.playbook)}\n"
+                "Static playbook index: soiling, string-mppt, inverter, weather, coverage.\n"
+                "Task authority: selected farm and committed snapshot, initial diagnostic assessment only."
+            )
+            agent = Agent(
+                name="Platform Engineer", instructions=instructions, tools=await gateway.sdk_tools(),
+                model=PlatformResponses(client, trace, gateway), output_type=PlatformAssessment,
+                model_settings=ModelSettings(
+                    parallel_tool_calls=False, max_tokens=limits.response_reserve, store=False,
+                    reasoning=Reasoning(effort=limits.effort), extra_body={"service_tier": limits.tier},
+                ),
+            )
+            inputs = [{"role": "user", "content": f"Assess this committed case checkpoint.\n{assignment.checkpoint}"}]
+            if assignment.optional_evidence:
+                inputs.append({"role": "user", "content": OPTIONAL_PREFIX + assignment.optional_evidence})
+            for correction in (False, True):
+                trace.check_time()
+                remaining = limits.root_turns - len(trace.requests)
+                if remaining <= 0:
+                    raise DiagnosisHalt("root_limit", "The original diagnostic model-turn allowance is exhausted.")
+                try:
+                    result = await consume(agent, inputs, assignment.scope, remaining, trace)
+                    trace.check_time()
+                    return validate_assessment(result, assignment, gateway, trace)
+                except (ModelBehaviorError, ValueError) as exc:
+                    if trace.halt:
+                        raise trace.halt from None
+                    if isinstance(exc, ModelBehaviorError) and not trace.terminal_text:
+                        raise
+                    if correction:
+                        raise DiagnosisHalt("invalid_output", "Platform output remained unvalidated after one correction.") from None
+                    reason = str(exc) if isinstance(exc, ValueError) else "The response did not match the required JSON contract."
+                    repair = {
+                        "validation_problem": reason,
+                        "prior_read_evidence_ids": sorted(gateway.evidence),
+                    }
+                    # Retain the same step's completed tool exchanges as protected evidence.
+                    inputs = [*trace.last_input, {
+                        "role": "user", "content": f"Correct the assessment once.\n{json.dumps(repair)}",
+                    }]
+
+
+async def consume(agent, inputs, scope, remaining, trace):
+    result = Runner.run_streamed(
+        agent, inputs, context=scope, max_turns=remaining,
+        run_config=RunConfig(tracing_disabled=True, trace_include_sensitive_data=False),
+    )
+    try:
+        async with aclosing(result.stream_events()) as stream:
+            async for _event in stream:
+                if trace.halt:
+                    result.cancel()
+                    raise trace.halt
+        if result.run_loop_exception:
+            raise result.run_loop_exception
+    finally:
+        if not result.is_complete:
+            result.cancel()
+        if result.run_loop_task is not None:
+            await asyncio.gather(result.run_loop_task, return_exceptions=True)
+    if trace.halt:
+        raise trace.halt
+    return result.final_output

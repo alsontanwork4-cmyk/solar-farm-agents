@@ -1,0 +1,194 @@
+import json
+from datetime import UTC, datetime
+
+from .ai_spend import check_workspace_breach, reserve_workspace, settle_workspace, workspace_spent
+from .platform_config import DiagnosisHalt, PlatformLimits
+from .platform_contracts import PlatformObserved, PlatformRequest, PlatformToolActivity
+
+PLATFORM_SCHEMA = """
+CREATE TABLE IF NOT EXISTS platform_roots (
+    id TEXT PRIMARY KEY,
+    task_id TEXT NOT NULL REFERENCES case_tasks(id),
+    workspace_id TEXT NOT NULL,
+    budget_id TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    playbook TEXT NOT NULL,
+    controls TEXT NOT NULL,
+    outcome TEXT,
+    partial_output TEXT
+);
+CREATE INDEX IF NOT EXISTS platform_task_roots ON platform_roots(task_id);
+CREATE INDEX IF NOT EXISTS platform_budget_roots ON platform_roots(workspace_id, budget_id);
+CREATE TABLE IF NOT EXISTS platform_clock_hold (
+    workspace_id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    root_id TEXT NOT NULL REFERENCES platform_roots(id)
+);
+CREATE TABLE IF NOT EXISTS platform_requests (
+    root_id TEXT NOT NULL REFERENCES platform_roots(id),
+    number INTEGER NOT NULL,
+    accounted INTEGER NOT NULL,
+    record TEXT NOT NULL,
+    PRIMARY KEY (root_id, number)
+);
+CREATE TABLE IF NOT EXISTS platform_tool_attempts (
+    root_id TEXT NOT NULL REFERENCES platform_roots(id),
+    number INTEGER NOT NULL,
+    record TEXT NOT NULL,
+    PRIMARY KEY (root_id, number)
+);
+"""
+
+
+def observed(db, task_id: str) -> PlatformObserved | None:
+    root = db.execute("""
+        SELECT * FROM platform_roots WHERE task_id = ? ORDER BY rowid DESC LIMIT 1
+    """, (task_id,)).fetchone()
+    if root is None:
+        return None
+    requests = [PlatformRequest.model_validate_json(row[0]) for row in db.execute(
+        "SELECT record FROM platform_requests WHERE root_id = ? ORDER BY number", (root["id"],),
+    )]
+    tools = [PlatformToolActivity.model_validate_json(row[0]) for row in db.execute(
+        "SELECT record FROM platform_tool_attempts WHERE root_id = ? ORDER BY number", (root["id"],),
+    )]
+    return PlatformObserved(
+        requests=requests, tools=tools, playbook=root["playbook"], partial_output=root["partial_output"],
+        accounted_microusd=sum(item.accounted_microusd for item in requests),
+        unconfirmed_microusd=sum(item.accounted_microusd for item in requests if item.usage is None),
+        **json.loads(root["controls"]),
+    )
+
+
+def balances(db, workspace_id, budget_id, limits: PlatformLimits, now: datetime) -> dict[str, int]:
+    args = (workspace_id, budget_id)
+    requests, spent = db.execute("""
+        SELECT count(*), coalesce(sum(accounted), 0)
+        FROM platform_requests r JOIN platform_roots p ON p.id = r.root_id
+        WHERE p.workspace_id = ? AND p.budget_id = ?
+    """, args).fetchone()
+    starts = db.execute("""
+        SELECT count(*) FROM platform_roots WHERE workspace_id = ? AND budget_id = ?
+    """, args).fetchone()[0]
+    tools = db.execute("""
+        SELECT count(*) FROM platform_tool_attempts t JOIN platform_roots p ON p.id = t.root_id
+        WHERE p.workspace_id = ? AND p.budget_id = ?
+    """, args).fetchone()[0]
+    return {
+        "case_starts_remaining": limits.case_starts - starts,
+        "case_requests_remaining": limits.case_turns - requests,
+        "case_tools_remaining": limits.case_tools - tools,
+        "case_ai_microusd_remaining": limits.case_microusd - spent,
+        "workspace_today_ai_microusd_remaining": limits.workspace_microusd - workspace_spent(
+            db, workspace_id, now.date().isoformat(),
+        ),
+    }
+
+
+def check_case_breach(db, workspace_id, budget_id):
+    row = db.execute("""
+        SELECT 1 FROM platform_requests r JOIN platform_roots p ON p.id = r.root_id
+        WHERE p.workspace_id = ? AND p.budget_id = ?
+            AND (json_extract(r.record, '$.usage_over_reserve') OR r.accounted > json_extract(r.record, '$.reserved_microusd'))
+        LIMIT 1
+    """, (workspace_id, budget_id)).fetchone()
+    if row:
+        raise DiagnosisHalt("usage_over_reserve", "Case AI spending is blocked after a provider usage breach.")
+
+
+def check_start(db, workspace_id, budget_id, remaining, limits, now):
+    check_case_breach(db, workspace_id, budget_id)
+    check_workspace_breach(db, workspace_id, now.date().isoformat())
+    if remaining["case_starts_remaining"] <= 0 or remaining["case_requests_remaining"] <= 0:
+        raise DiagnosisHalt("case_limit", "The original case execution allowance is exhausted.")
+    check_case_tools(remaining)
+    if limits.root_tools <= 0:
+        raise DiagnosisHalt("tool_limit", "The original diagnostic tool-attempt allowance is exhausted.")
+    if remaining["case_ai_microusd_remaining"] <= 0:
+        raise DiagnosisHalt("case_limit", "The original case AI allowance is exhausted.")
+    if remaining["workspace_today_ai_microusd_remaining"] <= 0:
+        raise DiagnosisHalt("workspace_limit", "Today's workspace AI allowance is exhausted.")
+    outcomes = db.execute("""
+        SELECT outcome FROM platform_roots
+        WHERE workspace_id = ? AND budget_id = ? AND outcome IN (
+            'validated', 'missing_input', 'invalid_output', 'provider_refusal', 'provider_unavailable',
+            'context_limit', 'output_limit', 'timeout', 'root_limit', 'tool_limit', 'repeat_limit',
+            'out_of_scope', 'interrupted', 'provider_error'
+        ) ORDER BY rowid DESC LIMIT ?
+    """, (workspace_id, budget_id, limits.consecutive_failures)).fetchall()
+    if len(outcomes) == limits.consecutive_failures and all(row[0] != "validated" for row in outcomes):
+        raise DiagnosisHalt("failure_breaker", "Consecutive unsuccessful case steps require operator review.")
+
+
+def reserve_request(db, scope, limits, receipt: PlatformRequest):
+    now = datetime.now(UTC)
+    remaining = balances(db, scope.workspace_id, scope.budget_id, limits, now)
+    original_next = db.execute("SELECT count(*) + 1 FROM platform_requests WHERE root_id = ?",
+                               (scope.root_id,)).fetchone()[0]
+    if receipt.number != original_next or original_next > limits.root_turns:
+        raise DiagnosisHalt("root_limit", "The original diagnostic model-turn allowance is exhausted.")
+    if remaining["case_requests_remaining"] <= 0:
+        raise DiagnosisHalt("case_limit", "The original case model-request allowance is exhausted.")
+    if original_next == 1:
+        check_case_tools(remaining)
+    check_case_breach(db, scope.workspace_id, scope.budget_id)
+    if receipt.reserved_microusd > remaining["case_ai_microusd_remaining"]:
+        raise DiagnosisHalt("case_limit", "The next request would exceed the case AI allowance.")
+    reserve_workspace(db, scope.workspace_id, scope.root_id, receipt.number, limits, receipt.reserved_microusd, now)
+    db.execute("INSERT INTO platform_requests VALUES (?, ?, ?, ?)", (
+        scope.root_id, receipt.number, receipt.accounted_microusd, receipt.model_dump_json(),
+    ))
+
+
+def update_request(db, scope, receipt: PlatformRequest):
+    db.execute("""
+        UPDATE platform_requests SET accounted = ?, record = ? WHERE root_id = ? AND number = ?
+    """, (receipt.accounted_microusd, receipt.model_dump_json(), scope.root_id, receipt.number))
+    if receipt.usage is not None:
+        settle_workspace(db, scope.workspace_id, scope.root_id, receipt.number, receipt.accounted_microusd,
+                         breached=receipt.usage_over_reserve)
+
+
+def check_case_tools(remaining):
+    if remaining["case_tools_remaining"] <= 0:
+        raise DiagnosisHalt("case_limit", "The original case tool-attempt allowance is exhausted.")
+
+
+def next_tool_number(db, root_id):
+    return db.execute("SELECT count(*) + 1 FROM platform_tool_attempts WHERE root_id = ?", (root_id,)).fetchone()[0]
+
+
+def check_next_tool(db, scope, limits):
+    number = next_tool_number(db, scope.root_id)
+    if number > limits.root_tools:
+        raise DiagnosisHalt("tool_limit", "The original diagnostic tool-attempt allowance is exhausted.")
+    check_case_tools(balances(db, scope.workspace_id, scope.budget_id, limits, datetime.now(UTC)))
+    return number
+
+
+def begin_tool(db, scope, limits, operation: str) -> PlatformToolActivity:
+    now = datetime.now(UTC)
+    number = check_next_tool(db, scope, limits)
+    attempt = PlatformToolActivity(number=number, operation=operation[:80], status="running", recorded_at=now)
+    db.execute("INSERT INTO platform_tool_attempts VALUES (?, ?, ?)",
+               (scope.root_id, number, attempt.model_dump_json()))
+    return attempt
+
+
+def update_tool(db, root_id, attempt: PlatformToolActivity):
+    db.execute("UPDATE platform_tool_attempts SET record = ? WHERE root_id = ? AND number = ?",
+               (attempt.model_dump_json(), root_id, attempt.number))
+
+
+def end_open_tools(db, task_id, code):
+    rows = db.execute("""
+        SELECT t.root_id, t.record FROM platform_tool_attempts t
+        JOIN platform_roots r ON r.id = t.root_id WHERE r.task_id = ? AND r.outcome IS NULL
+            AND json_extract(t.record, '$.status') = 'running'
+    """, (task_id,)).fetchall()
+    for row in rows:
+        tool = PlatformToolActivity.model_validate_json(row["record"])
+        tool.status = "cancelled"
+        tool.code = code
+        tool.detail = "The diagnostic ended before this read returned."
+        update_tool(db, row["root_id"], tool)

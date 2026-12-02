@@ -102,7 +102,7 @@ class FarmEvent(BaseModel):
     workspace_id: str
     kind: Literal[
         "farm.seeded", "resources.seeded", "scenario.state_changed", "farm.observed",
-        "field_ops.run", "case.opened", "case.evidence_added",
+        "field_ops.run", "case.opened", "case.evidence_added", "case.diagnostic_activity",
     ]
     audience: Literal["workspace", "operator"]
     source_id: SourceID

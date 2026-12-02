@@ -5,6 +5,7 @@ from .case_contracts import CaseEvidence, CaseSummary, WeatherEpisode, WeatherIn
 from .case_store import case_summary, record_candidate
 from .contracts import Persona
 from .detector import Candidate, DetectorMemory
+from .platform_store import supersede_snapshot
 from .replay_contracts import ReplayClock
 from .seed import FARM_ID, WORKSPACE_ID
 
@@ -93,6 +94,7 @@ def request_investigation(
         rule="operator_request", tick=clock.tick, farm_time=clock.farm_time, asset_id=FARM_ID,
         quality="usable", summary=f"{actor.label} requested investigation of this production drop",
     )
+    previous = case
     case = record_weather_case(
         db, clock, episode, [*episode.evidence, request_evidence], clock.farm_time, datetime.now(UTC),
         actor=actor.id, cause=f"{clock.run_id}:{actor.id}:{request.command_id}",
@@ -100,4 +102,6 @@ def request_investigation(
     save_episode(db, episode)
     if memory.weather and memory.weather.episode.id == episode.id:
         memory.weather.episode.case_id = case.id
+    if previous and previous.revision != case.revision and clock.diagnostic_hold_task_id == f"{case.id}:diagnostic":
+        case = supersede_snapshot(db, clock, clock.diagnostic_hold_task_id) or case
     return case

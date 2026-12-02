@@ -27,7 +27,7 @@ def event_rows(db: sqlite3.Connection, scope: FarmReadScope, after: int, newest_
         WHERE workspace_id = ? AND id > ? AND audience IN ('workspace', ?)
             AND source_id IN ({placeholders}) AND {CURRENT_CAPTURE_EVENT}
             AND (
-                kind NOT IN ('case.opened', 'case.evidence_added') OR (
+                kind NOT LIKE 'case.%' OR (
                     ? AND json_extract(payload, '$.run_id') = (
                         SELECT run_id FROM replay_clock WHERE workspace_id = farm_events.workspace_id
                     )

@@ -4,18 +4,20 @@ import type { CaseDetail, FarmEvent } from './api';
 import { assetHref } from './FarmMap';
 import { eventLabels } from './useWorkspaceEvents';
 
-export function CaseTimeline({ events, revision, detail, hasCases, runId, error }: {
+export function CaseTimeline({ events, revision, detail, hasCases, runId, error, persona, refresh }: {
   events: FarmEvent[];
   revision: number;
   detail?: CaseDetail;
   hasCases: boolean;
   runId?: string;
   error?: string;
+  persona: string;
+  refresh: () => void;
 }) {
   const latestByRun = new Map(events.filter((event) => event.kind === 'field_ops.run').map((event) => [event.entity_id, event.id]));
   const activity = events.filter((event) => {
     if (event.kind === 'field_ops.run') return latestByRun.get(event.entity_id) === event.id;
-    if (event.kind === 'case.evidence_added') return false;
+    if (event.kind === 'case.evidence_added' || event.kind === 'case.diagnostic_activity') return false;
     return !('farm_id' in event.payload && event.payload.case_id && event.payload.run_id !== runId);
   });
   return (
@@ -26,7 +28,7 @@ export function CaseTimeline({ events, revision, detail, hasCases, runId, error 
       </div>
       <div className="timeline-body">
         {error && <p role="alert" className="case-problem">{error}</p>}
-        {detail ? <CaseDetails detail={detail} /> : (
+        {detail ? <CaseDetails key={detail.id} detail={detail} persona={persona} refresh={refresh} /> : (
           <p className="timeline-empty">{hasCases ? 'Select a case to see its evidence and task.' : 'No cases have been opened.'}</p>
         )}
         {activity.length > 0 && (

@@ -36,7 +36,14 @@ def read_clock(db: sqlite3.Connection, site: Site) -> ReplayClock | None:
     row = db.execute("SELECT * FROM replay_clock WHERE workspace_id = ?", (WORKSPACE_ID,)).fetchone()
     if row is None:
         return None
-    return ReplayClock(**dict(row), farm_time=civil_time(site, row["tick"]), solar_time=solar_time(row["tick"]))
+    hold = db.execute("""
+        SELECT root.task_id FROM platform_clock_hold h JOIN platform_roots root ON root.id = h.root_id
+        WHERE h.workspace_id = ? AND h.run_id = ?
+    """, (WORKSPACE_ID, row["run_id"])).fetchone()
+    return ReplayClock(
+        **dict(row), farm_time=civil_time(site, row["tick"]), solar_time=solar_time(row["tick"]),
+        diagnostic_hold_task_id=hold[0] if hold else None,
+    )
 
 
 class Replay:
@@ -100,6 +107,8 @@ class Replay:
 
                 now = datetime.now(UTC)
                 if action == "reset":
+                    from .platform_store import fence_replay
+                    fence_replay(db, current, now)
                     run_id = uuid4().hex
                     db.execute("""
                         UPDATE replay_clock
@@ -122,6 +131,20 @@ class Replay:
             self._next_tick_at = self.wall_clock() + WALL_SECONDS_PER_TICK if updated.state == "running" else None
             return updated
 
+    def case_transaction(self, operation):
+        """Commit the case change and clock barrier under the tick driver's lock."""
+        with self._lock, connect(self.path) as db:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                clock = read_clock(db, site_for_replay(db))
+                result = operation(db, clock)
+                updated = read_clock(db, site_for_replay(db))
+            if updated.diagnostic_hold_task_id:
+                self._next_tick_at = None
+            elif clock.diagnostic_hold_task_id:
+                self._next_tick_at = self.wall_clock() + WALL_SECONDS_PER_TICK if updated.state == "running" else None
+            return result
+
     async def run(self) -> None:
         while True:
             await sleep(0.1)
@@ -138,7 +161,7 @@ class Replay:
                 db.execute("BEGIN IMMEDIATE")
                 site = site_for_replay(db)
                 current = read_clock(db, site)
-                if current.state != "running":
+                if current.state != "running" or current.diagnostic_hold_task_id:
                     self._next_tick_at = None
                     return
                 end_tick = min(current.tick + count, END_TICK)

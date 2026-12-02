@@ -1,21 +1,24 @@
 from collections.abc import Callable
-from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 
-from .case_contracts import CaseDetail, CaseQueue, CaseSummary, WeatherInvestigation
+from .case_contracts import CaseDetail, CaseQueue, CaseSummary, CaseTask, WeatherInvestigation
 from .case_store import case_detail, case_summary, load_memory, save_memory
 from .contracts import ApiError
 from .demo import FarmReadScope
-from .replay import read_clock, site_for_replay
+from .platform_config import DiagnosisHalt
+from .platform_contracts import DiagnosisStop
+from .platform_runtime import PlatformRuntime
+from .replay import Replay
 from .seed import WORKSPACE_ID
 from .storage import connect
 from .weather_store import WeatherEpisodeNotFound, WeatherRequestConflict, request_investigation, weather_episodes
 
 
-def case_router(path: Path, inspection_scope: Callable[..., FarmReadScope]) -> APIRouter:
+def case_router(replay: Replay, inspection_scope: Callable[..., FarmReadScope], platform: PlatformRuntime | None) -> APIRouter:
     router = APIRouter(prefix="/api/cases")
+    path = replay.path
 
     def case_scope(scope: Annotated[FarmReadScope, Depends(inspection_scope)]) -> FarmReadScope:
         if not all(scope.allows(WORKSPACE_ID, source) for source in ("synthetic-telemetry", "farm-topology")):
@@ -53,6 +56,20 @@ def case_router(path: Path, inspection_scope: Callable[..., FarmReadScope]) -> A
                 raise HTTPException(404, "Case not found in this replay")
             return case_detail(db, row)
 
+    @router.post("/{case_id}/diagnostic/stop", responses={code: {"model": ApiError} for code in (403, 404, 409)})
+    async def stop_diagnostic(
+        case_id: str, request: DiagnosisStop, scope: Annotated[FarmReadScope, Depends(case_scope)],
+    ) -> CaseTask:
+        if platform is None:
+            raise HTTPException(404, "Platform dispatch is unavailable")
+        try:
+            task = await platform.stop(case_id, request, scope.persona.id)
+        except DiagnosisHalt as exc:
+            raise HTTPException(409, str(exc)) from exc
+        if task is None:
+            raise HTTPException(404, "Diagnostic not found in this replay")
+        return task
+
     @router.post(
         "/weather/{episode_id}/investigations", status_code=202,
         responses={code: {"model": ApiError} for code in (403, 404, 409)},
@@ -64,9 +81,7 @@ def case_router(path: Path, inspection_scope: Callable[..., FarmReadScope]) -> A
         if scope.persona.role != "operator":
             raise HTTPException(403, "Investigating a production drop requires the demo operator")
         response.headers["Cache-Control"] = "no-store"
-        with connect(path) as db, db:
-            db.execute("BEGIN IMMEDIATE")
-            clock = read_clock(db, site_for_replay(db))
+        def investigate(db, clock):
             memory = load_memory(db, clock.run_id)
             try:
                 result = request_investigation(db, clock, memory, episode_id, scope.persona, request)
@@ -76,5 +91,7 @@ def case_router(path: Path, inspection_scope: Callable[..., FarmReadScope]) -> A
                 raise HTTPException(404, "Production drop not found in this replay") from exc
             save_memory(db, clock.run_id, memory)
             return result
+
+        return replay.case_transaction(investigate)
 
     return router

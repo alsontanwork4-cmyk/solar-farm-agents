@@ -35,6 +35,18 @@ def assess_references(
     ghi = number(horizontal)
     multiplier = horizontal_irradiance(site, tick, 1, SOLAR_MIDNIGHT)
     ghi_poa = ghi / multiplier if ghi is not None else None
+    trust, evidence = compare_references(tick, weather, ghi_poa, clear_sky)
+    findings = memory.persistent(WEATHER_ID, "reference_disagreement", evidence)
+    return trust, Candidate(WEATHER_ID, "reference", findings) if findings else None
+
+
+def compare_references(
+    tick: int, weather: dict[str, Observation], ghi_poa: float | None, clear_sky: float,
+) -> tuple[References, CaseEvidence | None]:
+    """Apply the detector's shared quality rules to any documented GHI projection."""
+    east, west, horizontal = (weather[channel] for channel in ("poa_east", "poa_west", "ghi"))
+    if clear_sky < MIN_POA:
+        return References(None, None), None
     measured = [(sample, number(sample)) for sample in (east, west)]
     observed = [(sample, value) for sample, value in measured if value is not None]
     metrics = {f"{sample.channel}_wm2": value for sample, value in observed}
@@ -91,5 +103,4 @@ def assess_references(
             samples=links(east, west, horizontal), metrics=metrics,
             trusted_reference=selected.channel if selected else None,
         )
-    findings = memory.persistent(WEATHER_ID, "reference_disagreement", evidence)
-    return trust, Candidate(WEATHER_ID, "reference", findings) if findings else None
+    return trust, evidence
