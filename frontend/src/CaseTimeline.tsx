@@ -1,10 +1,10 @@
 import { ClipboardList, GitCommitHorizontal } from 'lucide-react';
 import { CaseDetails } from './CaseDetails';
-import type { CaseDetail, FarmEvent } from './api';
+import type { CaseDetail, FarmEvent, ReplayClock } from './api';
 import { assetHref } from './FarmMap';
 import { eventLabels } from './useWorkspaceEvents';
 
-export function CaseTimeline({ events, revision, detail, hasCases, runId, error, persona, refresh }: {
+export function CaseTimeline({ events, revision, detail, hasCases, runId, error, persona, refresh, clock, canBrowse, inspectionActivity }: {
   events: FarmEvent[];
   revision: number;
   detail?: CaseDetail;
@@ -12,12 +12,17 @@ export function CaseTimeline({ events, revision, detail, hasCases, runId, error,
   runId?: string;
   error?: string;
   persona: string;
+  clock?: ReplayClock;
+  canBrowse: boolean;
+  inspectionActivity: number;
   refresh: () => void;
 }) {
   const latestByRun = new Map(events.filter((event) => event.kind === 'field_ops.run').map((event) => [event.entity_id, event.id]));
   const activity = events.filter((event) => {
     if (event.kind === 'field_ops.run') return latestByRun.get(event.entity_id) === event.id;
     if (event.kind === 'case.evidence_added' || event.kind === 'case.diagnostic_activity' || event.kind === 'case.verification_evidence') return false;
+    if (event.kind === 'case.inspection_changed' && !('farm_id' in event.payload && event.payload.inspection_job_id
+        && event.payload.inspection_transition !== 'reasoning')) return false;
     return !('farm_id' in event.payload && event.payload.case_id && event.payload.run_id !== runId);
   });
   return (
@@ -28,7 +33,8 @@ export function CaseTimeline({ events, revision, detail, hasCases, runId, error,
       </div>
       <div className="timeline-body">
         {error && <p role="alert" className="case-problem">{error}</p>}
-        {detail ? <CaseDetails key={detail.id} detail={detail} persona={persona} refresh={refresh} /> : (
+        {detail ? <CaseDetails key={detail.id} detail={detail} persona={persona} refresh={refresh}
+          clock={clock} canBrowse={canBrowse} inspectionActivity={inspectionActivity} /> : (
           <p className="timeline-empty">{hasCases ? 'Select a case to see its evidence and task.' : 'No cases have been opened.'}</p>
         )}
         {activity.length > 0 && (
@@ -40,7 +46,8 @@ export function CaseTimeline({ events, revision, detail, hasCases, runId, error,
                   <GitCommitHorizontal className="activity-icon" size={18} aria-hidden="true" />
                   {'farm_id' in event.payload ? (<>
                     <div>
-                      <span>{event.payload.replay ? `Replay ${event.payload.replay.state}` : eventLabels[event.kind]}</span>
+                      <span>{event.payload.replay ? `Replay ${event.payload.replay.state}` : event.payload.inspection_transition
+                        ? `Inspection ${event.payload.inspection_transition}` : eventLabels[event.kind]}</span>
                       <a href={assetHref(event.payload.asset_id ?? event.payload.farm_id, event.payload.case_id ?? undefined)}>
                         {event.payload.asset_id ?? event.payload.farm_id}
                       </a>

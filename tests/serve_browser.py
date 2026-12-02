@@ -8,7 +8,7 @@ import uvicorn
 import httpx
 
 from backend.api import create_app
-from backend.replay_fixture import CloudWindow, InverterWindow, ReplayFixture
+from backend.replay_fixture import CloudWindow, InverterWindow, ReplayFixture, StringWindow
 
 
 def with_catalog_evaluation(app, path):
@@ -36,8 +36,12 @@ def with_catalog_evaluation(app, path):
 
 async def diagnosis_proxy(request):
     from tests.test_platform_diagnosis import answer_response, assessment, tool_response
+    from tests.test_inspection_jobs import workflow_proxy
 
-    inputs = json.loads(request.content)["input"]
+    body = json.loads(request.content)
+    if body["instructions"].startswith("INSPECTION "):
+        return await workflow_proxy(request)
+    inputs = body["input"]
     result = next((item for item in inputs if item.get("type") == "function_call_output"), None)
     if result is None:
         return tool_response(1, "check_data_quality")
@@ -68,6 +72,10 @@ if __name__ == "__main__":
             from tests.test_platform_diagnosis import FIXTURE, GAP_FIXTURE
 
             fixture = GAP_FIXTURE if os.environ.get("SOLAR_PLATFORM_FIXTURE") == "data-gap" else FIXTURE
+            if os.environ.get("SOLAR_E2E_INSPECTIONS") == "1":
+                fixture = FIXTURE.model_copy(update={"string_windows": (StringWindow(
+                    asset_id="B02-I03-M04-S01", start_tick=512, end_tick=900, transmission=0.79,
+                ),)})
         recovery_browser = os.environ.get("SOLAR_E2E_RECOVERY") == "1"
         if recovery_browser:
             from tests.test_platform_diagnosis import FIXTURE

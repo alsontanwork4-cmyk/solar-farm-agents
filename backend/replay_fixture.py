@@ -50,6 +50,13 @@ class InverterGap(MinuteWindow):
     quality: Literal["missing", "stale"]
 
 
+class StringWindow(MinuteWindow):
+    asset_id: str
+    transmission: float = Field(default=0.995, ge=0, le=1)
+    health: float = Field(default=1, ge=0, le=1)
+    insulation_mohm: float = Field(default=180, gt=0)
+
+
 class ReplayFixture(BaseModel):
     """Evaluator configuration, persisted privately. No scenario route accepts it."""
 
@@ -58,6 +65,7 @@ class ReplayFixture(BaseModel):
     cloud_windows: tuple[CloudWindow, ...] = ()
     inverter_gaps: tuple[InverterGap, ...] = ()
     inverter_windows: tuple[InverterWindow, ...] = ()
+    string_windows: tuple[StringWindow, ...] = ()
     seed: int = 30417
     clouds: bool = True
     transmission: float = Field(default=0.995, ge=0, le=1)

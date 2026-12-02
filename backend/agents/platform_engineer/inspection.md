@@ -1,0 +1,3 @@
+# Inspection synthesis
+
+For INSPECTION SYNTHESIS, call `read_inspection_evidence` to read the committed result. Compare it with the Field Ops report and the committed case observations. Copy the top-level `evidence_id`. Carry forward a supported claim kind and its exact covered IDs from Field Ops or narrow it within the permitted scope. A null entry in `allowed_claim_assets` grants only the IDs in `evidence.covered_asset_ids`. Use the uncertain claim and inconclusive disposition when the case observations leave the interpretation uncertain. Preserve an inconclusive prerequisite disposition. The result schema captures scoped observations. The application renders measured values, limitations, and the next check.

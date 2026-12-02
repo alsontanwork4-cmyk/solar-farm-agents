@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -7,7 +8,7 @@ from .contracts import Observation, Site
 from .observations import TELEMETRY_SOURCE
 from .replay_contracts import ReplayClock
 from .replay_fixture import IrradianceReference, ReplayFixture
-from .replay_physics import HealthyReplay, Inverter
+from .replay_physics import HealthyReplay, Inverter, StringInput
 from .seed import CONTROLLER_ID, FARM_ID, METER_ID, WEATHER_ID, WORKSPACE_ID
 from .solar_day import CALIBRATION_MIDNIGHT, SUNRISE, SUNSET, civil_time
 
@@ -24,8 +25,13 @@ CALIBRATION_ID = "healthy-calibration-2026-12-01"
 
 
 @lru_cache(maxsize=8)
-def _model(site_json: str, inverters: tuple[Inverter, ...], config: str) -> HealthyReplay:
-    return HealthyReplay(Site.model_validate_json(site_json), inverters, ReplayFixture.model_validate_json(config))
+def _model(site_json: str, inverters: tuple[Inverter, ...], fixture, changed, isolations) -> HealthyReplay:
+    return HealthyReplay(Site.model_validate_json(site_json), inverters, fixture, changed_strings=changed, isolations=isolations)
+
+
+@lru_cache(maxsize=8)
+def _fixture(config):
+    return ReplayFixture.model_validate_json(config)
 
 
 @lru_cache(maxsize=8)
@@ -47,7 +53,24 @@ def replay_model(db: sqlite3.Connection, site: Site) -> HealthyReplay:
         FROM assets AS i JOIN assets AS b ON i.parent_id = b.id JOIN assets AS f ON b.parent_id = f.id
         WHERE i.kind = 'inverter' ORDER BY i.id
     """))
-    return _model(site.model_dump_json(), inverters, config)
+    isolations = tuple(tuple(row) for row in db.execute("""
+        SELECT i.asset_id, i.starts_tick, i.due_tick FROM inspection_isolation i
+        JOIN replay_clock c ON c.run_id = i.run_id ORDER BY i.starts_tick, i.asset_id
+    """))
+    fixture = _fixture(config)
+    names = sorted({window.asset_id for window in fixture.string_windows} | {item[0] for item in isolations})
+    changed = tuple(StringInput(**dict(row)) for row in db.execute("""
+        SELECT s.id AS asset_id, m.parent_id AS inverter_id, s.dc_kw
+        FROM assets s JOIN assets m ON m.id = s.parent_id
+        WHERE s.kind = 'string' AND s.id IN (SELECT value FROM json_each(?)) ORDER BY s.id
+    """, (json.dumps(names),))) if names else ()
+    return _model(site.model_dump_json(), inverters, fixture, changed, isolations)
+
+
+def mppt_strings(db, mppt_id):
+    return [tuple(row) for row in db.execute(
+        "SELECT id, dc_kw FROM assets WHERE parent_id = ? AND kind = 'string' ORDER BY id", (mppt_id,),
+    )]
 
 
 def calibration_model(model: HealthyReplay) -> HealthyReplay:
@@ -177,13 +200,11 @@ class MinuteSamples:
             )]
 
         mppt = self.db.execute("""
-            SELECT input.parent_id, input.dc_kw / inverter.dc_kw AS share
-            FROM assets AS input JOIN assets AS inverter ON input.parent_id = inverter.id
-            WHERE input.id = ? AND input.kind = 'mppt'
+            SELECT parent_id FROM assets WHERE id = ? AND kind = 'mppt'
         """, (asset_id,)).fetchone()
         if mppt is not None:
             volts, amps = self.model.mppt_readings(
-                self.tick, asset_id, minute.inverters[mppt["parent_id"]], mppt["share"],
+                self.tick, asset_id, mppt["parent_id"], mppt_strings(self.db, asset_id),
             )
             return [
                 sample("mppt_voltage", "Input voltage", "V", volts),

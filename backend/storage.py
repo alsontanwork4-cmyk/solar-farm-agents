@@ -114,6 +114,13 @@ CREATE TABLE IF NOT EXISTS replay_ticks (
     arrived_at TEXT NOT NULL,
     PRIMARY KEY (run_id, tick)
 );
+CREATE TABLE IF NOT EXISTS inspection_isolation (
+    job_id TEXT PRIMARY KEY REFERENCES inspection_jobs(id),
+    run_id TEXT NOT NULL,
+    asset_id TEXT NOT NULL REFERENCES assets(id),
+    starts_tick INTEGER NOT NULL,
+    due_tick INTEGER NOT NULL
+);
 """
 
 

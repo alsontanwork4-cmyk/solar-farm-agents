@@ -137,6 +137,9 @@ export type CaseSummary = components['schemas']['CaseSummary'];
 export type CaseDetail = components['schemas']['CaseDetail'];
 export type CaseEvidence = components['schemas']['CaseEvidence'];
 export type CaseTask = components['schemas']['CaseTask'];
+export type InspectionCase = components['schemas']['InspectionCaseView'];
+export type InspectionJob = components['schemas']['InspectionJob'];
+export type InspectionDemoRequest = components['schemas']['DemoInspectionRequest'];
 
 export async function loadCaseQueue(persona: string, signal: AbortSignal) {
   const { data } = await api.GET('/api/cases', {
@@ -152,6 +155,34 @@ export async function loadCase(persona: string, caseId: string, signal: AbortSig
   });
   if (!data) throw new Error('Could not load case evidence.');
   return data;
+}
+
+export async function loadInspections(persona: string, caseId: string, signal: AbortSignal) {
+  const { data, error } = await api.GET('/api/cases/{case_id}/inspections', {
+    params: { path: { case_id: caseId }, query: { demo_persona_id: persona } }, cache: 'no-store', signal,
+  });
+  if (!data) throw new Error(typeof error?.detail === 'string' ? error.detail : 'Could not load assigned inspections.');
+  return data;
+}
+
+export async function queueInspection(persona: string, caseId: string, body: InspectionDemoRequest) {
+  const { data, error } = await api.POST('/api/cases/{case_id}/inspections/demo-assignments', {
+    params: { path: { case_id: caseId }, query: { demo_persona_id: persona } }, body,
+  });
+  if (!data) throw new Error(typeof error?.detail === 'string' ? error.detail : 'Could not confirm the demo assignment.');
+  return data;
+}
+
+export async function controlInspection(persona: string, task: CaseTask, replay: ReplayClock, action: 'stop' | 'resume') {
+  const query = { demo_persona_id: persona };
+  const body = { run_id: task.run_id, replay_version: replay.version };
+  const path = { case_id: task.case_id };
+  const { response, error } = action === 'stop'
+    ? await api.POST('/api/cases/{case_id}/inspections/{assignment_id}/stop', {
+        params: { path: { ...path, assignment_id: task.causation_id }, query }, body,
+      })
+    : await api.POST('/api/cases/{case_id}/inspections/resume', { params: { path, query }, body });
+  if (!response.ok) throw new Error(typeof error?.detail === 'string' ? error.detail : 'Could not change inspection work.');
 }
 
 export async function stopDiagnosis(persona: string, task: CaseTask) {

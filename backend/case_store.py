@@ -126,20 +126,20 @@ def asset_path(db: sqlite3.Connection, asset_id: str) -> list[str]:
     return [row["label"] for row in rows]
 
 
-def publish_case_event(db, kind, case, farm_time, wall_time):
+def publish_case_event(db, kind, case, farm_time, wall_time, **event_details):
     revision = db.execute("""
         UPDATE farm_state SET revision = revision + 1 WHERE workspace_id = ? RETURNING revision
     """, (WORKSPACE_ID,)).fetchone()[0]
     payload = EventPayload(
         farm_id=FARM_ID, run_id=case.run_id, case_id=case.id, asset_id=case.asset_id,
-        causation_id=case.causation_id,
+        causation_id=case.causation_id, **event_details,
     ).model_dump_json(exclude_none=True)
     db.execute("""
         INSERT INTO farm_events (
             workspace_id, kind, audience, source_id, entity_id, entity_revision,
             workspace_revision, farm_time, wall_time, payload
         ) VALUES (?, ?, 'workspace', 'synthetic-telemetry', ?, ?, ?, ?, ?, ?)
-        """, (WORKSPACE_ID, kind, case.id, revision if kind == "case.diagnostic_activity" else case.revision,
+    """, (WORKSPACE_ID, kind, case.id, revision if kind in ("case.diagnostic_activity", "case.inspection_changed") else case.revision,
               revision, farm_time.isoformat(), wall_time.isoformat(), payload))
 
 

@@ -31,6 +31,13 @@ class Weather:
 
 
 @dataclass(frozen=True)
+class StringInput:
+    asset_id: str
+    inverter_id: str
+    dc_kw: float
+
+
+@dataclass(frozen=True)
 class ElectricalReading:
     dc_kw: float
     operating_dc_kw: float
@@ -51,6 +58,8 @@ class Minute:
     export_limit_kw: float
     curtailed: bool
     weather: dict[str, Weather]
+    string_factors: dict[str, float]
+    effective_nameplate: dict[str, float]
 
 
 def normal(seed: int, tick: int, channel: str) -> float:
@@ -93,12 +102,15 @@ class HealthyReplay:
     def __init__(
         self, site: Site, inverters: tuple[Inverter, ...], fixture: ReplayFixture,
         start_tick: int = START_TICK, midnight: datetime = SOLAR_MIDNIGHT,
+        *, changed_strings: tuple[StringInput, ...] = (), isolations: tuple[tuple[str, int, int], ...] = (),
     ):
         self.site = site
         self.inverters = inverters
         self.fixture = fixture
         self.start_tick = start_tick
         self.midnight = midnight
+        self.changed_strings = {item.asset_id: item for item in changed_strings}
+        self.isolations = isolations
         self._export_capacity = sum(inverter.ac_kw for inverter in inverters)
         self._lock = Lock()
         self._minutes: list[Minute] = []
@@ -149,10 +161,34 @@ class HealthyReplay:
             "rain": rain,
         }
 
-    def mppt_readings(self, tick: int, asset_id: str, inverter: ElectricalReading, share: float):
+    def string_window(self, tick, asset_id):
+        return next((window for window in self.fixture.string_windows if window.asset_id == asset_id
+                     and window.start_tick <= tick < window.end_tick), None)
+
+    def string_baseline(self, tick, asset_id):
+        window = self.string_window(tick, asset_id)
+        return ((window.transmission, window.health, window.insulation_mohm) if window else
+                (self.fixture.transmission, self.fixture.health, 180.0))
+
+    def string_operating_point(self, tick, inverter_id, strings):
+        minute = self.minute(tick)
+        inverter = minute.inverters[inverter_id]
         voltage = 676 * (1 - 0.0025 * (inverter.module_c - 25)) if inverter.operating_dc_kw else 0.0
-        amps = 1000 * inverter.operating_dc_kw * share / voltage if voltage else 0.0
-        return voltage, self._power_reading(tick, f"{asset_id}:current", amps)
+        baseline = self.fixture.transmission * self.fixture.health
+        effective_nameplate = minute.effective_nameplate[inverter_id]
+        currents = {
+            string_id: (1000 * inverter.operating_dc_kw * dc_kw * minute.string_factors.get(string_id, baseline)
+                        / (effective_nameplate * voltage) if voltage and effective_nameplate else 0.0)
+            for string_id, dc_kw in strings
+        }
+        return voltage, currents
+
+    def mppt_readings(self, tick, asset_id, inverter_id, strings):
+        voltage, currents = self.string_operating_point(tick, inverter_id, strings)
+        return voltage, self._power_reading(tick, f"{asset_id}:current", sum(currents.values()))
+
+    def clamp_reading(self, tick, asset_id, amps):
+        return self._power_reading(tick, f"{asset_id}:clamp", amps)
 
     def _power_reading(self, tick: int, channel: str, value: float) -> float:
         return max(0.0, value * (1 + self.fixture.power_noise * normal(self.fixture.seed, tick, channel)))
@@ -164,8 +200,20 @@ class HealthyReplay:
             window.asset_id: window for window in self.fixture.inverter_windows
             if window.start_tick <= tick < window.end_tick
         }
+        baseline = self.fixture.transmission * self.fixture.health
+        string_factors = {}
+        for string_id in self.changed_strings:
+            transmission, health, _ = self.string_baseline(tick, string_id)
+            string_factors[string_id] = transmission * health
+        for string_id, starts, due in self.isolations:
+            if starts <= tick < due:
+                string_factors[string_id] = 0.0
+        effective_nameplate = {i.asset_id: i.dc_kw * baseline for i in self.inverters}
+        for string_id, factor in string_factors.items():
+            string = self.changed_strings[string_id]
+            effective_nameplate[string.inverter_id] += string.dc_kw * (factor - baseline)
         available = {
-            i.asset_id: i.dc_kw * weather[i.side].poa / 1000 * temperature[i.side] * self.fixture.transmission * self.fixture.health
+            i.asset_id: effective_nameplate[i.asset_id] * weather[i.side].poa / 1000 * temperature[i.side]
             for i in self.inverters
         }
         for asset_id, window in windows.items():
@@ -222,4 +270,6 @@ class HealthyReplay:
             export_limit_kw=limit,
             curtailed=curtailed,
             weather=weather,
+            string_factors=string_factors,
+            effective_nameplate=effective_nameplate,
         )

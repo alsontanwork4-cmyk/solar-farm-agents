@@ -103,6 +103,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cases/{case_id}/inspections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect Case */
+        get: operations["inspect_case_api_cases__case_id__inspections_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cases/{case_id}/inspections/demo-assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Assign Demo */
+        post: operations["assign_demo_api_cases__case_id__inspections_demo_assignments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cases/{case_id}/inspections/{assignment_id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop Work */
+        post: operations["stop_work_api_cases__case_id__inspections__assignment_id__stop_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cases/{case_id}/inspections/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resume Work */
+        post: operations["resume_work_api_cases__case_id__inspections_resume_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/bootstrap": {
         parameters: {
             query?: never;
@@ -507,6 +575,7 @@ export interface components {
             wind_m_s: number | null;
             /** Viewing Angle Deg */
             viewing_angle_deg: number | null;
+            thermal_operating_point?: components["schemas"]["ThermalOperatingPoint"] | null;
             /**
              * Quality
              * @enum {string}
@@ -760,7 +829,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "diagnostic" | "decision" | "verification_wait" | "recovery_interpretation";
+            kind: "diagnostic" | "decision" | "verification_wait" | "recovery_interpretation" | "inspection_order" | "inspection_interpretation" | "inspection_synthesis";
             /**
              * State
              * @enum {string}
@@ -782,12 +851,41 @@ export interface components {
             wait_condition?: string | null;
             last_outcome?: components["schemas"]["TaskOutcome"] | null;
             assignee_account?: components["schemas"]["PlatformAssessment"] | null;
+            inspection_account?: components["schemas"]["InspectionReport"] | null;
             runtime_observed?: components["schemas"]["PlatformObserved"] | null;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+        };
+        /** DemoInspectionRequest */
+        DemoInspectionRequest: {
+            /** Command Id */
+            command_id: string;
+            /** Run Id */
+            run_id: string;
+            /** Replay Version */
+            replay_version: number;
+            /** Case Revision */
+            case_revision: number;
+            /**
+             * Inspection Type
+             * @enum {string}
+             */
+            inspection_type: "drone_rgb" | "drone_thermal" | "ground_visual" | "string_current_clamp" | "iv_curve_test" | "insulation_test" | "sensor_check";
+            /** Target Id */
+            target_id: string;
+            /**
+             * Quantity
+             * @default 1
+             */
+            quantity: number;
+            /**
+             * Expires In Farm Minutes
+             * @default 120
+             */
+            expires_in_farm_minutes: number;
         };
         /** DiagnosisStop */
         DiagnosisStop: {
@@ -809,6 +907,12 @@ export interface components {
             causation_id?: string | null;
             /** Asset Id */
             asset_id?: string | null;
+            /** Inspection Transition */
+            inspection_transition?: ("assigned" | "scheduled" | "attending" | "completed" | "failed" | "reasoning" | "stopped" | "resumed") | null;
+            /** Inspection Job Id */
+            inspection_job_id?: string | null;
+            /** Inspection Assignment Id */
+            inspection_assignment_id?: string | null;
         };
         /** FarmEvent */
         FarmEvent: {
@@ -820,7 +924,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "farm.seeded" | "resources.seeded" | "scenario.state_changed" | "farm.observed" | "field_ops.run" | "case.opened" | "case.evidence_added" | "case.diagnostic_activity" | "case.verification_registered" | "case.verification_started" | "case.verification_evidence" | "case.verification_window_ready" | "case.verification_window_expired";
+            kind: "farm.seeded" | "resources.seeded" | "scenario.state_changed" | "farm.observed" | "field_ops.run" | "case.opened" | "case.evidence_added" | "case.diagnostic_activity" | "case.inspection_changed" | "case.verification_registered" | "case.verification_started" | "case.verification_evidence" | "case.verification_window_ready" | "case.verification_window_expired";
             /**
              * Audience
              * @enum {string}
@@ -1095,8 +1199,8 @@ export interface components {
         Geometry: {
             rgb_wide: components["schemas"]["FrameGeometry"];
             rgb_detail: components["schemas"]["FrameGeometry"];
-            ir_wide: components["schemas"]["FrameGeometry"];
-            ir_detail: components["schemas"]["FrameGeometry"];
+            ir_wide?: components["schemas"]["FrameGeometry"] | null;
+            ir_detail?: components["schemas"]["FrameGeometry"] | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1142,6 +1246,231 @@ export interface components {
             sha256: string;
             /** Byte Count */
             byte_count: number;
+        };
+        /** InspectionAssignment */
+        InspectionAssignment: {
+            /** Id */
+            id: string;
+            /**
+             * Version
+             * @default 1
+             * @constant
+             */
+            version: 1;
+            /**
+             * Origin
+             * @default controlled_demo
+             * @constant
+             */
+            origin: "controlled_demo";
+            /** Authorized By */
+            authorized_by: string;
+            /** Case Id */
+            case_id: string;
+            /** Run Id */
+            run_id: string;
+            /** Context Epoch */
+            context_epoch: number;
+            /** Target Ids */
+            target_ids: string[];
+            /** Allowed Types */
+            allowed_types: ("drone_rgb" | "drone_thermal" | "ground_visual" | "string_current_clamp" | "iv_curve_test" | "insulation_test" | "sensor_check")[];
+            /** Quantity Cap */
+            quantity_cap: number;
+            /** Cost Cap Usd */
+            cost_cap_usd: number;
+            /**
+             * Expires At Farm
+             * Format: date-time
+             */
+            expires_at_farm: string;
+            /** Objective */
+            objective: string;
+        };
+        /** InspectionCaseView */
+        InspectionCaseView: {
+            /** Assignments */
+            assignments: components["schemas"]["InspectionAssignment"][];
+            /** Jobs */
+            jobs: components["schemas"]["InspectionJob"][];
+            /** Calendar */
+            calendar: components["schemas"]["ResourceAvailability"][];
+            /** Options */
+            options: components["schemas"]["InspectionOption"][];
+        };
+        /** InspectionClaim */
+        InspectionClaim: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "surface_deposit_like" | "surface_shadow_like" | "surface_damage_like" | "surface_no_distinct_pattern" | "thermal_pattern" | "thermal_readings" | "current_readings" | "current_difference" | "iv_readings" | "insulation_readings" | "reference_readings" | "reference_difference" | "uncertain";
+            /** Asset Ids */
+            asset_ids: string[];
+        };
+        /** InspectionControl */
+        InspectionControl: {
+            /** Run Id */
+            run_id: string;
+            /** Replay Version */
+            replay_version: number;
+        };
+        /** InspectionEvidence */
+        InspectionEvidence: {
+            /** Id */
+            id: string;
+            /**
+             * Source Id
+             * @enum {string}
+             */
+            source_id: "inspection-media" | "synthetic-telemetry";
+            /**
+             * Captured At Farm
+             * Format: date-time
+             */
+            captured_at_farm: string;
+            /**
+             * Quality
+             * @enum {string}
+             */
+            quality: "usable" | "inconclusive" | "unavailable";
+            /** Covered Asset Ids */
+            covered_asset_ids: string[];
+            /** Conditions */
+            conditions?: components["schemas"]["InspectionReading"][];
+            /** Readings */
+            readings?: components["schemas"]["InspectionReading"][];
+            /** Limitations */
+            limitations: string[];
+            capture?: components["schemas"]["SurveyCapture"] | null;
+        };
+        /** InspectionJob */
+        InspectionJob: {
+            /** Id */
+            id: string;
+            /** Case Id */
+            case_id: string;
+            /** Run Id */
+            run_id: string;
+            /** Assignment Id */
+            assignment_id: string;
+            /** Action Id */
+            action_id: string;
+            /** Target Id */
+            target_id: string;
+            quote: components["schemas"]["InspectionQuote"];
+            /**
+             * Requested By
+             * @default field_ops_manager
+             * @constant
+             */
+            requested_by: "field_ops_manager";
+            /**
+             * Status
+             * @default scheduled
+             * @enum {string}
+             */
+            status: "scheduled" | "attending" | "completed" | "failed" | "cancelled";
+            /** Reserved Usd */
+            reserved_usd: number;
+            /**
+             * Charged Usd
+             * @default 0
+             */
+            charged_usd: number;
+            /**
+             * Starts At Farm
+             * Format: date-time
+             */
+            starts_at_farm: string;
+            /**
+             * Due At Farm
+             * Format: date-time
+             */
+            due_at_farm: string;
+            /** Attended At Farm */
+            attended_at_farm?: string | null;
+            /** Completed At Farm */
+            completed_at_farm?: string | null;
+            /** Returned At Farm */
+            returned_at_farm?: string | null;
+            evidence?: components["schemas"]["InspectionEvidence"] | null;
+            /** Problem */
+            problem?: string | null;
+        };
+        /** InspectionOption */
+        InspectionOption: {
+            /** Target Id */
+            target_id: string;
+            quote: components["schemas"]["InspectionQuote"];
+        };
+        /** InspectionQuote */
+        InspectionQuote: {
+            /**
+             * Version
+             * @default 1
+             * @constant
+             */
+            version: 1;
+            /**
+             * Inspection Type
+             * @enum {string}
+             */
+            inspection_type: "drone_rgb" | "drone_thermal" | "ground_visual" | "string_current_clamp" | "iv_curve_test" | "insulation_test" | "sensor_check";
+            /** Label */
+            label: string;
+            /** Target Unit */
+            target_unit: string;
+            /** Farm Minutes */
+            farm_minutes: number;
+            /** Cost Usd */
+            cost_usd: number;
+            /**
+             * Resource
+             * @enum {string}
+             */
+            resource: "drone" | "crew";
+            /**
+             * Isolation
+             * @default false
+             */
+            isolation: boolean;
+            /** Observes */
+            observes: string;
+            /** Limitations */
+            limitations: string;
+        };
+        /** InspectionReading */
+        InspectionReading: {
+            /** Asset Id */
+            asset_id: string;
+            /** Channel */
+            channel: string;
+            /** Unit */
+            unit: string;
+            /** Value */
+            value: number | string | null;
+            /**
+             * Quality
+             * @default usable
+             * @enum {string}
+             */
+            quality: "usable" | "inconclusive" | "unavailable";
+        };
+        /** InspectionReport */
+        InspectionReport: {
+            /** Evidence Id */
+            evidence_id: string;
+            /** Observation */
+            observation: string;
+            /** Limitations */
+            limitations: string;
+            /** Next Evidence */
+            next_evidence: string;
+            /** Disposition */
+            disposition?: ("scoped_observation" | "inconclusive") | null;
+            /** Claims */
+            claims?: components["schemas"]["InspectionClaim"][] | null;
         };
         /** MeterReconciliation */
         MeterReconciliation: {
@@ -1333,6 +1662,8 @@ export interface components {
             root_tool_limit?: number | null;
             /** Root Seconds */
             root_seconds?: number | null;
+            /** Yield Reason */
+            yield_reason?: string | null;
         };
         /** PlatformRequest */
         PlatformRequest: {
@@ -1380,6 +1711,10 @@ export interface components {
              * @default false
              */
             usage_over_reserve: boolean;
+            /** Inspection Images */
+            inspection_images?: components["schemas"]["ImageReceipt"][] | null;
+            /** Inspection Tool Call Id */
+            inspection_tool_call_id?: string | null;
         };
         /** PlatformToolActivity */
         PlatformToolActivity: {
@@ -1736,6 +2071,12 @@ export interface components {
             causation_id?: string | null;
             /** Asset Id */
             asset_id?: string | null;
+            /** Inspection Transition */
+            inspection_transition?: ("assigned" | "scheduled" | "attending" | "completed" | "failed" | "reasoning" | "stopped" | "resumed") | null;
+            /** Inspection Job Id */
+            inspection_job_id?: string | null;
+            /** Inspection Assignment Id */
+            inspection_assignment_id?: string | null;
             /** Recovery Contract Id */
             recovery_contract_id: string;
             /** Recovery Verdict Id */
@@ -1971,6 +2312,21 @@ export interface components {
             /** Label */
             label: string;
         };
+        /** ResourceAvailability */
+        ResourceAvailability: {
+            /**
+             * Resource
+             * @enum {string}
+             */
+            resource: "drone" | "crew";
+            /**
+             * Next Available At Farm
+             * Format: date-time
+             */
+            next_available_at_farm: string;
+            /** Scheduled Job Id */
+            scheduled_job_id?: string | null;
+        };
         /** Role */
         Role: {
             /** Id */
@@ -2035,6 +2391,72 @@ export interface components {
              */
             fixture_id: "F-017" | "F-041";
         };
+        /** SurveyCapture */
+        SurveyCapture: {
+            /** Capture Id */
+            capture_id: string;
+            /** Asset Ids */
+            asset_ids: string[];
+            /** Reference Asset Id */
+            reference_asset_id: string;
+            /**
+             * Captured At Farm
+             * Format: date-time
+             */
+            captured_at_farm: string;
+            target_footprint: components["schemas"]["FootprintBounds"];
+            reference_footprint: components["schemas"]["FootprintBounds"];
+            views: components["schemas"]["SurveyViews"];
+            /** Frame Geometry */
+            frame_geometry: {
+                [key: string]: components["schemas"]["FrameGeometry"];
+            };
+            /**
+             * Media Provenance
+             * @enum {string}
+             */
+            media_provenance: "generated" | "prerecorded";
+            /**
+             * Radiometry Provenance
+             * @enum {string}
+             */
+            radiometry_provenance: "simulated" | "measured" | "unavailable";
+            /** Radiometry Scope */
+            radiometry_scope: string | null;
+            /** Radiometry Roi */
+            radiometry_roi: [
+                number,
+                number,
+                number,
+                number
+            ] | null;
+            /** Radiometry Asset Ids */
+            radiometry_asset_ids: string[] | null;
+            /** T Min C */
+            t_min_c: number | null;
+            /** T Max C */
+            t_max_c: number | null;
+            /** T Ref Median C */
+            t_ref_median_c: number | null;
+            /** Delta T C */
+            delta_t_c: number | null;
+            /** Emissivity */
+            emissivity: number | null;
+            thermal_operating_point?: components["schemas"]["ThermalOperatingPoint"] | null;
+            /** Quality Caveats */
+            quality_caveats: string[];
+        };
+        /** SurveyViews */
+        SurveyViews: {
+            /** Rgb Wide */
+            rgb_wide: string;
+            /** Rgb Detail */
+            rgb_detail: string;
+            /** Ir Wide */
+            ir_wide?: string | null;
+            /** Ir Detail */
+            ir_detail?: string | null;
+        };
         /** TaskOutcome */
         TaskOutcome: {
             /**
@@ -2050,7 +2472,18 @@ export interface components {
              */
             recorded_at: string;
             /** Code */
-            code?: ("validated" | "missing_input" | "invalid_output" | "provider_refusal" | "provider_unavailable" | "context_limit" | "output_limit" | "timeout" | "root_limit" | "tool_limit" | "case_limit" | "workspace_limit" | "failure_breaker" | "repeat_limit" | "out_of_scope" | "stopped" | "superseded" | "interrupted" | "provider_error" | "usage_over_reserve") | null;
+            code?: ("validated" | "missing_input" | "invalid_output" | "provider_refusal" | "provider_unavailable" | "context_limit" | "output_limit" | "timeout" | "root_limit" | "tool_limit" | "case_limit" | "workspace_limit" | "failure_breaker" | "repeat_limit" | "out_of_scope" | "stopped" | "superseded" | "interrupted" | "provider_error" | "usage_over_reserve") | ("assignment_expired" | "failed_prerequisite" | "resource_busy" | "action_conflict" | "logical_action_conflict" | "case_hold" | "case_closed" | "replay_not_running" | "replay_ending" | "quote_invalid" | "physical_budget" | "invalid_arguments" | "assignment_missing" | "invalid_read" | "read_result_limit" | "transient_read") | null;
+        };
+        /** ThermalOperatingPoint */
+        ThermalOperatingPoint: {
+            /** State */
+            state: string;
+            /** Target Current A */
+            target_current_a: number;
+            /** Reference Current A */
+            reference_current_a: number;
+            /** Qualified */
+            qualified: boolean;
         };
         /** ValidationError */
         ValidationError: {
@@ -2072,9 +2505,9 @@ export interface components {
             /** Rgb Detail */
             rgb_detail: string;
             /** Ir Wide */
-            ir_wide: string;
+            ir_wide?: string | null;
             /** Ir Detail */
-            ir_detail: string;
+            ir_detail?: string | null;
         };
         /** WeatherEpisode */
         WeatherEpisode: {
@@ -2444,6 +2877,255 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CaseSummary"];
                 };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    inspect_case_api_cases__case_id__inspections_get: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InspectionCaseView"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    assign_demo_api_cases__case_id__inspections_demo_assignments_post: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DemoInspectionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InspectionAssignment"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_work_api_cases__case_id__inspections__assignment_id__stop_post: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                case_id: string;
+                assignment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InspectionControl"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resume_work_api_cases__case_id__inspections_resume_post: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InspectionControl"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Forbidden */
             403: {

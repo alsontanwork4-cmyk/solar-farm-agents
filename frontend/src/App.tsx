@@ -90,7 +90,8 @@ function Workspace({ persona, asset, caseId, changePersona }: {
   const selectedCase = queue?.cases.find((item) => item.id === caseId);
   const selectedRevision = selectedCase?.revision;
   const caseActivity = stream.events.reduce((last, { id, kind, payload }) =>
-    (kind === 'case.diagnostic_activity' || kind.startsWith('case.verification_')) && 'farm_id' in payload && payload.run_id === runId && payload.case_id === caseId
+    (kind === 'case.diagnostic_activity' || kind === 'case.inspection_changed' || kind.startsWith('case.verification_'))
+      && 'farm_id' in payload && payload.run_id === runId && payload.case_id === caseId
       ? id : last, 0);
   const affectedBlocks = selectedCase?.category === 'weather'
     ? queue?.weather_episodes.find((episode) => episode.id === selectedCase.weather_episode_id)?.affected_blocks
@@ -203,6 +204,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
               events={stream.events} revision={snapshot.revision} detail={detail} runId={runId}
               hasCases={!!queue?.cases.length} error={detailError?.caseId === caseId ? detailError?.message : undefined}
               persona={persona} refresh={() => retry((version) => version + 1)}
+              clock={replay ?? undefined} canBrowse={!!canBrowseCatalog} inspectionActivity={caseActivity + reconnects}
             />
             {(canInspectFrames || canBrowseCatalog) && <FieldOps
               persona={persona} events={stream.events} showFixture={!!canInspectFrames}

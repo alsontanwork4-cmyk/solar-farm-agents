@@ -18,6 +18,7 @@ from starlette.routing import Mount
 from .field_ops_media import FIELD_OPS, FIXTURES, FixtureID, MissingFrame, frame_bytes
 from .inspection_capture import CaptureFrame, CaptureMissing, InspectionCaptureService
 from .inspection_contracts import INSPECTION_SOURCE
+from .inspection_job_tools import InspectionTools
 from .platform_config import DiagnosisHalt
 from .platform_reads import PlatformFarmReads, args_model
 from .platform_store import PLATFORM
@@ -77,6 +78,9 @@ class SolarMCP:
         @server.list_tools()
         async def list_tools() -> list[Tool]:
             request = server.request_context.request
+            inspection = request.scope.get('solar_inspection_tools') if isinstance(request, Request) else None
+            if isinstance(inspection, InspectionTools):
+                return inspection.list()
             platform = request.scope.get("solar_platform_reads") if isinstance(request, Request) else None
             if isinstance(platform, PlatformFarmReads):
                 return [Tool(
@@ -94,6 +98,9 @@ class SolarMCP:
         @server.call_tool(validate_input=False)
         async def get_selected_frames(name: str, arguments: dict) -> CallToolResult:
             request = server.request_context.request
+            inspection = request.scope.get('solar_inspection_tools') if isinstance(request, Request) else None
+            if isinstance(inspection, InspectionTools):
+                return await to_thread.run_sync(inspection.call, name, arguments, abandon_on_cancel=True)
             platform = request.scope.get("solar_platform_reads") if isinstance(request, Request) else None
             if isinstance(platform, PlatformFarmReads):
                 try:
@@ -170,6 +177,13 @@ class SolarMCP:
         if not self._ready or reads.scope.workspace_id != WORKSPACE_ID or reads.scope.agent_id != PLATFORM:
             raise PermissionError("Solar MCP requires a ready service and a scoped Platform diagnostic.")
         async with self._connect("solar_platform_reads", reads, timeout) as client:
+            yield client
+
+    @asynccontextmanager
+    async def connect_inspection(self, inspection: InspectionTools, timeout: float):
+        if not self._ready:
+            raise PermissionError('Solar MCP is unavailable.')
+        async with self._connect('solar_inspection_tools', inspection, timeout) as client:
             yield client
 
     @asynccontextmanager

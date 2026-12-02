@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-const recoveryURL = `http://127.0.0.1:${Number(process.env.SOLAR_E2E_PORT ?? '5187') + 3}`;
+const recoveryURL = `http://127.0.0.1:${Number(process.env.SOLAR_E2E_PORT ?? '5187') + 4}`;
 
 test('inspects frozen verification evidence and the original verdict after a revision', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1300 });
@@ -31,4 +31,13 @@ test('inspects frozen verification evidence and the original verdict after a rev
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
     await panel.screenshot({ path: `${evidenceDir}/recovered-mobile.png` });
   }
+
+  await page.reload();
+  await expect(panel).toContainText('Version 2');
+  await expect(panel).toContainText('Awaiting service');
+  await panel.getByLabel('Contract version').selectOption('1');
+  await expect(panel).toContainText('Recovered');
+  await expect(panel.getByText('0.960', { exact: true })).toHaveCount(2);
+  await panel.getByText(/Rejected samples/).click();
+  await expect(panel.getByText('post-0', { exact: true })).toBeVisible();
 });

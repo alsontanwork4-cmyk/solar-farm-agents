@@ -57,7 +57,7 @@ class ToolGateway:
         try:
             with connect(self.trace.path) as db, db:
                 db.execute("BEGIN IMMEDIATE")
-                require_active(db, self.scope)
+                self.trace.require_active(db)
                 self.trace.check_time()
                 return begin_tool(db, self.scope, self.trace.limits, operation)
         except DiagnosisHalt as exc:
@@ -70,15 +70,15 @@ class ToolGateway:
         attempt.code = result.get("code")
         attempt.detail = result.get("detail")
         if data is not None:
-            attempt.evidence_id = f"{self.scope.root_id}:read:{attempt.number}"
+            attempt.evidence_id = self.evidence_id(attempt, data)
             attempt.evidence = data
         with connect(self.trace.path) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            case = require_active(db, self.scope)
+            case = self.trace.require_active(db)
             self.trace.check_time()
             update_tool(db, self.scope.root_id, attempt)
             clock = read_clock(db, site_for_replay(db))
-            publish_case_event(db, "case.diagnostic_activity", case, clock.farm_time, datetime.now(UTC))
+            publish_case_event(db, self.trace.event_kind, case, clock.farm_time, datetime.now(UTC))
         fingerprint = json.dumps([attempt.operation, arguments, result], sort_keys=True, separators=(",", ":"))
         self.fingerprints[fingerprint] += 1
         if self.fingerprints[fingerprint] >= 3:
@@ -88,6 +88,9 @@ class ToolGateway:
                 self.evidence.add(attempt.evidence_id)
             result["evidence_id"] = attempt.evidence_id
         return json.dumps(result, separators=(",", ":"))
+
+    def evidence_id(self, attempt, data):
+        return f"{self.scope.root_id}:read:{attempt.number}"
 
     def audit_batch(self, calls, *, blocked=None):
         first = next(calls, None)
@@ -99,7 +102,7 @@ class ToolGateway:
         overflow = None
         with connect(self.trace.path) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            case = require_active(db, self.scope)
+            case = self.trace.require_active(db)
             self.trace.check_time()
             for call in chain((first,), calls):
                 try:
@@ -127,7 +130,7 @@ class ToolGateway:
                     update_tool(db, self.scope.root_id, attempt)
             if attempts:
                 clock = read_clock(db, site_for_replay(db))
-                publish_case_event(db, "case.diagnostic_activity", case, clock.farm_time, datetime.now(UTC))
+                publish_case_event(db, self.trace.event_kind, case, clock.farm_time, datetime.now(UTC))
         if blocked:
             # The terminal response owns the outcome. Its calls were counted
             # above and never registered for execution.
@@ -142,7 +145,7 @@ class ToolGateway:
         async with self.serial:
             self.trace.check_time()
             with connect(self.trace.path) as db:
-                require_active(db, self.scope)
+                self.trace.require_active(db)
             attempt = self.pending.pop(context.tool_call_id, None)
             if attempt is None or attempt.operation != operation:
                 raise self.trace.fail("provider_error", "The SDK tool call does not match an audited provider attempt.")
@@ -162,12 +165,15 @@ class ToolGateway:
                     reply = self.complete(attempt, arguments, outcome)
                     if outcome.get("code") in ("superseded", "out_of_scope", "timeout"):
                         raise self.trace.fail(outcome["code"], outcome["detail"])
-                    if not outcome.get("retryable") or self.retried:
+                    if not outcome.get("retryable") or self.retried or not self.can_retry(operation):
                         return reply
                     self.retried = True
                     attempt = self.begin(operation)
             finally:
                 self.trace.io_deadline = None
+
+    def can_retry(self, operation):
+        return True
 
     async def read(self, operation, arguments):
         try:
@@ -175,14 +181,7 @@ class ToolGateway:
             async with asyncio.timeout(self.trace.expires_at - monotonic()):
                 result = await self.mcp.call_tool(operation, arguments)
             self.trace.check_time()
-            if len(result.content) == 1 and result.content[0].type == "text":
-                text = result.content[0].text
-                if len(text.encode()) > TOOL_RESULT_BYTE_LIMIT:
-                    return tool_problem("failed", "read_result_limit", "This read exceeded the bounded evidence size.")
-                decoded = json.loads(text)
-                if isinstance(decoded, dict) and decoded.get("status") in ("ok", "refused", "failed"):
-                    return decoded
-            return tool_problem("failed", "invalid_read", "Solar MCP returned an unexpected read result.")
+            return self.decode_result(operation, result)
         except (TimeoutError, httpx.TimeoutException):
             return tool_problem("failed", "timeout", "The Solar MCP read exceeded the useful-activity deadline.")
         except httpx.TransportError:
@@ -193,8 +192,22 @@ class ToolGateway:
             if exc.error.code == CONNECTION_CLOSED:
                 return tool_problem("failed", "transient_read", "The read connection closed.", retryable=True)
             return tool_problem("failed", "invalid_read", "Solar MCP could not complete the read.")
-        except ValueError:
+        except (AttributeError, TypeError, ValueError):
             return tool_problem("failed", "invalid_read", "Solar MCP returned an unexpected read result.")
+
+    def decode_result(self, operation, result):
+        if len(result.content) == 1 and result.content[0].type == "text":
+            return self.decode_text(result.content[0])
+        return tool_problem("failed", "invalid_read", "Solar MCP returned an unexpected read result.")
+
+    def decode_text(self, item):
+        if item.type == "text":
+            if len(item.text.encode()) > TOOL_RESULT_BYTE_LIMIT:
+                return tool_problem("failed", "read_result_limit", "This read exceeded the bounded evidence size.")
+            decoded = json.loads(item.text)
+            if isinstance(decoded, dict) and decoded.get("status") in ("ok", "refused", "failed"):
+                return decoded
+        return tool_problem("failed", "invalid_read", "Solar MCP returned an unexpected read result.")
 
     async def sdk_tools(self):
         if not self.operations:
@@ -270,13 +283,16 @@ class PlatformRuntime:
                         self.cancel_stale()
                 elif assignment := await run_in_threadpool(self.claim_ready):
                     self.assignment = assignment
-                    self.trace = PlatformTrace(self.path, assignment, self.limits)
+                    self.trace = self.new_trace(assignment)
                     self.active = asyncio.create_task(self.execute(assignment, self.trace))
                 await asyncio.sleep(0.1)
         finally:
             if self.active is not None:
                 self.active.cancel()
                 await asyncio.gather(self.active, return_exceptions=True)
+
+    def new_trace(self, assignment):
+        return PlatformTrace(self.path, assignment, self.limits)
 
     def claim_ready(self):
         # An idle queue performs no write transaction and no provider request.

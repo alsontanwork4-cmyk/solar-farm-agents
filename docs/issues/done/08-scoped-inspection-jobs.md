@@ -4,7 +4,7 @@
 
 **GitHub:** https://github.com/alsontanwork4-cmyk/solar-farm-agents/issues/8
 
-**Status:** open
+**Status:** verified implementation in the worker checkout
 
 **Blocking issue numbers:** 3, 5, 6
 
@@ -17,16 +17,18 @@ An authorized field task books a drone or crew inspection, produces scoped evide
 
 ## Acceptance criteria
 
-- [ ] Implement all seven finite inspection/test types with D.1 target units, simulated prices/durations, resource needs, downtime, observations and blind spots. Reject invented action names or unsupported quantities.
-- [ ] Accept only a versioned assignment with target, permitted action, quantity/cost ceiling, expiry and completion objective. For this slice use an explicit controlled demo/test assignment; SOL-09 replaces that entry with Manager decisions.
-- [ ] Atomically validate scope/holds, persist action intent, reserve the quoted cost and one shared drone/crew slot. Enforce action-ID and logical-action uniqueness; identical retries return the same job, changed payloads fail.
-- [ ] Return a job ID immediately. Tick-based completion commits evidence, costs, outcome and wake event together; same-run status checks yield and two unchanged polls end the run.
-- [ ] Bind inspection media at capture time; tests return observed measurements and quality rather than hidden causes. Show job/calendar/evidence cards and actual farm-time attendance/completion.
-- [ ] Completion wakes Field Ops to analyze pixels/tests and then Platform to synthesize. Failed/blocked jobs escalate; unvalidated or cancelled predecessors cannot unlock ordinary dependents.
+- [x] Implement all seven finite inspection/test types with D.1 target units, simulated prices/durations, resource needs, downtime, observations and blind spots. Reject invented action names or unsupported quantities.
+- [x] Accept only a versioned assignment with target, permitted action, quantity/cost ceiling, expiry and completion objective. For this slice use an explicit controlled demo/test assignment; SOL-09 replaces that entry with Manager decisions.
+- [x] Atomically validate scope/holds, persist action intent, reserve the quoted cost and one shared drone/crew slot. Enforce action-ID and logical-action uniqueness; identical retries return the same job, changed payloads fail.
+- [x] Return a job ID immediately. Tick-based completion commits evidence, costs, outcome and wake event together; same-run status checks yield and two unchanged polls end the run.
+- [x] Bind inspection media at capture time; tests return observed measurements and quality rather than hidden causes. Show job/calendar/evidence cards and actual farm-time attendance/completion.
+- [x] Completion wakes Field Ops to analyze pixels/tests and then Platform to synthesize. Failed/blocked jobs escalate; unvalidated or cancelled predecessors cannot unlock ordinary dependents.
 
 ## Verification
 
 Run one drone capture and a string-current test through browser → task → MCP → simulator → actual Field Ops/Platform outputs. Use deterministic contract checks for all seven types, duplicate requests, overbooking and out-of-scope attempts.
+
+The live browser run completed both jobs through the private MCP service, simulator, Field Ops and Platform. The controlled public tests exercised all seven types, duplicate and mutated requests, resource contention, scope and failed dependencies. [Receipts, screenshots and reproduction commands](../../evidence/sol08/README.md)
 
 ## Blocked by
 

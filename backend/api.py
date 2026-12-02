@@ -22,6 +22,9 @@ from .field_ops_api import field_ops_router, initialize_field_ops_access
 from .field_ops_runtime import FieldOpsRuntime
 from .inspection_api import initialize_inspection_access, inspection_router
 from .inspection_capture import InspectionCaptureService
+from .inspection_jobs import initialize as initialize_inspection_jobs
+from .inspection_jobs_api import inspection_jobs_router
+from .inspection_runtime import InspectionRuntime
 from .platform_config import PlatformLimits
 from .platform_runtime import PlatformRuntime
 from .recovery_contracts import RecoveryCriteria
@@ -48,6 +51,7 @@ def create_app(
 
     replay = Replay(db_path, monotonic, replay_fixture)
     captures = InspectionCaptureService(db_path)
+    replay.inspection_captures = captures
     solar_mcp = SolarMCP(captures)
     recovery = RecoveryService(replay, recovery_criteria)
     limits = platform_limits or PlatformLimits.configured()
@@ -55,6 +59,7 @@ def create_app(
     if platform_enabled is None:
         platform_enabled = platform_transport is not None or os.environ.get("SOLAR_PLATFORM_AUTODISPATCH") != "0"
     platform = PlatformRuntime(replay, solar_mcp, platform_transport, limits, recovery.criteria) if platform_enabled else None
+    inspections = InspectionRuntime(replay, solar_mcp, platform_transport, limits)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -62,9 +67,12 @@ def create_app(
         await run_in_threadpool(initialize_field_ops_access, db_path)
         await run_in_threadpool(initialize_inspection_access, db_path)
         await run_in_threadpool(captures.initialize)
+        await run_in_threadpool(initialize_inspection_jobs, db_path)
+        await run_in_threadpool(captures.restrict_legacy_rgb_jobs)
         await run_in_threadpool(replay.recover)
         if platform:
             await run_in_threadpool(platform.recover)
+        await run_in_threadpool(inspections.recover)
         async with solar_mcp.lifespan():
             field_ops.initialize(WORKSPACE_ID)
             try:
@@ -72,6 +80,7 @@ def create_app(
                     tasks.start_soon(replay.run)
                     if platform:
                         tasks.start_soon(platform.run)
+                    tasks.start_soon(inspections.run)
                     try:
                         yield
                     finally:
@@ -90,11 +99,13 @@ def create_app(
 
     def cancel_stale_runs():
         field_ops.cancel_stale_capture()
+        inspections.cancel_stale()
         if platform:
             platform.cancel_stale()
 
     app.include_router(scenario_router(replay, inspection_scope, cancel_stale_runs))
     app.include_router(case_router(replay, inspection_scope, platform))
+    app.include_router(inspection_jobs_router(replay, inspection_scope, inspections))
 
     @app.get("/api/bootstrap", responses={403: {"model": ApiError}})
     def get_bootstrap(response: Response, scope: Annotated[FarmReadScope, Depends(inspection_scope)]) -> Bootstrap:

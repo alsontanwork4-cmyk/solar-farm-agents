@@ -56,6 +56,7 @@ class Replay:
         self.wall_clock = wall_clock
         self._lock = Lock()
         self._next_tick_at: float | None = None
+        self.inspection_captures = None
 
     def recover(self) -> None:
         with self._lock, connect(self.path) as db:
@@ -110,6 +111,9 @@ class Replay:
                 if action == "reset":
                     from .platform_store import fence_replay
                     fence_replay(db, current, now)
+                    if self.inspection_captures:
+                        from .inspection_job_lifecycle import discard_replay_reservations
+                        discard_replay_reservations(db, current)
                     run_id = uuid4().hex
                     db.execute("""
                         UPDATE replay_clock
@@ -167,10 +171,14 @@ class Replay:
                     return
                 end_tick = min(current.tick + count, END_TICK)
                 updated = self._commit_minutes(db, site, current, end_tick, datetime.now(UTC))
-            self._next_tick_at = due + count * WALL_SECONDS_PER_TICK if updated.state == "running" else None
+            self._next_tick_at = due + (updated.tick - current.tick) * WALL_SECONDS_PER_TICK if updated.state == "running" else None
 
     def _commit_minutes(self, db, site, current, end_tick, arrived_at) -> ReplayClock:
         # Clock drivers share this sequential transaction boundary for farm minutes.
+        if self.inspection_captures:
+            from .inspection_job_lifecycle import pending
+            if pending(db, current.run_id):
+                return self._commit_inspection_minutes(db, site, current, end_tick, arrived_at)
         model = replay_model(db, site)
         ticks = range(current.tick + 1, end_tick + 1)
         self._record_ticks(db, current.run_id, ticks, arrived_at)
@@ -183,6 +191,23 @@ class Replay:
         expire_windows(db, updated)
         self._publish(db, updated, "scenario.state_changed" if finished else "farm.observed", arrived_at)
         return updated
+
+    def _commit_inspection_minutes(self, db, site, current, end_tick, arrived_at):
+        from .inspection_job_lifecycle import process_minute
+
+        for tick in range(current.tick + 1, end_tick + 1):
+            self._record_ticks(db, current.run_id, range(tick, tick + 1), arrived_at)
+            finished = tick == END_TICK
+            db.execute('UPDATE replay_clock SET tick = ?, state = ?, version = version + ? WHERE workspace_id = ?',
+                       (tick, 'finished' if finished else 'running', int(finished), WORKSPACE_ID))
+            clock = read_clock(db, site)
+            completed = process_minute(db, site, clock, self.inspection_captures, arrived_at)
+            detect_minutes(db, replay_model(db, site), current, range(tick, tick + 1), arrived_at)
+            expire_windows(db, clock)
+            if completed:
+                break
+        self._publish(db, clock, 'scenario.state_changed' if finished else 'farm.observed', arrived_at)
+        return clock
 
     @staticmethod
     def _record_ticks(db, run_id, ticks, arrived_at):
