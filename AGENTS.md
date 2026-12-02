@@ -13,4 +13,5 @@
 
 - Workers: read the assigned issue in `docs/issues/` and the architecture sections it cites, then deliver one verifiable vertical slice with the [Ralph TDD workflow](ralph/prompt.md).
 - Coordinator: you may run the full v1 backlog autonomously by following the [execution guide](docs/agents/execution.md).
+- Every code handoff requires passing tests followed by passing lint. The npm test commands run lint automatically. After invoking pytest or Playwright directly, run `npm run lint` from the repository root.
 - For UI work, follow `design.md`.
