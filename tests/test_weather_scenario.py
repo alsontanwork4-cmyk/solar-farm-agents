@@ -157,6 +157,51 @@ def memory_outcome(client, case_id):
     return next((fact for fact in body["memory"]["facts"] if fact["case_id"] == case_id), None)
 
 
+@pytest.mark.parametrize("dip", [True, False], ids=["contrary-minute", "ordinary-cloud"])
+def test_delayed_weather_request_checks_committed_minutes_without_crediting_early_follow_up(tmp_path, monkeypatch, dip):
+    scope_proxy(monkeypatch)
+    wall, requests = WallClock(), []
+    fixture = weather_drop_demo(inverter_windows=(
+        InverterWindow(asset_id="B02-I01", start_tick=529, end_tick=530, output_fraction=.80),
+    ) if dip else ())
+    app = create_app(tmp_path / "farm.sqlite3", monotonic=wall, replay_fixture=fixture, replay_mode="interactive",
+                     platform_transport=httpx.MockTransport(weather_policy(requests)), manager_enabled=True)
+    with TestClient(app) as client:
+        state = replay_to(client, wall, 530)
+        queue = client.get("/api/cases").raise_for_status().json()
+        episode, = queue["weather_episodes"]
+        assert queue["cases"] == [] and requests == []
+        assert episode["onset_tick"] == 526 and episode["ended_at"] is None
+        if dip:
+            history = client.get("/api/scenarios/weather-drop/history", params={
+                "asset_ids": ["B02-I01"], "run_id": state["run_id"], "from_tick": 528, "through_tick": 530,
+            }).raise_for_status().json()
+            readings = [{reading["channel"]: reading for reading in frame["observations"]} for frame in history["frames"]]
+            assert [row["ac_power"]["value"] for row in readings] == pytest.approx([98.055, 79.314, 100.858], abs=.001)
+            assert all(row["ac_power"]["quality"] == "good" and row["alarm"]["value"] == "None reported" for row in readings)
+        case = request_drop(client, state, episode)
+        path = f"/api/cases/{case['id']}"
+        detail = lambda: client.get(path).raise_for_status().json()
+        waiting = eventually(detail, lambda row: row["stage"] == "awaiting_verification")
+        assert waiting["recovery"][0]["window_start"] == state["farm_time"]
+        replay_to(client, wall, 545)
+        settled = eventually(detail, lambda row: len(row["decisions"]) == 2)
+        record, = settled["recovery"]
+        evidence = record["verdict"]["window"]
+        assert [row["sample"]["weather"]["tick"] for row in evidence["post_evidence"] if row["pi"] is not None] == list(range(531, 546))
+        cases = client.get("/api/cases").raise_for_status().json()["cases"]
+        assert [(row["id"], row["category"], row["budget_id"]) for row in cases] == [(case["id"], "weather", case["budget_id"])]
+        if dip:
+            assert evidence["status"] == "inconclusive"
+            assert any("529" in item and "B02-I01:ac_power" in item for item in evidence["limitations"])
+            assert settled["stage"] != "resolved"
+            assert settled["decisions"][-1]["chosen"]["kind"] != "close"
+            assert memory_outcome(client, case["id"]) is None
+        else:
+            assert evidence["status"] == "consistent" and settled["stage"] == "resolved"
+            assert memory_outcome(client, case["id"])["verdict_id"] == record["verdict"]["id"]
+
+
 def advance_until(client, wall, target):
     """Advance short interactive increments so an intervening case can take its inference turn."""
     end = monotonic() + 24
