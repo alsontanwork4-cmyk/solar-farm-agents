@@ -5,13 +5,16 @@ import type { FarmEvent } from './api';
 export const eventLabels: Record<FarmEvent['kind'], string> = {
   'farm.seeded': 'Canonical farm seeded',
   'resources.seeded': 'Field resources seeded',
-  'field_ops.run': 'Field Ops inspection',
+  'field_ops.run': 'Field Ops fixture proof',
+  'scenario.state_changed': 'Replay state changed',
+  'farm.observed': 'Farm observations committed',
 };
 
 export function useWorkspaceEvents(persona: string, ready: boolean) {
   const [status, setStatus] = useState<'Connecting' | 'Connected' | 'Reconnecting'>('Connecting');
   const [events, setEvents] = useState<FarmEvent[]>([]);
   const [reconnects, setReconnects] = useState(0);
+  const [revision, setRevision] = useState(0);
 
   useEffect(() => {
     if (!ready) return;
@@ -39,7 +42,8 @@ export function useWorkspaceEvents(persona: string, ready: boolean) {
         const event = JSON.parse(message.data) as FarmEvent;
         if (event.id !== id || event.kind !== message.type) return;
         cursor = id;
-        setEvents((history) => [...history, event]);
+        setRevision(event.workspace_revision);
+        if (event.kind !== 'farm.observed') setEvents((history) => [...history, event]);
       };
       for (const kind of Object.keys(eventLabels)) {
         active.addEventListener(kind, receive);
@@ -68,5 +72,5 @@ export function useWorkspaceEvents(persona: string, ready: boolean) {
     };
   }, [persona, ready]);
 
-  return { status, events, reconnects, revision: events.at(-1)?.workspace_revision ?? 0 };
+  return { status, events, reconnects, revision };
 }

@@ -302,6 +302,52 @@ def test_stop_closes_the_provider_stream_and_preserves_the_partial_run(tmp_path,
         assert client.get("/api/field-ops/runs/latest").json()["status"] == "stopped"
 
 
+def test_replay_reset_preserves_standalone_fixture_state_and_both_event_streams(tmp_path, monkeypatch):
+    from tests.test_replay import WallClock, clock, command, wait_for_tick
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-proxy-key")
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://127.0.0.1:8317/v1")
+    wall = WallClock()
+    stream = HoldAfterDelta()
+    path = tmp_path / "farm.sqlite3"
+    with TestClient(create_app(path, monotonic=wall, vision_transport=held_proxy(stream))) as client:
+        ready = clock(client)
+        assert command(client, "start", ready).status_code == 200
+        fixture = client.post("/api/field-ops/runs", json={"fixture_id": "F-041"})
+        assert fixture.status_code == 202
+        assert stream.sent.wait(3)
+        wall.seconds = 1
+        observed = wait_for_tick(client, 511)
+        reset = command(client, "reset", observed).json()
+        assert reset["state"] == "ready"
+        assert reset["run_id"] != ready["run_id"]
+        assert reset["context_epoch"] == ready["context_epoch"] + 1
+
+        active = client.get("/api/field-ops/runs/latest").json()
+        assert active["id"] == fixture.json()["id"]
+        assert active["context"] == "standalone_fixture"
+        assert active["status"] == "running"
+        assert active["observation"] == "A visible patch"
+        assert client.post(f'/api/field-ops/runs/{active["id"]}/stop').status_code == 200
+        stopped = settled(client)
+        assert stopped["status"] == "stopped" and stopped["observation"] == "A visible patch"
+        assert clock(client) == reset
+
+    with serve(create_app(path, monotonic=wall)) as port:
+        events = replay(port, last_id=2)
+        replay_activity = [event for event in events if event["kind"] != "field_ops.run"]
+        fixture_activity = [event for event in events if event["kind"] == "field_ops.run"]
+        assert [event["kind"] for event in replay_activity] == [
+            "scenario.state_changed", "farm.observed", "scenario.state_changed",
+        ]
+        assert [event["entity_id"] for event in replay_activity] == [ready["run_id"], ready["run_id"], reset["run_id"]]
+        assert all(event["entity_id"] == stopped["id"] for event in fixture_activity)
+        assert all(event["source_id"] == "field-ops-fixtures" and event["audience"] == "operator" for event in fixture_activity)
+        assert all(event["payload"]["context"] == "standalone_fixture" and "replay" not in event["payload"] for event in fixture_activity)
+        assert fixture_activity[-1]["payload"] == stopped
+        assert replay(port, "bob", last_id=2) == replay_activity
+
+
 @pytest.mark.parametrize("deadline", ["idle", "request", "root"])
 def test_timeout_closes_the_stream_and_releases_the_run(tmp_path, monkeypatch, deadline):
     monkeypatch.setenv("OPENAI_API_KEY", "test-proxy-key")

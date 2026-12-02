@@ -4,6 +4,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from .field_ops_contracts import FieldOpsRun
+from .replay_contracts import ReplayClock
 
 PanelKind = Literal["block", "inverter", "mppt", "string", "module"]
 AssetKind = Literal[
@@ -89,12 +90,13 @@ class Bootstrap(BaseModel):
 
 class EventPayload(BaseModel):
     farm_id: str
+    replay: ReplayClock | None = None
 
 
 class FarmEvent(BaseModel):
     id: int
     workspace_id: str
-    kind: Literal["farm.seeded", "resources.seeded", "field_ops.run"]
+    kind: Literal["farm.seeded", "resources.seeded", "scenario.state_changed", "farm.observed", "field_ops.run"]
     audience: Literal["workspace", "operator"]
     source_id: SourceID
     entity_id: str
@@ -118,9 +120,11 @@ class Observation(BaseModel):
     unit: Literal["V", "A", "kW", "kWh", "°C", "W/m²", "m/s", "mm", "state"]
     source_id: Literal["synthetic-telemetry"]
     provenance: Literal["synthetic", "unavailable"]
-    quality: Literal["fixture", "missing", "not_instrumented"]
+    quality: Literal["fixture", "good", "missing", "stale", "not_instrumented"]
     observed_at_farm: datetime | None
     arrived_at: datetime | None
+    interval_start_farm: datetime | None = None
+    scheduled_at_farm: datetime | None = None
 
 
 class FarmSnapshot(BaseModel):
@@ -135,3 +139,17 @@ class FarmSnapshot(BaseModel):
     export_meter_id: str
     resources: list[Resource]
     observations: list[Observation]
+    replay: ReplayClock | None = None
+
+
+class ObservationFrame(BaseModel):
+    tick: int
+    farm_time: datetime
+    solar_time: str
+    observations: list[Observation]
+
+
+class ReplayHistory(BaseModel):
+    dataset: Literal["run", "calibration"]
+    dataset_id: str
+    frames: list[ObservationFrame]

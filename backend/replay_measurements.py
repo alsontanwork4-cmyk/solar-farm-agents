@@ -1,0 +1,179 @@
+import sqlite3
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from functools import lru_cache
+
+from .contracts import Observation, Site
+from .observations import TELEMETRY_SOURCE
+from .replay_contracts import ReplayClock
+from .replay_fixture import IrradianceReference, ReplayFixture
+from .replay_physics import HealthyReplay, Inverter
+from .seed import CONTROLLER_ID, FARM_ID, METER_ID, WEATHER_ID, WORKSPACE_ID
+from .solar_day import CALIBRATION_MIDNIGHT, SUNRISE, SUNSET, civil_time
+
+WEATHER_CHANNELS = (
+    ("poa_east", "POA East irradiance", "W/m²"),
+    ("poa_west", "POA West irradiance", "W/m²"),
+    ("ghi", "Global horizontal irradiance", "W/m²"),
+    ("ambient_temperature", "Ambient temperature", "°C"),
+    ("module_temperature", "Reference module temperature", "°C"),
+    ("wind", "Wind speed", "m/s"),
+    ("rain", "Rainfall", "mm"),
+)
+CALIBRATION_ID = "healthy-calibration-2026-12-01"
+
+
+@lru_cache(maxsize=8)
+def _model(site_json: str, inverters: tuple[Inverter, ...], config: str) -> HealthyReplay:
+    return HealthyReplay(Site.model_validate_json(site_json), inverters, ReplayFixture.model_validate_json(config))
+
+
+@lru_cache(maxsize=8)
+def _calibration(site_json: str, inverters: tuple[Inverter, ...]) -> HealthyReplay:
+    fixture = ReplayFixture(
+        seed=30416, poa_east=IrradianceReference(), poa_west=IrradianceReference(),
+        weather_gaps=(), export_limits=(),
+    )
+    model = HealthyReplay(Site.model_validate_json(site_json), inverters, fixture, SUNRISE, CALIBRATION_MIDNIGHT)
+    model.minute(SUNSET)
+    return model
+
+
+def replay_model(db: sqlite3.Connection, site: Site) -> HealthyReplay:
+    config = db.execute("SELECT fixture FROM replay_config WHERE workspace_id = ?", (WORKSPACE_ID,)).fetchone()[0]
+    inverters = tuple(Inverter(**dict(row)) for row in db.execute("""
+        SELECT i.id AS asset_id, b.id AS block_id, i.dc_kw, i.ac_kw,
+            CASE WHEN b.x > f.width / 2 THEN 'east' ELSE 'west' END AS side
+        FROM assets AS i JOIN assets AS b ON i.parent_id = b.id JOIN assets AS f ON b.parent_id = f.id
+        WHERE i.kind = 'inverter' ORDER BY i.id
+    """))
+    return _model(site.model_dump_json(), inverters, config)
+
+
+def calibration_model(model: HealthyReplay) -> HealthyReplay:
+    return _calibration(model.site.model_dump_json(), model.inverters)
+
+
+def replay_samples(db: sqlite3.Connection, site: Site, clock: ReplayClock, asset_id: str) -> list[Observation]:
+    model = replay_model(db, site)
+
+    def arrival_at(tick: int) -> str:
+        return db.execute(
+            "SELECT arrived_at FROM replay_ticks WHERE run_id = ? AND tick = ?", (clock.run_id, tick),
+        ).fetchone()[0]
+
+    return MinuteSamples(db, model, clock.tick, arrival_at).read(asset_id)
+
+
+def calibration_arrival(model: HealthyReplay, tick: int) -> datetime:
+    return civil_time(model.site, tick, model.midnight).astimezone(UTC) + timedelta(seconds=2)
+
+
+class MinuteSamples:
+    """Projects a committed minute or a calibration frame onto public sensor channels."""
+
+    def __init__(
+        self, db: sqlite3.Connection, model: HealthyReplay, tick: int, arrival_at: Callable[[int], datetime | str],
+    ):
+        self.db = db
+        self.model = model
+        self.tick = tick
+        self.minute = model.minute(tick)
+        self._arrival_at = lru_cache(maxsize=None)(arrival_at)
+        self._weather_readings = lru_cache(maxsize=None)(model.weather_readings)
+        self.farm_time = self._farm_time(tick)
+
+    def _farm_time(self, tick: int) -> datetime:
+        return civil_time(self.model.site, tick, self.model.midnight)
+
+    def _observation(self, asset_id, channel, label, unit, value, *, quality="good", origin=None):
+        if quality == "good":
+            origin = self.tick
+        interval_start = None
+        if channel == "interval_energy" and self.tick > self.model.start_tick:
+            interval_start = self.farm_time - timedelta(minutes=1)
+        return Observation(
+            id=f"{asset_id}:{channel}", asset_id=asset_id, channel=channel, label=label, unit=unit,
+            value=round(value, 6) if isinstance(value, float) else value,
+            source_id=TELEMETRY_SOURCE, provenance="synthetic", quality=quality,
+            observed_at_farm=self._farm_time(origin) if origin is not None else None,
+            arrived_at=self._arrival_at(origin) if origin is not None else None,
+            interval_start_farm=interval_start, scheduled_at_farm=self.farm_time,
+        )
+
+    def _weather_sample(self, channel, label, unit) -> Observation:
+        gaps = [gap for gap in self.model.fixture.weather_gaps if gap.channel == channel]
+
+        def gap_at(tick):
+            return next((gap for gap in gaps if gap.start_tick <= tick < gap.end_tick), None)
+
+        origin = self.tick
+        gap = gap_at(origin)
+        if gap is not None:
+            if gap.quality == "missing":
+                origin = None
+            else:
+                while origin >= self.model.start_tick and (previous_gap := gap_at(origin)) is not None:
+                    origin = previous_gap.start_tick - 1
+                if origin < self.model.start_tick:
+                    origin = None
+        quality = "missing" if origin is None else "stale" if gap else "good"
+        value = self._weather_readings(origin)[channel] if origin is not None else None
+        return self._observation(WEATHER_ID, channel, label, unit, value, quality=quality, origin=origin)
+
+    def read(self, asset_id: str) -> list[Observation]:
+        minute = self.minute
+
+        def sample(channel, label, unit, value):
+            return self._observation(asset_id, channel, label, unit, value)
+
+        def with_interval(samples, label, value):
+            if self.tick > self.model.start_tick:
+                samples.append(sample("interval_energy", label, "kWh", value))
+            return samples
+
+        if asset_id == WEATHER_ID:
+            return [self._weather_sample(*channel) for channel in WEATHER_CHANNELS]
+        if asset_id == METER_ID:
+            return with_interval([
+                sample("grid_export", "Metered export", "kW", minute.grid_kw),
+                sample("energy", "Meter energy since start", "kWh", minute.grid_energy_kwh),
+            ], "Meter interval energy", minute.grid_interval_kwh)
+        if asset_id == CONTROLLER_ID:
+            return [
+                sample("export_limit", "Export limit", "kW", minute.export_limit_kw),
+                sample("state", "Controller state", "state", "Curtailing" if minute.curtailed else "Normal"),
+            ]
+
+        inverter = minute.inverters.get(asset_id)
+        if inverter is not None:
+            return with_interval([
+                sample("dc_power", "Delivered DC power", "kW", inverter.dc_kw),
+                sample("ac_power", "Delivered AC power", "kW", inverter.ac_kw),
+                sample("energy", "Inverter energy since start", "kWh", inverter.energy_kwh),
+                sample("temperature", "Inverter temperature", "°C", inverter.temperature_c),
+                sample("state", "Operating state", "state", inverter.state),
+                sample("alarm", "Active alarm", "state", "None reported"),
+            ], "Inverter interval energy", inverter.interval_kwh)
+
+        inverters = [
+            minute.inverters[i.asset_id] for i in self.model.inverters
+            if asset_id in (i.block_id, FARM_ID)
+        ]
+        if inverters:
+            return [sample("inverter_ac_total", "Inverter AC total", "kW", sum(i.ac_kw for i in inverters))]
+
+        mppt = self.db.execute("""
+            SELECT input.parent_id, input.dc_kw / inverter.dc_kw AS share
+            FROM assets AS input JOIN assets AS inverter ON input.parent_id = inverter.id
+            WHERE input.id = ? AND input.kind = 'mppt'
+        """, (asset_id,)).fetchone()
+        if mppt is not None:
+            volts, amps = self.model.mppt_readings(
+                self.tick, asset_id, minute.inverters[mppt["parent_id"]], mppt["share"],
+            )
+            return [
+                sample("mppt_voltage", "Input voltage", "V", volts),
+                sample("mppt_current", "Input current", "A", amps),
+            ]
+        return []

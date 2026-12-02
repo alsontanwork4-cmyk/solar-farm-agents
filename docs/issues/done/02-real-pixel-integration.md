@@ -4,7 +4,7 @@
 
 **GitHub:** https://github.com/alsontanwork4-cmyk/solar-farm-agents/issues/2
 
-**Status:** verified implementation; awaiting coordinator integration
+**Status:** review fixes and combined replay verified, awaiting coordinator acceptance
 
 **Blocking issue numbers:** 1
 
@@ -37,6 +37,8 @@ Both live browser runs delivered the selected JPEG and PNG through the Solar MCP
 ## Scope boundary
 
 The complete 20-set media pool and autonomous drone jobs belong to later issues.
+
+The Field Ops run is a standalone fixture proof. Simulation Reset creates a new replay run and epoch, while the fixture observation stays with its original Field Ops run.
 
 ## Specification
 

@@ -21,19 +21,21 @@ export function CaseTimeline({ events, revision }: { events: FarmEvent[]; revisi
               {activity.map((event) => (
                 <li key={event.id}>
                   <GitCommitHorizontal className="activity-icon" size={18} aria-hidden="true" />
-                  <div>
-                    <span>{eventLabels[event.kind]}</span>
-                    {'farm_id' in event.payload ? (
+                  {'farm_id' in event.payload ? (<>
+                    <div>
+                      <span>{event.payload.replay ? `Replay ${event.payload.replay.state}` : eventLabels[event.kind]}</span>
                       <a href={assetHref(event.payload.farm_id)}>{event.payload.farm_id}</a>
-                    ) : <small> · {event.payload.fixture_id} · {event.payload.status.replace('_', ' ')}</small>}
-                  </div>
-                  {event.kind === 'field_ops.run' ? (
-                    <time dateTime={event.wall_time}>{new Date(event.wall_time).toLocaleTimeString()}</time>
-                  ) : (
+                    </div>
                     <time dateTime={event.farm_time} title={`Farm ${event.farm_time} · Committed ${event.wall_time}`}>
-                      {event.farm_time.slice(11, 16)} farm time
+                      {event.payload.replay ? `${event.payload.replay.solar_time} solar` : `${event.farm_time.slice(11, 16)} civil`}
                     </time>
-                  )}
+                  </>) : (<>
+                    <div>
+                      <span>{eventLabels[event.kind]}</span>
+                      <small> · {event.payload.fixture_id} · {event.payload.status.replace('_', ' ')}</small>
+                    </div>
+                    <time dateTime={event.wall_time} title="Wall time">{new Date(event.wall_time).toLocaleTimeString()}</time>
+                  </>)}
                 </li>
               ))}
             </ol>

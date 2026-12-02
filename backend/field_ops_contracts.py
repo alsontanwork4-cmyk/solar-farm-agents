@@ -57,6 +57,7 @@ class FieldOpsRun(BaseModel):
     id: str
     trace_id: str
     agent_id: Literal["field_ops_manager"] = "field_ops_manager"
+    context: Literal["standalone_fixture"] = "standalone_fixture"
     fixture_id: FixtureID
     evidence_ids: list[str]
     revision: int = 1

@@ -78,3 +78,34 @@ def test_reconnect_replays_only_new_permitted_events_after_restart(tmp_path, mon
         assert replay(port, last_id=1) == first[1:]
         assert replay(port, last_id=2) == []
         assert replay(port, "bob", last_id=1) == []
+
+
+def test_sse_replays_committed_replay_minutes_and_state_transitions(tmp_path):
+    from tests.test_replay import WallClock, clock, command, wait_for_tick
+    from fastapi.testclient import TestClient
+
+    path = tmp_path / "farm.sqlite3"
+    wall = WallClock()
+    with TestClient(create_app(path, monotonic=wall)) as client:
+        ready = clock(client)
+        assert command(client, "start", ready).status_code == 200
+        wall.seconds = 1
+        observed = wait_for_tick(client, 511)
+        paused = command(client, "pause", observed).json()
+        reset = command(client, "reset", paused).json()
+
+    with serve(create_app(path, monotonic=wall)) as port:
+        events = replay(port, last_id=2)
+        assert [event["kind"] for event in events] == [
+            "scenario.state_changed", "farm.observed", "scenario.state_changed", "scenario.state_changed",
+        ]
+        assert [event["payload"]["replay"]["state"] for event in events] == [
+            "running", "running", "paused", "ready",
+        ]
+        assert events[1]["payload"]["replay"] == observed
+        assert events[-1]["payload"]["replay"] == reset
+        assert events[1]["farm_time"] == observed["farm_time"]
+        assert all(event["source_id"] == "synthetic-telemetry" for event in events)
+        assert [event["workspace_revision"] for event in events] == [2, 3, 4, 5]
+        assert replay(port, "bob", last_id=events[1]["id"]) == events[2:]
+        assert replay(port, last_id=events[-1]["id"]) == []

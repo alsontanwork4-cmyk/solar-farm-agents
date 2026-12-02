@@ -4,8 +4,9 @@ import { expect, test } from '@playwright/test';
 import type { FieldOpsRun } from '../../frontend/src/api';
 
 const fixtureIds = ['F-017', 'F-041'] as const;
+type VisionReceipt = Omit<FieldOpsRun, 'context'>;
 
-function verifyCapturedRun(run: FieldOpsRun, id: (typeof fixtureIds)[number]) {
+function verifyCapturedRun(run: VisionReceipt, id: (typeof fixtureIds)[number]) {
   expect(run.status, run.problem ?? `Fixture ${id}`).toBe('completed');
   expect(run.fixture_id).toBe(id);
   expect(run.delta_count).toBeGreaterThan(1);
@@ -30,7 +31,7 @@ function verifyCapturedRun(run: FieldOpsRun, id: (typeof fixtureIds)[number]) {
 }
 
 test('archived live receipts match the authorized fixtures and visual observations', async ({ request }) => {
-  const captured = JSON.parse(await readFile('docs/evidence/sol02/streamed-runs.json', 'utf8')) as { runs: FieldOpsRun[] };
+  const captured = JSON.parse(await readFile('docs/evidence/sol02/streamed-runs.json', 'utf8')) as { runs: VisionReceipt[] };
   expect(captured.runs.map(({ fixture_id }) => fixture_id)).toEqual(fixtureIds);
   for (const run of captured.runs) {
     verifyCapturedRun(run, run.fixture_id);

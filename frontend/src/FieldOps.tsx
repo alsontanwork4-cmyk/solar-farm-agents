@@ -56,7 +56,7 @@ export function FieldOps({ persona, events }: { persona: string; events: FarmEve
     <section className="card field-ops" id="field-ops" aria-labelledby="field-ops-title">
       <div className="section-top">
         <div className="section-title"><Camera size={18} /><h2 id="field-ops-title">Field Ops inspection</h2></div>
-        <span className="quiet-label">Synthetic frames · Read only</span>
+        <span className="quiet-label">Standalone fixture proof · Read only</span>
       </div>
       <div className="field-ops-body">
         <div className="field-ops-controls">

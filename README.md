@@ -14,7 +14,7 @@ The intended stack is a React/TypeScript web app and a Python/FastAPI backend us
 
 ## Current status
 
-The farm inspector is a controlled planning demo. It displays the canonical fixed-tilt layout, synthetic measurement fixtures and committed workspace activity. Operator Alice can run a bounded Field Ops inspection on either of two synthetic RGB/IR pairs. Field Ops streams real model observations through the local CLI Proxy.
+The farm inspector shows the canonical fixed-tilt layout, a seeded one-minute farm replay, and committed workspace activity. Operator Alice can also run a standalone Field Ops inspection on either of two synthetic RGB/IR pairs. Field Ops streams real model observations through the local CLI Proxy.
 
 The [Hackathon v1 milestone](https://github.com/alsontanwork4-cmyk/solar-farm-agents/milestone/1) tracks the remaining scenarios and agent workflows. Architecture section H governs v1. Numerical thresholds, timings and costs remain proposed demo defaults.
 
@@ -29,11 +29,13 @@ npm run build
 uv run --locked uvicorn backend.api:app --host 127.0.0.1 --port 8000
 ```
 
-Open [the inspector](http://127.0.0.1:8000) in a browser. FastAPI serves the built UI, [API docs](http://127.0.0.1:8000/docs) and the event stream on the same origin.
+Open [the inspector](http://127.0.0.1:8000) in a browser and select **Start** in **Healthy day replay**. FastAPI serves the built UI, [API docs](http://127.0.0.1:8000/docs) and the event stream on the same origin. The replay continues in the backend when the browser closes. See [replay controls, measurements and model assumptions](docs/healthy-replay.md).
 
 The first startup seeds `data/workspaces/solar-demo/farm.sqlite3`. Later startups reuse that file. Set `SOLAR_DB_PATH` in the server environment to choose a different SQLite file. The farm inspector and frame previews work without a provider key.
 
 For a live Field Ops run, supply `OPENAI_BASE_URL` pointing to the local CLI Proxy `/v1` endpoint and `OPENAI_API_KEY` in the backend environment or an ignored `.env` at the repository root. Select **Operator Alice**, open **Field Ops**, select a fixture and click **Run inspection**. **Stop** cancels an active stream and preserves the partial observation and reported usage. **Run evidence and usage** shows the associated run, trace, frames and Solar MCP call.
+
+Field Ops fixture runs use static images and wall time in their own workspace activity. The replay clock runs independently. **Reset** creates a new simulation run and context epoch, and fixture observations stay with their original Field Ops run.
 
 For a shared demo, run the build and server on one machine with persistent storage. Use `--host 0.0.0.0` and have Windows and macOS teammates open the same host URL over the team's private network. Operator Alice and Engineer Bob are selectable demo identities. Anyone who can open the demo can select either one, so keep the server on the controlled team network.
 
@@ -48,7 +50,7 @@ npm run typecheck
 npm run build
 ```
 
-`npm test` runs the HTTP/SSE integration tests and the Chromium browser tests, each against an isolated SQLite database. After changing the FastAPI contracts, run `npm run api:generate`. The typecheck detects stale generated contracts.
+`npm test` runs the HTTP/SSE integration tests and the Chromium browser tests, each against an isolated SQLite database. Use `SOLAR_E2E_PORT` to choose another browser-test port when 5187 is occupied. After changing the FastAPI contracts, run `npm run api:generate`. The typecheck detects stale generated contracts.
 
 To trace a module, open Northeast block → Inverter 03 → MPPT 04 → String 01 → Module 01. The asset pane shows `B02-I03-M04-S01-P01` and its physical row. The breadcrumb follows the electrical parents, and the input voltage/current retain the MPPT's scope. The timeline replays committed demo activity, and refresh restores the selected asset and persona from the URL.
 
