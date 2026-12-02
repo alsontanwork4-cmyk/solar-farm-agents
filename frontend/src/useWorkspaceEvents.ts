@@ -18,6 +18,7 @@ export const eventLabels: Record<FarmEvent['kind'], string> = {
   'case.verification_evidence': 'Verification evidence updated',
   'case.verification_window_ready': 'Verification verdict recorded',
   'case.verification_window_expired': 'Verification window expired',
+  'case.verification_window_scenario_ended': 'Scenario ended during verification',
   'farm.observed': 'Farm observations committed',
 };
 

@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 const recoveryURL = `http://127.0.0.1:${Number(process.env.SOLAR_E2E_PORT ?? '5187') + 4}`;
 
 test('inspects frozen verification evidence and the original verdict after a revision', async ({ page }) => {
+  test.skip(process.env.SOLAR_RECOVERY_SCENARIO_END === '1', 'Uses the verification revision fixture');
   await page.setViewportSize({ width: 1440, height: 1300 });
   await page.goto(recoveryURL);
   await page.getByRole('link', { name: /Production concern.*B02-I03/ }).first().click();
@@ -40,4 +41,20 @@ test('inspects frozen verification evidence and the original verdict after a rev
   await expect(panel.getByText('0.960', { exact: true })).toHaveCount(2);
   await panel.getByText(/Rejected samples/).click();
   await expect(panel.getByText('post-0', { exact: true })).toBeVisible();
+});
+
+test('shows an inconclusive result when the scenario ends before the deadline', async ({ page }) => {
+  test.skip(process.env.SOLAR_RECOVERY_SCENARIO_END !== '1', 'Uses the late service fixture');
+  await page.goto(recoveryURL);
+  await page.getByRole('link', { name: /Production concern.*B02-I03/ }).first().click();
+  const panel = page.getByRole('region', { name: 'Recovery verification' });
+  await expect(panel).toContainText('Inconclusive');
+  await expect(panel).toContainText('Scenario ended before the contract deadline');
+  await expect(panel).toContainText('Only 0 of 15 required eligible post samples.');
+  await panel.getByText('Frozen contract · version 1').click();
+  await expect(panel.getByText(/Contract deadline/).locator('time').last()).toHaveAttribute('datetime', '2026-12-05T10:26:00+08:00');
+  await page.reload();
+  await expect(panel).toContainText('Scenario ended before the contract deadline');
+  const timeline = page.getByRole('region', { name: 'Case timeline' });
+  await expect(timeline.getByText('Scenario ended during verification', { exact: true })).toHaveCount(1);
 });

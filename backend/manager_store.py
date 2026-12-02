@@ -207,7 +207,7 @@ def request_decision(db, clock, case, request, actor):
     return task
 
 
-def advance_due(db, clock):
+def advance_due(db, clock, *, case_id=None):
     promoted = False
     rows = db.execute("""
         SELECT c.*, t.record AS task_record FROM case_tasks t JOIN operational_cases c ON c.id = t.case_id
@@ -215,7 +215,8 @@ def advance_due(db, clock):
           AND json_extract(t.record, '$.manager_trigger') = 'reconsideration'
           AND json_extract(t.record, '$.manager_resume_pending') IS NOT 1
           AND json_extract(t.record, '$.deadline') <= ?
-    """, (WORKSPACE_ID, clock.run_id, clock.farm_time.isoformat())).fetchall()
+          AND (? IS NULL OR c.id = ?)
+    """, (WORKSPACE_ID, clock.run_id, clock.farm_time.isoformat(), case_id, case_id)).fetchall()
     for row in rows:
         case = case_summary(row)
         task = CaseTask.model_validate_json(row["task_record"])
@@ -451,6 +452,7 @@ def resume_stopped(db, clock, case, request):
             reconcile_legacy_timer(db, clock, case, task)
     if clock.state in ("running", "finished"):
         resume_paused(db, clock, case_id=case.id)
+        advance_due(db, clock, case_id=case.id)
     if task:
         publish(db, clock, case, task.id)
         return task_record(db, task.id)

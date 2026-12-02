@@ -1174,7 +1174,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "farm.seeded" | "resources.seeded" | "scenario.state_changed" | "scenario.skipped" | "farm.observed" | "field_ops.run" | "case.opened" | "case.evidence_added" | "case.diagnostic_activity" | "case.inspection_changed" | "case.manager_decision" | "case.verification_registered" | "case.verification_started" | "case.verification_evidence" | "case.verification_window_ready" | "case.verification_window_expired";
+            kind: "farm.seeded" | "resources.seeded" | "scenario.state_changed" | "scenario.skipped" | "farm.observed" | "field_ops.run" | "case.opened" | "case.evidence_added" | "case.diagnostic_activity" | "case.inspection_changed" | "case.manager_decision" | "case.verification_registered" | "case.verification_started" | "case.verification_evidence" | "case.verification_window_ready" | "case.verification_window_expired" | "case.verification_window_scenario_ended";
             /**
              * Audience
              * @enum {string}
@@ -2760,7 +2760,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "registered" | "waiting" | "superseded" | "ready" | "expired";
+            state: "registered" | "waiting" | "superseded" | "ready" | "expired" | "scenario_ended";
             /** Window Start */
             window_start?: string | null;
             /** Expires At */
@@ -2831,7 +2831,7 @@ export interface components {
              * Trigger
              * @enum {string}
              */
-            trigger: "ready" | "expired";
+            trigger: "ready" | "expired" | "scenario_ended";
             /**
              * Verified At
              * Format: date-time
@@ -2959,7 +2959,7 @@ export interface components {
              */
             through_farm_time: string;
             /** Reasons */
-            reasons: ("detector_case" | "resource_event" | "operator_decision" | "manager_decision" | "sunrise" | "verification_eligible" | "verification_ready" | "verification_expired" | "scenario_end" | "inference" | "paused" | "stopped" | "reset" | "restarted" | "mode_changed")[];
+            reasons: ("detector_case" | "resource_event" | "operator_decision" | "manager_decision" | "sunrise" | "verification_eligible" | "verification_ready" | "verification_expired" | "verification_scenario_ended" | "scenario_end" | "inference" | "paused" | "stopped" | "reset" | "restarted" | "mode_changed")[];
         };
         /** Resource */
         Resource: {

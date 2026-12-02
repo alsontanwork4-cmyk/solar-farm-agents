@@ -23,6 +23,7 @@ const reasonLabels: Record<ReplaySkip['reasons'][number], string> = {
   operator_decision: 'Operator decision requested', manager_decision: 'Farm Manager decision due',
   sunrise: 'Sunrise', verification_eligible: 'Verification samples now eligible',
   verification_ready: 'Verification verdict ready', verification_expired: 'Verification deadline reached',
+  verification_scenario_ended: 'Verification ended with the scenario',
   scenario_end: 'Scenario ended', inference: 'Case step needs farm snapshot', paused: 'Paused',
   stopped: 'Case work stopped', reset: 'Replay reset', restarted: 'Server restarted', mode_changed: 'Clock mode changed',
 };

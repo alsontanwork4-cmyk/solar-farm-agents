@@ -10,7 +10,7 @@ ScenarioId = Literal["healthy-day", "soiling-recovery"]
 SkipTrigger = Literal["adaptive", "manual"]
 SkipReason = Literal[
     "detector_case", "resource_event", "operator_decision", "manager_decision", "sunrise",
-    "verification_eligible", "verification_ready", "verification_expired", "scenario_end",
+    "verification_eligible", "verification_ready", "verification_expired", "verification_scenario_ended", "scenario_end",
     "inference", "paused", "stopped", "reset", "restarted", "mode_changed",
 ]
 

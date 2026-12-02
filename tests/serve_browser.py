@@ -135,7 +135,7 @@ if __name__ == "__main__":
         if recovery_browser:
             from tests.recovery_browser_fixture import with_recovery_evidence
 
-            with_recovery_evidence(app, wall)
+            with_recovery_evidence(app, wall, scenario_end=os.environ.get('SOLAR_RECOVERY_SCENARIO_END') == '1')
         if os.environ.get("SOLAR_CATALOG_BROWSER_FIXTURE") == "1":
             with_catalog_evaluation(app, path)
         uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("SOLAR_E2E_PORT", "5187")), log_level="warning", timeout_graceful_shutdown=1)

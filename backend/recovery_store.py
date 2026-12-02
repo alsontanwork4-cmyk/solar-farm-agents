@@ -476,7 +476,7 @@ def task_record(db, id):
     return read_model(CaseTask, row["record"]) if row else None
 
 
-def evaluate(db, clock, case, record, *, expires=False, evidence_changed=False):
+def evaluate(db, clock, case, record, *, expires=False, evidence_changed=False, scenario_ended=False):
     if record.state != "waiting":
         return
     contract = record.contract
@@ -501,7 +501,7 @@ def evaluate(db, clock, case, record, *, expires=False, evidence_changed=False):
             f"Unresolved equipment evidence at {asset} (case {id}) overlaps the weather episode or verification window."
             for id, asset in related
         ))})
-    if not window.ready and not expires:
+    if not window.ready and not expires and not scenario_ended:
         if evidence_changed:
             db.execute("UPDATE recovery_windows SET post_evidence = ? WHERE contract_id = ?", (
                 SAMPLE_EVIDENCE.dump_json(window.post_evidence).decode(), contract.id,
@@ -519,8 +519,19 @@ def evaluate(db, clock, case, record, *, expires=False, evidence_changed=False):
             "limitations": (*window.limitations, "Comparable production improved before the cleaning effect. "
                             "The comparison with the original deficit cannot establish a cleaning response."),
         })
-    trigger = "expired" if expires else "ready"
-    verified_at = record.expires_at if expires else clock.farm_time
+    trigger = "ready"
+    detail = "Code recorded the eligible window and its verdict."
+    verified_at = clock.farm_time
+    if expires:
+        trigger = "expired"
+        detail = "Code recorded the expired window and its inconclusive verdict."
+        verified_at = record.expires_at
+    elif not window.ready:
+        trigger = "scenario_ended"
+        detail = "Code recorded an inconclusive verdict at scenario end."
+        window = window.model_copy(update={"limitations": (
+            *window.limitations, "The scenario ended before the required verification evidence was available.",
+        )})
     verdict = RecoveryVerdict(
         id=f"{contract.id}:verdict", contract_id=contract.id, trigger=trigger, verified_at=verified_at, window=window,
         pre_effect_id=record.pre_effect.id if record.pre_effect else None,
@@ -529,10 +540,7 @@ def evaluate(db, clock, case, record, *, expires=False, evidence_changed=False):
     case = update_case(db, case, "awaiting_verification", case.milestones.model_copy(update={"verified_outcome_at": verified_at}))
     now = datetime.now(UTC)
     wait = task_id(contract.id, "verification_wait")
-    update_task(db, wait, "done", TaskOutcome(
-        status="validated_success", detail="Code recorded the expired window and its inconclusive verdict." if expires
-        else "Code recorded the eligible window and its verdict.", recorded_at=now,
-    ))
+    update_task(db, wait, "done", TaskOutcome(status="validated_success", detail=detail, recorded_at=now))
     interpretation = create_task(
         db, clock, case, contract, INTERPRETATION, "ready", parent=wait, dependency=wait,
         brief="Explain the committed verification verdict, supporting evidence and limitations.",
@@ -546,16 +554,16 @@ def evaluate(db, clock, case, record, *, expires=False, evidence_changed=False):
     recovery_event(db, committed_clock, case, contract.id, f"case.verification_window_{trigger}", verdict.id)
 
 
-def expire_windows(db, clock):
+def expire_windows(db, clock, *, scenario_ended=False):
     for row in db.execute("""
-        SELECT c.case_id, c.id FROM recovery_windows w JOIN recovery_contracts c ON c.id = w.contract_id
+        SELECT c.id FROM recovery_windows w JOIN recovery_contracts c ON c.id = w.contract_id
         JOIN operational_cases o ON o.id = c.case_id AND o.run_id = ? AND o.workspace_id = ?
         LEFT JOIN recovery_verdicts v ON v.contract_id = c.id
-        WHERE v.contract_id IS NULL AND julianday(w.expires_at) <= julianday(?)
+        WHERE v.contract_id IS NULL AND (? OR julianday(w.expires_at) <= julianday(?))
         ORDER BY w.expires_at, c.id
-    """, (clock.run_id, WORKSPACE_ID, clock.farm_time.isoformat())).fetchall():
+    """, (clock.run_id, WORKSPACE_ID, scenario_ended, clock.farm_time.isoformat())).fetchall():
         case, record, _ = get_contract(db, clock, clock.run_id, row["id"])
-        evaluate(db, clock, case, record, expires=True)
+        evaluate(db, clock, case, record, expires=record.expires_at <= clock.farm_time, scenario_ended=scenario_ended)
 
 
 def verification_context(db, interpretation_task):

@@ -111,6 +111,8 @@ class Replay:
                         )
                         self._finish_skip(db, site, read_clock(db, site), ("restarted",), now)
                         self._publish(db, read_clock(db, site), "scenario.state_changed", now)
+                    elif current.state == "finished":
+                        expire_windows(db, current, scenario_ended=True)
                 db.execute("INSERT OR IGNORE INTO replay_idle (workspace_id, mode) VALUES (?, ?)",
                            (WORKSPACE_ID, self._default_mode))
             self._next_tick_at = None
@@ -193,6 +195,10 @@ class Replay:
                     else:
                         inspection_workflow.resume_paused(db, updated)
                     updated = read_clock(db, site)
+                if self.manager_enabled and action == "resume":
+                    from .manager_store import advance_due
+
+                    advance_due(db, updated)
                 self._publish(db, updated, "scenario.state_changed", now)
                 if action == "start":
                     detect_minutes(db, replay_model(db, site), updated, range(START_TICK, START_TICK + 1), now)
@@ -328,7 +334,7 @@ class Replay:
                     model = replay_model(db, site)
             detect_minutes(db, model, clock, range(tick, tick + 1), arrived_at, batch_memory=memory)
             eligible = self.inspection_captures and collect_cleaning_samples(db, clock, model)
-            expire_windows(db, clock)
+            expire_windows(db, clock, scenario_ended=finished)
             manager_due = self.manager_enabled and advance_due(db, clock)
             reasons = attention_since(db, cursor)
             if manager_due:

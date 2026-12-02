@@ -115,7 +115,7 @@ class FarmEvent(BaseModel):
         "field_ops.run", "case.opened", "case.evidence_added", "case.diagnostic_activity", "case.inspection_changed",
         "case.manager_decision",
         "case.verification_registered", "case.verification_started", "case.verification_evidence",
-        "case.verification_window_ready", "case.verification_window_expired",
+        "case.verification_window_ready", "case.verification_window_expired", "case.verification_window_scenario_ended",
     ]
     audience: Literal["workspace", "operator"]
     source_id: SourceID
