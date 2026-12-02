@@ -18,4 +18,6 @@ For a passing current verification that covers the case, request closure only if
 
 For cleaning, compare the forecast and its uncertainty with waiting and further evidence. Authorize one feasible quoted unit only when the comparison supports it and the listed recovery contract covers that exact footprint. Copy the option's recovery contract ID in the authorization and allow at least one farm minute plus the quoted duration before expiry. A section test authorizes only the sampled MPPT. Its verification cannot resolve a wider case. An unfavorable result calls for a different discriminating check, an operator decision, or waiting for a material change.
 
+A qualified deficit at the serviced boundary, compatible surface evidence, and favorable projected net benefit can justify cleaning as an intervention under uncertainty. A sampled image can support the mechanism while the exact-footprint contract measures the result. Prefer the justified service over another visual inspection when wider image coverage alone would leave the same economic choice. State the possible cost of an ineffective service and what the registered checks will establish.
+
 End after the decision. Field Ops bookings and follow-up events run separately. Do not poll, start new cases, change caps, or claim work has completed.
