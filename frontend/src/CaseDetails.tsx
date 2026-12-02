@@ -5,6 +5,7 @@ import { CaseControls } from './CaseControls';
 import { caseStages, evidenceQuality } from './caseLabels';
 import { CaseInspections } from './CaseInspections';
 import { RecoveryVerification } from './RecoveryVerification';
+import { assetHref } from './FarmMap';
 import { ManagerDecisions } from './ManagerDecisions';
 
 const milestoneLabels: Record<keyof CaseDetail['milestones'], string> = {
@@ -30,12 +31,14 @@ const metrics: Record<string, string> = {
   irradiance_match_difference: 'Power and irradiance difference',
 };
 
-export function CaseDetails({ detail, persona, refresh, clock, canBrowse, inspectionActivity }: {
-  detail: CaseDetail; persona: string; refresh: () => void; clock?: ReplayClock; canBrowse: boolean; inspectionActivity: number;
+export function CaseDetails({ detail, persona, refresh, clock, canBrowse, operator, inspectionActivity }: {
+  detail: CaseDetail; persona: string; refresh: () => void; clock?: ReplayClock; canBrowse: boolean; operator: boolean; inspectionActivity: number;
 }) {
   const latest = [...detail.evidence].reverse();
-  const loss = latest.find((item) => item.asset_id === detail.asset_id && item.rule === 'loss'
+  const loss = latest.find((item) => item.asset_id === detail.asset_id && (item.rule === 'loss' || item.rule === 'unexpected_zero')
     && item.metrics?.measured_kw != null && item.metrics.expected_kw != null);
+  const retrip = latest.find((item) => item.rule === 'alarm' && item.summary.startsWith('Trip recurred after simulated reset.'));
+  const inverterRecovery = detail.recovery?.some((record) => record.contract.draft.service_target?.action.startsWith('inverter_'));
   const managerCanStop = !!detail.manager_available &&
     !detail.holds?.some((hold) => hold.id.endsWith(':manager-stop') && !hold.released_at);
   return (
@@ -48,6 +51,13 @@ export function CaseDetails({ detail, persona, refresh, clock, canBrowse, inspec
         <span className="case-stage">{caseStages[detail.stage]}</span>
       </div>
       {clock?.run_id === detail.run_id && <CaseControls detail={detail} persona={persona} clock={clock} refresh={refresh} />}
+      {detail.recurrence_of && <p className="case-rule-note">
+        Recurrence of case {detail.recurrence_from_prior_replay ? <code>{detail.recurrence_of} · prior replay</code>
+          : <a href={assetHref(detail.asset_id, detail.recurrence_of)}>{detail.recurrence_of}</a>}
+      </p>}
+      {retrip && <p className="case-rule-note">
+        {retrip.summary} <time dateTime={retrip.farm_time}>{retrip.farm_time.slice(11, 16)} civil</time>
+      </p>}
       {loss && !detail.recovery?.length && <dl className="case-milestones" aria-label={`Production at ${detail.asset_id}`}>
         <div><dt>Actual power</dt><dd>{loss.metrics?.measured_kw?.toFixed(1)} kW</dd></div>
         <div><dt>Expected power</dt><dd>{loss.metrics?.expected_kw?.toFixed(1)} kW</dd></div>
@@ -56,7 +66,7 @@ export function CaseDetails({ detail, persona, refresh, clock, canBrowse, inspec
       <dl className="case-milestones" aria-label="Visit and outcome milestones">
         {(Object.entries(milestoneLabels) as [keyof CaseDetail['milestones'], string][]).map(([key, label]) => {
           const timestamp = detail.milestones[key];
-          return <div key={key}><dt>{label}</dt>
+          return <div key={key}><dt>{inverterRecovery && key === 'verified_outcome_at' ? 'Verification result' : label}</dt>
             <dd>{timestamp ? <time dateTime={timestamp}>{timestamp.slice(11, 16)} civil</time> : 'Pending'}</dd>
           </div>;
         })}
@@ -78,7 +88,7 @@ export function CaseDetails({ detail, persona, refresh, clock, canBrowse, inspec
         <EvidenceReferences label="Contrary evidence" ids={hypothesis.evidence_against} />
       </details>)}
       {clock?.run_id === detail.run_id && <CaseInspections detail={detail} persona={persona} clock={clock}
-        canBrowse={canBrowse} activity={inspectionActivity} refresh={refresh} />}
+        canBrowse={canBrowse} operator={operator} activity={inspectionActivity} refresh={refresh} />}
       <h3>Evidence</h3>
       <p className="case-rule-note">Proposed demo rules · {evidenceQuality[detail.evidence_quality]}</p>
       <ol className="case-evidence">

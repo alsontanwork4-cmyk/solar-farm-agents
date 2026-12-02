@@ -174,6 +174,19 @@ def previous_replay_budget(db, clock, candidate, onset):
     return row[0] if row else None
 
 
+def inherit_episode_holds(db, case, previous_id):
+    for row in db.execute("""
+        SELECT record FROM case_holds WHERE case_id = ? AND json_extract(record, '$.released_at') IS NULL
+    """, (previous_id,)).fetchall():
+        hold = CaseHold.model_validate_json(row["record"])
+        suffix = hold.id.removeprefix(f"{previous_id}:")
+        changes = {"id": f"{case.id}:{suffix}"}
+        if suffix == "manager-stop":
+            changes["causation_id"] = f"{case.id}:decision"
+        copied = hold.model_copy(update=changes)
+        db.execute("INSERT INTO case_holds VALUES (?, ?, ?)", (copied.id, case.id, copied.model_dump_json()))
+
+
 def record_candidate(
     db: sqlite3.Connection, clock: ReplayClock, candidate: Candidate, detected_at: datetime,
     wall_time: datetime, *, actor_id: str = "detector", causation_id: str | None = None,
@@ -182,6 +195,9 @@ def record_candidate(
     evidence = sorted(candidate.evidence, key=lambda item: item.tick)
     onset, latest = evidence[0].tick, evidence[-1]
     quality = next((item.quality for item in reversed(evidence) if item.rule != "operator_request"), None)
+    inverter_episode = clock.scenario_id == "inverter-trip" and candidate.category == "equipment" and db.execute(
+        "SELECT 1 FROM assets WHERE id = ? AND kind = 'inverter'", (candidate.asset_id,),
+    ).fetchone() is not None
     history = db.execute("""
         SELECT * FROM operational_cases WHERE workspace_id = ? AND run_id = ? AND asset_id = ? AND category = ?
         ORDER BY last_tick DESC, onset_tick DESC
@@ -202,11 +218,22 @@ def record_candidate(
         overlapping = records.get(correlation.attach_to)
         recurrence_id = correlation.recurrence_of
         budget_id = correlation.budget_id
+        if inverter_episode and overlapping is None:
+            predecessor = next(iter(records.values()), None)
+            if predecessor and predecessor.stage not in CLOSED_STAGES:
+                overlapping = predecessor
     if overlapping is not None:
         case = overlapping
     else:
         case_id = uuid4().hex
         budget_id = previous_replay_budget(db, clock, candidate, onset) or budget_id or uuid4().hex
+        predecessor = db.execute("""
+            SELECT id, run_id FROM operational_cases
+            WHERE workspace_id = ? AND json_extract(record, '$.budget_id') = ?
+            ORDER BY rowid DESC LIMIT 1
+        """, (WORKSPACE_ID, budget_id)).fetchone() if inverter_episode else None
+        if predecessor and not recurrence_id:
+            recurrence_id = predecessor["id"]
         original_cap = db.execute("""
             SELECT coalesce(
                 (SELECT amount FROM case_policy_caps WHERE budget_id = ? AND ceiling = 'physical_usd'),
@@ -225,6 +252,7 @@ def record_candidate(
             evidence_quality=quality or "usable", rules_version=RULES_VERSION, reference_version=REFERENCE_VERSION,
             actor_id=actor_id, causation_id=causation_id or f"{clock.run_id}:minute:{latest.tick}",
             recurrence_of=recurrence_id, budget_id=budget_id,
+            recurrence_from_prior_replay=bool(predecessor and predecessor["run_id"] != clock.run_id),
             physical_cap_usd=physical_cap,
             weather_episode_id=candidate.weather_episode_id, milestones=Milestones(detected_at=detected_at),
             created_at=wall_time,
@@ -233,6 +261,8 @@ def record_candidate(
             INSERT INTO operational_cases VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (case.id, WORKSPACE_ID, case.run_id, case.asset_id, case.category, case.stage,
               case.onset_tick, case.last_tick, case.weather_episode_id, case.model_dump_json()))
+        if predecessor:
+            inherit_episode_holds(db, case, predecessor["id"])
         task = CaseTask(
             id=f"{case.id}:diagnostic", case_id=case.id, run_id=case.run_id, replay_version=case.replay_version,
             causation_id=case.causation_id, recipient="platform_engineer", kind="diagnostic", state="ready",

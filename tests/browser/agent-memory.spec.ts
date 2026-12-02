@@ -85,6 +85,8 @@ test('keeps an open profile current through scoped task and case activity', asyn
   const initial = await detail();
   await page.goto(base + '/#asset=B03&case=' + linked.case_id);
   await expect(page.getByRole('status', { name: 'Event connection' })).toHaveText('Connected');
+  const timeline = page.getByRole('region', { name: 'Case timeline' });
+  await expect(timeline.getByText('Solar Demo Farm › Southwest block · B03', { exact: true })).toBeVisible();
   await opener.click();
   await profile.getByText('Case checkpoint', { exact: true }).click();
   await expect(profile.getByText(new RegExp('B03 · triage · revision ' + initial.revision))).toBeVisible();

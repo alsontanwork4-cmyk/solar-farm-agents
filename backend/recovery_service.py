@@ -1,6 +1,6 @@
 """Trusted integration boundary for calibrated observations and service receipts."""
 
-from .recovery_checks import ELECTRICAL_CALIBRATION, electrical_return_evidence, is_return_observation_id
+from .recovery_checks import REPAIR_CALIBRATIONS, electrical_return_evidence, is_return_observation_id
 from .recovery_contracts import (
     ClosureGate, RecoveryCheck, RecoveryContract, RecoveryCriteria, RecoveryDraft, RecoveryObservation,
     RecoveryRecord, RecoveryServiceReceipt, RecoverySource, SupportedManagerDecision,
@@ -97,7 +97,7 @@ def ingest(db, clock, run_id, *, sources=(), observations=(), checks=(), contrac
                 or not in_scope(db, FARM_ID, sample.asset_id)):
             raise RecoveryConflict("Observation source, scope or timestamp is outside committed recovery inputs.")
         electrical_component = source.kind == "component_test" and (
-            electrical_window or source.calibration == ELECTRICAL_CALIBRATION
+            electrical_window or source.calibration in REPAIR_CALIBRATIONS.values()
         )
         if electrical_component or is_return_observation_id(sample.id):
             if committed_return is None or sample != committed_return[0]:

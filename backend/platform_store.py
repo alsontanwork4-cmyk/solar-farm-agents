@@ -128,7 +128,9 @@ def claim(db, clock, limits: PlatformLimits) -> Assignment | None:
         return None
     evidence = evidence_window(db, case.id)
     deadline = monotonic() + limits.root_seconds
-    playbook = choose_playbook(case, evidence)
+    from .inverter_replay import inverter_case
+
+    playbook = "inverter" if inverter_case(db, case) else choose_playbook(case, evidence)
     case = save_case(db, case, clock, case.stage if verification else "investigating")
     scope = PlatformScope(
         WORKSPACE_ID, PLATFORM, task.id, uuid4().hex, clock.run_id, clock.context_epoch,

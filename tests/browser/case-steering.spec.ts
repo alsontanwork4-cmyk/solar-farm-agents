@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { CaseDetail } from '../../frontend/src/api';
 
-test.use({ baseURL: `http://127.0.0.1:${Number(process.env.SOLAR_E2E_PORT ?? '5187') + 9}` });
+test.use({ baseURL: `http://127.0.0.1:${Number(process.env.SOLAR_E2E_PORT ?? '5187') + 11}` });
 
 async function direction(page: Page, name: string, option: 'clean' | 'wait', words: string) {
   const thread = page.getByRole('region', { name, exact: true });

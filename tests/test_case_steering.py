@@ -393,3 +393,33 @@ def test_steering_fences_a_held_native_mcp_result_and_reenable_does_not_resume_s
         assert len(provider_inputs) == before == 1
         assert len([call for call in calls if call[0] == "tools/call"]) == 2
         assert case_detail(client, case_id)["tasks"][0]["state"] == "cancelled"
+
+
+def test_inherited_stop_and_conflict_keep_the_same_request_actionable(tmp_path, monkeypatch):
+    monkeypatch.setenv("SOLAR_DEMO_SCENARIO", "inverter-trip")
+    wall = WallClock()
+    with TestClient(create_app(tmp_path / "farm.sqlite3", monotonic=wall, platform_enabled=False)) as client:
+        replay_to(client, wall, 514)
+        old, = client.get("/api/cases").json()["cases"]
+        assert steer(client, old["id"], "prior-bob", "Consider cleaning.", "clean", persona="bob").status_code == 202
+        assert steer(client, old["id"], "prior-alice", "Wait for independent readings.", "wait").status_code == 202
+        original, = case_detail(client, old["id"])["operator_requests"]
+        assert case_command(client, old["id"], "stop", "prior-stop", persona="bob").status_code == 200
+        paused = command(client, "pause", clock(client)).json()
+        assert command(client, "reset", paused).status_code == 200
+        replay_to(client, wall, 514)
+        new, = client.get("/api/cases").json()["cases"]
+        assert new["id"] != old["id"] and new["budget_id"] == old["budget_id"]
+        detail = case_detail(client, new["id"])
+        assert {hold["kind"] for hold in detail["holds"] if not hold["released_at"]} == {
+            "user_stop", "instruction_conflict",
+        }
+        assert detail["operator_requests"] == [original]
+        assert {item["actor_id"] for item in detail["instructions"]} == {"alice", "bob"}
+        assert case_command(client, new["id"], "resume", "still-held").json()["detail"]["code"] == "case_held"
+        assert resolve(client, new["id"], choice="wait").status_code == 200
+        after = case_detail(client, new["id"])
+        assert after["operator_requests"][0]["id"] == original["id"]
+        assert after["operator_requests"][0]["state"] == "answered"
+        assert [hold["kind"] for hold in after["holds"] if not hold["released_at"]] == ["user_stop"]
+        assert case_command(client, new["id"], "resume", "explicit").status_code == 200

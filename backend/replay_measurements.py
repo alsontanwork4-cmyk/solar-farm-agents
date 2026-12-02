@@ -207,7 +207,7 @@ class MinuteSamples:
                 sample("energy", "Inverter energy since start", "kWh", inverter.energy_kwh),
                 sample("temperature", "Inverter temperature", "°C", inverter.temperature_c),
                 sample("state", "Operating state", "state", inverter.state),
-                sample("alarm", "Active alarm", "state", "Trip" if inverter.state == "Tripped" else "None reported"),
+                sample("alarm", "Active alarm", "state", inverter.alarm),
             ], "Inverter interval energy", inverter.interval_kwh)
 
         inverter_ids = [i.asset_id for i in self.model.inverters if asset_id in (i.block_id, FARM_ID)]

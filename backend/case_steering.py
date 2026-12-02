@@ -67,6 +67,14 @@ OPTIONS = [
 ]
 
 LINKED_CHAT = "json_extract(conversation_turns.accepted, '$.case_id')"
+CASE_REQUESTS = """
+    SELECT r.record FROM case_operator_requests r
+    WHERE r.case_id = :case_id OR r.id IN (
+        SELECT json_extract(h.record, '$.causation_id') FROM case_holds h
+        WHERE h.case_id = :case_id AND json_extract(h.record, '$.kind') = 'instruction_conflict'
+    )
+    ORDER BY r.rowid
+"""
 
 
 class SteeringRefusal(Exception):
@@ -108,17 +116,22 @@ def audit(db, clock, case, kind, actor, subject, **details):
     return case, event
 
 
-def records(db, case_id, table, model):
-    return [model.model_validate_json(row[0]) for row in db.execute(
-        f"SELECT record FROM {table} WHERE case_id = ? ORDER BY rowid", (case_id,),
-    )]
+def operator_requests(db, case_id):
+    return [OperatorRequest.model_validate_json(row[0]) for row in db.execute(CASE_REQUESTS, {"case_id": case_id})]
 
 
 def projection(db, case):
+    requests = operator_requests(db, case.id)
+    instructions = db.execute("""
+        SELECT record FROM case_instructions WHERE case_id = :case_id
+        OR request_id IN (SELECT value FROM json_each(:requests))
+        ORDER BY rowid
+    """, {"case_id": case.id, "requests": json.dumps([request.id for request in requests])})
+    audit_rows = db.execute("SELECT record FROM case_steering_audit WHERE case_id = ? ORDER BY revision", (case.id,))
     return {
-        "instructions": records(db, case.id, "case_instructions", HumanInstruction),
-        "operator_requests": records(db, case.id, "case_operator_requests", OperatorRequest),
-        "steering_audit": records(db, case.id, "case_steering_audit", SteeringAudit),
+        "instructions": [HumanInstruction.model_validate_json(row[0]) for row in instructions],
+        "operator_requests": requests,
+        "steering_audit": [SteeringAudit.model_validate_json(row[0]) for row in audit_rows],
         "ai_cap_microusd": policy_cap(db, case.budget_id, "case_ai_microusd"),
     }
 
@@ -141,10 +154,8 @@ def committed_direction(db, case_id):
 
 
 def pending_request(db, case_id):
-    row = db.execute("""
-        SELECT record FROM case_operator_requests WHERE case_id = ? AND json_extract(record, '$.state') = 'pending'
-    """, (case_id,)).fetchone()
-    return OperatorRequest.model_validate_json(row[0]) if row else None
+    # The inverter replay inherits the hold's original request ID.
+    return next((request for request in operator_requests(db, case_id) if request.state == "pending"), None)
 
 
 def pending_rows(db, case_id):

@@ -9,6 +9,7 @@ InspectionType = Literal[
     'drone_rgb', 'drone_thermal', 'ground_visual', 'string_current_clamp',
     'iv_curve_test', 'insulation_test', 'sensor_check',
     'cleaning_test_section', 'cleaning_block', 'connector_repair', 'module_replace',
+    'inverter_reset', 'inverter_cooling_service', 'inverter_component_repair',
 ]
 InspectionResource = Literal['drone', 'crew']
 SingleUnit = Annotated[int, Field(strict=True, ge=1, le=1)]
@@ -54,7 +55,7 @@ class DemoInspectionRequest(BaseModel):
 
 
 class InspectionRepeatBasis(BaseModel):
-    kind: Literal['operator_authorization', 'changed_irradiance']
+    kind: Literal['operator_authorization', 'changed_irradiance', 'recurrent_trip']
     prior_assignment_id: Identity
     previous_poa_w_m2: float | None = None
     current_poa_w_m2: float | None = None
@@ -108,6 +109,10 @@ class InspectionReading(BaseModel):
     unit: str
     value: float | str | None
     quality: Literal['usable', 'inconclusive', 'unavailable'] = 'usable'
+    source_quality: Literal['good', 'fixture', 'stale', 'missing', 'not_instrumented'] | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+    )
+    observed_at_farm: datetime | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class SurveyViews(BaseModel):
@@ -212,7 +217,7 @@ class InspectionCaseView(BaseModel):
 ClaimKind = Literal[
     'surface_deposit_like', 'surface_shadow_like', 'surface_damage_like', 'surface_no_distinct_pattern',
     'thermal_pattern', 'thermal_readings', 'current_readings', 'current_difference',
-    'iv_readings', 'connector_seating', 'module_test_readings', 'insulation_readings', 'reference_readings', 'reference_difference', 'uncertain',
+    'inverter_test_readings', 'iv_readings', 'connector_seating', 'module_test_readings', 'insulation_readings', 'reference_readings', 'reference_difference', 'uncertain',
 ]
 ReportDisposition = Literal['scoped_observation', 'inconclusive']
 MAX_CLAIM_ASSETS = 26

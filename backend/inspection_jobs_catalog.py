@@ -1,9 +1,11 @@
 from .inspection_jobs_contracts import InspectionQuote
+from .inverter_protocol import INVERTER_UNITS
 from .seed import WEATHER_ID
 
 CLEANING_UNITS = {'cleaning_test_section': 'mppt', 'cleaning_block': 'block'}
 ELECTRICAL_UNITS = {'connector_repair': 'string', 'module_replace': 'module'}
-RESTORATION_UNITS = {**CLEANING_UNITS, **ELECTRICAL_UNITS}
+REPAIR_UNITS = {**ELECTRICAL_UNITS, **INVERTER_UNITS}
+RESTORATION_UNITS = {**CLEANING_UNITS, **REPAIR_UNITS}
 
 
 def quote(action, label, unit, minutes, usd, resource, observes, limitations, *, isolation=False):
@@ -33,6 +35,12 @@ CATALOG = {item.inspection_type: item for item in (
           'Restore the assigned connection and check its seating.', 'Other connection and module faults remain.', isolation=True),
     quote('module_replace', 'Module replacement', 'One tested module', 90, 280, 'crew',
           'Replace the assigned module and check its electrical response.', 'Other module or circuit faults remain.', isolation=True),
+    quote('inverter_reset', 'Inverter reset', 'One inverter', 15, 50, 'crew',
+          'Clear the simulated protection latch.', 'Underlying loss remains and the trip can recur.', isolation=True),
+    quote('inverter_cooling_service', 'Inverter cooling service', 'One inverter', 90, 250, 'crew',
+          'Restore restricted cooling airflow.', 'Unrelated conversion or circuit faults remain.', isolation=True),
+    quote('inverter_component_repair', 'Inverter component repair', 'One inverter', 180, 900, 'crew',
+          'Restore the tested internal conversion component.', 'Unrelated cooling or circuit faults remain.', isolation=True),
     quote('cleaning_test_section', 'Cleaning test section', 'One MPPT footprint', 45, 120, 'crew',
           'Simulated deposit removal on the assigned MPPT.', 'Verification applies only to the tested input.'),
     quote('cleaning_block', 'Cleaning block', 'One block', 240, 1000, 'crew',
@@ -41,6 +49,11 @@ CATALOG = {item.inspection_type: item for item in (
 
 
 def options_for(db, case):
+    from .inverter_replay import inverter_case
+
+    if inverter_case(db, case):
+        yield 'ground_visual', case.asset_id
+        return
     rows = db.execute('''
         WITH RECURSIVE lineage(id, kind, parent_id) AS (
             SELECT id, kind, parent_id FROM assets WHERE id = ?
@@ -63,7 +76,9 @@ def options_for(db, case):
 
 
 def cleaning_options(db, case):
-    if case.category != 'equipment':
+    from .inverter_replay import inverter_case
+
+    if case.category != 'equipment' or inverter_case(db, case):
         return
     units = db.execute("""
         WITH RECURSIVE scope(id, kind) AS (

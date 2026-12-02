@@ -159,6 +159,7 @@ class CaseSummary(BaseModel):
     rules_version: str
     reference_version: str
     recurrence_of: str | None = None
+    recurrence_from_prior_replay: bool = Field(default=False, exclude_if=lambda value: not value)
     budget_id: str
     physical_cap_usd: int = 800
     weather_episode_id: str | None = None

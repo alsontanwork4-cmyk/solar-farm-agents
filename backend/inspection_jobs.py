@@ -3,7 +3,7 @@ from uuid import uuid4
 
 from .case_contracts import CaseTask
 from .case_store import case_summary, publish_case_event
-from .inspection_jobs_catalog import CATALOG, ELECTRICAL_UNITS, RESTORATION_UNITS, cleaning_options, options_for
+from .inspection_jobs_catalog import CATALOG, INVERTER_UNITS, REPAIR_UNITS, RESTORATION_UNITS, cleaning_options, options_for
 from .inspection_jobs_contracts import (
     InspectionAssignment, InspectionCaseView, InspectionJob, InspectionOption, InspectionRepeatBasis, ResourceAvailability,
 )
@@ -212,6 +212,17 @@ def inspection_repeat(db, clock, case, action, target_id, authorized_repeat=None
     prior = read_record(InspectionJob, row)
     if authorized_repeat == prior.assignment_id:
         return prior, InspectionRepeatBasis(kind='operator_authorization', prior_assignment_id=prior.assignment_id)
+    from .inverter_replay import inverter_case
+
+    if action == 'ground_visual' and target_id == case.asset_id and inverter_case(db, case):
+        recurrence = db.execute("""
+            SELECT 1 FROM case_evidence WHERE case_id = ? AND rule = 'alarm'
+              AND json_extract(record, '$.summary') LIKE 'Trip recurred after simulated reset.%'
+              AND julianday(json_extract(record, '$.farm_time')) > julianday(?)
+            LIMIT 1
+        """, (case.id, prior.completed_at_farm.isoformat())).fetchone()
+        if recurrence:
+            return prior, InspectionRepeatBasis(kind='recurrent_trip', prior_assignment_id=prior.assignment_id)
     return prior, changed_inspection_conditions(db, clock, prior)
 
 
@@ -422,25 +433,32 @@ def authorize_manager_inspection(db, clock, case, decision_task, option, grant):
 
 
 def restorative_options(db, case):
+    from .inverter_replay import service_choices
     from .string_fault_replay import repair_choices
 
+    yield from ((choice.action, choice.target_id) for choice in service_choices(db, case))
     yield from cleaning_options(db, case)
     yield from ((choice.action, choice.target_id) for choice in repair_choices(db, case))
 
 
 def restoration_contract(db, clock, case, contract_id, target, action, *, committed=False):
-    if action not in ELECTRICAL_UNITS:
+    if action not in REPAIR_UNITS:
         return cleaning_contract(db, clock, case, contract_id, target, committed=committed)
     from .recovery_store import RecoveryConflict, authorize_restoration
+    from .inverter_replay import inverter_case, service_choices
     from .string_fault_replay import repair_choices
 
+    if action in INVERTER_UNITS and not inverter_case(db, case):
+        cleaning_contract(db, clock, case, contract_id, target, committed=committed)
+        raise InspectionRefusal('restoration_unavailable', 'Restorative execution is unavailable for this action.')
+    choices = service_choices if action in INVERTER_UNITS else repair_choices
     try:
         if not contract_id:
             raise RecoveryConflict('Electrical work requires an exact preregistered repair target.')
         contract = authorize_restoration(db, clock, clock.run_id, contract_id, target, action=action, committed=committed)
         if (contract.case_id != case.id or not contract.registration_task_id
                 or not validated(db, contract.registration_task_id)
-                or contract.draft.service_target not in tuple(repair_choices(db, case))):
+                or contract.draft.service_target not in tuple(choices(db, case))):
             raise RecoveryConflict('The current scoped field findings do not support that repair.')
         return contract
     except RecoveryConflict as exc:
