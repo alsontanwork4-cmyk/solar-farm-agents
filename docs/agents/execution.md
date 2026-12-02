@@ -27,7 +27,9 @@ Only dispatch an issue whose GitHub blockers are closed and whose required code 
 
 Workers may install project dependencies and run tests, implement their assigned scope and make local commits. They report red/green commands, acceptance coverage, any live integration evidence, touched files and commit SHA. They do not independently close GitHub issues, change the architecture's scope, or start another backlog issue.
 
-The coordinator reviews the diff and evidence, requests focused fixes, integrates completed commits, pushes the result and closes the corresponding GitHub issue with evidence. Re-run checks for integration conflicts, missing evidence or changed behavior. Then recompute the unblocked frontier and dispatch the next independent issues. Preserve already-running work when new user messages steer the task.
+Use one focused review pass per issue, with one reviewer for future issues. Consolidate its findings into one fix task. The implementation worker proves fixes with targeted regressions and required affected checks; the coordinator checks that evidence and proceeds to integration without another reviewer round. SOL-10 has already used its review pass. Repeat a failed check after fixing its cause, but do not repeat passed suites without a code change or specific evidence gap.
+
+After acceptance, the coordinator integrates completed commits, pushes the result and closes the corresponding GitHub issue with evidence. Resolve integration conflicts and run checks affected by the merge. Then recompute the unblocked frontier and dispatch the next independent issues. Preserve already-running work when new user messages steer the task.
 
 ## Completion and blockers
 
