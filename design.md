@@ -1,0 +1,58 @@
+# Solar Farm Agents UI and UX design
+
+An operator opening a case should be able to point to the affected equipment, name the agent working on it, and tell what evidence would change the decision. The farm map answers *where*. The timeline answers *what happened*. Solar Operations is where the operator asks the team *why*. This is a proposed interaction design for the [v1 architecture](architecture.md).
+
+## Approved desktop agent workspace
+
+![Approved agent workspace showing the agent list, case conversation and settings inspector](docs/agent-workspace-linear.png)
+
+Use the approved mockup as the visual reference for chat and agent settings. The left rail holds conversations and agents. Selecting an agent opens its thread in the center. Its settings open in a right-hand panel so the operator can inspect instructions, memory, playbooks and source access while reading the reply.
+
+Use the sampled Linear palette: sidebar `#EFEFF0`, workspace `#F9F9FA`, selected row `#E1E1E2`, primary text `#2F2F31`, secondary text `#59595B` and primary action `#6E78D5`. Use Inter or the system sans-serif with regular labels and medium-weight headings. Align settings values to the right and keep agent replies on the same reading line as their evidence.
+
+## What to borrow from OpenMausBot
+
+| Observed in the upstream design or source | Application to Solar Operations |
+| --- | --- |
+| OpenMaus gives conversations a sidebar, each conversation a working area, and each bot a detail panel. Its design rules put status beside the item it describes. [Design rules §§1–2](https://github.com/milind-soni/OpenMausBot/blob/3da6f78e785f40ffd1144743a1c0ac620d052342/DESIGN.md#L18-L56) | Keep the farm visible during a conversation. Put “Waiting for operator” on the affected case. Selecting the named agent opens its role, assignment and permitted sources in context. |
+| A run can occupy one expandable row. The button summarizes the activity and exposes its expanded state to assistive technology. [ActivityRun](https://github.com/milind-soni/OpenMausBot/blob/3da6f78e785f40ffd1144743a1c0ac620d052342/src/components/ActivityRun.tsx) | Show “Platform Engineer compared inverter outputs” once. Expand that row to inspect the readings, interval, units and missing samples. Keep blockers visible when details are collapsed. |
+| The stream pacer defines a burst threshold, advances toward the received text at word boundaries and accounts for delayed frames. [Stream pacer](https://github.com/milind-soni/OpenMausBot/blob/3da6f78e785f40ffd1144743a1c0ac620d052342/src/lib/stream-pacer.ts) | Keep a single reply in place as text arrives. Pace large bursts for readability. Render the full committed reply on completion and show a stop or decision event immediately. |
+| The transcript reserves space based on the measured height of the composer. [Composer dock](https://github.com/milind-soni/OpenMausBot/blob/3da6f78e785f40ffd1144743a1c0ac620d052342/src/lib/composer-dock.ts#L8-L36) | When an operator types a multiline question on a phone, grow the bottom inset with the input so the latest finding and its evidence link remain reachable. |
+| Failed sends stay beside the composer with the message text and controls to retry or dismiss it. [Failed-send component](https://github.com/milind-soni/OpenMausBot/blob/3da6f78e785f40ffd1144743a1c0ac620d052342/src/components/ComposerFailedSends.tsx) | Keep an unsent question attached to its original group or DM. After an ambiguous network failure, reconcile its command ID before retry so one request creates one investigation. |
+
+These observations come from pinned source. Perceived smoothness still needs a walkthrough with a working build.
+
+## The investigation workspace
+
+On desktop, place the case queue beside the farm map. Selecting a case highlights its known electrical scope and opens its timeline below the map. Keep the selected asset path above the plot, for example **East block › Inverter 2 › MPPT 1**. If telemetry only isolates an MPPT, highlight that input and its associated area. A specific module needs its own evidence.
+
+Give the selected case the strongest visual emphasis. Use the same asset name, state label and symbol on its map marker and queue row. Reserve high-contrast attention styling for a blocked decision or failed action. Keep routine completed activity visually quiet. Pair state colors with words and shapes. Label both plot series directly with units, and leave gaps where samples are missing.
+
+Open **Solar Operations** or an agent DM alongside the case. Name the speaker on every finding. If Field Ops consults Platform in a DM, show Platform’s attributed result under the question and let Field Ops deliver the answer. A shared case link opens the same timeline from either conversation. Private wording stays in the originating DM. In the agent profile, group current assignment and available sources together. Put **+ Add connector** near those sources and distinguish a successful connection test from the agent’s grant to use it.
+
+On narrow screens, let the operator move between Cases, Map, Timeline and Conversation one view at a time. Preserve case selection, draft and reading position on return. Provide a keyboard-selectable asset list alongside map navigation. Return focus to the originating row after closing evidence or a profile.
+
+## Follow a dirty-panel case
+
+| Moment | What the operator sees |
+| --- | --- |
+| Loss detected | The queue names the block and the observed production gap. Opening the case reveals aligned expected and actual power over the same farm-time window. Farm Manager owns the investigation. |
+| Diagnosis | Platform Engineer records a candidate cause and the readings that support or weaken it. Field Ops attaches a selected inspection frame with asset, capture time and observed surface condition. Selecting the frame opens it at readable size. |
+| Work | The timeline records Farm Manager’s decision and Field Ops’ **Simulated cleaning** job. Show attendance, completion and return to service as distinct events when recorded. |
+| Waiting | After cleaning, show “Waiting for comparable sunlight” when the verification window is unsuitable. Keep the last usable readings and explain what measurement is needed next. |
+| Outcome | Platform Engineer’s recorded verdict links to the comparison window and result. Show verified recovery only when that verdict supports it. An inconclusive result keeps the case open. A weather explanation can end with “No repair needed” and its evidence. |
+
+## Interaction during long runs
+
+- **Reading live updates.** Follow the latest entry while the operator is at the bottom. Scrolling back freezes the reading position and reveals a “Jump to latest” button. Reserve space for incoming images. Screen readers announce completed findings and decisions once. Reduced-motion mode shows updates without animated transitions.
+- **Stopping and steering.** Put Stop beside the active workflow. Show acknowledgement, then the persisted stopped state. A steering message receives a visible “Queued for next step” acknowledgement. Reserve Resume for an explicit operator action. Put scenario clock controls beside farm time so pausing the simulation and stopping a case remain distinguishable.
+- **Decisions.** On a blocked case, show the conflict, available options, who can answer and the consequence of each choice. Keep the pending request visible until answered or cancelled. Label the acting demo persona.
+- **Connection loss.** Keep the last confirmed state visible with “Reconnecting”. On reconnect, replay permitted events by ID or refresh the snapshot. Preserve the open evidence and deduplicate timeline entries. Distinguish farm timestamps, skipped simulation intervals and elapsed execution time. Label recorded playback **Recorded execution** and disable actions.
+
+## Walkthrough checks
+
+1. Starting from the queue, locate the affected input and open the evidence behind the current hypothesis using only the keyboard.
+2. While inspecting an earlier frame, stream a long specialist reply. The frame, focus and scroll position stay put. Jump to latest lands on the attributed reply.
+3. Disconnect after submitting an investigation. Reconnect and confirm one case, one request and the last committed state. Repeat during a stopped case and verify it stays stopped.
+4. Complete simulated cleaning with insufficient verification data. The timeline shows completed work, an open case and the missing observation. Supply a valid verification window and trace the verdict to its measurements.
+5. On a narrow screen, switch from a DM draft to its linked case and back. The same draft and evidence selection survive. Switching demo personas shows only that persona’s permitted conversation history.
