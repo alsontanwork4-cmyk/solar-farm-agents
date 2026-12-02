@@ -1,0 +1,1947 @@
+{
+  "case": "630499225c024f4598147f8813246ce8",
+  "asset": "B02-I03",
+  "decisions": [
+    {
+      "option_id": "wait",
+      "estimate_id": "dbfe75ca287b4c4dbfaed24e6003c681:estimate:0",
+      "evidence_ids": [
+        "630499225c024f4598147f8813246ce8:diagnostic",
+        "513:B02-I03:meter_coverage:",
+        "513:B02-I03:missing:ac_power",
+        "512:B02-I03:missing:ac_power"
+      ],
+      "rationale": "Keep the trusted-evidence hold. B02-I03 AC was missing, not zero, at ticks 512–513; normal operating indicators and farm export do not establish its contribution. Waiting costs $0 and has no modeled export recovery; this does not establish zero historical loss. Field inspections are held and cannot resolve this gap. Reconsider with fresh, time-aligned B02-I03 AC, same-block peer AC, and farm export with full inverter coverage. A persistent gap or a measured shortfall would change the decision.",
+      "unresolved_questions": [
+        "Did the AC reading go missing at the inverter or farther along the telemetry path?",
+        "What AC power did B02-I03 deliver at ticks 512–513, and was any energy lost?"
+      ],
+      "authorization": null,
+      "id": "630499225c024f4598147f8813246ce8:decision:result",
+      "author_id": "farm_manager",
+      "task_id": "630499225c024f4598147f8813246ce8:decision",
+      "decided_at_farm": "2026-12-02T09:46:00+08:00",
+      "estimate": {
+        "id": "dbfe75ca287b4c4dbfaed24e6003c681:estimate:0",
+        "issued_at_farm": "2026-12-02T09:46:00+08:00",
+        "case_revision": 3,
+        "comparison": {
+          "version": "export-counterfactual-v2",
+          "horizon_hours": 2160,
+          "incurred_usd": 0,
+          "options": [
+            {
+              "id": "wait",
+              "missing_fields": [],
+              "physical_recovery_kwh": 0,
+              "recoverable_export_kwh": 0,
+              "downtime_export_kwh": 0,
+              "downtime_cost_usd": 0,
+              "export_value_usd": 0,
+              "future_cost_usd": 0,
+              "net_usd": 0,
+              "net_range_usd": [
+                0,
+                0
+              ],
+              "rain_sensitivity_usd": null,
+              "break_even_hour": 0
+            },
+            {
+              "id": "ground_visual:B02-I03",
+              "missing_fields": [],
+              "physical_recovery_kwh": 0,
+              "recoverable_export_kwh": 0,
+              "downtime_export_kwh": 0,
+              "downtime_cost_usd": 0,
+              "export_value_usd": 0,
+              "future_cost_usd": 60,
+              "net_usd": -60,
+              "net_range_usd": [
+                -60,
+                -60
+              ],
+              "rain_sensitivity_usd": null,
+              "break_even_hour": null
+            },
+            {
+              "id": "drone_rgb:B02",
+              "missing_fields": [],
+              "physical_recovery_kwh": 0,
+              "recoverable_export_kwh": 0,
+              "downtime_export_kwh": 0,
+              "downtime_cost_usd": 0,
+              "export_value_usd": 0,
+              "future_cost_usd": 80,
+              "net_usd": -80,
+              "net_range_usd": [
+                -80,
+                -80
+              ],
+              "rain_sensitivity_usd": null,
+              "break_even_hour": null
+            },
+            {
+              "id": "drone_thermal:B02",
+              "missing_fields": [],
+              "physical_recovery_kwh": 0,
+              "recoverable_export_kwh": 0,
+              "downtime_export_kwh": 0,
+              "downtime_cost_usd": 0,
+              "export_value_usd": 0,
+              "future_cost_usd": 120,
+              "net_usd": -120,
+              "net_range_usd": [
+                -120,
+                -120
+              ],
+              "rain_sensitivity_usd": null,
+              "break_even_hour": null
+            },
+            {
+              "id": "ground_visual:B02-I03-M01",
+              "missing_fields": [],
+              "physical_recovery_kwh": 0,
+              "recoverable_export_kwh": 0,
+              "downtime_export_kwh": 0,
+              "downtime_cost_usd": 0,
+              "export_value_usd": 0,
+              "future_cost_usd": 60,
+              "net_usd": -60,
+              "net_range_usd": [
+                -60,
+                -60
+              ],
+              "rain_sensitivity_usd": null,
+              "break_even_hour": null
+            },
+            {
+              "id": "string_current_clamp:B02-I03-M01",
+              "missing_fields": [],
+              "physical_recovery_kwh": 0,
+              "recoverable_export_kwh": 0,
+              "downtime_export_kwh": 0,
+              "downtime_cost_usd": 0,
+              "export_value_usd": 0,
+              "future_cost_usd": 80,
+              "net_usd": -80,
+              "net_range_usd": [
+                -80,
+                -80
+              ],
+              "rain_sensitivity_usd": null,
+              "break_even_hour": null
+            },
+            {
+              "id": "cleaning_block:B02",
+              "missing_fields": [
+                "aligned_farm_inverter_ac",
+                "qualified_export_profile",
+                "qualified_loss_at_committed_tick",
+                "qualified_loss_for_exact_target",
+                "reconciled_unconstrained_ac",
+                "target_inverter_ac"
+              ],
+              "physical_recovery_kwh": null,
+              "recoverable_export_kwh": null,
+              "downtime_export_kwh": null,
+              "downtime_cost_usd": null,
+              "export_value_usd": null,
+              "future_cost_usd": 1000,
+              "net_usd": null,
+              "net_range_usd": null,
+              "rain_sensitivity_usd": null,
+              "break_even_hour": null
+            },
+            {
+              "id": "cleaning_block:B02:delay24h",
+              "missing_fields": [
+                "aligned_farm_inverter_ac",
+                "qualified_export_profile",
+                "qualified_loss_at_committed_tick",
+                "qualified_loss_for_exact_target",
+                "reconciled_unconstrained_ac",
+                "target_inverter_ac"
+              ],
+              "physical_recovery_kwh": null,
+              "recoverable_export_kwh": null,
+              "downtime_export_kwh": null,
+              "downtime_cost_usd": null,
+              "export_value_usd": null,
+              "future_cost_usd": 1000,
+              "net_usd": null,
+              "net_range_usd": null,
+              "rain_sensitivity_usd": null,
+              "break_even_hour": null
+            },
+            {
+              "id": "inverter_reset:B02-I03",
+              "missing_fields": [
+                "aligned_farm_inverter_ac",
+                "qualified_export_profile",
+                "qualified_loss_at_committed_tick",
+                "reconciled_unconstrained_ac",
+                "target_inverter_ac"
+              ],
+              "physical_recovery_kwh": null,
+              "recoverable_export_kwh": null,
+              "downtime_export_kwh": null,
+              "downtime_cost_usd": null,
+              "export_value_usd": null,
+              "future_cost_usd": 50,
+              "net_usd": null,
+              "net_range_usd": null,
+              "rain_sensitivity_usd": null,
+              "break_even_hour": null
+            },
+            {
+              "id": "inverter_reset:B02-I03:delay24h",
+              "missing_fields": [
+                "aligned_farm_inverter_ac",
+                "qualified_export_profile",
+                "qualified_loss_at_committed_tick",
+                "reconciled_unconstrained_ac",
+                "target_inverter_ac"
+              ],
+              "physical_recovery_kwh": null,
+              "recoverable_export_kwh": null,
+              "downtime_export_kwh": null,
+              "downtime_cost_usd": null,
+              "export_value_usd": null,
+              "future_cost_usd": 50,
+              "net_usd": null,
+              "net_range_usd": null,
+              "rain_sensitivity_usd": null,
+              "break_even_hour": null
+            },
+            {
+              "id": "inverter_cooling_service:B02-I03",
+              "missing_fields": [
+                "aligned_farm_inverter_ac",
+                "qualified_export_profile",
+                "qualified_loss_at_committed_tick",
+                "reconciled_unconstrained_ac",
+                "target_inverter_ac"
+              ],
+              "physical_recovery_kwh": null,
+              "recoverable_export_kwh": null,
+              "downtime_export_kwh": null,
+              "downtime_cost_usd": null,
+              "export_value_usd": null,
+              "future_cost_usd": 250,
+              "net_usd": null,
+              "net_range_usd": null,
+              "rain_sensitivity_usd": null,
+              "break_even_hour": null
+            },
+            {
+              "id": "inverter_cooling_service:B02-I03:delay24h",
+              "missing_fields": [
+                "aligned_farm_inverter_ac",
+                "qualified_export_profile",
+                "qualified_loss_at_committed_tick",
+                "reconciled_unconstrained_ac",
+                "target_inverter_ac"
+              ],
+              "physical_recovery_kwh": null,
+              "recoverable_export_kwh": null,
+              "downtime_export_kwh": null,
+              "downtime_cost_usd": null,
+              "export_value_usd": null,
+              "future_cost_usd": 250,
+              "net_usd": null,
+              "net_range_usd": null,
+              "rain_sensitivity_usd": null,
+              "break_even_hour": null
+            },
+            {
+              "id": "inverter_component_repair:B02-I03",
+              "missing_fields": [
+                "aligned_farm_inverter_ac",
+                "qualified_export_profile",
+                "qualified_loss_at_committed_tick",
+                "reconciled_unconstrained_ac",
+                "target_inverter_ac"
+              ],
+              "physical_recovery_kwh": null,
+              "recoverable_export_kwh": null,
+              "downtime_export_kwh": null,
+              "downtime_cost_usd": null,
+              "export_value_usd": null,
+              "future_cost_usd": 900,
+              "net_usd": null,
+              "net_range_usd": null,
+              "rain_sensitivity_usd": null,
+              "break_even_hour": null
+            },
+            {
+              "id": "inverter_component_repair:B02-I03:delay24h",
+              "missing_fields": [
+                "aligned_farm_inverter_ac",
+                "qualified_export_profile",
+                "qualified_loss_at_committed_tick",
+                "reconciled_unconstrained_ac",
+                "target_inverter_ac"
+              ],
+              "physical_recovery_kwh": null,
+              "recoverable_export_kwh": null,
+              "downtime_export_kwh": null,
+              "downtime_cost_usd": null,
+              "export_value_usd": null,
+              "future_cost_usd": 900,
+              "net_usd": null,
+              "net_range_usd": null,
+              "rain_sensitivity_usd": null,
+              "break_even_hour": null
+            }
+          ]
+        },
+        "options": [
+          {
+            "id": "wait",
+            "label": "Wait",
+            "kind": "wait",
+            "target_id": null,
+            "action": null,
+            "quote_version": null,
+            "quote_usd": null,
+            "duration_minutes": null,
+            "resource_delay_minutes": null,
+            "implemented": true,
+            "unavailable_reason": null,
+            "benefit_hours": null,
+            "evidence_condition": null
+          },
+          {
+            "id": "request_evidence",
+            "label": "Request more evidence",
+            "kind": "request_evidence",
+            "target_id": null,
+            "action": null,
+            "quote_version": null,
+            "quote_usd": null,
+            "duration_minutes": null,
+            "resource_delay_minutes": null,
+            "implemented": true,
+            "unavailable_reason": null,
+            "benefit_hours": null,
+            "evidence_condition": null
+          },
+          {
+            "id": "escalate",
+            "label": "Escalate",
+            "kind": "escalate",
+            "target_id": null,
+            "action": null,
+            "quote_version": null,
+            "quote_usd": null,
+            "duration_minutes": null,
+            "resource_delay_minutes": null,
+            "implemented": true,
+            "unavailable_reason": null,
+            "benefit_hours": null,
+            "evidence_condition": null
+          },
+          {
+            "id": "ground_visual:B02-I03",
+            "label": "Ground visual",
+            "kind": "inspection",
+            "target_id": "B02-I03",
+            "action": "ground_visual",
+            "quote_version": 1,
+            "quote_usd": 60,
+            "duration_minutes": 20,
+            "resource_delay_minutes": 1,
+            "implemented": true,
+            "unavailable_reason": "Field work is held.",
+            "benefit_hours": null,
+            "evidence_condition": "Visible deposits, shade and surface damage on representative modules. Coverage is limited to the mapped sample. Inverter cooling and connections require separate evidence."
+          },
+          {
+            "id": "drone_rgb:B02",
+            "label": "Drone RGB",
+            "kind": "inspection",
+            "target_id": "B02",
+            "action": "drone_rgb",
+            "quote_version": 1,
+            "quote_usd": 80,
+            "duration_minutes": 25,
+            "resource_delay_minutes": 1,
+            "implemented": true,
+            "unavailable_reason": "Field work is held.",
+            "benefit_hours": null,
+            "evidence_condition": "Surface deposits, shade and visible damage. Sampled views cannot prove internal or electrical condition."
+          },
+          {
+            "id": "drone_thermal:B02",
+            "label": "Drone thermal",
+            "kind": "inspection",
+            "target_id": "B02",
+            "action": "drone_thermal",
+            "quote_version": 1,
+            "quote_usd": 120,
+            "duration_minutes": 30,
+            "resource_delay_minutes": 1,
+            "implemented": true,
+            "unavailable_reason": "Field work is held.",
+            "benefit_hours": null,
+            "evidence_condition": "Operating thermal patterns with matching RGB context. Irradiance, wind, reflection and load can confound thermal patterns."
+          },
+          {
+            "id": "ground_visual:B02-I03-M01",
+            "label": "Ground visual",
+            "kind": "inspection",
+            "target_id": "B02-I03-M01",
+            "action": "ground_visual",
+            "quote_version": 1,
+            "quote_usd": 60,
+            "duration_minutes": 20,
+            "resource_delay_minutes": 1,
+            "implemented": true,
+            "unavailable_reason": "Field work is held.",
+            "benefit_hours": null,
+            "evidence_condition": "Visible deposits, shade and surface damage on representative modules. Coverage is limited to the mapped sample. Inverter cooling and connections require separate evidence."
+          },
+          {
+            "id": "string_current_clamp:B02-I03-M01",
+            "label": "String-current clamp",
+            "kind": "inspection",
+            "target_id": "B02-I03-M01",
+            "action": "string_current_clamp",
+            "quote_version": 1,
+            "quote_usd": 80,
+            "duration_minutes": 30,
+            "resource_delay_minutes": 1,
+            "implemented": true,
+            "unavailable_reason": "Field work is held.",
+            "benefit_hours": null,
+            "evidence_condition": "String current imbalance under a common operating point. Current imbalance does not identify a unique component cause."
+          },
+          {
+            "id": "cleaning_block:B02",
+            "label": "Cleaning block",
+            "kind": "restoration",
+            "target_id": "B02",
+            "action": "cleaning_block",
+            "quote_version": 1,
+            "quote_usd": 1000,
+            "duration_minutes": 240,
+            "resource_delay_minutes": 1,
+            "implemented": false,
+            "unavailable_reason": "Planning only. Service capability is unavailable.",
+            "benefit_hours": 720,
+            "evidence_condition": null
+          },
+          {
+            "id": "cleaning_block:B02:delay24h",
+            "label": "Cleaning block after 24h",
+            "kind": "restoration",
+            "target_id": "B02",
+            "action": "cleaning_block",
+            "quote_version": 1,
+            "quote_usd": 1000,
+            "duration_minutes": 240,
+            "resource_delay_minutes": 1440,
+            "implemented": false,
+            "unavailable_reason": "Planning only. Service capability is unavailable.",
+            "benefit_hours": 720,
+            "evidence_condition": null
+          },
+          {
+            "id": "inverter_reset:B02-I03",
+            "label": "Inverter reset",
+            "kind": "restoration",
+            "target_id": "B02-I03",
+            "action": "inverter_reset",
+            "quote_version": 1,
+            "quote_usd": 50,
+            "duration_minutes": 15,
+            "resource_delay_minutes": 1,
+            "implemented": false,
+            "unavailable_reason": "Planning only. Service capability is unavailable.",
+            "benefit_hours": 48,
+            "evidence_condition": null
+          },
+          {
+            "id": "inverter_reset:B02-I03:delay24h",
+            "label": "Inverter reset after 24h",
+            "kind": "restoration",
+            "target_id": "B02-I03",
+            "action": "inverter_reset",
+            "quote_version": 1,
+            "quote_usd": 50,
+            "duration_minutes": 15,
+            "resource_delay_minutes": 1440,
+            "implemented": false,
+            "unavailable_reason": "Planning only. Service capability is unavailable.",
+            "benefit_hours": 48,
+            "evidence_condition": null
+          },
+          {
+            "id": "inverter_cooling_service:B02-I03",
+            "label": "Inverter cooling service",
+            "kind": "restoration",
+            "target_id": "B02-I03",
+            "action": "inverter_cooling_service",
+            "quote_version": 1,
+            "quote_usd": 250,
+            "duration_minutes": 90,
+            "resource_delay_minutes": 1,
+            "implemented": false,
+            "unavailable_reason": "Planning only. Service capability is unavailable.",
+            "benefit_hours": 1080,
+            "evidence_condition": null
+          },
+          {
+            "id": "inverter_cooling_service:B02-I03:delay24h",
+            "label": "Inverter cooling service after 24h",
+            "kind": "restoration",
+            "target_id": "B02-I03",
+            "action": "inverter_cooling_service",
+            "quote_version": 1,
+            "quote_usd": 250,
+            "duration_minutes": 90,
+            "resource_delay_minutes": 1440,
+            "implemented": false,
+            "unavailable_reason": "Planning only. Service capability is unavailable.",
+            "benefit_hours": 1080,
+            "evidence_condition": null
+          },
+          {
+            "id": "inverter_component_repair:B02-I03",
+            "label": "Inverter component repair",
+            "kind": "restoration",
+            "target_id": "B02-I03",
+            "action": "inverter_component_repair",
+            "quote_version": 1,
+            "quote_usd": 900,
+            "duration_minutes": 180,
+            "resource_delay_minutes": 1,
+            "implemented": false,
+            "unavailable_reason": "Planning only. Service capability is unavailable.",
+            "benefit_hours": 2160,
+            "evidence_condition": null
+          },
+          {
+            "id": "inverter_component_repair:B02-I03:delay24h",
+            "label": "Inverter component repair after 24h",
+            "kind": "restoration",
+            "target_id": "B02-I03",
+            "action": "inverter_component_repair",
+            "quote_version": 1,
+            "quote_usd": 900,
+            "duration_minutes": 180,
+            "resource_delay_minutes": 1440,
+            "implemented": false,
+            "unavailable_reason": "Planning only. Service capability is unavailable.",
+            "benefit_hours": 2160,
+            "evidence_condition": null
+          }
+        ],
+        "evidence_ids": [
+          "630499225c024f4598147f8813246ce8:diagnostic",
+          "513:B02-I03:meter_coverage:",
+          "513:B02-I03:missing:ac_power",
+          "512:B02-I03:missing:ac_power"
+        ],
+        "forecast": null,
+        "assumptions": [
+          "Aligned export boundary or target AC readings unavailable.",
+          "Illustrative USD 0.10/kWh. Quotes are all-in; no extra travel/setup charge is assumed. Only simulated physical charges are sunk here.",
+          "Daily daylight/operation repeats on the common 90-day planning timeline. Cleaning re-soils to zero over 30 days. Reset decays to 25% over 2 days, cooling service to 75% over 45 days, and component service to 75% over 90 days.",
+          "Sensitivity spans no recovery, the anchored shortfall, and 1.25× the shortfall, subject to export caps. Inspection buys information with no production benefit credited.",
+          "Public forecast unavailable. At 48h the downside sensitivity allows 45% partial rain cleaning; central case assumes no rain. All future conditions are extrapolated."
+        ],
+        "export_value_usd_per_kwh": 0.1,
+        "repeating_profile": [],
+        "action_inputs": [
+          {
+            "id": "ground_visual:B02-I03",
+            "kind": "inspection",
+            "delay_hours": 0.016666666666666666,
+            "work_hours": 0.3333333333333333,
+            "benefit_hours": 0,
+            "downtime_hours": 0,
+            "offline_fraction": 0,
+            "offline_inverter": false,
+            "intervention_usd": 60,
+            "setup_usd": 0,
+            "travel_usd": 0,
+            "decay_to": 1,
+            "effect": [
+              1,
+              1,
+              1
+            ],
+            "missing_inputs": []
+          },
+          {
+            "id": "drone_rgb:B02",
+            "kind": "inspection",
+            "delay_hours": 0.016666666666666666,
+            "work_hours": 0.4166666666666667,
+            "benefit_hours": 0,
+            "downtime_hours": 0,
+            "offline_fraction": 0,
+            "offline_inverter": false,
+            "intervention_usd": 80,
+            "setup_usd": 0,
+            "travel_usd": 0,
+            "decay_to": 1,
+            "effect": [
+              1,
+              1,
+              1
+            ],
+            "missing_inputs": []
+          },
+          {
+            "id": "drone_thermal:B02",
+            "kind": "inspection",
+            "delay_hours": 0.016666666666666666,
+            "work_hours": 0.5,
+            "benefit_hours": 0,
+            "downtime_hours": 0,
+            "offline_fraction": 0,
+            "offline_inverter": false,
+            "intervention_usd": 120,
+            "setup_usd": 0,
+            "travel_usd": 0,
+            "decay_to": 1,
+            "effect": [
+              1,
+              1,
+              1
+            ],
+            "missing_inputs": []
+          },
+          {
+            "id": "ground_visual:B02-I03-M01",
+            "kind": "inspection",
+            "delay_hours": 0.016666666666666666,
+            "work_hours": 0.3333333333333333,
+            "benefit_hours": 0,
+            "downtime_hours": 0,
+            "offline_fraction": 0,
+            "offline_inverter": false,
+            "intervention_usd": 60,
+            "setup_usd": 0,
+            "travel_usd": 0,
+            "decay_to": 1,
+            "effect": [
+              1,
+              1,
+              1
+            ],
+            "missing_inputs": []
+          },
+          {
+            "id": "string_current_clamp:B02-I03-M01",
+            "kind": "inspection",
+            "delay_hours": 0.016666666666666666,
+            "work_hours": 0.5,
+            "benefit_hours": 0,
+            "downtime_hours": 0,
+            "offline_fraction": 0,
+            "offline_inverter": false,
+            "intervention_usd": 80,
+            "setup_usd": 0,
+            "travel_usd": 0,
+            "decay_to": 1,
+            "effect": [
+              1,
+              1,
+              1
+            ],
+            "missing_inputs": []
+          },
+          {
+            "id": "cleaning_block:B02",
+            "kind": "cleaning",
+            "delay_hours": 0.016666666666666666,
+            "work_hours": 4,
+            "benefit_hours": 720,
+            "downtime_hours": 0,
+            "offline_fraction": 0,
+            "offline_inverter": false,
+            "intervention_usd": 1000,
+            "setup_usd": 0,
+            "travel_usd": 0,
+            "decay_to": 0,
+            "effect": [
+              0,
+              1,
+              1.25
+            ],
+            "missing_inputs": [
+              "aligned_farm_inverter_ac",
+              "target_inverter_ac",
+              "reconciled_unconstrained_ac",
+              "qualified_loss_for_exact_target",
+              "qualified_loss_at_committed_tick"
+            ]
+          },
+          {
+            "id": "cleaning_block:B02:delay24h",
+            "kind": "cleaning",
+            "delay_hours": 24,
+            "work_hours": 4,
+            "benefit_hours": 720,
+            "downtime_hours": 0,
+            "offline_fraction": 0,
+            "offline_inverter": false,
+            "intervention_usd": 1000,
+            "setup_usd": 0,
+            "travel_usd": 0,
+            "decay_to": 0,
+            "effect": [
+              0,
+              1,
+              1.25
+            ],
+            "missing_inputs": [
+              "aligned_farm_inverter_ac",
+              "target_inverter_ac",
+              "reconciled_unconstrained_ac",
+              "qualified_loss_for_exact_target",
+              "qualified_loss_at_committed_tick"
+            ]
+          },
+          {
+            "id": "inverter_reset:B02-I03",
+            "kind": "service",
+            "delay_hours": 0.016666666666666666,
+            "work_hours": 0.25,
+            "benefit_hours": 48,
+            "downtime_hours": 0.25,
+            "offline_fraction": 0,
+            "offline_inverter": true,
+            "intervention_usd": 50,
+            "setup_usd": 0,
+            "travel_usd": 0,
+            "decay_to": 0.25,
+            "effect": [
+              0,
+              1,
+              1.25
+            ],
+            "missing_inputs": [
+              "aligned_farm_inverter_ac",
+              "target_inverter_ac",
+              "reconciled_unconstrained_ac",
+              "qualified_loss_at_committed_tick"
+            ]
+          },
+          {
+            "id": "inverter_reset:B02-I03:delay24h",
+            "kind": "service",
+            "delay_hours": 24,
+            "work_hours": 0.25,
+            "benefit_hours": 48,
+            "downtime_hours": 0.25,
+            "offline_fraction": 0,
+            "offline_inverter": true,
+            "intervention_usd": 50,
+            "setup_usd": 0,
+            "travel_usd": 0,
+            "decay_to": 0.25,
+            "effect": [
+              0,
+              1,
+              1.25
+            ],
+            "missing_inputs": [
+              "aligned_farm_inverter_ac",
+              "target_inverter_ac",
+              "reconciled_unconstrained_ac",
+              "qualified_loss_at_committed_tick"
+            ]
+          },
+          {
+            "id": "inverter_cooling_service:B02-I03",
+            "kind": "service",
+            "delay_hours": 0.016666666666666666,
+            "work_hours": 1.5,
+            "benefit_hours": 1080,
+            "downtime_hours": 1.5,
+            "offline_fraction": 0,
+            "offline_inverter": true,
+            "intervention_usd": 250,
+            "setup_usd": 0,
+            "travel_usd": 0,
+            "decay_to": 0.75,
+            "effect": [
+              0,
+              1,
+              1.25
+            ],
+            "missing_inputs": [
+              "aligned_farm_inverter_ac",
+              "target_inverter_ac",
+              "reconciled_unconstrained_ac",
+              "qualified_loss_at_committed_tick"
+            ]
+          },
+          {
+            "id": "inverter_cooling_service:B02-I03:delay24h",
+            "kind": "service",
+            "delay_hours": 24,
+            "work_hours": 1.5,
+            "benefit_hours": 1080,
+            "downtime_hours": 1.5,
+            "offline_fraction": 0,
+            "offline_inverter": true,
+            "intervention_usd": 250,
+            "setup_usd": 0,
+            "travel_usd": 0,
+            "decay_to": 0.75,
+            "effect": [
+              0,
+              1,
+              1.25
+            ],
+            "missing_inputs": [
+              "aligned_farm_inverter_ac",
+              "target_inverter_ac",
+              "reconciled_unconstrained_ac",
+              "qualified_loss_at_committed_tick"
+            ]
+          },
+          {
+            "id": "inverter_component_repair:B02-I03",
+            "kind": "service",
+            "delay_hours": 0.016666666666666666,
+            "work_hours": 3,
+            "benefit_hours": 2160,
+            "downtime_hours": 3,
+            "offline_fraction": 0,
+            "offline_inverter": true,
+            "intervention_usd": 900,
+            "setup_usd": 0,
+            "travel_usd": 0,
+            "decay_to": 0.75,
+            "effect": [
+              0,
+              1,
+              1.25
+            ],
+            "missing_inputs": [
+              "aligned_farm_inverter_ac",
+              "target_inverter_ac",
+              "reconciled_unconstrained_ac",
+              "qualified_loss_at_committed_tick"
+            ]
+          },
+          {
+            "id": "inverter_component_repair:B02-I03:delay24h",
+            "kind": "service",
+            "delay_hours": 24,
+            "work_hours": 3,
+            "benefit_hours": 2160,
+            "downtime_hours": 3,
+            "offline_fraction": 0,
+            "offline_inverter": true,
+            "intervention_usd": 900,
+            "setup_usd": 0,
+            "travel_usd": 0,
+            "decay_to": 0.75,
+            "effect": [
+              0,
+              1,
+              1.25
+            ],
+            "missing_inputs": [
+              "aligned_farm_inverter_ac",
+              "target_inverter_ac",
+              "reconciled_unconstrained_ac",
+              "qualified_loss_at_committed_tick"
+            ]
+          }
+        ],
+        "modeled_rain": [
+          {
+            "hour": 48,
+            "cleaning_fraction": [
+              0,
+              0,
+              0.45
+            ]
+          }
+        ],
+        "remaining_simulated_case_usd": 800,
+        "remaining_simulated_workspace_usd": 2400,
+        "remaining_ai": {
+          "case_starts_remaining": 10,
+          "case_requests_remaining": 68,
+          "case_tools_remaining": 173,
+          "case_ai_microusd_remaining": 4718000,
+          "workspace_today_ai_microusd_remaining": 24718000
+        }
+      },
+      "chosen": {
+        "id": "wait",
+        "label": "Wait",
+        "kind": "wait",
+        "target_id": null,
+        "action": null,
+        "quote_version": null,
+        "quote_usd": null,
+        "duration_minutes": null,
+        "resource_delay_minutes": null,
+        "implemented": true,
+        "unavailable_reason": null,
+        "benefit_hours": null,
+        "evidence_condition": null
+      },
+      "next_trigger": {
+        "kind": "reconsideration",
+        "due_at_farm": "2026-12-03T09:46:00+08:00",
+        "cadence_version": "manager-cadence-v1",
+        "reconsider_minutes": 1440,
+        "source_task_id": null
+      },
+      "assignment_id": null
+    }
+  ],
+  "tasks": [
+    {
+      "id": "630499225c024f4598147f8813246ce8:diagnostic",
+      "role": "platform_engineer",
+      "kind": "diagnostic",
+      "checkpoint": "{\"workspace\":\"solar-demo\",\"farm\":\"FARM-01\",\"simulation_run\":\"20c82d9098fd440691bded13cca7fc12\",\"replay_version\":2,\"context_epoch\":1,\"committed_tick\":513,\"farm_time\":\"2026-12-02T09:46:00+08:00\",\"case\":\"630499225c024f4598147f8813246ce8\",\"case_revision\":2,\"task\":\"630499225c024f4598147f8813246ce8:diagnostic\",\"asset_scope\":[\"Solar Demo Farm\",\"Northeast block\",\"Inverter 03\"],\"asset_id\":\"B02-I03\",\"assignment\":\"Assess telemetry coverage concern at B02-I03 using observation quality, weather and peers.\",\"last_signal_tick\":513,\"category\":\"telemetry\",\"evidence_quality\":\"missing\",\"observations\":[{\"id\":\"513:B02-I03:meter_coverage:\",\"asset\":\"B02-I03\",\"tick\":513,\"quality\":\"missing\",\"observation\":\"An inverter reading is unavailable for independent export reconciliation\",\"metrics\":{},\"reference\":null},{\"id\":\"513:B02-I03:missing:ac_power\",\"asset\":\"B02-I03\",\"tick\":513,\"quality\":\"missing\",\"observation\":\"Delivered AC power is missing\",\"metrics\":{},\"reference\":null},{\"id\":\"512:B02-I03:missing:ac_power\",\"asset\":\"B02-I03\",\"tick\":512,\"quality\":\"missing\",\"observation\":\"Delivered AC power is missing\",\"metrics\":{},\"reference\":null}],\"prior_hypotheses\":[{\"cause\":\"Interruption in measurement coverage\",\"state\":\"proposed\",\"uncertainty\":[\"Deterministic screening at the instrumented scope. Cause requires diagnostic assessment.\"],\"next_test\":\"Compare sensor timestamps with current independent measurements.\"}],\"holds\":[{\"id\":\"630499225c024f4598147f8813246ce8:trusted-evidence\",\"reason\":\"Required readings are unavailable, stale or inconclusive.\",\"clearing_condition\":\"A diagnostic assessment corroborates the evidence at the affected scope.\",\"affects\":[\"field_work\",\"closure\"],\"actor_id\":\"detector\",\"causation_id\":\"20c82d9098fd440691bded13cca7fc12:minute:513\",\"applied_at\":\"2026-12-02T09:46:00+08:00\",\"released_at\":null}],\"inference_barrier\":\"held on committed tick\",\"next_trigger\":\"validated Platform assessment\",\"original_allowances_remaining\":{\"case_starts_remaining\":11,\"case_requests_remaining\":72,\"case_tools_remaining\":180,\"case_ai_microusd_remaining\":5000000,\"workspace_today_ai_microusd_remaining\":25000000},\"result_contract\":\"platform-assessment-v1\"}",
+      "outcome": {
+        "status": "validated_success",
+        "detail": "Platform assessment validated. Farm Manager decision is ready.",
+        "recorded_at": "2026-12-02T07:58:22.502270Z",
+        "code": "validated"
+      },
+      "runtime": {
+        "requests": [
+          {
+            "number": 1,
+            "model_requested": "gpt-6.2-sol",
+            "effort": "high",
+            "service_tier_requested": "fast",
+            "input_token_ceiling": 8678,
+            "input_budget": 40000,
+            "response_token_ceiling": 3200,
+            "image_count": 0,
+            "config_version": "platform-limits-v2:80e71f6cd83c",
+            "pricing_version": "cli-proxy-conservative-ceiling-v2:15:90",
+            "input_ceiling_usd_per_million": 15,
+            "output_ceiling_usd_per_million": 90,
+            "reserved_microusd": 448890,
+            "accounted_microusd": 31620,
+            "http_status": 200,
+            "response_id": "resp_0155831c895f5568016b0fcf84441487d09412f265800add98",
+            "response_status": "completed",
+            "model_returned": "gpt-6.2-sol",
+            "service_tier_returned": "default",
+            "usage": {
+              "input_tokens": 2018,
+              "output_tokens": 15,
+              "total_tokens": 2033,
+              "cached_input_tokens": 0,
+              "reasoning_tokens": 0
+            },
+            "usage_over_reserve": false,
+            "inspection_images": null,
+            "inspection_tool_call_id": null
+          },
+          {
+            "number": 2,
+            "model_requested": "gpt-6.2-sol",
+            "effort": "high",
+            "service_tier_requested": "fast",
+            "input_token_ceiling": 10727,
+            "input_budget": 40000,
+            "response_token_ceiling": 3200,
+            "image_count": 0,
+            "config_version": "platform-limits-v2:80e71f6cd83c",
+            "pricing_version": "cli-proxy-conservative-ceiling-v2:15:90",
+            "input_ceiling_usd_per_million": 15,
+            "output_ceiling_usd_per_million": 90,
+            "reserved_microusd": 479625,
+            "accounted_microusd": 46980,
+            "http_status": 200,
+            "response_id": "resp_0155831c895f5568016b0fcf87b2c887d0a6509b09d1ebc4f7",
+            "response_status": "completed",
+            "model_returned": "gpt-6.2-sol",
+            "service_tier_returned": "default",
+            "usage": {
+              "input_tokens": 2616,
+              "output_tokens": 86,
+              "total_tokens": 2702,
+              "cached_input_tokens": 0,
+              "reasoning_tokens": 0
+            },
+            "usage_over_reserve": false,
+            "inspection_images": null,
+            "inspection_tool_call_id": null
+          },
+          {
+            "number": 3,
+            "model_requested": "gpt-6.2-sol",
+            "effort": "high",
+            "service_tier_requested": "fast",
+            "input_token_ceiling": 18939,
+            "input_budget": 40000,
+            "response_token_ceiling": 3200,
+            "image_count": 0,
+            "config_version": "platform-limits-v2:80e71f6cd83c",
+            "pricing_version": "cli-proxy-conservative-ceiling-v2:15:90",
+            "input_ceiling_usd_per_million": 15,
+            "output_ceiling_usd_per_million": 90,
+            "reserved_microusd": 602805,
+            "accounted_microusd": 169365,
+            "http_status": 200,
+            "response_id": "resp_0155831c895f5568016b0fcf8c061087d0847be8683ee3e649",
+            "response_status": "completed",
+            "model_returned": "gpt-6.2-sol",
+            "service_tier_returned": "default",
+            "usage": {
+              "input_tokens": 4775,
+              "output_tokens": 1086,
+              "total_tokens": 5861,
+              "cached_input_tokens": 0,
+              "reasoning_tokens": 327
+            },
+            "usage_over_reserve": false,
+            "inspection_images": null,
+            "inspection_tool_call_id": null
+          }
+        ],
+        "tools": [
+          {
+            "number": 1,
+            "operation": "check_data_quality",
+            "status": "ok",
+            "recorded_at": "2026-12-02T07:57:57.754626Z",
+            "evidence_id": "54347bb5c8fb4dad8fc3bdf8b33c60c0:read:1",
+            "code": null,
+            "detail": null,
+            "evidence": {
+              "dataset": "20c82d9098fd440691bded13cca7fc12",
+              "ticks": [
+                510,
+                513
+              ],
+              "quality_counts": {
+                "good": 38,
+                "missing": 2
+              },
+              "gap_count": 1,
+              "latest_gaps": [
+                {
+                  "sample": "B02-I03:ac_power",
+                  "value": null,
+                  "unit": "kW",
+                  "quality": "missing",
+                  "observed_at": null
+                }
+              ],
+              "latest": [
+                {
+                  "sample": "B02-I03:dc_power",
+                  "value": 137.145213,
+                  "unit": "kW",
+                  "quality": "good",
+                  "observed_at": "2026-12-02T09:46:00+08:00"
+                },
+                {
+                  "sample": "B02-I03:ac_power",
+                  "value": null,
+                  "unit": "kW",
+                  "quality": "missing",
+                  "observed_at": null
+                },
+                {
+                  "sample": "B02-I03:state",
+                  "value": "Operating",
+                  "unit": "state",
+                  "quality": "good",
+                  "observed_at": "2026-12-02T09:46:00+08:00"
+                },
+                {
+                  "sample": "B02-I03:alarm",
+                  "value": "None reported",
+                  "unit": "state",
+                  "quality": "good",
+                  "observed_at": "2026-12-02T09:46:00+08:00"
+                },
+                {
+                  "sample": "WX-01:poa_east",
+                  "value": 465.515911,
+                  "unit": "W/m²",
+                  "quality": "good",
+                  "observed_at": "2026-12-02T09:46:00+08:00"
+                },
+                {
+                  "sample": "WX-01:poa_west",
+                  "value": 453.436642,
+                  "unit": "W/m²",
+                  "quality": "good",
+                  "observed_at": "2026-12-02T09:46:00+08:00"
+                },
+                {
+                  "sample": "WX-01:ghi",
+                  "value": 396.430751,
+                  "unit": "W/m²",
+                  "quality": "good",
+                  "observed_at": "2026-12-02T09:46:00+08:00"
+                },
+                {
+                  "sample": "CTRL-01:export_limit",
+                  "value": 8000,
+                  "unit": "kW",
+                  "quality": "good",
+                  "observed_at": "2026-12-02T09:46:00+08:00"
+                },
+                {
+                  "sample": "CTRL-01:state",
+                  "value": "Normal",
+                  "unit": "state",
+                  "quality": "good",
+                  "observed_at": "2026-12-02T09:46:00+08:00"
+                },
+                {
+                  "sample": "GRID-01:grid_export",
+                  "value": 4183.369171,
+                  "unit": "kW",
+                  "quality": "good",
+                  "observed_at": "2026-12-02T09:46:00+08:00"
+                }
+              ],
+              "observed_alarm_count": 0
+            }
+          },
+          {
+            "number": 2,
+            "operation": "get_farm_context",
+            "status": "ok",
+            "recorded_at": "2026-12-02T07:58:02.251715Z",
+            "evidence_id": "54347bb5c8fb4dad8fc3bdf8b33c60c0:read:2",
+            "code": null,
+            "detail": null,
+            "evidence": {
+              "farm": "FARM-01",
+              "site": {
+                "latitude_deg": 2.93,
+                "longitude_deg": 101.64,
+                "tilt_deg": 12,
+                "azimuth_deg": 180,
+                "timezone": "Asia/Kuala_Lumpur"
+              },
+              "case_asset": {
+                "id": "B02-I03",
+                "kind": "inverter",
+                "label": "Inverter 03",
+                "parent_id": "B02",
+                "dc_kw": 312,
+                "ac_kw": 250
+              },
+              "observation_boundary": "MPPT current/voltage and inverter/block aggregate power. Strings/modules have no direct telemetry.",
+              "reference_assets": [
+                "WX-01",
+                "CTRL-01",
+                "GRID-01"
+              ]
+            }
+          },
+          {
+            "number": 3,
+            "operation": "reconcile_irradiance",
+            "status": "ok",
+            "recorded_at": "2026-12-02T07:58:02.251828Z",
+            "evidence_id": "54347bb5c8fb4dad8fc3bdf8b33c60c0:read:3",
+            "code": null,
+            "detail": null,
+            "evidence": {
+              "dataset": "20c82d9098fd440691bded13cca7fc12",
+              "version": "independent-ghi-plane-projection-v2",
+              "site_tilt_deg": 12,
+              "method": "Compare both POAs with geometry-projected independent GHI and check spatial gradients. Projection assumes 80% beam and isotropic diffuse; sky composition was not measured.",
+              "samples": [
+                "WX-01:poa_east",
+                "WX-01:poa_west",
+                "WX-01:ghi"
+              ],
+              "minutes": [
+                {
+                  "tick": 510,
+                  "POA_East_W_m2": 452.564117,
+                  "POA_West_W_m2": 450.092967,
+                  "GHI_W_m2": 409.870316,
+                  "GHI_projected_POA_W_m2": 452.82,
+                  "east_reference": "poa_east",
+                  "west_reference": "poa_west",
+                  "reference_module_temperature_C": 35.30385,
+                  "controller": {
+                    "sample": "CTRL-01:state",
+                    "value": "Normal",
+                    "unit": "state",
+                    "quality": "good",
+                    "observed_at": "2026-12-02T09:43:00+08:00"
+                  },
+                  "export_limit_kw": 8000
+                },
+                {
+                  "tick": 511,
+                  "POA_East_W_m2": 459.109116,
+                  "POA_West_W_m2": 442.831828,
+                  "GHI_W_m2": 403.961141,
+                  "GHI_projected_POA_W_m2": 446.02,
+                  "east_reference": "poa_east",
+                  "west_reference": "poa_west",
+                  "reference_module_temperature_C": 35.517212,
+                  "controller": {
+                    "sample": "CTRL-01:state",
+                    "value": "Normal",
+                    "unit": "state",
+                    "quality": "good",
+                    "observed_at": "2026-12-02T09:44:00+08:00"
+                  },
+                  "export_limit_kw": 8000
+                },
+                {
+                  "tick": 512,
+                  "POA_East_W_m2": 452.735032,
+                  "POA_West_W_m2": 455.618201,
+                  "GHI_W_m2": 409.933458,
+                  "GHI_projected_POA_W_m2": 452.34,
+                  "east_reference": "poa_east",
+                  "west_reference": "poa_west",
+                  "reference_module_temperature_C": 35.544576,
+                  "controller": {
+                    "sample": "CTRL-01:state",
+                    "value": "Normal",
+                    "unit": "state",
+                    "quality": "good",
+                    "observed_at": "2026-12-02T09:45:00+08:00"
+                  },
+                  "export_limit_kw": 8000
+                },
+                {
+                  "tick": 513,
+                  "POA_East_W_m2": 465.515911,
+                  "POA_West_W_m2": 453.436642,
+                  "GHI_W_m2": 396.430751,
+                  "GHI_projected_POA_W_m2": 437.18,
+                  "east_reference": "poa_east",
+                  "west_reference": "poa_west",
+                  "reference_module_temperature_C": 35.724415,
+                  "controller": {
+                    "sample": "CTRL-01:state",
+                    "value": "Normal",
+                    "unit": "state",
+                    "quality": "good",
+                    "observed_at": "2026-12-02T09:46:00+08:00"
+                  },
+                  "export_limit_kw": 8000
+                }
+              ]
+            }
+          },
+          {
+            "number": 4,
+            "operation": "compare_peers",
+            "status": "ok",
+            "recorded_at": "2026-12-02T07:58:02.251853Z",
+            "evidence_id": "54347bb5c8fb4dad8fc3bdf8b33c60c0:read:4",
+            "code": null,
+            "detail": null,
+            "evidence": {
+              "dataset": "20c82d9098fd440691bded13cca7fc12",
+              "ticks": [
+                510,
+                511,
+                512,
+                513
+              ],
+              "version": "shared-minute-ac-peers-v2",
+              "status": "comparable",
+              "overlap_ticks": [
+                510,
+                511
+              ],
+              "minimum_overlap_minutes": 2,
+              "method": "Same-side peers, same block preferred. AC divided by DC nameplate and corroborated POA/1000. All medians use only the minutes shared by every listed asset.",
+              "assets": [
+                {
+                  "asset_id": "B02-I03",
+                  "role": "case",
+                  "ac_per_unit_median": 0.9299,
+                  "eligible_ticks": [
+                    510,
+                    511
+                  ],
+                  "sample_id": "B02-I03:ac_power"
+                },
+                {
+                  "asset_id": "B02-I01",
+                  "role": "peer",
+                  "ac_per_unit_median": 0.9315,
+                  "eligible_ticks": [
+                    510,
+                    511,
+                    512,
+                    513
+                  ],
+                  "sample_id": "B02-I01:ac_power"
+                },
+                {
+                  "asset_id": "B02-I02",
+                  "role": "peer",
+                  "ac_per_unit_median": 0.9299,
+                  "eligible_ticks": [
+                    510,
+                    511,
+                    512,
+                    513
+                  ],
+                  "sample_id": "B02-I02:ac_power"
+                },
+                {
+                  "asset_id": "B02-I04",
+                  "role": "peer",
+                  "ac_per_unit_median": 0.9302,
+                  "eligible_ticks": [
+                    510,
+                    511,
+                    512,
+                    513
+                  ],
+                  "sample_id": "B02-I04:ac_power"
+                }
+              ]
+            }
+          },
+          {
+            "number": 5,
+            "operation": "estimate_expected_output",
+            "status": "ok",
+            "recorded_at": "2026-12-02T07:58:02.251870Z",
+            "evidence_id": "54347bb5c8fb4dad8fc3bdf8b33c60c0:read:5",
+            "code": null,
+            "detail": null,
+            "evidence": {
+              "version": "aligned-ac-archive-median-v3",
+              "irradiance_version": "independent-ghi-plane-projection-v2",
+              "scope": "B02-I03",
+              "minutes": [
+                {
+                  "tick": 510,
+                  "eligibility": "eligible",
+                  "actual_kw": 131.017,
+                  "expected_kw": 131.368,
+                  "expected_middle_50_kw": [
+                    129.306,
+                    133.636
+                  ],
+                  "poa_wm2": 452.56,
+                  "reference_channel": "poa_east",
+                  "has_minute_interval": false
+                },
+                {
+                  "tick": 511,
+                  "eligibility": "eligible",
+                  "actual_kw": 133.499,
+                  "expected_kw": 133.268,
+                  "expected_middle_50_kw": [
+                    131.176,
+                    135.569
+                  ],
+                  "poa_wm2": 459.11,
+                  "reference_channel": "poa_east",
+                  "has_minute_interval": true
+                },
+                {
+                  "tick": 512,
+                  "eligibility": "unavailable_or_unaligned_inputs"
+                },
+                {
+                  "tick": 513,
+                  "eligibility": "unavailable_or_unaligned_inputs"
+                }
+              ],
+              "references": [
+                {
+                  "dataset": "healthy-calibration-2026-12-01",
+                  "ticks": [
+                    480,
+                    720
+                  ],
+                  "coverage": 241
+                },
+                {
+                  "dataset": "20c82d9098fd440691bded13cca7fc12",
+                  "ticks": [
+                    510,
+                    511,
+                    512,
+                    513
+                  ],
+                  "sample_ids": [
+                    "B02-I03:ac_power"
+                  ]
+                }
+              ],
+              "ratings": {
+                "inverters": 1,
+                "dc_kw": 312,
+                "ac_kw": 250
+              },
+              "calibration_eligible_per_inverter": [
+                218
+              ],
+              "method": "Median of archive AC/DC nameplate at corroborated POA per kW/m²; middle 50% is archive spread. Require aligned normal controller, >=300 W/m², observed and expected below 95% AC rating and live irradiance within archive support. Irradiance-only fit does not correct temperature."
+            }
+          },
+          {
+            "number": 6,
+            "operation": "reconcile_meter",
+            "status": "ok",
+            "recorded_at": "2026-12-02T07:58:02.251884Z",
+            "evidence_id": "54347bb5c8fb4dad8fc3bdf8b33c60c0:read:6",
+            "code": null,
+            "detail": null,
+            "evidence": {
+              "version": "aligned-export-boundary-v1",
+              "dataset": "20c82d9098fd440691bded13cca7fc12",
+              "collection_ratio": 0.98,
+              "station_load_kw": 12,
+              "meter_sample": "GRID-01:grid_export",
+              "minutes": [
+                {
+                  "tick": 510,
+                  "farm_time": "2026-12-02T09:43:00+08:00",
+                  "state": "consistent",
+                  "covered_inverters": 32,
+                  "total_inverters": 32,
+                  "missing_inverter_ids": [],
+                  "measured_export_kw": 4129.84933,
+                  "expected_export_kw": 4117.293350139999,
+                  "residual_fraction": -0.003040299743816722
+                },
+                {
+                  "tick": 511,
+                  "farm_time": "2026-12-02T09:44:00+08:00",
+                  "state": "consistent",
+                  "covered_inverters": 32,
+                  "total_inverters": 32,
+                  "missing_inverter_ids": [],
+                  "measured_export_kw": 4133.999793,
+                  "expected_export_kw": 4146.5243618800005,
+                  "residual_fraction": 0.003020498081511808
+                },
+                {
+                  "tick": 512,
+                  "farm_time": "2026-12-02T09:45:00+08:00",
+                  "state": "incomplete",
+                  "covered_inverters": 31,
+                  "total_inverters": 32,
+                  "missing_inverter_ids": [
+                    "B02-I03"
+                  ],
+                  "measured_export_kw": 4208.37228,
+                  "expected_export_kw": null,
+                  "residual_fraction": null
+                },
+                {
+                  "tick": 513,
+                  "farm_time": "2026-12-02T09:46:00+08:00",
+                  "state": "incomplete",
+                  "covered_inverters": 31,
+                  "total_inverters": 32,
+                  "missing_inverter_ids": [
+                    "B02-I03"
+                  ],
+                  "measured_export_kw": 4183.369171,
+                  "expected_export_kw": null,
+                  "residual_fraction": null
+                }
+              ],
+              "meter_intervals": 3,
+              "matched_intervals": 1,
+              "measured_export_kwh": 208.7624,
+              "expected_export_kwh": null,
+              "coverage_rule": "Missing or stale inverter AC is excluded; aggregate expectation is unavailable until full coverage."
+            }
+          }
+        ],
+        "playbook": "coverage",
+        "partial_output": null,
+        "accounted_microusd": 247965,
+        "unconfirmed_microusd": 0,
+        "root_model_limit": 12,
+        "root_tool_limit": 24,
+        "root_seconds": 300,
+        "yield_reason": null
+      },
+      "assessment": {
+        "disposition": "inconclusive",
+        "findings": "B02-I03 has a confirmed AC telemetry gap at ticks 512–513. The readings are missing, not zero. At tick 513, aligned telemetry showed 137.1 kW DC, Operating state, and no reported alarm, but none of these establishes delivered AC. East/West POA (466/453 W/m²) broadly agreed with the independent GHI-based projection (437 W/m²). The controller was Normal and farm export (4,183 kW) was below the 8,000 kW limit. Before the gap, B02-I03 matched same-block peers on the two shared minutes; measured AC (131.0 and 133.5 kW) was within the archive reference spread and well below the 250 kW rating. Peers remained observable through tick 513, but no target AC comparison was possible after tick 511. Farm export reconciled with all 32 inverters before the gap; afterward, coverage fell to 31 of 32, with only B02-I03 missing. The meter confirms ongoing farm production, not this inverter's contribution. The gap is observable at the inverter AC channel; its cause, actual AC output during the gap, and any associated energy loss remain unresolved. The trusted-evidence hold remains justified.",
+        "hypotheses": [
+          {
+            "cause": "Selective interruption of B02-I03 AC measurement coverage, at the source or along the telemetry path.",
+            "state": "supported",
+            "evidence_for": [
+              "54347bb5c8fb4dad8fc3bdf8b33c60c0:read:1",
+              "54347bb5c8fb4dad8fc3bdf8b33c60c0:read:4",
+              "54347bb5c8fb4dad8fc3bdf8b33c60c0:read:6"
+            ],
+            "evidence_against": [],
+            "uncertainty": "The coverage interruption is confirmed, but the available data cannot place it at the inverter's AC measurement source, the gateway, or ingestion. Continued AC generation is not verified.",
+            "next_discriminating_test": "Compare timestamped inverter AC register history, gateway records, and platform ingestion for ticks 512–513. A valid source value absent downstream would localize the gap to the telemetry path."
+          },
+          {
+            "cause": "A real inverter-level AC output reduction or interruption coincided with the telemetry gap.",
+            "state": "inconclusive",
+            "evidence_for": [],
+            "evidence_against": [
+              "54347bb5c8fb4dad8fc3bdf8b33c60c0:read:1",
+              "54347bb5c8fb4dad8fc3bdf8b33c60c0:read:3",
+              "54347bb5c8fb4dad8fc3bdf8b33c60c0:read:5"
+            ],
+            "uncertainty": "Normal pre-gap output, live DC, and no reported alarm weigh against a sustained or flagged outage, but do not rule out an AC-side event. Aggregate export cannot resolve this inverter's output.",
+            "next_discriminating_test": "Look for independent, time-aligned inverter-level AC metering or archived AC-side event records for ticks 512–513. If none exist, compare synchronized independent AC and telemetry readings during a recurrence; leave historical loss unquantified."
+          }
+        ]
+      },
+      "inspection_report": null
+    },
+    {
+      "id": "630499225c024f4598147f8813246ce8:decision",
+      "role": "farm_manager",
+      "kind": "decision",
+      "checkpoint": "{\"case_id\":\"630499225c024f4598147f8813246ce8\",\"case_revision\":3,\"run_id\":\"20c82d9098fd440691bded13cca7fc12\",\"replay_version\":2,\"context_epoch\":1,\"case_stage\":\"decision_ready\",\"asset_id\":\"B02-I03\",\"farm_time\":\"2026-12-02T09:46:00+08:00\",\"task_id\":\"630499225c024f4598147f8813246ce8:decision\",\"trigger\":\"validated Platform\",\"brief\":\"Review Platform's assessment and decide the next case step.\",\"remaining_ai\":{\"case_starts_remaining\":11,\"case_requests_remaining\":69,\"case_tools_remaining\":174,\"case_ai_microusd_remaining\":4752035,\"workspace_today_ai_microusd_remaining\":24752035},\"assessment\":\"B02-I03 has a confirmed AC telemetry gap at ticks 512\\u2013513. The readings are missing, not zero. At tick 513, aligned telemetry showed 137.1 kW DC, Operating state, and no reported alarm, but none of these establishes delivered AC. East/West POA (466/453 W/m\\u00b2) broadly agreed with the independent GHI-based projection (437 W/m\\u00b2). The controller was Normal and farm export (4,183 kW) was below the 8,000 kW limit. Before the gap, B02-I03 matched same-block peers on the two shared minutes; measured AC (131.0 and 133.5 kW) was within the archive reference spread and well below the 250 kW rating. Peers remained observable through tick 513, but no target AC comparison was possible after tick 511. Farm export reconciled with all 32 inverters before the gap; afterward, coverage fell to 31 of 32, with only B02-I03 missing. The meter confirms ongoing farm production, not this inverter's contribution. The gap is observable at the inverter AC channel; its cause, actual AC output during the gap, and any associated energy loss remain unresolved. The trusted-evidence hold remains justified.\",\"operator_authorized_repeat_of\":null,\"hypotheses\":[{\"cause\":\"Selective interruption of B02-I03 AC measurement coverage, at the source or along the telemetry path.\",\"state\":\"supported\",\"test\":\"Compare timestamped inverter AC register history, gateway records, and platform ingestion for ticks 512\\u2013513. A valid source value absent downstream would localize the gap to the telemetry path.\"},{\"cause\":\"A real inverter-level AC output reduction or interruption coincided with the telemetry gap.\",\"state\":\"inconclusive\",\"test\":\"Look for independent, time-aligned inverter-level AC metering or archived AC-side event records for ticks 512\\u2013513. If none exist, compare synchronized independent AC and telemetry readings during a recurrence; leave historical loss unquantified.\"}],\"observations\":[{\"id\":\"513:B02-I03:meter_coverage:\",\"summary\":\"An inverter reading is unavailable for independent export reconciliation\",\"quality\":\"missing\"},{\"id\":\"513:B02-I03:missing:ac_power\",\"summary\":\"Delivered AC power is missing\",\"quality\":\"missing\"},{\"id\":\"512:B02-I03:missing:ac_power\",\"summary\":\"Delivered AC power is missing\",\"quality\":\"missing\"}],\"holds\":[\"Required readings are unavailable, stale or inconclusive.\"],\"prior_decision\":null,\"source_outcome\":{\"status\":\"validated_success\",\"detail\":\"Platform assessment validated. Farm Manager decision is ready.\",\"recorded_at\":\"2026-12-02T07:58:22.502270Z\",\"code\":\"validated\"},\"evidence_ids\":[\"630499225c024f4598147f8813246ce8:diagnostic\",\"513:B02-I03:meter_coverage:\",\"513:B02-I03:missing:ac_power\",\"512:B02-I03:missing:ac_power\"]}",
+      "outcome": {
+        "status": "validated_success",
+        "detail": "Farm Manager's scoped decision was committed.",
+        "recorded_at": "2026-12-02T07:58:34.421551Z",
+        "code": "validated"
+      },
+      "runtime": {
+        "requests": [
+          {
+            "number": 1,
+            "model_requested": "gpt-6.2-sol",
+            "effort": "high",
+            "service_tier_requested": "fast",
+            "input_token_ceiling": 8763,
+            "input_budget": 40000,
+            "response_token_ceiling": 3200,
+            "image_count": 0,
+            "config_version": "platform-limits-v2:80e71f6cd83c",
+            "pricing_version": "cli-proxy-conservative-ceiling-v2:15:90",
+            "input_ceiling_usd_per_million": 15,
+            "output_ceiling_usd_per_million": 90,
+            "reserved_microusd": 450165,
+            "accounted_microusd": 34035,
+            "http_status": 200,
+            "response_id": "resp_0528a80662b08656016b0fcfa011b087d0918e39535d9fc5ad",
+            "response_status": "completed",
+            "model_returned": "gpt-6.2-sol",
+            "service_tier_returned": "default",
+            "usage": {
+              "input_tokens": 2155,
+              "output_tokens": 19,
+              "total_tokens": 2174,
+              "cached_input_tokens": 0,
+              "reasoning_tokens": 0
+            },
+            "usage_over_reserve": false,
+            "inspection_images": null,
+            "inspection_tool_call_id": null
+          },
+          {
+            "number": 2,
+            "model_requested": "gpt-6.2-sol",
+            "effort": "high",
+            "service_tier_requested": "fast",
+            "input_token_ceiling": 16933,
+            "input_budget": 40000,
+            "response_token_ceiling": 3200,
+            "image_count": 0,
+            "config_version": "platform-limits-v2:80e71f6cd83c",
+            "pricing_version": "cli-proxy-conservative-ceiling-v2:15:90",
+            "input_ceiling_usd_per_million": 15,
+            "output_ceiling_usd_per_million": 90,
+            "reserved_microusd": 572715,
+            "accounted_microusd": 101175,
+            "http_status": 200,
+            "response_id": "resp_0528a80662b08656016b0fcfa34b4c87d0a2ad5a25875e4847",
+            "response_status": "completed",
+            "model_returned": "gpt-6.2-sol",
+            "service_tier_returned": "default",
+            "usage": {
+              "input_tokens": 4183,
+              "output_tokens": 427,
+              "total_tokens": 4610,
+              "cached_input_tokens": 0,
+              "reasoning_tokens": 141
+            },
+            "usage_over_reserve": false,
+            "inspection_images": null,
+            "inspection_tool_call_id": null
+          }
+        ],
+        "tools": [
+          {
+            "number": 1,
+            "operation": "compare_action_options",
+            "status": "ok",
+            "recorded_at": "2026-12-02T07:58:25.403923Z",
+            "evidence_id": "dbfe75ca287b4c4dbfaed24e6003c681:read:1",
+            "code": null,
+            "detail": null,
+            "evidence": {
+              "id": "dbfe75ca287b4c4dbfaed24e6003c681:estimate:0",
+              "issued_at_farm": "2026-12-02T09:46:00+08:00",
+              "case_revision": 3,
+              "comparison": {
+                "version": "export-counterfactual-v2",
+                "horizon_hours": 2160,
+                "incurred_usd": 0,
+                "options": [
+                  {
+                    "id": "wait",
+                    "recoverable_export_kwh": 0,
+                    "future_cost_usd": 0,
+                    "net_usd": 0,
+                    "break_even_hour": 0,
+                    "net_range_usd": [
+                      0,
+                      0
+                    ]
+                  },
+                  {
+                    "id": "ground_visual:B02-I03",
+                    "recoverable_export_kwh": 0,
+                    "future_cost_usd": 60,
+                    "net_usd": -60,
+                    "net_range_usd": [
+                      -60,
+                      -60
+                    ]
+                  },
+                  {
+                    "id": "drone_rgb:B02",
+                    "recoverable_export_kwh": 0,
+                    "future_cost_usd": 80,
+                    "net_usd": -80,
+                    "net_range_usd": [
+                      -80,
+                      -80
+                    ]
+                  },
+                  {
+                    "id": "drone_thermal:B02",
+                    "recoverable_export_kwh": 0,
+                    "future_cost_usd": 120,
+                    "net_usd": -120,
+                    "net_range_usd": [
+                      -120,
+                      -120
+                    ]
+                  },
+                  {
+                    "id": "ground_visual:B02-I03-M01",
+                    "recoverable_export_kwh": 0,
+                    "future_cost_usd": 60,
+                    "net_usd": -60,
+                    "net_range_usd": [
+                      -60,
+                      -60
+                    ]
+                  },
+                  {
+                    "id": "string_current_clamp:B02-I03-M01",
+                    "recoverable_export_kwh": 0,
+                    "future_cost_usd": 80,
+                    "net_usd": -80,
+                    "net_range_usd": [
+                      -80,
+                      -80
+                    ]
+                  },
+                  {
+                    "id": "cleaning_block:B02",
+                    "future_cost_usd": 1000,
+                    "incomplete": true
+                  },
+                  {
+                    "id": "cleaning_block:B02:delay24h",
+                    "future_cost_usd": 1000,
+                    "incomplete": true
+                  },
+                  {
+                    "id": "inverter_reset:B02-I03",
+                    "future_cost_usd": 50,
+                    "incomplete": true
+                  },
+                  {
+                    "id": "inverter_reset:B02-I03:delay24h",
+                    "future_cost_usd": 50,
+                    "incomplete": true
+                  },
+                  {
+                    "id": "inverter_cooling_service:B02-I03",
+                    "future_cost_usd": 250,
+                    "incomplete": true
+                  },
+                  {
+                    "id": "inverter_cooling_service:B02-I03:delay24h",
+                    "future_cost_usd": 250,
+                    "incomplete": true
+                  },
+                  {
+                    "id": "inverter_component_repair:B02-I03",
+                    "future_cost_usd": 900,
+                    "incomplete": true
+                  },
+                  {
+                    "id": "inverter_component_repair:B02-I03:delay24h",
+                    "future_cost_usd": 900,
+                    "incomplete": true
+                  }
+                ],
+                "missing_fields_across_incomplete_options": [
+                  "aligned_farm_inverter_ac",
+                  "qualified_export_profile",
+                  "qualified_loss_at_committed_tick",
+                  "qualified_loss_for_exact_target",
+                  "reconciled_unconstrained_ac",
+                  "target_inverter_ac"
+                ]
+              },
+              "options": [
+                {
+                  "id": "wait",
+                  "label": "Wait",
+                  "kind": "wait",
+                  "implemented": true
+                },
+                {
+                  "id": "request_evidence",
+                  "label": "Request more evidence",
+                  "kind": "request_evidence",
+                  "implemented": true
+                },
+                {
+                  "id": "escalate",
+                  "label": "Escalate",
+                  "kind": "escalate",
+                  "implemented": true
+                },
+                {
+                  "id": "ground_visual:B02-I03",
+                  "label": "Ground visual",
+                  "kind": "inspection",
+                  "target_id": "B02-I03",
+                  "action": "ground_visual",
+                  "quote_version": 1,
+                  "quote_usd": 60,
+                  "duration_minutes": 20,
+                  "resource_delay_minutes": 1,
+                  "implemented": true,
+                  "unavailable_reason": "Field work is held.",
+                  "evidence_condition": "Visible deposits, shade and surface damage on representative modules. Coverage is limited to the mapped sample. Inverter cooling and connections require separate evidence."
+                },
+                {
+                  "id": "drone_rgb:B02",
+                  "label": "Drone RGB",
+                  "kind": "inspection",
+                  "target_id": "B02",
+                  "action": "drone_rgb",
+                  "quote_version": 1,
+                  "quote_usd": 80,
+                  "duration_minutes": 25,
+                  "resource_delay_minutes": 1,
+                  "implemented": true,
+                  "unavailable_reason": "Field work is held.",
+                  "evidence_condition": "Surface deposits, shade and visible damage. Sampled views cannot prove internal or electrical condition."
+                },
+                {
+                  "id": "drone_thermal:B02",
+                  "label": "Drone thermal",
+                  "kind": "inspection",
+                  "target_id": "B02",
+                  "action": "drone_thermal",
+                  "quote_version": 1,
+                  "quote_usd": 120,
+                  "duration_minutes": 30,
+                  "resource_delay_minutes": 1,
+                  "implemented": true,
+                  "unavailable_reason": "Field work is held.",
+                  "evidence_condition": "Operating thermal patterns with matching RGB context. Irradiance, wind, reflection and load can confound thermal patterns."
+                },
+                {
+                  "id": "ground_visual:B02-I03-M01",
+                  "label": "Ground visual",
+                  "kind": "inspection",
+                  "target_id": "B02-I03-M01",
+                  "action": "ground_visual",
+                  "quote_version": 1,
+                  "quote_usd": 60,
+                  "duration_minutes": 20,
+                  "resource_delay_minutes": 1,
+                  "implemented": true,
+                  "unavailable_reason": "Field work is held.",
+                  "evidence_condition": "Visible deposits, shade and surface damage on representative modules. Coverage is limited to the mapped sample. Inverter cooling and connections require separate evidence."
+                },
+                {
+                  "id": "string_current_clamp:B02-I03-M01",
+                  "label": "String-current clamp",
+                  "kind": "inspection",
+                  "target_id": "B02-I03-M01",
+                  "action": "string_current_clamp",
+                  "quote_version": 1,
+                  "quote_usd": 80,
+                  "duration_minutes": 30,
+                  "resource_delay_minutes": 1,
+                  "implemented": true,
+                  "unavailable_reason": "Field work is held.",
+                  "evidence_condition": "String current imbalance under a common operating point. Current imbalance does not identify a unique component cause."
+                },
+                {
+                  "id": "cleaning_block:B02",
+                  "label": "Cleaning block",
+                  "kind": "restoration",
+                  "target_id": "B02",
+                  "action": "cleaning_block",
+                  "quote_version": 1,
+                  "quote_usd": 1000,
+                  "duration_minutes": 240,
+                  "resource_delay_minutes": 1,
+                  "implemented": false,
+                  "benefit_hours": 720
+                },
+                {
+                  "id": "cleaning_block:B02:delay24h",
+                  "label": "Cleaning block after 24h",
+                  "kind": "restoration",
+                  "target_id": "B02",
+                  "action": "cleaning_block",
+                  "quote_version": 1,
+                  "quote_usd": 1000,
+                  "duration_minutes": 240,
+                  "resource_delay_minutes": 1440,
+                  "implemented": false,
+                  "benefit_hours": 720
+                },
+                {
+                  "id": "inverter_reset:B02-I03",
+                  "label": "Inverter reset",
+                  "kind": "restoration",
+                  "target_id": "B02-I03",
+                  "action": "inverter_reset",
+                  "quote_version": 1,
+                  "quote_usd": 50,
+                  "duration_minutes": 15,
+                  "resource_delay_minutes": 1,
+                  "implemented": false,
+                  "benefit_hours": 48
+                },
+                {
+                  "id": "inverter_reset:B02-I03:delay24h",
+                  "label": "Inverter reset after 24h",
+                  "kind": "restoration",
+                  "target_id": "B02-I03",
+                  "action": "inverter_reset",
+                  "quote_version": 1,
+                  "quote_usd": 50,
+                  "duration_minutes": 15,
+                  "resource_delay_minutes": 1440,
+                  "implemented": false,
+                  "benefit_hours": 48
+                },
+                {
+                  "id": "inverter_cooling_service:B02-I03",
+                  "label": "Inverter cooling service",
+                  "kind": "restoration",
+                  "target_id": "B02-I03",
+                  "action": "inverter_cooling_service",
+                  "quote_version": 1,
+                  "quote_usd": 250,
+                  "duration_minutes": 90,
+                  "resource_delay_minutes": 1,
+                  "implemented": false,
+                  "benefit_hours": 1080
+                },
+                {
+                  "id": "inverter_cooling_service:B02-I03:delay24h",
+                  "label": "Inverter cooling service after 24h",
+                  "kind": "restoration",
+                  "target_id": "B02-I03",
+                  "action": "inverter_cooling_service",
+                  "quote_version": 1,
+                  "quote_usd": 250,
+                  "duration_minutes": 90,
+                  "resource_delay_minutes": 1440,
+                  "implemented": false,
+                  "benefit_hours": 1080
+                },
+                {
+                  "id": "inverter_component_repair:B02-I03",
+                  "label": "Inverter component repair",
+                  "kind": "restoration",
+                  "target_id": "B02-I03",
+                  "action": "inverter_component_repair",
+                  "quote_version": 1,
+                  "quote_usd": 900,
+                  "duration_minutes": 180,
+                  "resource_delay_minutes": 1,
+                  "implemented": false,
+                  "benefit_hours": 2160
+                },
+                {
+                  "id": "inverter_component_repair:B02-I03:delay24h",
+                  "label": "Inverter component repair after 24h",
+                  "kind": "restoration",
+                  "target_id": "B02-I03",
+                  "action": "inverter_component_repair",
+                  "quote_version": 1,
+                  "quote_usd": 900,
+                  "duration_minutes": 180,
+                  "resource_delay_minutes": 1440,
+                  "implemented": false,
+                  "benefit_hours": 2160
+                }
+              ],
+              "evidence_ids": [
+                "630499225c024f4598147f8813246ce8:diagnostic",
+                "513:B02-I03:meter_coverage:",
+                "513:B02-I03:missing:ac_power",
+                "512:B02-I03:missing:ac_power"
+              ],
+              "export_value_usd_per_kwh": 0.1,
+              "remaining_simulated_case_usd": 800,
+              "remaining_simulated_workspace_usd": 2400,
+              "remaining_ai": {
+                "case_starts_remaining": 10,
+                "case_requests_remaining": 68,
+                "case_tools_remaining": 173,
+                "case_ai_microusd_remaining": 4718000,
+                "workspace_today_ai_microusd_remaining": 24718000
+              },
+              "model_basis": "Illustrative simulated shortfall, caps and costs on a repeating hourly export profile. Conditions beyond published forecast validity are extrapolated."
+            }
+          }
+        ],
+        "playbook": "manager_decision",
+        "partial_output": "{\n  \"option_id\": \"wait\",\n  \"estimate_id\": \"dbfe75ca287b4c4dbfaed24e6003c681:estimate:0\",\n  \"evidence_ids\": [\n    \"630499225c024f4598147f8813246ce8:diagnostic\",\n    \"513:B02-I03:meter_coverage:\",\n    \"513:B02-I03:missing:ac_power\",\n    \"512:B02-I03:missing:ac_power\"\n  ],\n  \"rationale\": \"Keep the trusted-evidence hold. B02-I03 AC was missing, not zero, at ticks 512–513; normal operating indicators and farm export do not establish its contribution. Waiting costs $0 and has no modeled export recovery; this does not establish zero historical loss. Field inspections are held and cannot resolve this gap. Reconsider with fresh, time-aligned B02-I03 AC, same-block peer AC, and farm export with full inverter coverage. A persistent gap or a measured shortfall would change the decision.\",\n  \"unresolved_questions\": [\n    \"Did the AC reading go missing at the inverter or farther along the telemetry path?\",\n    \"What AC power did B02-I03 deliver at ticks 512–513, and was any energy lost?\"\n  ],\n  \"authorization\": null\n}",
+        "accounted_microusd": 135210,
+        "unconfirmed_microusd": 0,
+        "root_model_limit": 12,
+        "root_tool_limit": 24,
+        "root_seconds": 300,
+        "yield_reason": null
+      },
+      "assessment": null,
+      "inspection_report": null
+    }
+  ],
+  "assignments": [],
+  "jobs": []
+}
