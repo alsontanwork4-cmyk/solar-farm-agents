@@ -20,6 +20,7 @@ from .inspection_capture import CaptureFrame, CaptureMissing, InspectionCaptureS
 from .inspection_contracts import INSPECTION_SOURCE
 from .inspection_job_tools import InspectionTools
 from .manager_tools import ManagerTools
+from .operations_tools import ChatReads
 from .platform_config import DiagnosisHalt
 from .platform_reads import PlatformFarmReads, args_model
 from .platform_store import PLATFORM
@@ -79,6 +80,9 @@ class SolarMCP:
         @server.list_tools()
         async def list_tools() -> list[Tool]:
             request = server.request_context.request
+            chat = request.scope.get("solar_chat_reads") if isinstance(request, Request) else None
+            if isinstance(chat, ChatReads):
+                return chat.list()
             inspection = request.scope.get('solar_inspection_tools') if isinstance(request, Request) else None
             if isinstance(inspection, InspectionTools):
                 return inspection.list()
@@ -102,6 +106,9 @@ class SolarMCP:
         @server.call_tool(validate_input=False)
         async def get_selected_frames(name: str, arguments: dict) -> CallToolResult:
             request = server.request_context.request
+            chat = request.scope.get("solar_chat_reads") if isinstance(request, Request) else None
+            if isinstance(chat, ChatReads):
+                return await to_thread.run_sync(chat.call, name, arguments, abandon_on_cancel=True)
             inspection = request.scope.get('solar_inspection_tools') if isinstance(request, Request) else None
             if isinstance(inspection, InspectionTools):
                 return await to_thread.run_sync(inspection.call, name, arguments, abandon_on_cancel=True)
@@ -198,6 +205,13 @@ class SolarMCP:
         if not self._ready or tools.scope.agent_id != "farm_manager" or tools.scope.workspace_id != WORKSPACE_ID:
             raise PermissionError("Solar MCP requires a ready service and a scoped Manager decision.")
         async with self._connect("solar_manager_tools", tools, timeout) as client:
+            yield client
+
+    @asynccontextmanager
+    async def connect_chat(self, reads: ChatReads, timeout: float):
+        if not self._ready or reads.scope.workspace_id != WORKSPACE_ID:
+            raise PermissionError("Solar MCP requires an active workspace conversation.")
+        async with self._connect("solar_chat_reads", reads, timeout) as client:
             yield client
 
     @asynccontextmanager

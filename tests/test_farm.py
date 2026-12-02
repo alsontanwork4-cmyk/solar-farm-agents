@@ -66,7 +66,7 @@ def test_demo_personas_restrict_sources_and_keep_module_evidence_at_observed_sco
         assert {p["label"] for p in demo["personas"]} == {"Operator Alice", "Engineer Bob"}
         assert demo["selected"] == {"id": "bob", "label": "Engineer Bob", "role": "engineer"}
         assert demo["scope"] == {
-            "task_id": "farm-inspection", "source_ids": ["farm-topology", "synthetic-telemetry"],
+            "task_id": "farm-inspection", "source_ids": ["farm-topology", "operations-group", "synthetic-telemetry"],
         }
         assert demo["execution"] == "inactive"
         assert [role["id"] for role in demo["roles"]] == [
@@ -130,6 +130,7 @@ def test_bootstrap_upgrades_pre_fix_agent_ids_in_an_existing_workspace(tmp_path)
         {"id": "platform_engineer", "label": "Demo Platform Engineer"},
         {"id": "field_ops_manager", "label": "Field Ops Manager"},
     ]
+    expected["conversations"][0]["members"][3]["label"] = "Demo Platform Engineer"
     for _ in range(2):
         with TestClient(create_app(path)) as client:
             bootstrap = client.get("/api/bootstrap")

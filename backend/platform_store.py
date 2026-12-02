@@ -148,6 +148,10 @@ def claim(db, clock, limits: PlatformLimits) -> Assignment | None:
         "inference_barrier": "held on committed tick", "next_trigger": "validated Platform assessment",
         "original_allowances_remaining": balances(db, WORKSPACE_ID, scope.budget_id, limits, now),
         "result_contract": task.result_contract,
+        **({
+            "operator_request": task.operator_request.model_dump(),
+            "operator_request_scope": "Attributed question for this asset. Ground the assessment in independent evidence and follow the existing task authority.",
+        } if task.operator_request else {}),
         **({"verification": verification, "next_trigger": "validated Platform interpretation"} if verification else {}),
     }, separators=(",", ":"))
     save_task(db, task.model_copy(update={
@@ -256,10 +260,11 @@ def finish(db, clock, scope, code, detail, assessment=None):
 
 
 def terminate_root(db, task_id, code):
-    end_open_tools(db, task_id, code)
+    cancelled = end_open_tools(db, task_id, code)
     db.execute("DELETE FROM platform_clock_hold WHERE root_id IN (SELECT id FROM platform_roots WHERE task_id = ?)",
                (task_id,))
     db.execute("UPDATE platform_roots SET outcome = ? WHERE task_id = ? AND outcome IS NULL", (code, task_id))
+    return cancelled
 
 
 def stop(db, clock, case_id, request, actor):

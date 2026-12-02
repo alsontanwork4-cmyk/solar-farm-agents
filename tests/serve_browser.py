@@ -37,6 +37,10 @@ def with_catalog_evaluation(app, path):
 
 
 first_manager_held = False
+operations_holds = {
+    "Hold older reply for SSE update.": asyncio.Event(),
+    "Hold older reply through reconnect.": asyncio.Event(),
+}
 
 
 async def diagnosis_proxy(request):
@@ -65,6 +69,19 @@ async def diagnosis_proxy(request):
     return answer_response(2, assessment(evidence["evidence_id"]))
 
 
+async def operations_proxy(request):
+    from tests.test_operations import answer, decode_prompt
+    from tests.test_platform_diagnosis import result_from, tool_response
+
+    body = json.loads(request.content)
+    if not any(item.get("type") == "function_call_output" for item in body["input"]):
+        question = decode_prompt(body)["Current attributed request and protected context"]["request"]["text"]
+        if hold := operations_holds.get(question):
+            await hold.wait()
+        return tool_response(1, "get_farm_context")
+    return answer(2, f"{result_from(body)['data']['farm_id']} is the selected farm.")
+
+
 if __name__ == "__main__":
     with TemporaryDirectory() as directory:
         transport = None
@@ -74,10 +91,11 @@ if __name__ == "__main__":
         live_platform = platform_enabled and (
             os.environ.get("SOLAR_LIVE_SOILING" if soiling else "SOLAR_LIVE_MANAGER" if manager_enabled else "SOLAR_LIVE_PLATFORM") == "1"
         )
+        live_operations = os.environ.get("SOLAR_LIVE_OPERATIONS") == "1"
         if os.environ.get("SOLAR_LIVE_VISION") != "1":
             from tests.test_field_ops import held_proxy
 
-            if not live_platform:
+            if not live_platform and not live_operations:
                 os.environ["OPENAI_API_KEY"] = "browser-test-proxy-key"
                 os.environ["OPENAI_BASE_URL"] = "http://127.0.0.1:8317/v1"
             transport = held_proxy()
@@ -129,8 +147,17 @@ if __name__ == "__main__":
             path, vision_transport=transport, replay_fixture=fixture, platform_enabled=platform_enabled,
             manager_enabled=manager_enabled,
             platform_transport=httpx.MockTransport(fixture_transport) if platform_enabled and not live_platform else None,
+            operations_transport=None if live_operations else httpx.MockTransport(operations_proxy),
             **({"monotonic": wall} if recovery_browser else {"monotonic": lambda: 8 * monotonic()} if soiling else {}),
         )
+        if not live_operations:
+            @app.post("/__test__/operations/release")
+            async def release_operations(question: str):
+                operations_holds[question].set()
+                return {"released": True}
+
+            # Vite's production mount matches all paths.
+            app.router.routes.insert(0, app.router.routes.pop())
         if recovery_browser:
             from tests.recovery_browser_fixture import with_recovery_evidence
 

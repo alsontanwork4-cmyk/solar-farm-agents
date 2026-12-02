@@ -19,6 +19,7 @@ export function CaseTimeline({ events, revision, detail, hasCases, runId, error,
 }) {
   const latestByRun = new Map(events.filter((event) => event.kind === 'field_ops.run').map((event) => [event.entity_id, event.id]));
   const activity = events.filter((event) => {
+    if (event.kind === 'conversation.activity') return false;
     if (event.kind === 'field_ops.run') return latestByRun.get(event.entity_id) === event.id;
     if (event.kind === 'case.evidence_added' || event.kind === 'case.diagnostic_activity' || event.kind === 'case.verification_evidence') return false;
     if (event.kind === 'case.manager_decision' && !('farm_id' in event.payload && event.payload.manager_decision_id)) return false;
@@ -56,13 +57,13 @@ export function CaseTimeline({ events, revision, detail, hasCases, runId, error,
                     <time dateTime={event.farm_time} title={`Farm ${event.farm_time} · Committed ${event.wall_time}`}>
                       {event.payload.replay ? `${event.payload.replay.solar_time} solar` : `${event.farm_time.slice(11, 16)} civil`}
                     </time>
-                  </>) : (<>
+                  </>) : 'context' in event.payload ? (<>
                     <div>
                       <span>{event.payload.context === 'simulation_capture' ? 'Field Ops capture inspection' : eventLabels[event.kind]}</span>
                       <small> · {event.payload.context === 'simulation_capture' ? event.payload.capture_id.slice(-8) : event.payload.fixture_id} · {event.payload.status.replace('_', ' ')}</small>
                     </div>
                     <time dateTime={event.wall_time} title="Wall time">{new Date(event.wall_time).toLocaleTimeString()}</time>
-                  </>)}
+                  </>) : null}
                 </li>
               ))}
             </ol>

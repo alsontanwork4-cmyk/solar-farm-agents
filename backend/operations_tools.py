@@ -1,0 +1,130 @@
+"""Read-only Solar MCP capabilities for a conversation root."""
+
+import sqlite3
+from typing import Annotated
+
+from mcp.types import Tool, ToolAnnotations
+from pydantic import Field, ValidationError
+
+from .case_store import case_summary
+from .demo import INSPECTION_TASK, FarmReadScope
+from .contracts import Persona
+from .farm import read_snapshot
+from .inspection_jobs_catalog import CATALOG
+from .manager_tools import tool_result
+from .operations_context import search
+from .operations_contracts import Identifier
+from .operations_tasks import require_active
+from .platform_config import DiagnosisHalt
+from .platform_reads import NoArguments
+from .platform_store import compact_evidence, evidence_window
+from .seed import FARM_ID
+from .storage import connect
+
+
+class HistoryArguments(NoArguments):
+    query: Annotated[str, Field(min_length=1, max_length=100)] | None = None
+    message_id: Identifier | None = None
+
+
+class FieldMethod(NoArguments):
+    method: Annotated[str, Field(min_length=1, max_length=32)]
+
+
+class ChatReads:
+    def __init__(self, path, scope, check_time):
+        self.path = path
+        self.scope = scope
+        self.check_time = check_time
+        self.operations = {}
+        self.schemas = {}
+        self.add("search_history", HistoryArguments,
+                 "Retrieve up to four complete earlier exchanges for your role, by exact message ID or text.")
+        if "synthetic-telemetry" in scope.source_ids:
+            self.add("get_case_evidence", NoArguments,
+                     "Read the linked case's committed stage and observed evidence at its actual scope.")
+        if "farm-topology" in scope.source_ids:
+            self.add("get_farm_context", NoArguments, "Read the selected asset and its permitted current observations.")
+        if scope.agent_id == "field_ops_manager":
+            self.add("get_field_method", FieldMethod,
+                     "Read the evidence coverage and limitations of a simulated field method. "
+                     "Example method IDs are drone_rgb, drone_thermal, ground_visual and string_current_clamp.")
+
+    def add(self, name, schema, description):
+        self.operations[name] = description
+        self.schemas[name] = schema
+
+    def list(self):
+        return [Tool(name=name, description=description, inputSchema=self.schemas[name].model_json_schema(),
+                     annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False))
+                for name, description in self.operations.items()]
+
+    def call(self, name, raw):
+        if name not in self.operations:
+            return tool_result(status="refused", code="out_of_scope", detail="This conversation has no grant for that operation.")
+        try:
+            args = self.schemas[name].model_validate(raw)
+            self.check_time()
+            with connect(self.path) as db:
+                db.execute("BEGIN")
+                turn = require_active(db, self.scope)
+                data = self.read(db, turn, name, args)
+            self.check_time()
+            return tool_result(status="ok", data=data)
+        except ValidationError:
+            return tool_result(status="refused", code="invalid_arguments", detail="Use the read tool's bounded arguments.")
+        except DiagnosisHalt as exc:
+            return tool_result(status="refused", code=exc.code, detail=str(exc))
+        except sqlite3.OperationalError as exc:
+            if getattr(exc, "sqlite_errorcode", 0) & 0xff not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                raise
+            return tool_result(status="failed", code="transient_read", detail="The conversation snapshot was temporarily busy.",
+                               retryable=True)
+
+    def read(self, db, turn, name, args):
+        if name == "search_history":
+            return search(db, turn, query=args.query, message_id=args.message_id)
+        if name == "get_case_evidence":
+            return self.case_evidence(db)
+        if name == "get_field_method":
+            method = CATALOG.get(args.method)
+            if not method:
+                raise DiagnosisHalt("invalid_arguments", "Select a method from the simulated field catalog.")
+            return method.model_dump(include={"id", "label", "target_unit", "observes", "limitations"})
+        return self.farm_context(db)
+
+    def case_evidence(self, db):
+        scope = self.scope
+        row = db.execute("""
+            SELECT * FROM operational_cases WHERE workspace_id = ? AND run_id = ? AND id = ?
+        """, (scope.workspace_id, scope.run_id, scope.case_id)).fetchone()
+        if row is None:
+            return {"case_id": None, "detail": "No current case was linked to this question."}
+        case = case_summary(row)
+        return {
+            "case_id": case.id, "case_revision": case.revision, "asset_id": case.asset_id,
+            "stage": case.stage, "owner_id": case.owner_id,
+            "milestones": case.milestones.model_dump(mode="json"),
+            "observations": compact_evidence(evidence_window(db, case.id, 4)),
+        }
+
+    def farm_context(self, db):
+        scope = self.scope
+        identity = db.execute("""
+            SELECT id, label, role FROM demo_personas WHERE workspace_id = ? AND id = ?
+        """, (scope.workspace_id, scope.caller_id)).fetchone()
+        caller = FarmReadScope(scope.workspace_id, Persona(**dict(identity)), INSPECTION_TASK, scope.source_ids)
+        snapshot = read_snapshot(self.path, caller, scope.asset_id)
+        if snapshot is None:
+            return {"farm_id": FARM_ID, "asset_id": scope.asset_id, "detail": "The selected asset is unavailable."}
+        data = {
+            "farm_id": FARM_ID, "asset_id": snapshot.asset.id, "asset_kind": snapshot.asset.kind,
+            "asset_label": snapshot.asset.label, "asset_path": [part.id for part in snapshot.ancestry],
+            "capacity": snapshot.capacity.model_dump(), "workspace_revision": snapshot.revision,
+            "farm_time": snapshot.replay.farm_time.isoformat() if snapshot.replay else None,
+        }
+        observations = snapshot.observations
+        if scope.agent_id == "farm_manager":
+            observations = [item for item in observations if item.asset_id == snapshot.export_meter_id]
+        data["observations"] = [item.model_dump(mode="json") for item in observations[:12]]
+        return data

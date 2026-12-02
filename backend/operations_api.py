@@ -1,0 +1,58 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi.concurrency import run_in_threadpool
+
+from .contracts import ApiError
+from .demo import FarmReadScope
+from .operations_contracts import ChatPage, ChatTask, Identifier, MessageAccepted, MessageCommand
+from .operations_store import ChatError, accept, page
+from .operations_tasks import stop
+from .replay import read_clock, site_for_replay
+from .storage import connect
+
+
+def operations_router(replay, persona_scope, link_case, runtime):
+    router = APIRouter(prefix="/api/conversations", responses={
+        status: {"model": ApiError} for status in (403, 404, 409)
+    })
+
+    @router.get("/{conversation_id}/messages")
+    def get_messages(
+        conversation_id: str, response: Response, scope: Annotated[FarmReadScope, Depends(persona_scope)],
+        before_message_id: str | None = None, limit: Annotated[int, Query(ge=1, le=50)] = 30,
+        message_ids: Annotated[list[Identifier] | None, Query(min_length=1, max_length=30)] = None,
+    ) -> ChatPage:
+        if before_message_id is not None and message_ids is not None:
+            raise HTTPException(422, "Use either a transcript cursor or specific message IDs.")
+        response.headers["Cache-Control"] = "no-store"
+        try:
+            with connect(replay.path) as db:
+                db.execute("BEGIN")
+                return page(db, read_clock(db, site_for_replay(db)), scope, conversation_id, before_message_id, limit, message_ids)
+        except ChatError as exc:
+            raise HTTPException(exc.status, str(exc)) from None
+
+    @router.post("/{conversation_id}/messages", status_code=202)
+    def post_message(conversation_id: str, command: MessageCommand,
+                     scope: Annotated[FarmReadScope, Depends(persona_scope)]) -> MessageAccepted:
+        try:
+            return replay.case_transaction(lambda db, clock: accept(
+                db, clock, scope, conversation_id, command, link_case,
+            ))
+        except ChatError as exc:
+            raise HTTPException(exc.status, str(exc)) from None
+
+    @router.post("/{conversation_id}/tasks/{task_id}/stop")
+    async def stop_reply(conversation_id: str, task_id: str,
+                         scope: Annotated[FarmReadScope, Depends(persona_scope)]) -> ChatTask:
+        try:
+            result = await run_in_threadpool(replay.case_transaction, lambda db, clock: stop(
+                db, clock, scope, conversation_id, task_id,
+            ))
+        except ChatError as exc:
+            raise HTTPException(exc.status, str(exc)) from None
+        runtime.cancel_stale()
+        return result
+
+    return router
