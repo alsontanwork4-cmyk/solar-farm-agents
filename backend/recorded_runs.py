@@ -179,7 +179,7 @@ def recording_router(inspection_scope: Callable[..., FarmReadScope]) -> APIRoute
         return scope
 
     def recording_indexes() -> tuple[RecordingIndex, ...]:
-        optional = [EVIDENCE / issue / "recordings.v1.json" for issue in ("sol13", "sol14")]
+        optional = [EVIDENCE / issue / "recordings.v1.json" for issue in ("sol13", "sol14", "sol15")]
         paths = (INDEX, *(path for path in optional if path.is_file()))
         try:
             indexes = tuple(RecordingIndex.model_validate_json(path.read_bytes()) for path in paths)

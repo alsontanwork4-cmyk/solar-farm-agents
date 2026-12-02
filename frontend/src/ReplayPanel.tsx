@@ -16,6 +16,7 @@ const actionLabels: Record<ReplayAction, string> = {
 const scenarioLabels: Record<ReplayClock['scenario_id'], string> = {
   'healthy-day': 'Healthy day replay', 'soiling-recovery': 'Soiling recovery replay', 'string-fault': 'String fault replay',
   'inverter-trip': 'Inverter trip replay',
+  'weather-drop': 'Weather drop replay',
 };
 const modeLabels: Record<ReplayMode, string> = {
   adaptive: 'Adaptive idle', interactive: 'Interactive',

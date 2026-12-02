@@ -1,0 +1,74 @@
+{
+  "source_revision": "51a7d5e8493216a1e5be86bf1ba3a0875113fb77",
+  "source_versions": {
+    "backend/agents/farm_manager/soul.md": "202fa183894a691526c6ef1448748b62497f51b7d7d25b8a8fa54dac1a5f9dc8",
+    "backend/agents/platform_engineer/soul.md": "6ae998e4743f76a92619c31634f0660da181580269f2f0e1b959e8e7325471d8",
+    "backend/agents/platform_engineer/inspection.md": "1eb77ffda504d0537dd563d3ae4ca1583b5d2e7b14e727013f8907b0eab806af",
+    "backend/agents/field_ops_manager/soul.md": "9e84585be983ec054eb3a0e02206dce533bf8672c99bf418683ee04fb233c48a",
+    "backend/agents/field_ops_manager/inspection.md": "f191221f3a861ff0130494301e45ff48196cf3ec873dea77516a2c799527e3ea",
+    "backend/playbooks/soiling.md": "f61505431e924e8a9ccfa5b1167922820f4a982821f1ae1290ad22f64202c5a8",
+    "backend/playbooks/weather.md": "3a76bd187b7c16de4619847ae6e81c2365f738a4dd373ab15a635eed08cda82d",
+    "backend/playbooks/coverage.md": "95dbcf533940363efc909ae3916e10af69948d532df882e74137315bd1f627e7",
+    "backend/playbooks/inverter.md": "9eac32c092e33896214c6697416f0ef08e002d0c0a9bcb8a43e94be0ebeaa9e4",
+    "backend/playbooks/string-mppt.md": "aca977d0e0f27a268fc445c72ade65671d5fd7f2f37faaa794eaaf62e925771b",
+    "backend/inspection_jobs_catalog.py": "0bd34abbefa2bee4e022f4f192c57e9fb0dba7712d388dd3edd5eba57b14f602",
+    "backend/media/inspection_catalog/manifest.json": "99baec3b5e670415f597e4b9b33a477fedc347a42854b4a664df67156a1e2fed",
+    "backend/platform_config.py": "4d3f8c43125f3686e0d87fd2c8c2e90c2ac414682b24c8fba22d44a6fdee24dd",
+    "backend/solar_day.py": "3005df00944a2a5c4b6159db2ad55bf1cab33cc112fb1070cbe9da76606a2f25",
+    "uv.lock": "fb898b1cbe474e54477616c65d5037d59041a1ea51874d51419295ea511083c1",
+    "backend/weather_store.py": "34c59e466cb471cae7c60fbc93e3e045d61af996dc505e535bf237a864311067",
+    "backend/weather_replay.py": "d87b4e9b56c24e198070a4b8a163320a15a60e734355bf7963f9c38c24d3e3a2",
+    "backend/detection_replay.py": "d324816c8523b6dd7cac75913c45bc43020b5002ff584854cc26ec07d44710f1",
+    "backend/replay_fixture.py": "c776076ae9c8278a9c63f3eaab496b8db9740ef1c5b592967e6ddbdb0bf35867",
+    "backend/recovery_store.py": "a79f57de1184a1115980180e41086360aa79e621882a3d70a168839bc7408099",
+    "backend/recovery_numerics.py": "d56c9207cee102af8ef1703810c1b9b7d3e6aece927654f2b9636ca0d90bcb1a",
+    "backend/recovery_checks.py": "984c73eb613f08c05f43006008075528e4db7a55c2a8aee032dd15ca6b36e538",
+    "backend/recovery_interpretation.py": "9f99b20c156e4df878044b6bf1071127cc7534b279d6604af17db2a2a4243d76",
+    "backend/manager_store.py": "d6fec55ab2807329f1bf9aec6c5dc2e6ebdbd0bbb97bf8bd45978775f3c5e23c",
+    "backend/platform_reads.py": "c186f7ae0c0f0bf6a6aec9bb415d68f6ed86a3902bac8374970519f2034dfc4d",
+    "evaluation/sol15/frozen.v1.json": "6c7f2c8439b15fa5d691c4c27f2aa52192141f18a9ca14820f4f3e210409fb12",
+    "evaluation/sol15/live_capture.py": "293dcfd0464d4780e81166b3b5946c516602727bc54fe121a7866783b947e7e4"
+  },
+  "frozen_sha256": "6c7f2c8439b15fa5d691c4c27f2aa52192141f18a9ca14820f4f3e210409fb12",
+  "outcome": "Resolved, incomplete history capture",
+  "clock": "Interactive clock and public HTTP Skip between observed attention events",
+  "clock_start_tick": 510,
+  "clock_last_observed_tick": 541,
+  "wait_wall_seconds": 70.358574,
+  "wall_boundary": "Derived from original SSE case.opened to committed closure; complete run wall latency unavailable",
+  "capture_problem": "HTTP 422 from archived history capture: more than four asset IDs were requested; no raw history or live topology snapshot retained",
+  "requests": {
+    "request_receipts": 9,
+    "completed": 9,
+    "receipts_with_usage": 9,
+    "tokens": 35845,
+    "configured_debit_usd": 0.726675,
+    "configured_unconfirmed_usd": 0.0,
+    "model_requested": [
+      "gpt-6.2-sol"
+    ],
+    "model_returned": [
+      "gpt-6.2-sol"
+    ],
+    "requested_effort": [
+      "high"
+    ],
+    "service_tier_requested": [
+      "fast"
+    ],
+    "service_tier_returned": [
+      "default"
+    ],
+    "actual_provider_billing_usd": null
+  },
+  "images": [],
+  "provider_pending_reservations_usd": null,
+  "original_case_ai_starts": 12,
+  "original_case_physical_allowance_usd": 800,
+  "original_replay_physical_allowance_usd": 2400,
+  "artifacts_sha256": {
+    "sdk-spans.json": "9790c20840a3fa5fd02d7d487ada4e55cd1b786df10d4f626d811258af355cf2",
+    "sse-events.json": "c48f59cc2089af60585c52dbb5c53d253812f5a696ed4762a3776e40ea1d061b",
+    "trace.json.gz": "96b4586c075bd125e7fd2cc3a22933c5f0969eb6f876cb487e4a3ca3fab5ddc3"
+  }
+}

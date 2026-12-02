@@ -40,11 +40,12 @@ def checkpoint_for(record, case_asset):
             tests.append("collect_eligible_samples")
         if missing_checks:
             tests.append("repeat_component_checks")
-        if rebound or any("quality_contradictory" in row.reasons for row in window.post_evidence):
+        if rebound or window.weather_counterevidence or any("quality_contradictory" in row.reasons for row in window.post_evidence):
             tests.append("review_contradictory_evidence")
         tests.append("check_electrical_boundary")
     evidence_ids = tuple(dict.fromkeys((
         verdict.id, window.calculation.id, *(check.evidence_id for check in window.checks),
+        *((window.weather_counterevidence.id,) if window.weather_counterevidence else ()),
         *((pre_effect["id"], *pre_effect["support_sample_ids"]) if rebound else ()),
         *(row.sample.id for row in qualified[:3]),
         *(row.sample.id for row in window.post_evidence if row.pi is None),
@@ -56,6 +57,9 @@ def checkpoint_for(record, case_asset):
         "expires_at": record.expires_at.isoformat(), "calculation": window.calculation.model_dump(mode="json"),
         "limitations": window.limitations, "allowed_evidence_ids": evidence_ids,
         "allowed_finding": expected, "allowed_next_tests": tests,
+        **({"affected_blocks": contract.draft.weather_scope,
+            "observation_boundary": "Scoped normalized AC and installed observations. No maintenance or module-level claim."}
+           if contract.draft.weather_scope else {}),
         **({"pre_effect": pre_effect} if pre_effect else {}),
     }
 

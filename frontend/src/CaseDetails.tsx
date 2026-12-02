@@ -7,6 +7,7 @@ import { CaseInspections } from './CaseInspections';
 import { RecoveryVerification } from './RecoveryVerification';
 import { assetHref } from './FarmMap';
 import { ManagerDecisions } from './ManagerDecisions';
+import { WeatherDropEvidence } from './WeatherEvidence';
 
 const milestoneLabels: Record<keyof CaseDetail['milestones'], string> = {
   detected_at: 'Detected',
@@ -39,6 +40,7 @@ export function CaseDetails({ detail, persona, refresh, clock, canBrowse, operat
     && item.metrics?.measured_kw != null && item.metrics.expected_kw != null);
   const retrip = latest.find((item) => item.rule === 'alarm' && item.summary.startsWith('Trip recurred after simulated reset.'));
   const inverterRecovery = detail.recovery?.some((record) => record.contract.draft.service_target?.action.startsWith('inverter_'));
+  const weather = detail.category === 'weather';
   const managerCanStop = !!detail.manager_available &&
     !detail.holds?.some((hold) => hold.id.endsWith(':manager-stop') && !hold.released_at);
   return (
@@ -63,14 +65,15 @@ export function CaseDetails({ detail, persona, refresh, clock, canBrowse, operat
         <div><dt>Expected power</dt><dd>{loss.metrics?.expected_kw?.toFixed(1)} kW</dd></div>
         <div><dt>Farm measurement</dt><dd><time dateTime={loss.farm_time}>{loss.farm_time.slice(11, 16)} civil</time></dd></div>
       </dl>}
-      <dl className="case-milestones" aria-label="Visit and outcome milestones">
+      {weather && <WeatherDropEvidence requests={detail.evidence} tasks={detail.tasks} />}
+      {!weather && <dl className="case-milestones" aria-label="Visit and outcome milestones">
         {(Object.entries(milestoneLabels) as [keyof CaseDetail['milestones'], string][]).map(([key, label]) => {
           const timestamp = detail.milestones[key];
           return <div key={key}><dt>{inverterRecovery && key === 'verified_outcome_at' ? 'Verification result' : label}</dt>
             <dd>{timestamp ? <time dateTime={timestamp}>{timestamp.slice(11, 16)} civil</time> : 'Pending'}</dd>
           </div>;
         })}
-      </dl>
+      </dl>}
       <RecoveryVerification records={detail.recovery ?? []} caseAsset={detail.asset_id} />
       <ManagerDecisions detail={detail} persona={persona} clock={clock} refresh={refresh} />
       {detail.tasks.filter((task) => !task.kind.startsWith('inspection_'))

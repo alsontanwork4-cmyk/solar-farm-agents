@@ -84,6 +84,7 @@ class PlatformTrace:
         self.io_deadline: float | None = None
         self.request_deadline = self.root_deadline
         self.correction_deadline = self.root_deadline
+        self.correction_pending = False
         self.requests: list[PlatformRequest] = []
         self.halt: DiagnosisHalt | None = None
         self.output = ""
@@ -178,6 +179,9 @@ class PlatformTrace:
         if refusal:
             raise self.fail(refusal.code, str(refusal))
         self.requests.append(receipt)
+        if self.correction_pending:
+            self.output = ""
+            self.correction_pending = False
         self.last_input = body["input"]
         self.optional_sent |= optional
         self.terminal_text = False
@@ -214,7 +218,7 @@ class PlatformTrace:
                     UPDATE platform_roots SET controls = json_set(controls, '$.pre_correction_output', ?)
                     WHERE id = ? AND outcome IS NULL
                 """, (self.output, self.scope.root_id))
-                self.output = ""
+        self.correction_pending = True
         return True
 
     def update(self, receipt):
