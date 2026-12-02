@@ -76,3 +76,39 @@ SOLAR_E2E_PORT=7890 SOLAR_TEST_STRING_FAULT=1 SOLAR_LIVE_OPERATIONS=0 SOLAR_LIVE
 ## Memory and assignment boundary
 
 The exact observation and its conversation dependency commit with the audited tool attempt. Conversation history and evidence readers use the original live replay epoch, audience membership and source grant generations. The workspace service identity remains distinct from human grants. The reviewed external read is exposed through authorized Operations conversation tasks and inherited read-only consultation evidence. Autonomous simulator tasks keep their existing assignment tools and scoped simulation authority. A future memory reader can reference the exact `MCPEvidence` ID after independently rechecking replay, origin, audience, and current grants and applying its own eligibility rules. Setup or retrieval does not write facts, role instructions or memory. [Evidence scope](../../../backend/custom_mcp_reads.py) · [Conversation source dependencies](../../../backend/operations_access.py)
+
+## Consolidated acceptance review fixes
+
+The single acceptance review reproduced five blockers at `ef7fc238b4ab107fbc7a824ed6e3484c588035da`. Commit `f8dc53ff8aff2680cddf4a7ac40ba3447fac5c9f` fixes all five on the existing accepted main `803d3121ac91bc5cd0faaf128f724fa615d42980`. The follow-up was requested with GPT-6.2 Sol, high reasoning and fast. The local account configured fast. Follow-up launch arguments did not expose model or effort overrides, and the effective tier could not be observed.
+
+| Review finding | Public regression proof |
+| --- | --- |
+| A reviewed identity and schema could override an explicit mutation declaration. | Test and SDK runtime reject explicit `readOnlyHint: false` or `destructiveHint: true`, including a declaration that changes after Test and Enable. The wire records discovery and zero calls in all six controls. Compliant and absent annotations still work with the exact reviewed identity and schemas. |
+| A provider request could outlive its direct meter grant until the first result. | An Alice DM with the meter tool offered loses its grant while the first provider response is pending. The provider observes cancellation, the task settles `source_revoked`, and the reply and tool lists remain empty. The original request retains its USD 0.424485 configured reservation as fully unconfirmed in this fixture. Bob's unrelated task completes and re-enabling leaves the cancelled task settled. The existing interrupted wire read still retains an unconfirmed attempt. |
+| Native optional HTTP failures could leave an apparently successful probe or read. | The stateful control negotiates MCP `2025-11-25` in six physical requests with GET and DELETE. A 70,000-byte DELETE body and a reconnect sequence that consumes all six requests both return `source_limit` through Test and SDK runtime. The excess DELETE never reaches the server and failed runtime attempts have no evidence ID. An optional GET that exceeds the bound during discovery prevents `tools/call` on the wire. |
+| A numeric timestamp string could become a measurement. | Public Test and SDK runtime reject the digit-only epoch string with `source_protocol`. The offset-bearing `2026-12-02T13:00:00+08:00` is retained as measured time and the exact artifact matches the committed result, including its separate retrieval time. |
+| A revoked specialist grant could also hide an independent exact measurement from the same turn. | A Manager reads the meter and consults Platform with that exact ID in one turn. Revoking Bob's Platform grant hides the derived turn and replayed events for Alice and Bob. The exact observation stays accessible to both until the originating Manager grant is revoked. Regranting does not revive the old generation. |
+
+The exact observation route uses the stored source key, the originating role's frozen receipt, the replay epoch, and current origin caller and audience authority. The conversation transcript, tool activity, and SSE still use the full dependency policy. These are the boundaries available to later memory work. [Sanitized protocol methods and pending request ledger](review-regressions.json)
+
+The red command failed all 14 cases before the changes. The first green run with the original custom MCP suite passed 23 and skipped the original paid opt-in. The affected backend gate passed 129 tests with two paid opt-ins skipped. The transport dispatch guard and optional streaming control add the fifteenth review case. The proof capture command passed six cases with nine deselected, including the final dedicated disconnect control. The browser gate passed 13 with four paid opt-ins skipped. TypeScript, generated OpenAPI verification, Vite, the lockfile and diff checks passed. The affected gates and proof capture exercised the runtime in `f8dc53ff8aff2680cddf4a7ac40ba3447fac5c9f`.
+
+The follow-up used disposable loopback listeners and controlled provider responses for all regressions, with zero paid requests. The original HTTP and live model captures are byte-identical to the reviewed version. The original proof retains two Responses requests, 4,057 reported tokens and USD 0.067980 configured allowance debit. The proxy returned `default` after the high and fast request. Actual billing and provider-applied effort were unavailable. [Original CLI Proxy receipt](cli-proxy.json)
+
+```sh
+# Red on ef7fc23. Green on f8dc53f as part of the affected suite.
+uv run --locked pytest -q tests/test_custom_mcp_review.py --tb=short
+uv run --locked pytest -q tests/test_custom_mcp_review.py tests/test_custom_mcp.py --tb=short
+uv run --locked pytest -q tests/test_custom_mcp_review.py tests/test_custom_mcp.py tests/test_connectors.py \
+  tests/test_operations.py tests/test_persona_dms.py tests/test_peer_consultation.py tests/test_events.py \
+  tests/test_portfolio.py tests/test_recorded_runs.py --tb=short
+SOLAR_MCP_REVIEW_EVIDENCE=.scratch/sol24/review-proof uv run --locked pytest -q tests/test_custom_mcp_review.py \
+  -k 'revocation_cancels_first or stateful_exchange or latched_optional' --tb=short
+npm run typecheck && npm run build && uv lock --check && git diff --check
+SOLAR_E2E_PORT=7890 SOLAR_LIVE_OPERATIONS=0 SOLAR_LIVE_VISION=0 SOLAR_LIVE_PLATFORM=0 \
+  SOLAR_LIVE_MANAGER=0 SOLAR_LIVE_SOILING=0 SOLAR_DEMO_MCP_URL=http://127.0.0.1:8769/mcp \
+  SOLAR_DEMO_MCP_KEY_FILE="$PWD/.scratch/sol24/demo-key" npx playwright test \
+  tests/browser/custom-mcp.spec.ts tests/browser/connectors.spec.ts tests/browser/operations.spec.ts \
+  tests/browser/operations-review.spec.ts tests/browser/persona-dms.spec.ts tests/browser/peer-consultation.spec.ts \
+  tests/browser/recorded.spec.ts --workers=1
+```

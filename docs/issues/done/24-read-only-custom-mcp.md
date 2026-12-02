@@ -4,7 +4,7 @@
 
 **GitHub:** https://github.com/alsontanwork4-cmyk/solar-farm-agents/issues/24
 
-**Status:** verified implementation in the worker checkout
+**Status:** verified implementation and consolidated acceptance fixes in the worker checkout
 
 **Blocking issue numbers:** 22
 
@@ -29,6 +29,8 @@ Configure, test and enable an actual compatible Streamable HTTP MCP source, then
 Complete Add → Test → grant → Enable → real bounded agent read against the chosen endpoint. Test credential redaction, revocation during an active run, unavailable source and an unapproved mutation-shaped capability.
 
 The independent `solar-demo-meter` process and the application negotiated MCP `2025-11-25`. A live Platform Engineer DM used the approved custom read and cited the exact 17.25 kW synthetic `GRID-01` observation. The controlled HTTP/SSE/SDK and Chromium checks verified grants, credential repair, cancellation, scope invalidation and recorded playback. [Verification evidence and commands](../../evidence/sol24/README.md)
+
+The consolidated fixes prove that explicit mutation declarations and malformed timestamps are refused, native cleanup stays inside the transport allowance, and grant loss cancels a pending provider request. An independent exact measurement retains its originating authority when a specialist's derived turn loses access. [Consolidated review fixes and regression proof](../../evidence/sol24/README.md#consolidated-acceptance-review-fixes)
 
 ## Blocked by
 
