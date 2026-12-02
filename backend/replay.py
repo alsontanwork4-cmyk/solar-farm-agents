@@ -72,6 +72,7 @@ class Replay:
         self.platform_enabled = False
         self.manager_enabled = False
         self.operations_enabled = False
+        self.portfolio_update = None
 
     def recover(self) -> None:
         with self._lock, connect(self.path) as db:
@@ -214,6 +215,7 @@ class Replay:
                 self._publish(db, updated, "scenario.state_changed", now)
                 if action == "start":
                     detect_minutes(db, replay_model(db, site), updated, range(START_TICK, START_TICK + 1), now)
+                self._notify_portfolio(db, current, updated)
             self._schedule_from_now(updated)
             return updated
 
@@ -232,6 +234,8 @@ class Replay:
                 before = db.total_changes
                 result = operation(db, clock)
                 updated = read_clock(db, site)
+                if db.total_changes != before:
+                    self._notify_portfolio(db, clock, updated)
                 if stop_skip and result is not None and db.total_changes > before:
                     updated = self._finish_skip(db, site, updated, ("stopped",), datetime.now(UTC))
                 elif updated.inference_held:
@@ -331,6 +335,10 @@ class Replay:
         self._publish(db, updated, "scenario.skipped", wall_time)
         return updated
 
+    def _notify_portfolio(self, db, previous, current):
+        if self.portfolio_update:
+            self.portfolio_update(db, previous, current)
+
     def _commit_minutes(self, db, site, current, end_tick, arrived_at):
         from .cleaning_replay import collect_cleaning_samples
         from .inspection_job_lifecycle import process_minute
@@ -338,6 +346,7 @@ class Replay:
 
         model = replay_model(db, site)
         memory = load_memory(db, current.run_id)
+        previous = current
         for tick in range(current.tick + 1, end_tick + 1):
             cursor = event_cursor(db)
             self._record_ticks(db, current.run_id, range(tick, tick + 1), arrived_at)
@@ -355,6 +364,8 @@ class Replay:
             eligible = self.inspection_captures and collect_cleaning_samples(db, clock, model)
             expire_windows(db, clock, scenario_ended=finished)
             manager_due = self.manager_enabled and advance_due(db, clock)
+            self._notify_portfolio(db, previous, clock)
+            previous = clock
             reasons = attention_since(db, cursor)
             if manager_due:
                 reasons.append('manager_decision')

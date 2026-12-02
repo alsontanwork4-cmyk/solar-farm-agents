@@ -50,6 +50,7 @@ class DemoInspectionRequest(BaseModel):
     target_id: Identity
     quantity: SingleUnit = 1
     expires_in_farm_minutes: Annotated[int, Field(strict=True, ge=1, le=120)] = 120
+    queue_if_busy: bool = False
 
 
 class InspectionRepeatBasis(BaseModel):
@@ -73,6 +74,7 @@ class InspectionAssignment(BaseModel):
     cost_cap_usd: int
     expires_at_farm: datetime
     objective: str
+    queue_if_busy: bool = False
     case_revision: int | None = None
     replay_version: int | None = None
     quote_version: int | None = None

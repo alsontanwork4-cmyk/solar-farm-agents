@@ -1,0 +1,199 @@
+{
+  "report": {
+    "id": "on_demand:4fc5dd658f33c7d5a462297dc67dc903",
+    "run_id": "539ea41497de4c448fd86ca28acad138",
+    "context_epoch": 1,
+    "kind": "on_demand",
+    "farm_time": "2026-12-02T09:43:00+08:00",
+    "wall_time": "2026-12-02T10:26:29.517547Z",
+    "actor_id": "report-calculator",
+    "audience": "workspace",
+    "explanation_task_id": "chat_4503a393079742088885f4cc3bdce17a",
+    "from_farm": "2026-12-02T09:43:00+08:00",
+    "through_farm": "2026-12-02T09:43:00+08:00",
+    "unresolved_count": 0,
+    "case_count": 0,
+    "case_outcomes": [],
+    "charged_work_usd": 0,
+    "charged_job_count": 0,
+    "work_evidence": [],
+    "limitations": [
+      "Simulated outcomes and charged field work. AI allowance is tracked separately.",
+      "Energy estimates cover qualified minutes at each named scope. Gaps have no estimate; overlapping cases are not summed.",
+      "Recovered energy uses the verified PI gain and eligible minute power. AC or DC recovery is separate from the same-minute simulated export comparison in kW.",
+      "Current dispositions are shown as of generation. Evidence and charge references are representative when the list is capped."
+    ]
+  },
+  "turn": {
+    "accepted": {
+      "client_message_id": "portfolio:1:on_demand:4fc5dd658f33c7d5a462297dc67dc903",
+      "message_id": "msg_6bfd6195da76406387a5b5fbf9db50ae",
+      "task_id": "chat_4503a393079742088885f4cc3bdce17a",
+      "recipient_id": "farm_manager",
+      "consultation": null,
+      "case_id": null,
+      "case_asset_id": null,
+      "case_task_recipient_id": null,
+      "context_epoch": 1
+    },
+    "request": {
+      "id": "msg_6bfd6195da76406387a5b5fbf9db50ae",
+      "actor_id": "alice",
+      "actor_kind": "human",
+      "text": "Prepare the simulated farm report.",
+      "audience": "workspace",
+      "farm_time": "2026-12-02T09:43:00+08:00",
+      "wall_time": "2026-12-02T10:26:29.517230Z",
+      "revision": 1,
+      "client_message_id": "portfolio:1:on_demand:4fc5dd658f33c7d5a462297dc67dc903",
+      "mentions": [],
+      "correction": false,
+      "resolves": []
+    },
+    "task": {
+      "id": "chat_4503a393079742088885f4cc3bdce17a",
+      "state": "done",
+      "revision": 3,
+      "caller_id": "alice",
+      "recipient_id": "farm_manager",
+      "role_revision": "e8d3ac8a9baaf0446c2d40a271572a588b89d04ef08315165840f8116f2c4598",
+      "source_ids": [
+        "farm-topology",
+        "operations-group",
+        "synthetic-telemetry"
+      ],
+      "purpose": "conversation",
+      "deadline": "2026-12-02T10:31:29.615175Z",
+      "code": "validated",
+      "detail": "The addressed role returned its reply.",
+      "stopped_by": null
+    },
+    "reply": {
+      "id": "msg_6bfd6195da76406387a5b5fbf9db50ae:reply",
+      "actor_id": "farm_manager",
+      "actor_kind": "agent",
+      "text": "The committed portfolio record reports **0 cases, 0 unresolved cases, and $0 in charged field work across 0 charged jobs**. It lists no case outcomes or work evidence. The reporting window starts and ends at `2026-12-02T09:43:00+08:00`, so this is a snapshot, not a finding about a longer period.\n\nThe empty record does not establish that the farm had no issues or that any energy was recovered. The report covers simulated outcomes and charged field work; AI allowance is tracked separately. Energy estimates apply only to qualified minutes, gaps are not estimated, and overlapping cases are not summed. Recovered energy is reported separately from simulated export, which is not a measured export result.\n\nRecord: `on_demand:4fc5dd658f33c7d5a462297dc67dc903`  \nRead evidence: `chat_4503a393079742088885f4cc3bdce17a:read:1`",
+      "audience": "workspace",
+      "farm_time": "2026-12-02T09:43:00+08:00",
+      "wall_time": "2026-12-02T10:26:35.830380Z",
+      "revision": 8,
+      "client_message_id": null,
+      "mentions": [],
+      "correction": false,
+      "resolves": []
+    },
+    "runtime_observed": {
+      "requests": [
+        {
+          "number": 1,
+          "model_requested": "gpt-6.2-sol",
+          "effort": "high",
+          "service_tier_requested": "fast",
+          "input_token_ceiling": 5865,
+          "input_budget": 40000,
+          "response_token_ceiling": 3200,
+          "image_count": 0,
+          "config_version": "platform-limits-v2:80e71f6cd83c",
+          "pricing_version": "cli-proxy-conservative-ceiling-v2:15:90",
+          "input_ceiling_usd_per_million": 15,
+          "output_ceiling_usd_per_million": 90,
+          "reserved_microusd": 406695,
+          "accounted_microusd": 20910,
+          "http_status": 200,
+          "response_id": "resp_03d2002723674177016b0ff257eb1087d0b61038e0ac0ab370",
+          "response_status": "completed",
+          "model_returned": "gpt-6.2-sol",
+          "service_tier_returned": "default",
+          "usage": {
+            "input_tokens": 1298,
+            "output_tokens": 16,
+            "total_tokens": 1314,
+            "cached_input_tokens": 0,
+            "reasoning_tokens": 0
+          },
+          "usage_over_reserve": false,
+          "inspection_images": null,
+          "inspection_tool_call_id": null
+        },
+        {
+          "number": 2,
+          "model_requested": "gpt-6.2-sol",
+          "effort": "high",
+          "service_tier_requested": "fast",
+          "input_token_ceiling": 7338,
+          "input_budget": 40000,
+          "response_token_ceiling": 3200,
+          "image_count": 0,
+          "config_version": "platform-limits-v2:80e71f6cd83c",
+          "pricing_version": "cli-proxy-conservative-ceiling-v2:15:90",
+          "input_ceiling_usd_per_million": 15,
+          "output_ceiling_usd_per_million": 90,
+          "reserved_microusd": 428790,
+          "accounted_microusd": 46980,
+          "http_status": 200,
+          "response_id": "resp_03d2002723674177016b0ff25abb2087d0a443d3c2421ab978",
+          "response_status": "completed",
+          "model_returned": "gpt-6.2-sol",
+          "service_tier_returned": "default",
+          "usage": {
+            "input_tokens": 1656,
+            "output_tokens": 246,
+            "total_tokens": 1902,
+            "cached_input_tokens": 0,
+            "reasoning_tokens": 37
+          },
+          "usage_over_reserve": false,
+          "inspection_images": null,
+          "inspection_tool_call_id": null
+        }
+      ],
+      "tools": [
+        {
+          "number": 1,
+          "operation": "read_portfolio_record",
+          "status": "ok",
+          "recorded_at": "2026-12-02T10:26:33.083506Z",
+          "evidence_id": "chat_4503a393079742088885f4cc3bdce17a:read:1",
+          "code": null,
+          "detail": null,
+          "evidence": {
+            "id": "on_demand:4fc5dd658f33c7d5a462297dc67dc903",
+            "run_id": "539ea41497de4c448fd86ca28acad138",
+            "context_epoch": 1,
+            "kind": "on_demand",
+            "farm_time": "2026-12-02T09:43:00+08:00",
+            "wall_time": "2026-12-02T10:26:29.517547Z",
+            "actor_id": "report-calculator",
+            "audience": "workspace",
+            "explanation_task_id": "chat_4503a393079742088885f4cc3bdce17a",
+            "from_farm": "2026-12-02T09:43:00+08:00",
+            "through_farm": "2026-12-02T09:43:00+08:00",
+            "unresolved_count": 0,
+            "case_count": 0,
+            "case_outcomes": [],
+            "charged_work_usd": 0,
+            "charged_job_count": 0,
+            "work_evidence": [],
+            "limitations": [
+              "Simulated outcomes and charged field work. AI allowance is tracked separately.",
+              "Energy estimates cover qualified minutes at each named scope. Gaps have no estimate; overlapping cases are not summed.",
+              "Recovered energy uses the verified PI gain and eligible minute power. AC or DC recovery is separate from the same-minute simulated export comparison in kW.",
+              "Current dispositions are shown as of generation. Evidence and charge references are representative when the list is capped."
+            ]
+          }
+        }
+      ],
+      "playbook": "group_chat",
+      "partial_output": null,
+      "prior_partial_outputs": [],
+      "accounted_microusd": 67890,
+      "unconfirmed_microusd": 0,
+      "root_model_limit": 12,
+      "root_tool_limit": 24,
+      "root_seconds": 300,
+      "yield_reason": null
+    },
+    "unresolved_correction": false,
+    "revision": 13
+  }
+}

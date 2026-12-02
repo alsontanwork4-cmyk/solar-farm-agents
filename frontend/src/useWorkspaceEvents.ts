@@ -15,6 +15,7 @@ export const eventLabels: Record<FarmEvent['kind'], string> = {
   'case.diagnostic_activity': 'Platform task updated',
   'case.inspection_changed': 'Assigned inspection updated',
   'case.manager_decision': 'Farm Manager decision recorded',
+  'portfolio.changed': 'Farm portfolio updated',
   'conversation.activity': 'Solar Operations activity',
   'case.verification_registered': 'Recovery contract registered',
   'case.verification_started': 'Verification window started',
@@ -29,6 +30,7 @@ export function useWorkspaceEvents(persona: string, ready: boolean) {
   const [status, setStatus] = useState<'Connecting' | 'Connected' | 'Reconnecting'>('Connecting');
   const [events, setEvents] = useState<FarmEvent[]>([]);
   const [reconnects, setReconnects] = useState(0);
+  const [scopeChanges, setScopeChanges] = useState(0);
   const [revision, setRevision] = useState(0);
   const conversationListeners = useRef(new Set<(activity: ChatEvent) => void>());
   const subscribeConversation: SubscribeConversation = useCallback((listener) => {
@@ -64,7 +66,7 @@ export function useWorkspaceEvents(persona: string, ready: boolean) {
         cursor = id;
         if (event.kind === 'conversation.activity') {
           const activity = event.payload;
-          if ('conversation_id' in activity) {
+          if ('message_id' in activity) {
             for (const listener of conversationListeners.current) listener(activity);
           }
           return;
@@ -76,12 +78,16 @@ export function useWorkspaceEvents(persona: string, ready: boolean) {
             ...(event.kind === 'scenario.state_changed' && clock?.state === 'ready'
               ? history.filter(({ payload }) => !('context' in payload && payload.context === 'simulation_capture'
                 && (payload.simulation_run_id !== clock.run_id || payload.context_epoch !== clock.context_epoch))
+                && !('record_kind' in payload && payload.run_id !== clock.run_id)
                 && !('farm_id' in payload && payload.case_id && payload.run_id !== clock.run_id))
               : history),
             event,
           ]);
         }
       };
+      active.addEventListener('conversation.scope_changed', () => {
+        if (stream === active) setScopeChanges((count) => count + 1);
+      });
       for (const kind of Object.keys(eventLabels)) {
         active.addEventListener(kind, receive);
       }
@@ -109,5 +115,5 @@ export function useWorkspaceEvents(persona: string, ready: boolean) {
     };
   }, [persona, ready]);
 
-  return { status, events, reconnects, revision, subscribeConversation };
+  return { status, events, reconnects, scopeChanges, revision, subscribeConversation };
 }
