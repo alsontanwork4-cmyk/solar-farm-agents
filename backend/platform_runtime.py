@@ -123,6 +123,10 @@ class ToolGateway:
             if attempts:
                 clock = read_clock(db, site_for_replay(db))
                 publish_case_event(db, "case.diagnostic_activity", case, clock.farm_time, datetime.now(UTC))
+        if blocked:
+            # The terminal response owns the outcome. Its calls were counted
+            # above and never registered for execution.
+            return
         if halt:
             raise self.trace.fail(halt.code, str(halt))
         self.pending = accepted
@@ -137,7 +141,9 @@ class ToolGateway:
             attempt = self.pending.pop(context.tool_call_id, None)
             if attempt is None or attempt.operation != operation:
                 raise self.trace.fail("provider_error", "The SDK tool call does not match an audited provider attempt.")
-            while True:
+            limits = self.trace.limits
+            self.trace.io_deadline = monotonic() + min(limits.inactivity_seconds, limits.request_seconds)
+            try:
                 try:
                     arguments = json.loads(raw_arguments)
                     if not isinstance(arguments, dict):
@@ -146,19 +152,17 @@ class ToolGateway:
                     return self.complete(attempt, None, tool_problem(
                         "refused", "invalid_arguments", "Supply a JSON object matching this read's schema.",
                     ))
-                limits = self.trace.limits
-                self.trace.io_deadline = monotonic() + min(limits.inactivity_seconds, limits.request_seconds)
-                try:
+                while True:
                     outcome = await self.read(operation, arguments)
                     reply = self.complete(attempt, arguments, outcome)
-                finally:
-                    self.trace.io_deadline = None
-                if outcome.get("code") in ("superseded", "out_of_scope", "timeout"):
-                    raise self.trace.fail(outcome["code"], outcome["detail"])
-                if not outcome.get("retryable") or self.retried:
-                    return reply
-                self.retried = True
-                attempt = self.begin(operation)
+                    if outcome.get("code") in ("superseded", "out_of_scope", "timeout"):
+                        raise self.trace.fail(outcome["code"], outcome["detail"])
+                    if not outcome.get("retryable") or self.retried:
+                        return reply
+                    self.retried = True
+                    attempt = self.begin(operation)
+            finally:
+                self.trace.io_deadline = None
 
     async def read(self, operation, arguments):
         try:

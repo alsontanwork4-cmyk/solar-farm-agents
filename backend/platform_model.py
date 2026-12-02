@@ -194,9 +194,14 @@ class PlatformTrace:
         if row.usage_over_reserve:
             breach = DiagnosisHalt("usage_over_reserve",
                                    "Provider usage exceeded the reserved allowance. The full known debit was retained.")
-        if event.type == "response.completed":
-            audit_batch((output for output in response.output if output.type == "function_call"), blocked=breach)
-            self.check_time()
+        failure = None
+        if event.type != "response.completed":
+            if getattr(response.incomplete_details, "reason", None) == "max_output_tokens":
+                failure = DiagnosisHalt("output_limit", "The provider exhausted the reserved output tokens.")
+            else:
+                failure = DiagnosisHalt("provider_error", "The provider ended the Platform response without completion.")
+        audit_batch((output for output in response.output if output.type == "function_call"), blocked=breach or failure)
+        self.check_time()
         if breach:
             raise self.fail(breach.code, str(breach))
         content = [item for output in response.output if output.type == "message" for item in output.content]
@@ -208,10 +213,8 @@ class PlatformTrace:
             self.terminal_text = True
             if len(text) > MAX_PARTIAL_CHARS:
                 raise self.fail("output_limit", "The Platform response exceeded the output bound.")
-        if event.type != "response.completed":
-            if getattr(response.incomplete_details, "reason", None) == "max_output_tokens":
-                raise self.fail("output_limit", "The provider exhausted the reserved output tokens.")
-            raise self.fail("provider_error", "The provider ended the Platform response without completion.")
+        if failure:
+            raise self.fail(failure.code, str(failure))
 
     def delta(self, value):
         if self.terminal_text:

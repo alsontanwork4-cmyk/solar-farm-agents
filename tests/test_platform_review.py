@@ -2,11 +2,13 @@ import asyncio
 import json
 from datetime import UTC, datetime, timedelta
 from threading import Event
+from time import monotonic
 
 import httpx
 import pytest
 from agents.mcp import MCPServerStreamableHttp
 from fastapi.testclient import TestClient
+from mcp.types import CallToolResult, TextContent
 
 from backend import platform_ledger, platform_store
 from backend.platform_config import PlatformLimits
@@ -592,3 +594,122 @@ def test_authorized_batch_executes_each_scoped_read_once(tmp_path, monkeypatch):
     attempts = case["tasks"][0]["runtime_observed"]["tools"]
     assert [item["operation"] for item in attempts] == operations
     assert all(item["status"] == "ok" for item in attempts)
+
+
+@pytest.mark.parametrize("delay", [0.07, 0.42], ids=["within-original-deadline", "after-original-deadline"])
+def test_transient_mcp_retry_shares_the_original_read_deadline(tmp_path, monkeypatch, delay):
+    scope_proxy(monkeypatch)
+    reads = []
+    requests = []
+    retry_returned = Event()
+    cancellation_suppressed = Event()
+
+    async def controlled_read(mcp, name, arguments):
+        reads.append(name)
+        if len(reads) == 1:
+            await asyncio.sleep(delay)
+            raise httpx.ConnectError("Controlled transient error")
+        finish_at = monotonic() + delay
+        while monotonic() < finish_at:
+            try:
+                await asyncio.sleep(max(0, finish_at - monotonic()))
+            except asyncio.CancelledError:
+                cancellation_suppressed.set()
+        retry_returned.set()
+        return CallToolResult(content=[TextContent(type="text", text='{"status":"ok","data":{"sample_kw":123}}')])
+
+    monkeypatch.setattr(MCPServerStreamableHttp, "call_tool", controlled_read)
+
+    async def proxy(request):
+        requests.append(request)
+        return await valid_diagnosis(request)
+
+    wall = WallClock()
+    limits = PlatformLimits(inactivity_seconds=0.62, request_seconds=0.62, root_seconds=4)
+    with TestClient(app_for(tmp_path, wall, proxy, limits=limits)) as client:
+        replay_to(client, wall, 514)
+        opened = current_case(client)
+        settled(client, opened["id"])
+        assert retry_returned.wait(2)
+        assert clock(client).get("diagnostic_hold_task_id") is None
+        case = client.get(f"{QUEUE}/{opened['id']}").json()
+        task, decision = case["tasks"]
+        first, retry = task["runtime_observed"]["tools"]
+        assert reads == ["check_data_quality", "check_data_quality"]
+        assert (first["status"], first["code"]) == ("failed", "transient_read")
+        if delay > 0.3:
+            assert task["last_outcome"]["code"] == "timeout"
+            assert cancellation_suppressed.is_set()
+            assert (retry["status"], retry["code"]) == ("cancelled", "timeout")
+            assert retry["evidence_id"] is None and retry["evidence"] is None
+            assert task["assignee_account"] is None and decision["state"] == "blocked"
+            assert len(requests) == 1
+            wall.seconds += 1
+            wait_for_tick(client, 515)
+        else:
+            assert retry["status"] == "ok" and retry["evidence"] == {"sample_kw": 123}
+            assert task["last_outcome"]["code"] == "validated" and decision["state"] == "ready"
+            assert len(requests) == 2
+
+
+@pytest.mark.parametrize(("terminal_status", "reason"), [("incomplete", "output_limit"), ("failed", "provider_error")])
+@pytest.mark.parametrize("batch_size", [3, 5], ids=["at-cap", "oversized"])
+def test_unsuccessful_terminal_audits_calls_and_exhausts_case_tools(tmp_path, monkeypatch, terminal_status, reason, batch_size):
+    scope_proxy(monkeypatch)
+    actual_reads = []
+    requests = []
+    operations = ("check_data_quality", "get_farm_context", "compare_peers", "estimate_loss", "reconcile_meter")
+
+    async def read(mcp, name, arguments):
+        actual_reads.append(name)
+
+    monkeypatch.setattr(MCPServerStreamableHttp, "call_tool", read)
+
+    async def proxy(request):
+        requests.append(request)
+        reply = tool_batch(*operations[:batch_size])
+        event = json.loads(reply.content.split(b"data: ")[-1])
+        event["type"] = f"response.{terminal_status}"
+        response = event["response"]
+        response["status"] = terminal_status
+        if terminal_status == "incomplete":
+            response["incomplete_details"] = {"reason": "max_output_tokens"}
+        else:
+            response["error"] = {"code": "server_error", "message": "Controlled provider failure"}
+            response["usage"] = None
+        response["output"].append({
+            "type": "message", "id": "partial-test", "role": "assistant", "status": "incomplete",
+            "content": [{"type": "output_text", "text": "Unvalidated partial output.", "annotations": []}],
+        })
+        return httpx.Response(200, headers={"content-type": "text/event-stream"},
+                              content=f"data: {json.dumps(event)}\n\n")
+
+    wall = WallClock()
+    limits = PlatformLimits(case_tools=3)
+    with TestClient(app_for(tmp_path, wall, proxy, limits=limits)) as client:
+        replay_to(client, wall, 514)
+        case = settled(client, current_case(client)["id"])
+        task, decision = case["tasks"]
+        assert task["last_outcome"]["code"] == reason
+        assert task["assignee_account"] is None and decision["state"] == "blocked"
+        observed = task["runtime_observed"]
+        assert observed["partial_output"] == "Unvalidated partial output."
+        assert [item["operation"] for item in observed["tools"]] == list(operations[:3])
+        assert all((item["status"], item["code"]) == ("cancelled", reason) and item["evidence"] is None
+                   for item in observed["tools"])
+        receipt, = observed["requests"]
+        assert receipt["response_status"] == terminal_status
+        if terminal_status == "incomplete":
+            assert receipt["usage"]["total_tokens"] == 330
+            assert receipt["accounted_microusd"] == 6_450 and observed["unconfirmed_microusd"] == 0
+        else:
+            assert receipt["usage"] is None
+            assert receipt["accounted_microusd"] == receipt["reserved_microusd"] == observed["unconfirmed_microusd"]
+        assert clock(client).get("diagnostic_hold_task_id") is None
+        assert command(client, "reset", clock(client)).status_code == 200
+        replay_to(client, wall, 514)
+        replayed = settled(client, current_case(client)["id"])
+        assert replayed["budget_id"] == case["budget_id"]
+        assert replayed["tasks"][0]["last_outcome"]["code"] == "case_limit"
+        assert replayed["tasks"][0]["runtime_observed"] is None
+        assert len(requests) == 1 and not actual_reads
