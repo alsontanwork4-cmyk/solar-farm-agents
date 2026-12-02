@@ -63,9 +63,9 @@ def read_history(client, scenario, run_id, start, stop, blocks):
                  for asset in (FARM_ID, *blocks)]
     inverters = [child["id"] for snapshot in snapshots[1:] for child in snapshot["children"] if child["kind"] == "inverter"]
     frames = {}
-    for assets in ([FARM_ID, WEATHER_ID, CONTROLLER_ID, METER_ID], inverters[:16], inverters[16:]):
-        if not assets:
-            continue
+    groups = [[FARM_ID, WEATHER_ID, CONTROLLER_ID, METER_ID],
+              *(inverters[index:index + 4] for index in range(0, len(inverters), 4))]
+    for assets in groups:
         for lower in range(start, stop + 1, 25):
             response = client.get(f"/api/scenarios/{scenario}/history", params={
                 "run_id": run_id, "asset_ids": assets, "limit": 25, "from_tick": lower,
@@ -131,11 +131,7 @@ def main():
                 save(destination, "sse-events.json", [event for event in replay(port)
                      if event["payload"].get("run_id") == current["run_id"]])
                 save(destination, "sdk-spans.json", {"sdk": "openai-agents", "traces": spans.traces, "spans": spans.spans})
-                history, topology = read_history(client, current["scenario_id"], case["run_id"], 510,
-                                                 final["tick"], episode["affected_blocks"])
-                (destination / "history.json.gz").write_bytes(gzip.compress(json.dumps(history).encode(), mtime=0))
-                save(destination, "topology.json", topology)
-                save(destination, "capture.json", {
+                metadata = {
                     "source_revision": revision, "source_versions": bound, "frozen_sha256": frozen, "outcome": outcome,
                     "clock": CLOCK_DESCRIPTION, "clock_start_tick": 510, "clock_last_observed_tick": final["tick"],
                     "wait_wall_seconds": round(duration, 3), "captured_at": datetime.now(UTC).isoformat(),
@@ -146,8 +142,17 @@ def main():
                     "original_replay_physical_allowance_usd": work["replay_cap_usd"],
                     "operator_http": {"path": url, "actor_id": case["actor_id"], "request": request,
                                       "case_id": case["id"], "pre_request_cases": len(queue["cases"])},
-                    "artifacts_sha256": {file.name: digest(file.read_bytes()) for file in sorted(destination.iterdir())},
-                })
+                }
+                try:
+                    history, topology = read_history(client, current["scenario_id"], case["run_id"], 510,
+                                                     final["tick"], episode["affected_blocks"])
+                    (destination / "history.json.gz").write_bytes(gzip.compress(json.dumps(history).encode(), mtime=0))
+                    save(destination, "topology.json", topology)
+                except httpx.HTTPError as exc:
+                    metadata["capture_problem"] = type(exc).__name__
+                    outcome = "incomplete capture"
+                metadata["artifacts_sha256"] = {file.name: digest(file.read_bytes()) for file in sorted(destination.iterdir())}
+                save(destination, "capture.json", metadata)
                 for file in destination.iterdir():
                     data = file.read_bytes()
                     if file.suffix == ".gz":
