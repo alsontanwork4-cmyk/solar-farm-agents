@@ -14,6 +14,38 @@ The intended stack is a React/TypeScript web app and a Python/FastAPI backend us
 
 ## Current status
 
-This repository contains specifications and an implementation backlog of **28 issues**, with **45 native dependency links**, in the [Hackathon v1 milestone](https://github.com/alsontanwork4-cmyk/solar-farm-agents/milestone/1). Application code and the architecture's acceptance checks are not implemented or verified by this publication.
+The farm inspector is a controlled planning demo. It displays the canonical fixed-tilt layout, synthetic measurement fixtures and committed workspace activity. The case timeline starts empty, and AI execution is inactive.
 
-Build the dirty-panel investigation-to-recovery loop first, then the panel/string, inverter and weather scenarios. Architecture section H governs v1; its deferred mechanisms and section G's upstream research are not additional v1 requirements. Numerical thresholds, timings and costs remain proposed demo defaults.
+The [Hackathon v1 milestone](https://github.com/alsontanwork4-cmyk/solar-farm-agents/milestone/1) tracks the remaining scenarios and agent workflows. Architecture section H governs v1. Numerical thresholds, timings and costs remain proposed demo defaults.
+
+## Run the inspector locally
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and Node.js 22.12 or later. Run these commands from the repository root in PowerShell or a macOS shell. uv uses Python 3.12 from `.python-version` and installs it if needed.
+
+```sh
+uv sync --locked
+npm ci
+npm run build
+uv run --locked uvicorn backend.api:app --host 127.0.0.1 --port 8000
+```
+
+Open [the inspector](http://127.0.0.1:8000) in a browser. FastAPI serves the built UI, [API docs](http://127.0.0.1:8000/docs) and the event stream on the same origin.
+
+The first startup seeds `data/workspaces/solar-demo/farm.sqlite3`. Later startups reuse that file. Set `SOLAR_DB_PATH` in the server environment to choose a different SQLite file. Keep larger artifacts in a separate workspace folder. No provider key is needed for this slice.
+
+For a shared demo, run the build and server on one machine with persistent storage. Use `--host 0.0.0.0` and have Windows and macOS teammates open the same host URL over the team's private network. Operator Alice and Engineer Bob are selectable demo identities. Anyone who can open the demo can select either one, so keep the server on the controlled team network.
+
+## Development and verification
+
+For frontend development, run the API on port 8000 and `npm run dev` in a second terminal. Vite proxies `/api` from [the dev server](http://localhost:5173). Set `SOLAR_API_TARGET` in the Vite process environment if the API runs on another local address.
+
+```sh
+npx playwright install chromium --only-shell
+npm test
+npm run typecheck
+npm run build
+```
+
+`npm test` runs the HTTP/SSE integration tests and the Chromium browser tests, each against an isolated SQLite database. After changing the FastAPI contracts, run `npm run api:generate`. The typecheck detects stale generated contracts.
+
+To trace a module, open Northeast block → Inverter 03 → MPPT 04 → String 01 → Module 01. The asset pane shows `B02-I03-M04-S01-P01` and its physical row. The breadcrumb follows the electrical parents, and the input voltage/current retain the MPPT's scope. The timeline replays committed demo activity, and refresh restores the selected asset and persona from the URL.

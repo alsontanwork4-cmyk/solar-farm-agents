@@ -1,0 +1,71 @@
+import { useEffect, useState } from 'react';
+import { openEvents } from './api';
+import type { FarmEvent } from './api';
+
+export const eventLabels: Record<FarmEvent['kind'], string> = {
+  'farm.seeded': 'Canonical farm seeded',
+  'resources.seeded': 'Field resources seeded',
+};
+
+export function useWorkspaceEvents(persona: string, ready: boolean) {
+  const [status, setStatus] = useState<'Connecting' | 'Connected' | 'Reconnecting'>('Connecting');
+  const [events, setEvents] = useState<FarmEvent[]>([]);
+  const [reconnects, setReconnects] = useState(0);
+
+  useEffect(() => {
+    if (!ready) return;
+    let stream: EventSource | undefined;
+    let cursor = 0;
+    let opened = false;
+
+    function connect() {
+      if (stream || !navigator.onLine) return;
+      const active = openEvents(persona, cursor);
+      stream = active;
+      active.onopen = () => {
+        if (stream !== active) return;
+        setStatus('Connected');
+        if (opened) setReconnects((count) => count + 1);
+        opened = true;
+      };
+      active.onerror = () => {
+        if (stream === active) setStatus('Reconnecting');
+      };
+      const receive = (message: MessageEvent<string>) => {
+        if (stream !== active) return;
+        const id = Number(message.lastEventId);
+        if (!Number.isSafeInteger(id) || id <= cursor) return;
+        const event = JSON.parse(message.data) as FarmEvent;
+        if (event.id !== id || event.kind !== message.type) return;
+        cursor = id;
+        setEvents((history) => [...history, event]);
+      };
+      for (const kind of Object.keys(eventLabels)) {
+        active.addEventListener(kind, receive);
+      }
+    }
+
+    function disconnect() {
+      stream?.close();
+      stream = undefined;
+    }
+
+    function offline() {
+      disconnect();
+      setStatus('Reconnecting');
+    }
+
+    window.addEventListener('online', connect);
+    window.addEventListener('offline', offline);
+    if (navigator.onLine) connect();
+    else offline();
+
+    return () => {
+      disconnect();
+      window.removeEventListener('online', connect);
+      window.removeEventListener('offline', offline);
+    };
+  }, [persona, ready]);
+
+  return { status, events, reconnects, revision: events.at(-1)?.workspace_revision ?? 0 };
+}

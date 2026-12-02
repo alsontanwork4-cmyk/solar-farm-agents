@@ -5,3 +5,38 @@ Files: AGENTS.md, docs/agents/execution.md, Ralph runner inputs and local issue 
 Initial frontier: SOL-01. SOL-02 and SOL-03 become eligible after SOL-01 integration/closure.
 Credential direction: user selected the existing local CLI Proxy key; validate it privately for real SDK/vision checks.
 Preserved user files: design.md and docs/agent-chat-light.png, agent-chat-mockup.png, agent-settings-light.png remain untouched.
+
+2026-12-02 — SOL-01 / GitHub #1 complete in the worker checkout
+PRD references are architecture.md D.1, D.6, E.5, F.1–F.5 and H.1. The local commit is titled `feat: implement SOL-01 canonical farm inspector`.
+Orca reported GPT-6.2 Sol and high reasoning as effective launch settings. The local Codex account configuration specified the fast tier.
+
+Public test seams and red-to-green evidence
+- HTTP topology via `uv run pytest -q tests/test_farm.py` first failed to import the absent application. Seeding and the snapshot endpoint made the topology test pass.
+- HTTP bootstrap and evidence via `uv run pytest -q tests/test_farm.py -k demo_personas` first returned 404 on bootstrap. After implementing persona grants and observation scope, `uv run pytest -q tests/test_farm.py` passed both tests.
+- Live HTTP/SSE via `uv run pytest -q tests/test_events.py` first returned 404 on events. After implementing transactional seed events and replay, `uv run pytest -q` passed all three API tests.
+- Browser drill-down via `npm run test:e2e` first failed to find the Farm inspector heading. After implementing the map, correcting the locator to match the visible asset ID and navigating through the electrical hierarchy, the test passed in Chromium.
+- Browser reconnect via `npm run test:e2e -- --grep "resume the workspace timeline"` first failed to find the connection status. After wiring the SSE timeline and cursor, `npm run test:e2e` passed both browser tests.
+- HTTP site metadata via `uv run --locked pytest -q tests/test_farm.py -k canonical_farm` first failed on missing site data. The SQLite site record made `uv run --locked pytest -q` pass again.
+
+Acceptance evidence and decisions
+- The canonical SQLite store holds the 9.984 MWdc / 8 MWac fixed-tilt topology, 4 blocks, 32 inverters, 320 MPPTs, 640 strings, 16,640 modules, one drone and one crew. The proposed site fixture uses 2.93° N, 101.64° E, 12° tilt and 180° azimuth. Physical rows cross both parallel strings.
+- In Orca's browser, clicked Northeast block → Inverter 03 → MPPT 04 → String 01 → Module 01. The map and detail pane showed `B02-I03-M04-S01-P01`, physical row `B02-I03-M04-R01`, and a module-power placeholder. The HTTP snapshot and a separate read-only SQLite acceptance inspection matched the IDs and parent chain. The pane displayed 640 V and 18.4 A at `B02-I03-M04`, the scope of both synthetic readings. The API tests distinguish a missing wind sample from a zero rain sample.
+- A single SQLite transaction commits demo fixtures and the first workspace revision plus two audience-filtered events. The live stream returned IDs `[1, 2]` for Alice, `[2]` after ID 1, and `[]` after ID 2. Bob received only `[1]`. The API test starts a new server instance against the same database and verifies replay with `Last-Event-ID`. A separate Orca walkthrough restarted the Uvicorn process against the same file. The browser kept Module 01 visible while reconnecting, showed each timeline event once afterward and the replayed event data matched exactly across the restart. The browser test also toggles connectivity, checks the new cursor and timeline count, and reloads Bob's module view. Browser module selection uses a keyboard action in the drill-down test. Only the selected demo persona and asset IDs are in the URL.
+- Alice has an additional field-resource source grant. The service resolves the workspace, role and read task from the seeded persona and grants. Sentinel provider/source values stayed out of bootstrap, snapshots and events. Screenshots show Planning demo, Synthetic sample, and AI execution inactive.
+- Browser evidence in this worktree is `.scratch/sol-01-overview.png`, `.scratch/sol-01-module.png` and `.scratch/sol-01-module-mobile.png`. The 390 px module view had a 390 px page width. README documents one shared origin for Windows and macOS with a persisted backend. Native Windows browser execution remains unverified from this macOS worker.
+- Final feedback passed `npm ci`, `uv lock --check`, `npm run test` (3 HTTP/SSE plus 2 Chromium), `npm run typecheck`, `npm run build` and `git diff --check`. Default SQLite startup seeded the workspace and replayed both committed events.
+- Changed the FastAPI contracts, services and store under `backend/`, the generated API and React inspector under `frontend/`, integration tests under `tests/`, locked npm/uv setup, README, and this progress entry. Moved the local mirror to `issues/done/01-farm-inspector.md`.
+- This slice uses fixed sample data and persisted seed activity. Case detection, resource scheduling, time-varying simulation, live agent execution, account authentication and 3D are outside SOL-01. The coordinator owns integration and GitHub closure.
+
+2026-12-02 — SOL-01 review correction for architecture C.1
+- Fresh bootstrap red: `uv run --locked pytest -q tests/test_farm.py -k demo_personas` failed because the three role IDs had hyphens. Updating the seed to `farm_manager`, `platform_engineer` and `field_ops_manager` made the test pass.
+- Existing workspace red: `uv run --locked pytest -q tests/test_farm.py -k upgrades_pre_fix` failed because bootstrap still returned the legacy IDs after restart. Startup now updates only those three legacy keys in the SQLite transaction. The public bootstrap regression passes across two restarts and preserves the stored role label, workspace revision, event cursor and module snapshot.
+- A read-only backup of the existing local demo database also returned the canonical IDs through bootstrap after upgrade, with revision 1 and event cursor 2.
+- Green: `uv run --locked pytest -q tests/test_farm.py` passed 3 tests. `npm run test` passed 4 HTTP/SSE and 2 Chromium tests. `npm run typecheck`, `npm run build` and `git diff --check` passed.
+- The separate commit `fix: align SOL-01 agent IDs with architecture` changes `backend/seed.py`, `backend/storage.py`, `tests/test_farm.py` and this progress entry. The coordinator owns integration and GitHub closure.
+
+2026-12-02 — SOL-01 coordinator integration
+- Reviewed e7d9492 and bfdade3 against issue #1 and architecture C.1. Required canonical role-ID correction is implemented with fresh/legacy bootstrap regressions.
+- Preserved concurrent design/workflow commits and the issue-directory move to docs/issues. Resolved only the completed issue mirror location to docs/issues/done/01-farm-inspector.md and adjusted its local document links.
+- Native Windows execution remains an explicit final-demo verification item; SOL-01 has shared browser startup instructions and macOS Chromium evidence.
+- Integrated-tree checks passed: `uv sync --locked`, `npm ci`, `npm run typecheck`, `npm test` (4 HTTP/SSE and 2 Chromium tests), `npm run build`, and `git diff --check`. Application code matches the reviewed worker result. Browser captures are retained under docs/evidence/sol01/.

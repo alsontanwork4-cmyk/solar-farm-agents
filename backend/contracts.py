@@ -1,0 +1,135 @@
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel
+
+PanelKind = Literal["block", "inverter", "mppt", "string", "module"]
+AssetKind = Literal[
+    "farm", "block", "inverter", "mppt", "string", "module",
+    "weather_station", "grid_meter", "plant_controller",
+]
+
+
+class Position(BaseModel):
+    x: float
+    y: float
+    width: float
+    height: float
+    row_id: str | None
+
+
+class Asset(BaseModel):
+    id: str
+    parent_id: str | None
+    kind: AssetKind
+    label: str
+    position: Position
+    dc_kw: float | None
+    ac_kw: float | None
+
+
+class Capacity(BaseModel):
+    dc_kw: float
+    ac_kw: float
+    mount: Literal["fixed_tilt"]
+
+
+class Site(BaseModel):
+    latitude_deg: float
+    longitude_deg: float
+    tilt_deg: float
+    azimuth_deg: float
+    timezone: str
+
+
+class Resource(BaseModel):
+    id: str
+    kind: Literal["drone", "crew"]
+    label: str
+
+
+SourceID = Literal["farm-topology", "synthetic-telemetry", "field-resources"]
+
+
+class Workspace(BaseModel):
+    id: str
+    label: str
+    mode: Literal["controlled_demo"]
+
+
+class Persona(BaseModel):
+    id: str
+    label: str
+    role: Literal["operator", "engineer"]
+
+
+class Role(BaseModel):
+    id: str
+    label: str
+
+
+class Scope(BaseModel):
+    task_id: str
+    source_ids: list[SourceID]
+
+
+class Bootstrap(BaseModel):
+    workspace: Workspace
+    personas: list[Persona]
+    selected: Persona
+    roles: list[Role]
+    scope: Scope
+    execution: Literal["inactive"]
+    farm_id: str
+    revision: int
+    event_cursor: int
+
+
+class EventPayload(BaseModel):
+    farm_id: str
+
+
+class FarmEvent(BaseModel):
+    id: int
+    workspace_id: str
+    kind: Literal["farm.seeded", "resources.seeded"]
+    audience: Literal["workspace", "operator"]
+    source_id: SourceID
+    entity_id: str
+    entity_revision: int
+    workspace_revision: int
+    farm_time: datetime
+    wall_time: datetime
+    payload: EventPayload
+
+
+class ApiError(BaseModel):
+    detail: str
+
+
+class Observation(BaseModel):
+    id: str
+    asset_id: str
+    channel: str
+    label: str
+    value: float | str | None
+    unit: Literal["V", "A", "kW", "kWh", "°C", "W/m²", "m/s", "mm", "state"]
+    source_id: Literal["synthetic-telemetry"]
+    provenance: Literal["synthetic", "unavailable"]
+    quality: Literal["fixture", "missing", "not_instrumented"]
+    observed_at_farm: datetime | None
+    arrived_at: datetime | None
+
+
+class FarmSnapshot(BaseModel):
+    revision: int
+    asset: Asset
+    ancestry: list[Asset]
+    children: list[Asset]
+    map_peers: list[Asset]
+    capacity: Capacity
+    site: Site
+    counts: dict[PanelKind, int]
+    export_meter_id: str
+    resources: list[Resource]
+    observations: list[Observation]

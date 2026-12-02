@@ -1,0 +1,147 @@
+import { ClipboardList, MapPinned, Radio, SquareStack, Sun } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { AssetDetails } from './AssetDetails';
+import { CaseTimeline } from './CaseTimeline';
+import { FarmMap, assetHref } from './FarmMap';
+import { loadBootstrap, loadSnapshot } from './api';
+import type { Bootstrap, FarmSnapshot } from './api';
+import { useWorkspaceEvents } from './useWorkspaceEvents';
+
+function selectedAsset() {
+  const location = new URLSearchParams(window.location.hash.slice(1));
+  return location.get('asset') ?? undefined;
+}
+
+const destinations = [
+  { id: 'farm-map', label: 'Farm map', Icon: MapPinned },
+  { id: 'asset-details', label: 'Asset details', Icon: SquareStack },
+  { id: 'case-timeline', label: 'Case timeline', Icon: ClipboardList },
+];
+
+export function App() {
+  const [persona, setPersona] = useState(() => new URLSearchParams(window.location.search).get('persona') ?? 'alice');
+  const [asset, setAsset] = useState(selectedAsset);
+  useEffect(() => {
+    const update = () => setAsset(selectedAsset());
+    window.addEventListener('hashchange', update);
+    return () => window.removeEventListener('hashchange', update);
+  }, []);
+
+  function changePersona(next: string) {
+    const url = new URL(window.location.href);
+    url.searchParams.set('persona', next);
+    window.history.replaceState(null, '', url);
+    setPersona(next);
+  }
+
+  return <Workspace key={persona} persona={persona} asset={asset} changePersona={changePersona} />;
+}
+
+function Workspace({ persona, asset, changePersona }: {
+  persona: string;
+  asset: string | undefined;
+  changePersona: (id: string) => void;
+}) {
+  const [bootstrap, setBootstrap] = useState<Bootstrap>();
+  const [snapshot, setSnapshot] = useState<FarmSnapshot>();
+  const [bootstrapError, setBootstrapError] = useState<string>();
+  const [snapshotError, setSnapshotError] = useState<string>();
+  const [request, retry] = useState(0);
+  const stream = useWorkspaceEvents(persona, !!bootstrap);
+  const { reconnects, revision } = stream;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadBootstrap(persona, controller.signal).then((data) => {
+      if (controller.signal.aborted) return;
+      setBootstrap(data);
+      setBootstrapError(undefined);
+    }).catch((error: Error) => {
+      if (!controller.signal.aborted) setBootstrapError(error.message);
+    });
+    return () => controller.abort();
+  }, [persona, request, reconnects]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setSnapshotError(undefined);
+    loadSnapshot(persona, asset, controller.signal)
+      .then((data) => { if (!controller.signal.aborted) setSnapshot(data); })
+      .catch((error: Error) => { if (!controller.signal.aborted) setSnapshotError(error.message); });
+    return () => controller.abort();
+  }, [persona, asset, request, reconnects, revision]);
+
+  const error = bootstrapError ?? snapshotError;
+
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <div className="brand"><div className="brand-icon"><Sun size={23} /></div><span>Solar Operations</span></div>
+        <nav className="workspace-nav" aria-label="Workspace">
+          {destinations.map(({ id, label, Icon }) => (
+            <button key={id} type="button" onClick={() => document.getElementById(id)?.scrollIntoView()}>
+              <Icon size={17} /> {label}
+            </button>
+          ))}
+        </nav>
+        <div className="sidebar-status">
+          <Radio size={16} /><div><strong>AI execution inactive</strong><span>Inspector only</span></div>
+        </div>
+      </aside>
+      <main className="workspace">
+        <header className="workspace-header">
+          <div>
+            <p className="workspace-name">{snapshot?.ancestry[0]?.label ?? snapshot?.asset.label ?? 'Solar Demo Farm'}</p>
+            <h1>Farm inspector</h1>
+          </div>
+          <div className="workspace-actions">
+            <span className="demo-label">Planning demo</span>
+            {bootstrap && <span className="connection" role="status" aria-label="Event connection" data-status={stream.status}>{stream.status}</span>}
+            {bootstrap && (
+              <label className="persona"><span>Demo persona</span>
+                <select value={persona} onChange={(e) => changePersona(e.target.value)}>
+                  {bootstrap.personas.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+                </select>
+              </label>
+            )}
+          </div>
+        </header>
+        {error && (
+          <div className="card error" role="alert">
+            <p>{error}</p>
+            {bootstrapError && <button onClick={() => changePersona('alice')}>Use Operator Alice</button>}
+            <button onClick={() => { setBootstrapError(undefined); retry(request + 1); }}>Retry</button>
+            {asset && <a href={assetHref(bootstrap?.farm_id ?? 'FARM-01')}>Return to farm</a>}
+          </div>
+        )}
+        {!snapshot && !error && <p role="status" className="loading">Loading the canonical farm…</p>}
+        {snapshot && (!snapshotError || snapshot.asset.id === (asset ?? bootstrap?.farm_id)) && (
+          <>
+            <FarmSummary snapshot={snapshot} />
+            <div className="inspector-grid">
+              <FarmMap snapshot={snapshot} />
+              <AssetDetails snapshot={snapshot} />
+            </div>
+            <CaseTimeline events={stream.events} revision={snapshot.revision} />
+          </>
+        )}
+      </main>
+    </div>
+  );
+}
+
+function FarmSummary({ snapshot }: { snapshot: FarmSnapshot }) {
+  const { counts, capacity, resources } = snapshot;
+  return (
+    <dl className="farm-summary" aria-label="Farm at a glance">
+      <div><dt>DC nameplate</dt><dd>{capacity.dc_kw / 1000} <small>MWdc</small></dd></div>
+      <div><dt>AC capacity</dt><dd>{capacity.ac_kw / 1000} <small>MWac</small></dd></div>
+      <div><dt>Fixed-tilt blocks</dt><dd>{counts.block}</dd></div>
+      <div><dt>Inverters</dt><dd>{counts.inverter}</dd></div>
+      <div><dt>Modules</dt><dd>{counts.module?.toLocaleString('en-US')}</dd></div>
+      {resources.length > 0 && (
+        <div><dt>Field resources</dt><dd><small>{resources.map(({ kind }) => `1 ${kind}`).join(' · ')}</small></dd></div>
+      )}
+    </dl>
+  );
+}
