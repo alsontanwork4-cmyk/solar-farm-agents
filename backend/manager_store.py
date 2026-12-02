@@ -570,9 +570,9 @@ def validate_restoration(db, clock, case, choice, grant):
         raise InspectionRefusal("recovery_contract_required", "Restoration requires a validated preregistered recovery contract.")
     if grant.target_id != choice.target_id or grant.case_revision != case.revision:
         raise InspectionRefusal("superseded", "Restoration must use the current case and exact target footprint.")
+    contract = restoration_contract(db, clock, case, grant.recovery_contract_id, grant.target_id, choice.action)
     if choice.action not in RESTORATION_UNITS:
         raise InspectionRefusal("restoration_unavailable", "Restorative execution is unavailable for this action.")
-    contract = restoration_contract(db, clock, case, grant.recovery_contract_id, grant.target_id, choice.action)
     if choice.recovery_contract_id != contract.id or choice.unavailable_reason:
         raise InspectionRefusal("restoration_unavailable", choice.unavailable_reason or
                                 "Choose the enabled exact restoration option from the current comparison.")
