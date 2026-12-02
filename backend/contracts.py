@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 from .connector_contracts import ImportedObservation
 from .field_ops_contracts import InspectionRun
 from .operations_contracts import ChatEvent, OperationalFactEvent, OperationsGroup
+from .observation_contracts import Observation
 from .replay_contracts import ReplayClock
 from .portfolio_event import PortfolioEvent
 
@@ -138,22 +139,6 @@ class FarmEvent(BaseModel):
 
 class ApiError(BaseModel):
     detail: str
-
-
-class Observation(BaseModel):
-    id: str
-    asset_id: str
-    channel: str
-    label: str
-    value: float | str | None
-    unit: Literal["V", "A", "kW", "kWh", "°C", "W/m²", "m/s", "mm", "state"]
-    source_id: Literal["synthetic-telemetry"]
-    provenance: Literal["synthetic", "unavailable"]
-    quality: Literal["fixture", "good", "missing", "stale", "not_instrumented"]
-    observed_at_farm: datetime | None
-    arrived_at: datetime | None
-    interval_start_farm: datetime | None = None
-    scheduled_at_farm: datetime | None = None
 
 
 class FarmSnapshot(BaseModel):

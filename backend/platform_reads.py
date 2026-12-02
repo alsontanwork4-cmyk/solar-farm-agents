@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from .detector import number, usable
 from .detector_quality import COLLECTION_RATIO, STATION_LOAD_KW, reconcile_meter_vs_inverters
-from .detector_references import CLEAR_SKY_PEAK, compare_references
+from .detector_references import CLEAR_SKY_PEAK, REFERENCE_LIMITATIONS, compare_references
 from .platform_config import DiagnosisHalt
 from .platform_numerics import (
     FIT_VERSION, REFERENCE_VERSION, PowerObservation, Rating, estimate_ac, fit_expected_ac, interval_loss,
@@ -34,7 +34,7 @@ ARCHIVE_END = 720
 OPERATIONS = {
     "get_farm_context": "Read the case's installed electrical scope and nameplate ratings.",
     "check_data_quality": "Check aligned timestamps, missing/stale channels, power, alarms and operating state.",
-    "reconcile_irradiance": "Cross-check East/West POA with independently measured GHI and operating limits.",
+    "reconcile_irradiance": "Compare installed East/West POA and transformed GHI, including source independence, geometry and uncertainty.",
     "compare_peers": "Compare capacity-normalized production at the same irradiance reference and time.",
     "estimate_expected_output": "Fit an AC reference from the public calibration archive and compare the case window.",
     "estimate_loss": "Integrate eligible expected and actual AC observations over the committed case window.",
@@ -202,21 +202,28 @@ class PlatformFarmReads:
         for frame in history.frames:
             data = by_asset(frame)
             weather = data[WEATHER_ID]
-            ref, ghi_poa = references(site, frame, weather)
+            ref, ghi_poa, finding = reference_snapshot(site, frame, weather)
             rows.append({
                 "tick": frame.tick, "POA_East_W_m2": number(weather["poa_east"]),
                 "POA_West_W_m2": number(weather["poa_west"]), "GHI_W_m2": number(weather["ghi"]),
                 "GHI_projected_POA_W_m2": round(ghi_poa, 2) if ghi_poa is not None else None,
                 "east_reference": ref.east.channel if ref.east else None,
                 "west_reference": ref.west.channel if ref.west else None,
+                "reference_status": finding.rule if finding else 'no_detected_disagreement' if ref.east else 'insufficient_sunlight',
+                "suspect_channel": finding.subject or None if finding else None,
+                "qualities": {channel: weather[channel].quality for channel in ('poa_east', 'poa_west', 'ghi')},
+                "clear_sky_envelope_W_m2": round(CLEAR_SKY_PEAK * daylight(frame.tick), 2),
                 "reference_module_temperature_C": number(weather["module_temperature"]),
                 "controller": observation_view(data[CONTROLLER_ID]["state"]),
                 "export_limit_kw": number(data[CONTROLLER_ID]["export_limit"]),
             })
         return {
             "dataset": history.dataset_id, "version": REFERENCE_VERSION, "site_tilt_deg": site.tilt_deg,
-            "method": "Compare both POAs with geometry-projected independent GHI and check spatial gradients. "
-                      "Projection assumes 80% beam and isotropic diffuse; sky composition was not measured.",
+            "method": REFERENCE_LIMITATIONS + " The GHI projection assumes 80% beam and isotropic diffuse.",
+            "absolute_calibration": "unverified by installed readings",
+            "source_calibrations": {channel: weather[channel].calibration_group for channel in ('poa_east', 'poa_west', 'ghi')},
+            "source_planes": {channel: weather[channel].irradiance_plane.model_dump() if weather[channel].irradiance_plane else None
+                              for channel in ('poa_east', 'poa_west')},
             "samples": [f"{WEATHER_ID}:{channel}" for channel in ("poa_east", "poa_west", "ghi")], "minutes": rows,
         }
 
@@ -319,12 +326,15 @@ class PlatformFarmReads:
                                                 data[CONTROLLER_ID]["export_limit"])
             rows.append(meter.model_dump(mode="json"))
             interval = data[METER_ID].get("interval_energy")
-            if interval and usable(interval):
+            if interval and usable(interval) and (interval.interval_start_farm, interval.scheduled_at_farm) == (
+                meter.interval_start_farm, meter.farm_time,
+            ) and interval.interval_start_farm is not None:
                 energy_intervals += 1
                 meter_kwh += number(interval)
                 if meter.expected_export_kw is not None:
                     matched_intervals += 1
-                    matched_kwh += meter.expected_export_kw / 60
+                    hours = (interval.scheduled_at_farm - interval.interval_start_farm).total_seconds() / 3600
+                    matched_kwh += meter.expected_export_kw * hours
         return {
             "version": "aligned-export-boundary-v1", "dataset": history.dataset_id,
             "collection_ratio": COLLECTION_RATIO, "station_load_kw": STATION_LOAD_KW,
@@ -333,7 +343,8 @@ class PlatformFarmReads:
             "matched_intervals": matched_intervals,
             "measured_export_kwh": round(meter_kwh, 4) if energy_intervals else None,
             "expected_export_kwh": round(matched_kwh, 4) if energy_intervals == matched_intervals > 0 else None,
-            "coverage_rule": "Missing or stale inverter AC is excluded; aggregate expectation is unavailable until full coverage.",
+            "coverage_rule": "Unaligned, missing or stale inverter AC is excluded; aggregate expectation needs full coverage. "
+                             "Actual positive export establishes farm output only; individual missing output remains unknown.",
         }
 
 
@@ -357,13 +368,19 @@ def scoped_ratings(db, asset_id, targets):
 
 
 def references(site, frame, weather):
+    ref, projection, _ = reference_snapshot(site, frame, weather)
+    return ref, projection
+
+
+def reference_snapshot(site, frame, weather):
     ghi = weather["ghi"]
     projection = project_ghi_to_plane(site, minute_of_day(frame.tick), frame.farm_time.timetuple().tm_yday,
                                       number(ghi) if ghi.unit == "W/m²" else None)
     # The shared detector rule uses an intentionally broad, proposed clear-sky
     # envelope. Platform fits measured AC only, independently of the simulator.
     clear_sky = CLEAR_SKY_PEAK * daylight(frame.tick)
-    return compare_references(frame.tick, weather, projection, clear_sky)[0], projection
+    ref, finding = compare_references(frame.tick, weather, projection, clear_sky, site=site)
+    return ref, projection, finding
 
 
 def power_observation(data, refs, rating):

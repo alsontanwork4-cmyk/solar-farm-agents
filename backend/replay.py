@@ -369,6 +369,7 @@ class Replay:
         from .inspection_job_lifecycle import process_minute
         from .manager_store import advance_due
         from .electrical_recovery import collect_repair_samples
+        from .sensor_recovery import collect_samples as collect_sensor_samples
         from .weather_replay import collect_weather_samples
 
         model = replay_model(db, site)
@@ -394,6 +395,8 @@ class Replay:
                 eligible = collect_cleaning_samples(db, clock, model)
                 if model.repairs:
                     eligible = collect_repair_samples(db, clock, model) or eligible
+                if model.sensor_calibrations:
+                    eligible = collect_sensor_samples(db, clock, model) or eligible
             expire_windows(db, clock, scenario_ended=finished)
             manager_due = self.manager_enabled and advance_due(db, clock)
             self._notify_portfolio(db, previous, clock)

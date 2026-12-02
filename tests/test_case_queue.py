@@ -126,6 +126,11 @@ def test_unavailable_inverter_reduces_meter_coverage_without_inventing_zero_powe
         assert report["missing_inverter_ids"] == ["B02-I03"]
         assert report["residual_fraction"] is None
         assert report["measured_export_kw"] > 3800
+        assert report["interval_start_farm"] < report["farm_time"]
+        assert report["inverter_exclusions"] == {"B02-I03": quality}
+        assert observations(client, "B02-I03")["interval_energy"]["quality"] == quality
+        if quality == "missing":
+            assert observations(client, "B02-I03")["interval_energy"]["value"] is None
         assert observations(client, "FARM-01")["inverter_ac_total"]["value"] is None
         detail = client.get(f"{QUEUE}/{case['id']}").json()
         assert {item["rule"] for item in detail["evidence"]} == {quality, "meter_coverage"}

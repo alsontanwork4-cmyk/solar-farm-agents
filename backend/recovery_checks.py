@@ -94,6 +94,26 @@ def electrical_return_evidence(db, contract, service):
 
 
 def resolve_window_evidence(db, clock, contract, window_start, post, receipts, sample_by_id, *, affected_blocks=(), service=None):
+    from .sensor_observations import SENSOR_MEASUREMENT
+
+    if contract.draft.measurement == SENSOR_MEASUREMENT:
+        from types import SimpleNamespace
+
+        from .sensor_recovery import original_check, returned_sensor_job, sensor_input, verification_checks
+
+        check = original_check(db, contract)
+        returned = returned_sensor_job(db, contract, service)
+        record = SimpleNamespace(contract=contract, service=service, window_start=window_start)
+        sources = {source.id: source for source in contract.sources}
+
+        def reject_sensor(sample):
+            if not check or not returned or not sensor_input(db, clock, sources[sample.source_id], sample, record):
+                return 'sensor_committed_observation_mismatch'
+            return None
+
+        qualified = post_eligibility(contract, window_start, post, observation_rejection=reject_sensor)
+        return qualified, verification_checks(contract, service, qualified) if check and returned else ()
+
     start, deadline = observation_interval(contract, window_start)
 
     @lru_cache(maxsize=1)
@@ -265,6 +285,10 @@ def builtin_result(contract, check, sample, observed, affected_blocks, sample_co
     ghi = number(weather["ghi"])
     projection = horizontal_irradiance(observed.model.site, observed.tick, 1, SOLAR_MIDNIGHT)
     if ghi is None or projection <= 0:
+        return None
+    compared = ("poa_east", "poa_west") if contract.draft.measurement == "reference_consistency" else (sample.poa_reference_id,)
+    group = weather["ghi"].calibration_group
+    if group and any(weather[channel].calibration_group == group for channel in compared):
         return None
     basis = ghi / projection
     poa = [primary]

@@ -1,11 +1,13 @@
 from .inspection_jobs_contracts import InspectionQuote
 from .inverter_protocol import INVERTER_UNITS
 from .seed import WEATHER_ID
+from .sensor_observations import TARGETS
 
 CLEANING_UNITS = {'cleaning_test_section': 'mppt', 'cleaning_block': 'block'}
 ELECTRICAL_UNITS = {'connector_repair': 'string', 'module_replace': 'module'}
 REPAIR_UNITS = {**ELECTRICAL_UNITS, **INVERTER_UNITS}
-RESTORATION_UNITS = {**CLEANING_UNITS, **REPAIR_UNITS}
+SENSOR_RECALIBRATE = 'sensor_recalibrate'
+RESTORATION_UNITS = {**CLEANING_UNITS, **REPAIR_UNITS, SENSOR_RECALIBRATE: 'irradiance_channel'}
 
 
 def quote(action, label, unit, minutes, usd, resource, observes, limitations, *, isolation=False):
@@ -31,6 +33,9 @@ CATALOG = {item.inspection_type: item for item in (
           'Insulation resistance at a simulated test voltage.', 'The test does not exclude unrelated power-loss causes.', isolation=True),
     quote('sensor_check', 'Sensor check', 'One weather station or reference', 30, 80, 'crew',
           'Station readings compared with an independent portable reference.', 'Reference and spatial differences add uncertainty. This check does not recalibrate.'),
+    quote(SENSOR_RECALIBRATE, 'Sensor recalibration', 'One irradiance channel', 45, 120, 'crew',
+          'Correct the reported measurements of the confirmed channel.',
+          'The shared crew services one instrument. Generated energy and grid export are unchanged.'),
     quote('connector_repair', 'Connector repair', 'One confirmed string connection', 60, 180, 'crew',
           'Restore the assigned connection and check its seating.', 'Other connection and module faults remain.', isolation=True),
     quote('module_replace', 'Module replacement', 'One tested module', 90, 280, 'crew',
@@ -72,7 +77,7 @@ def options_for(db, case):
     if db.execute("SELECT kind FROM assets WHERE id = ?", (case.asset_id,)).fetchone()[0] == "mppt":
         yield from (('ground_visual', row['id']) for row in rows if row['kind'] == 'string')
     if case.category in ('weather', 'reference') or case.asset_id == WEATHER_ID:
-        yield from (('sensor_check', target) for target in (WEATHER_ID, f'{WEATHER_ID}:poa_east', f'{WEATHER_ID}:poa_west', f'{WEATHER_ID}:ghi'))
+        yield from (('sensor_check', target) for target in (WEATHER_ID, *TARGETS))
 
 
 def cleaning_options(db, case):

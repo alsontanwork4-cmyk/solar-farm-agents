@@ -13,7 +13,7 @@ from .case_holds import execution_held, limit_hold, no_hold, user_stopped
 from .case_steering import require_boundary
 from .case_store import case_summary, publish_case_event
 from .inspection_jobs import InspectionRefusal, assignment_job, authorize_manager_inspection, restoration_contract, validated
-from .inspection_jobs_catalog import INVERTER_UNITS, RESTORATION_UNITS
+from .inspection_jobs_catalog import INVERTER_UNITS, RESTORATION_UNITS, SENSOR_RECALIBRATE
 from .manager_contracts import DecisionEstimate, DecisionTrigger, ManagerDecision, ManagerProposal
 from .operations_facts import bind_fact, expired_checkpoint_fact, invalidated_by
 from .platform_config import DiagnosisHalt, PlatformLimits
@@ -376,6 +376,9 @@ def claim(db, clock, limits):
             "verdict": verification.verdict.window.status, "footprint": verification.contract.draft.asset_id,
             "evidence_ids": verification.interpretation.evidence_ids,
         }
+        if verification.contract.draft.service_target and verification.contract.draft.service_target.action == SENSOR_RECALIBRATE:
+            facts["verification"].update(footprint=verification.contract.draft.service_target.target_id,
+                                         meaning="The verdict covers irradiance channel agreement only. No generated energy effect.")
         if verification.contract.draft.weather_scope:
             facts["verification"]["affected_blocks"] = verification.contract.draft.weather_scope
             facts["verification"]["limitations"] = verification.verdict.window.limitations
@@ -388,9 +391,12 @@ def claim(db, clock, limits):
         applicable = True
         if target:
             from .inverter_replay import service_choices
+            from .sensor_recovery import sensor_choices
             from .string_fault_replay import repair_choices
 
-            choices = service_choices if target.action in INVERTER_UNITS else repair_choices
+            choices = sensor_choices if target.action == SENSOR_RECALIBRATE else (
+                service_choices if target.action in INVERTER_UNITS else repair_choices
+            )
             applicable = (target in tuple(choices(db, case, consumer=root))
                           and bool(contract.registration_task_id)
                           and validated(db, contract.registration_task_id)

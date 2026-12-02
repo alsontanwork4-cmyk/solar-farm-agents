@@ -8,9 +8,9 @@ from .detector import number, usable
 from .detector_quality import COLLECTION_RATIO, STATION_LOAD_KW, reconcile_meter_vs_inverters
 from .inspection_jobs import (
     MAX_RESOURCE_RESERVATIONS, InspectionRefusal, restoration_contract, get_available, inspection_repeat,
-    next_start_tick, physical_balances, replay_physical_cap, reservations,
+    next_start_tick, physical_balances, replay_physical_cap, require_field_work, reservations,
 )
-from .inspection_jobs_catalog import CATALOG, CLEANING_UNITS, ELECTRICAL_UNITS, INVERTER_UNITS, RESTORATION_UNITS, options_for
+from .inspection_jobs_catalog import CATALOG, CLEANING_UNITS, ELECTRICAL_UNITS, INVERTER_UNITS, RESTORATION_UNITS, SENSOR_RECALIBRATE, options_for
 from .inspection_jobs_contracts import InspectionJob
 from .inverter_physics import RESET
 from .manager_contracts import INSPECTION_AUTHORIZATION_MINUTES, RESTORATION_AUTHORIZATION_MINUTES
@@ -21,7 +21,7 @@ from .manager_economics import (
 from .platform_ledger import balances, observed
 from .platform_reads import by_asset, inverter_ratings, references
 from .platform_store import evidence_window
-from .recovery_store import has_hold, records
+from .recovery_store import records
 from .replay import site_for_replay
 from .replay_history import read_history
 from .replay_physics import daylight
@@ -33,7 +33,6 @@ PAGE_SIZE = 5
 SERVICE_QUOTES = {
     **{action: (target, CATALOG[action].farm_minutes, CATALOG[action].cost_usd)
        for action, target in RESTORATION_UNITS.items()},
-    "sensor_recalibrate": ("weather_station", 45, 120),
 }
 SERVICE_BENEFITS = {
     RESET: (0, 0),
@@ -54,7 +53,6 @@ def catalog_page(db, clock, case, page, authorized_repeat=None):
     scope = sorted(options_for(db, case), key=lambda pair: (
         pair[1] != case.asset_id, is_input and not pair[1].startswith(case.asset_id + "-"), pair[1], pair[0],
     ))
-    field_work_held = has_hold(db, case.id, "field_work") or case.operator_direction == "wait"
     offset = page * PAGE_SIZE
     items = []
     for action, target in scope[offset:offset + PAGE_SIZE]:
@@ -67,14 +65,17 @@ def catalog_page(db, clock, case, page, authorized_repeat=None):
             reason = "The slot cannot finish within inspection authorization."
         elif quote.resource in full:
             reason = "The shared resource queue is full."
-        elif field_work_held:
-            reason = "Field work is held."
         elif quote.cost_usd > min(remaining_case, remaining_workspace):
             reason = "Insufficient simulated physical allowance."
         else:
-            prior, basis = inspection_repeat(db, clock, case, action, target, authorized_repeat)
-            if prior and not basis:
-                reason = "Repeating the completed inspection requires changed conditions or explicit operator authorization."
+            try:
+                require_field_work(db, case, action)
+            except InspectionRefusal:
+                reason = "Field work is held."
+            if not reason:
+                prior, basis = inspection_repeat(db, clock, case, action, target, authorized_repeat)
+                if prior and not basis:
+                    reason = "Repeating the completed inspection requires changed conditions or explicit operator authorization."
         items.append(PlanningOption(
             id=f"{action}:{target}", label=quote.label, kind="inspection", target_id=target, action=action,
             quote_version=quote.version, quote_usd=quote.cost_usd, duration_minutes=quote.farm_minutes,
@@ -400,8 +401,11 @@ def estimate(path, db, clock, case, estimate_id, page, policy, limits, now, cont
     for action, (unit, duration, quote) in SERVICE_QUOTES.items():
         electrical = action in ELECTRICAL_UNITS
         inverter_service = action in INVERTER_UNITS
+        sensor = action == SENSOR_RECALIBRATE
+        if case.category != 'equipment' and not sensor and not (case.category == 'telemetry' and inverter_service):
+            continue
         repair = contract.draft.service_target if contract else None
-        if electrical or inverter_service and repair:
+        if sensor or electrical or inverter_service and repair:
             if not repair or repair.action != action:
                 continue
             target = repair.target_id
@@ -416,12 +420,12 @@ def estimate(path, db, clock, case, estimate_id, page, policy, limits, now, cont
         cleaning = action in CLEANING_UNITS
         validated_contract = None
         contract_problem = None
-        if electrical or inverter_service and repair or cleaning and contract_target == target:
+        if sensor or electrical or inverter_service and repair or cleaning and contract_target == target:
             try:
                 validated_contract = restoration_contract(db, clock, case, contract.id, target, action)
             except InspectionRefusal as error:
                 contract_problem = str(error)
-        if (electrical or inverter_service and repair) and not validated_contract:
+        if (sensor or electrical or inverter_service and repair) and not validated_contract:
             continue
         scoped_profile = (
             profile if electrical or inverter_service else cleaning_profile(db, clock, validated_contract, profile, anchor_tick)
@@ -461,6 +465,7 @@ def estimate(path, db, clock, case, estimate_id, page, policy, limits, now, cont
                     if electrical and share is None else
                     "The latch can clear temporarily. The underlying deficit and recurring trip remain possible."
                     if action == RESET else
+                    f'{CATALOG[action].observes} {CATALOG[action].limitations}' if sensor else
                     CATALOG[action].observes if inverter_service else None
                 ),
             )

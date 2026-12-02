@@ -203,6 +203,14 @@ def test_finite_units_book_and_produce_scoped_evidence(tmp_path, monkeypatch, ac
             installed, portable = evidence["readings"]
             assert installed["value"] < portable["value"] * 0.74
             assert installed["value"] == pytest.approx(observations(client, "WX-01")["poa_east"]["value"], abs=0.001)
+            pairs = evidence["reference_pairs"]
+            assert len(pairs) >= 10
+            assert len({pair["installed"]["observed_at_farm"] for pair in pairs}) == len(pairs)
+            latest = pairs[-1]
+            assert latest["target_id"] == target
+            assert latest["installed"]["source_id"] != latest["reference"]["source_id"]
+            assert latest["installed"]["observed_at_farm"] == latest["reference"]["observed_at_farm"]
+            assert latest["qualified"] and latest["calibration"]
         elif action == "string_current_clamp":
             first, second = evidence["readings"]
             assert first["value"] / second["value"] == pytest.approx(0.794, abs=0.002)

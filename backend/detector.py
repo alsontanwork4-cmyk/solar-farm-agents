@@ -67,5 +67,9 @@ def number(sample: Observation) -> float | None:
     return float(sample.value) if usable(sample) and isinstance(sample.value, (float, int)) else None
 
 
-def links(*samples: Observation) -> list[SampleLink]:
-    return [SampleLink(sample_id=s.id, observed_at=s.observed_at_farm, scheduled_at=s.scheduled_at_farm) for s in samples]
+def links(*samples: Observation, include_quality=False) -> list[SampleLink]:
+    return [SampleLink(
+        sample_id=s.id, observed_at=s.observed_at_farm, scheduled_at=s.scheduled_at_farm,
+        **({'source_id': s.source_id, 'source_quality': s.quality, 'arrived_at': s.arrived_at,
+            'interval_start': s.interval_start_farm} if include_quality else {}),
+    ) for s in samples]

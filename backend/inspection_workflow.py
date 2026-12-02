@@ -117,7 +117,7 @@ def ready_step(db, clock, limits):
         if task.kind == 'inspection_synthesis' and (prior is None or not prior.claims):
             raise InspectionRefusal('failed_prerequisite', 'Synthesis requires a structured, validated Field Ops report.')
         if task.kind == 'inspection_order':
-            require_field_work(db, case)
+            require_field_work(db, case, assignment.allowed_types[0])
             require_current_objective(db, assignment)
             if (assignment.run_id != clock.run_id or assignment.context_epoch != clock.context_epoch
                     or (assignment.origin == 'farm_manager' and assignment.case_revision != case.revision)):
@@ -228,7 +228,7 @@ def resume_paused(db, clock):
             continue
         try:
             if task.kind == 'inspection_order':
-                require_field_work(db, case)
+                require_field_work(db, case, load_assignment(db, row['assignment_id']).allowed_types[0])
         except InspectionRefusal as exc:
             if exc.code == 'case_hold':
                 continue
@@ -296,6 +296,10 @@ def settle(db, clock, run, trace, code, detail, report):
         if scope.kind == 'inspection_interpretation':
             advance_step(db, task, scope.assignment_id, 'inspection_synthesis')
         elif scope.kind == 'inspection_synthesis':
+            if job.quote.inspection_type == 'sensor_check':
+                from .sensor_recovery import release_supported_hold
+
+                release_supported_hold(db, clock, case, task.id)
             case = advance_manager_case(db, case, scope.assignment_id, 'investigating', 'decision_ready')
             material = {
                 'current_difference', 'reference_difference', 'surface_deposit_like',
@@ -305,7 +309,7 @@ def settle(db, clock, run, trace, code, detail, report):
             focal_input = db.execute("SELECT kind FROM assets WHERE id = ?", (case.asset_id,)).fetchone()[0] == 'mppt'
             if focal_input:
                 material.update(('connector_seating', 'module_test_readings', 'iv_readings', 'insulation_readings'))
-            affects_decision = (focal_input and report.disposition == 'inconclusive') or (
+            affects_decision = ((focal_input or job.quote.inspection_type == 'sensor_check') and report.disposition == 'inconclusive') or (
                 report.disposition == 'scoped_observation' and any(claim.kind in material for claim in report.claims)
             )
             if (case.stage == 'decision_ready' and affects_decision

@@ -1939,7 +1939,7 @@ export interface components {
              * Inspection Type
              * @enum {string}
              */
-            inspection_type: "drone_rgb" | "drone_thermal" | "ground_visual" | "string_current_clamp" | "iv_curve_test" | "insulation_test" | "sensor_check" | "cleaning_test_section" | "cleaning_block" | "connector_repair" | "module_replace" | "inverter_reset" | "inverter_cooling_service" | "inverter_component_repair";
+            inspection_type: "drone_rgb" | "drone_thermal" | "ground_visual" | "string_current_clamp" | "iv_curve_test" | "insulation_test" | "sensor_check" | "cleaning_test_section" | "cleaning_block" | "connector_repair" | "module_replace" | "inverter_reset" | "inverter_cooling_service" | "inverter_component_repair" | "sensor_recalibrate";
             /** Target Id */
             target_id: string;
             /**
@@ -2584,7 +2584,7 @@ export interface components {
             /** Target Ids */
             target_ids: string[];
             /** Allowed Types */
-            allowed_types: ("drone_rgb" | "drone_thermal" | "ground_visual" | "string_current_clamp" | "iv_curve_test" | "insulation_test" | "sensor_check" | "cleaning_test_section" | "cleaning_block" | "connector_repair" | "module_replace" | "inverter_reset" | "inverter_cooling_service" | "inverter_component_repair")[];
+            allowed_types: ("drone_rgb" | "drone_thermal" | "ground_visual" | "string_current_clamp" | "iv_curve_test" | "insulation_test" | "sensor_check" | "cleaning_test_section" | "cleaning_block" | "connector_repair" | "module_replace" | "inverter_reset" | "inverter_cooling_service" | "inverter_component_repair" | "sensor_recalibrate")[];
             /** Quantity Cap */
             quantity_cap: number;
             /** Cost Cap Usd */
@@ -2687,6 +2687,8 @@ export interface components {
             capture?: components["schemas"]["SurveyCapture"] | null;
             /** Comparison Capture Id */
             comparison_capture_id?: string | null;
+            /** Reference Pairs */
+            reference_pairs?: components["schemas"]["ReferencePair"][];
         };
         /** InspectionJob */
         InspectionJob: {
@@ -2781,7 +2783,7 @@ export interface components {
              * Inspection Type
              * @enum {string}
              */
-            inspection_type: "drone_rgb" | "drone_thermal" | "ground_visual" | "string_current_clamp" | "iv_curve_test" | "insulation_test" | "sensor_check" | "cleaning_test_section" | "cleaning_block" | "connector_repair" | "module_replace" | "inverter_reset" | "inverter_cooling_service" | "inverter_component_repair";
+            inspection_type: "drone_rgb" | "drone_thermal" | "ground_visual" | "string_current_clamp" | "iv_curve_test" | "insulation_test" | "sensor_check" | "cleaning_test_section" | "cleaning_block" | "connector_repair" | "module_replace" | "inverter_reset" | "inverter_cooling_service" | "inverter_component_repair" | "sensor_recalibrate";
             /** Label */
             label: string;
             /** Target Unit */
@@ -2874,6 +2876,13 @@ export interface components {
             cap_kw: number;
             /** Loss Kw */
             loss_kw: number;
+        };
+        /** IrradiancePlane */
+        IrradiancePlane: {
+            /** Tilt Deg */
+            tilt_deg: number;
+            /** Azimuth Deg */
+            azimuth_deg: number;
         };
         /** MCPCapability */
         MCPCapability: {
@@ -3250,6 +3259,14 @@ export interface components {
             expected_export_kw: number | null;
             /** Residual Fraction */
             residual_fraction: number | null;
+            /** Interval Start Farm */
+            interval_start_farm?: string | null;
+            /** Meter Quality */
+            meter_quality?: string | null;
+            /** Inverter Exclusions */
+            inverter_exclusions?: {
+                [key: string]: string;
+            };
         };
         /** Milestones */
         Milestones: {
@@ -3349,6 +3366,9 @@ export interface components {
             interval_start_farm?: string | null;
             /** Scheduled At Farm */
             scheduled_at_farm?: string | null;
+            irradiance_plane?: components["schemas"]["IrradiancePlane"] | null;
+            /** Calibration Group */
+            calibration_group?: string | null;
         };
         /** ObservationFrame */
         ObservationFrame: {
@@ -3937,6 +3957,22 @@ export interface components {
             cached_input_tokens: number | null;
             /** Reasoning Tokens */
             reasoning_tokens: number | null;
+        };
+        /** PortableIrradianceReading */
+        PortableIrradianceReading: {
+            /** Source Id */
+            source_id: string;
+            /** Observed At Farm */
+            observed_at_farm: string | null;
+            /** Arrived At */
+            arrived_at: string | null;
+            /** Value */
+            value: number | null;
+            /**
+             * Quality
+             * @enum {string}
+             */
+            quality: "good" | "missing" | "suspect";
         };
         /** PortfolioCommand */
         PortfolioCommand: {
@@ -4565,12 +4601,12 @@ export interface components {
              * Measurement
              * @enum {string}
              */
-            measurement: "ac_pi" | "dc_pi" | "reference_consistency" | "weather_consistency";
+            measurement: "ac_pi" | "dc_pi" | "reference_consistency" | "weather_consistency" | "irradiance_channel_agreement";
             /**
              * Reference Kind
              * @enum {string}
              */
-            reference_kind: "healthy_history" | "unaffected_peer";
+            reference_kind: "healthy_history" | "unaffected_peer" | "portable_transfer";
             /** Reference Source Ids */
             reference_source_ids: string[];
             /** Baseline Source Ids */
@@ -4746,6 +4782,7 @@ export interface components {
             clipped: boolean;
             /** Curtailed */
             curtailed: boolean;
+            reference_pair?: components["schemas"]["ReferencePair"] | null;
             weather?: components["schemas"]["WeatherObservation"] | null;
         };
         /** RecoveryPreEffect */
@@ -4833,7 +4870,7 @@ export interface components {
              * Action
              * @enum {string}
              */
-            action: "connector_repair" | "module_replace" | "inverter_reset" | "inverter_cooling_service" | "inverter_component_repair";
+            action: "connector_repair" | "module_replace" | "inverter_reset" | "inverter_cooling_service" | "inverter_component_repair" | "sensor_recalibrate";
             /** Target Id */
             target_id: string;
             /** Evidence Ids */
@@ -4856,7 +4893,7 @@ export interface components {
              * Measurement
              * @enum {string}
              */
-            measurement: "ac_pi" | "dc_pi" | "reference_consistency" | "weather_consistency";
+            measurement: "ac_pi" | "dc_pi" | "reference_consistency" | "weather_consistency" | "irradiance_channel_agreement";
             /** Calibration */
             calibration: string;
             /** Poa Reference Id */
@@ -4900,6 +4937,24 @@ export interface components {
             /** Checks */
             checks: components["schemas"]["RecoveryCheck"][];
             weather_counterevidence?: components["schemas"]["WeatherCounterevidence"] | null;
+        };
+        /** ReferencePair */
+        ReferencePair: {
+            /** Target Id */
+            target_id: string;
+            installed: components["schemas"]["Observation"];
+            reference: components["schemas"]["PortableIrradianceReading"];
+            /** Calibration */
+            calibration: string;
+            /** Independent */
+            independent: boolean;
+            /** Qualified */
+            qualified: boolean;
+            /**
+             * Limitations
+             * @default []
+             */
+            limitations: string[];
         };
         /** ReplayClock */
         ReplayClock: {
@@ -5210,6 +5265,14 @@ export interface components {
             observed_at: string | null;
             /** Scheduled At */
             scheduled_at: string | null;
+            /** Interval Start */
+            interval_start?: string | null;
+            /** Source Id */
+            source_id?: string | null;
+            /** Source Quality */
+            source_quality?: string | null;
+            /** Arrived At */
+            arrived_at?: string | null;
         };
         /** ScheduleCommand */
         ScheduleCommand: {

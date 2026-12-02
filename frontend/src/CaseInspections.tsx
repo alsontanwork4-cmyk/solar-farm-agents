@@ -34,10 +34,12 @@ export function CaseInspections({ detail, persona, clock, activity, canBrowse, o
   const [pendingCommand, setPendingCommand] = useState<InspectionDemoRequest>();
   const steps = detail.tasks.filter((task) => task.kind in stepLabels);
   const stopGeneration = detail.holds?.find((hold) => hold.id === `${detail.id}:inspection-stop` && !hold.released_at)?.stop_generation;
-  const holds = detail.holds?.some((hold) => !hold.released_at && hold.affects?.includes('field_work'));
   const ready = detail.tasks.some((task) => task.kind === 'diagnostic' && task.last_outcome?.status === 'validated_success');
   const option = view?.options.find((item) => optionKey(item) === selected);
-  const demoOptions = view?.options.filter((item) => !item.quote.inspection_type.startsWith('cleaning_')) ?? [];
+  const holds = detail.operator_direction === 'wait' || detail.holds?.some((hold) => !hold.released_at && hold.affects?.includes('field_work') &&
+    !(detail.category === 'reference' && option?.quote.inspection_type === 'sensor_check' && hold.id.endsWith(':trusted-evidence')));
+  const demoOptions = view?.options.filter((item) => !item.quote.inspection_type.startsWith('cleaning_')
+    && item.quote.inspection_type !== 'sensor_recalibrate') ?? [];
 
   useEffect(() => {
     if (!canBrowse) return;
@@ -172,11 +174,14 @@ function JobCard({ job, before, persona }: { job: InspectionJob; before?: Survey
   const capture = evidence?.capture;
   const service = job.recovery_contract_id;
   const cleaning = job.quote.inspection_type.startsWith('cleaning_');
+  const targetAsset = job.target_id.split(':')[0]!;
   const comparison = job.service_comparison;
+  const referencePairs = evidence?.reference_pairs ?? [];
   return <section className="inspection-job" aria-label={`${job.quote.label} job`}>
-    <header><strong>{cleaning ? 'Simulated cleaning · ' : service ? 'Simulated service · ' : ''}{job.quote.label} · <a href={assetHref(job.target_id, job.case_id)}>{job.target_id}</a></strong><span role="status">{job.recovery_problem ? 'unresolved' : job.status}</span></header>
+    <header><strong>{cleaning ? 'Simulated cleaning · ' : service ? 'Simulated service · ' : ''}{job.quote.label} · <a href={assetHref(targetAsset, job.case_id)}>{job.target_id}</a></strong><span role="status">{job.recovery_problem ? 'unresolved' : job.status}</span></header>
     <p>Field Ops Manager · {job.quote.resource} · ${job.reserved_usd} reserved · ${job.charged_usd} charged (simulated)</p>
     {service && <p className="case-rule-note">Quote <code>{job.quote.id}</code> · {job.quantity} unit · Recovery contract v{job.recovery_contract_version}
+      {job.quote.inspection_type === 'sensor_recalibrate' && ` · ${job.quote.farm_minutes} farm min of crew time`}
       {job.quote.isolation && ` · ${job.quote.farm_minutes} farm min of scoped ${job.quote.inspection_type.startsWith('inverter_') ? 'inverter' : 'string'} downtime`}</p>}
     {comparison && <p>At return to service · {comparison.footprint_id} · modeled available DC change {comparison.physical_dc_delta_kw.toFixed(1)} kW
       {' · '}incremental delivered farm export {comparison.delivered_export_delta_kw.toFixed(1)} kW
@@ -221,6 +226,16 @@ function JobCard({ job, before, persona }: { job: InspectionJob; before?: Survey
           </dd>
         </div>)}
       </dl>}
+      {!!referencePairs.length && <div>
+        {evidence.covered_asset_ids.map((target) => {
+          const pairs = referencePairs.filter((pair) => pair.target_id === target);
+          const latest = pairs.at(-1);
+          if (!latest) return null;
+          return <p key={target}>{target} · {pairs.filter((pair) => pair.qualified && pair.independent).length}/{pairs.length} qualified independent minutes
+            {' · '}{latest.calibration}{latest.reference.observed_at_farm && <> · <time dateTime={latest.reference.observed_at_farm}>{localTime(latest.reference.observed_at_farm)} farm</time></>}
+          </p>;
+        })}
+      </div>}
       {!!evidence.conditions?.length && <p className="case-rule-note">{evidence.conditions.map((condition) =>
         `${condition.channel} ${condition.value ?? 'unavailable'}${condition.unit === 'state' ? '' : ` ${condition.unit}`}` +
         (condition.source_quality && condition.source_quality !== 'good' ? ` (${condition.source_quality})` : '')).join(' · ')}</p>}

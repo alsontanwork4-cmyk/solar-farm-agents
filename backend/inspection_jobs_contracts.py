@@ -4,12 +4,13 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from .inspection_contracts import Box, CaptureID, FootprintBounds, FrameGeometry, Identity, ImageID, ThermalOperatingPoint
+from .observation_contracts import Observation
 
 InspectionType = Literal[
     'drone_rgb', 'drone_thermal', 'ground_visual', 'string_current_clamp',
     'iv_curve_test', 'insulation_test', 'sensor_check',
     'cleaning_test_section', 'cleaning_block', 'connector_repair', 'module_replace',
-    'inverter_reset', 'inverter_cooling_service', 'inverter_component_repair',
+    'inverter_reset', 'inverter_cooling_service', 'inverter_component_repair', 'sensor_recalibrate',
 ]
 InspectionResource = Literal['drone', 'crew']
 SingleUnit = Annotated[int, Field(strict=True, ge=1, le=1)]
@@ -148,6 +149,24 @@ class SurveyCapture(BaseModel):
     quality_caveats: tuple[str, ...]
 
 
+class PortableIrradianceReading(BaseModel):
+    source_id: str
+    observed_at_farm: datetime | None
+    arrived_at: datetime | None
+    value: float | None
+    quality: Literal['good', 'missing', 'suspect']
+
+
+class ReferencePair(BaseModel):
+    target_id: Identity
+    installed: Observation
+    reference: PortableIrradianceReading
+    calibration: str
+    independent: bool
+    qualified: bool
+    limitations: tuple[str, ...] = ()
+
+
 class InspectionEvidence(BaseModel):
     id: str
     source_id: Literal['inspection-media', 'synthetic-telemetry']
@@ -159,6 +178,7 @@ class InspectionEvidence(BaseModel):
     limitations: list[str]
     capture: SurveyCapture | None = None
     comparison_capture_id: CaptureID | None = None
+    reference_pairs: list[ReferencePair] = Field(default_factory=list, exclude_if=lambda value: not value)
 
 
 class ServiceComparison(BaseModel):

@@ -6,6 +6,7 @@ from .inspection_jobs_contracts import InspectionJob
 from .recovery_checks import electrical_return_evidence
 from .recovery_store import INTERPRETATION, task_id, weather_episode
 from .role_memory import ROLE_IDS, TEMPLATE_VERSION, OutcomeCause, OutcomePayload, append_outcome
+from .sensor_observations import SENSOR_MEASUREMENT
 
 
 def learn_closed_case(db, workspace_id, case, record, decision):
@@ -40,6 +41,7 @@ def closed_outcome(db, case, record, decision):
     contract, verdict = record.contract, record.verdict
     window = verdict.window
     is_recovery = window.status == "recovered"
+    sensor = contract.draft.measurement == SENSOR_MEASUREMENT
     if (case.stage != "resolved" or (case.id, case.run_id, case.asset_id) != (
             contract.case_id, contract.run_id, contract.draft.asset_id)
             or verdict.trigger != "ready" or not record.interpretation
@@ -67,16 +69,25 @@ def closed_outcome(db, case, record, decision):
     footprint = [case.asset_id]
     action = "no_repair"
     service_target_id = None
+    confirmed_sensor_check = None
     if record.service:
         row = db.execute("SELECT record FROM inspection_jobs WHERE id = ? AND case_id = ? AND run_id = ?",
                          (record.service.id, case.id, case.run_id)).fetchone()
         if row is None:
             return None
         job = InspectionJob.model_validate_json(row["record"])
-        if (not is_recovery or job.status != "completed" or job.target_id != record.service.asset_id
+        if ((not is_recovery and not sensor) or job.status != "completed" or job.target_id != record.service.asset_id
                 or job.recovery_contract_id != contract.id or job.returned_at_farm != record.service.returned_to_service_at):
             return None
-        if contract.draft.service_target:
+        if sensor:
+            from .sensor_recovery import original_check, returned_sensor_job
+
+            confirmed_sensor_check = original_check(db, contract)
+            if not confirmed_sensor_check or not returned_sensor_job(db, contract, record.service):
+                return None
+            footprint = [job.target_id]
+            evidence_ids.extend((confirmed_sensor_check.id, confirmed_sensor_check.evidence.id, job.evidence.id))
+        elif contract.draft.service_target:
             returned = electrical_return_evidence(db, contract, record.service)
             if not returned or returned[1] not in window.checks:
                 return None
@@ -92,10 +103,12 @@ def closed_outcome(db, case, record, decision):
         footprint = episode.affected_blocks
         evidence_ids.append(episode.id)
     limitations = [*contract.limitations, *window.limitations]
-    attributions = recorded_causes(db, case)
+    attributions = [] if sensor else recorded_causes(db, case)
     supports_cause = any(item.disposition == "supported" and item.evidence_for and not item.evidence_against
                          for item in attributions)
-    cause_status = "supported" if supports_cause or record.interpretation.finding == "normalized_consistency" else "inconclusive"
+    cause_status = "supported" if confirmed_sensor_check or supports_cause or (
+        not sensor and record.interpretation.finding == "normalized_consistency"
+    ) else "inconclusive"
     for attribution in attributions:
         evidence_ids.extend((attribution.hypothesis_id, *attribution.evidence_for, *attribution.evidence_against))
     if is_recovery:
@@ -107,7 +120,10 @@ def closed_outcome(db, case, record, decision):
         action=action, service_target_id=service_target_id, result=window.status,
         cause_status=cause_status, cause_attributions=attributions,
         verified_at=verdict.verified_at.isoformat(), evidence_ids=list(dict.fromkeys(evidence_ids)),
-        observation_source_ids=list(dict.fromkeys(source.id for source in contract.sources)),
+        observation_source_ids=list(dict.fromkeys(
+            identifier for source in contract.sources
+            for identifier in ((source.id, source.poa_reference_id) if sensor else (source.id,))
+        )),
         source_ids=["synthetic-telemetry"], configuration={
             "template": TEMPLATE_VERSION, "detector": case.rules_version, "reference": case.reference_version,
             "calculation": contract.calculation_version, "calibration": contract.draft.calibration,
