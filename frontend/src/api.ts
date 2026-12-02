@@ -131,3 +131,37 @@ export async function loadReplayHistory(
   if (!data) throw new Error('Could not load replay measurements.');
   return data;
 }
+
+export type CaseQueueData = components['schemas']['CaseQueue'];
+export type CaseSummary = components['schemas']['CaseSummary'];
+export type CaseDetail = components['schemas']['CaseDetail'];
+export type CaseEvidence = components['schemas']['CaseEvidence'];
+
+export async function loadCaseQueue(persona: string, signal: AbortSignal) {
+  const { data } = await api.GET('/api/cases', {
+    params: { query: { demo_persona_id: persona } }, signal, cache: 'no-store',
+  });
+  if (!data) throw new Error('Could not load the case queue.');
+  return data;
+}
+
+export async function loadCase(persona: string, caseId: string, signal: AbortSignal) {
+  const { data } = await api.GET('/api/cases/{case_id}', {
+    params: { path: { case_id: caseId }, query: { demo_persona_id: persona } }, signal, cache: 'no-store',
+  });
+  if (!data) throw new Error('Could not load case evidence.');
+  return data;
+}
+
+export async function investigateProductionDrop(
+  persona: string, clock: ReplayClock, episodeId: string, commandId: string,
+) {
+  const { data, response } = await api.POST('/api/cases/weather/{episode_id}/investigations', {
+    params: { path: { episode_id: episodeId }, query: { demo_persona_id: persona } },
+    body: { run_id: clock.run_id, version: clock.version, command_id: commandId },
+  });
+  if (!data) throw new Error(response.status === 409
+    ? 'The replay changed. Review the production drop before trying again.'
+    : 'Could not confirm the investigation request. Try again to check its status.');
+  return data;
+}

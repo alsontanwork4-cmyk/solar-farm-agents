@@ -1,14 +1,21 @@
 import { defineConfig } from '@playwright/test';
 
-const baseURL = `http://127.0.0.1:${process.env.SOLAR_E2E_PORT ?? '5187'}`;
+const port = Number(process.env.SOLAR_E2E_PORT ?? '5187');
+const baseURL = `http://127.0.0.1:${port}`;
 
 export default defineConfig({
   testDir: 'tests/browser',
   use: { baseURL },
-  webServer: {
+  webServer: [{
     command: 'uv run --locked python -m tests.serve_browser',
     url: baseURL,
     reuseExistingServer: false,
     gracefulShutdown: { signal: 'SIGTERM', timeout: 2_000 },
-  },
+  }, {
+    command: 'uv run --locked python -m tests.serve_browser',
+    url: `http://127.0.0.1:${port + 1}`,
+    env: { SOLAR_E2E_PORT: String(port + 1), SOLAR_E2E_CASES: '1', SOLAR_LIVE_VISION: '0' },
+    reuseExistingServer: false,
+    gracefulShutdown: { signal: 'SIGTERM', timeout: 2_000 },
+  }],
 });

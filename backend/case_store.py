@@ -1,0 +1,209 @@
+import sqlite3
+from datetime import UTC, datetime
+from uuid import uuid4
+
+from .case_contracts import CaseDetail, CaseEvidence, CaseHold, CaseSummary, CaseTask, Hypothesis, Milestones
+from .case_correlation import CLOSED_STAGES, CaseEpisode, correlate_episode
+from .case_initial_context import evidence_hold, initial_hypothesis
+from .contracts import EventPayload
+from .detector import REFERENCE_VERSION, RULES_VERSION, Candidate, DetectorMemory
+from .replay_contracts import ReplayClock
+from .seed import FARM_ID, WORKSPACE_ID
+
+CASE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS detector_memory (
+    run_id TEXT PRIMARY KEY,
+    state TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS operational_cases (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES demo_workspace(id),
+    run_id TEXT NOT NULL,
+    asset_id TEXT NOT NULL REFERENCES assets(id),
+    category TEXT NOT NULL,
+    stage TEXT NOT NULL CHECK (stage IN (
+        'triage', 'investigating', 'decision_ready', 'awaiting_work', 'work_in_progress',
+        'awaiting_verification', 'resolved', 'closed_unresolved'
+    )),
+    onset_tick INTEGER NOT NULL,
+    last_tick INTEGER NOT NULL,
+    weather_episode_id TEXT,
+    record TEXT NOT NULL,
+    UNIQUE (workspace_id, run_id, asset_id, category, onset_tick)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS weather_assessment_per_episode
+    ON operational_cases(weather_episode_id) WHERE category = 'weather';
+CREATE INDEX IF NOT EXISTS case_queue ON operational_cases(workspace_id, run_id, last_tick DESC);
+CREATE TABLE IF NOT EXISTS case_evidence (
+    case_id TEXT NOT NULL REFERENCES operational_cases(id),
+    tick INTEGER NOT NULL,
+    rule TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    asset_id TEXT NOT NULL,
+    record TEXT NOT NULL,
+    PRIMARY KEY (case_id, tick, rule, subject, asset_id)
+);
+CREATE TABLE IF NOT EXISTS case_hypotheses (
+    id TEXT PRIMARY KEY,
+    case_id TEXT NOT NULL REFERENCES operational_cases(id),
+    record TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS case_holds (
+    id TEXT PRIMARY KEY,
+    case_id TEXT NOT NULL REFERENCES operational_cases(id),
+    record TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS case_tasks (
+    id TEXT PRIMARY KEY,
+    case_id TEXT NOT NULL REFERENCES operational_cases(id),
+    kind TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('ready', 'running', 'waiting', 'blocked', 'done', 'cancelled')),
+    record TEXT NOT NULL,
+    UNIQUE (case_id, kind)
+);
+"""
+
+CASE_TITLES = {
+    "equipment": "Production concern",
+    "reference": "Irradiance reference disagreement",
+    "telemetry": "Telemetry coverage concern",
+    "meter": "Export meter discrepancy",
+    "weather": "Production drop assessment",
+}
+
+
+def load_memory(db: sqlite3.Connection, run_id: str) -> DetectorMemory:
+    row = db.execute("SELECT state FROM detector_memory WHERE run_id = ?", (run_id,)).fetchone()
+    return DetectorMemory.model_validate_json(row["state"]) if row else DetectorMemory()
+
+
+def save_memory(db: sqlite3.Connection, run_id: str, memory: DetectorMemory) -> None:
+    db.execute("""
+        INSERT INTO detector_memory VALUES (?, ?) ON CONFLICT(run_id) DO UPDATE SET state = excluded.state
+    """, (run_id, memory.model_dump_json()))
+
+
+def case_summary(row: sqlite3.Row) -> CaseSummary:
+    return CaseSummary.model_validate_json(row["record"]).model_copy(update={"stage": row["stage"]})
+
+
+def case_detail(db: sqlite3.Connection, row: sqlite3.Row) -> CaseDetail:
+    case = case_summary(row)
+    evidence = db.execute("""
+        SELECT record FROM case_evidence WHERE case_id = ? ORDER BY tick, rule, subject, asset_id
+    """, (case.id,))
+    tasks = db.execute("SELECT state, record FROM case_tasks WHERE case_id = ? ORDER BY rowid", (case.id,))
+    hypotheses = db.execute("SELECT record FROM case_hypotheses WHERE case_id = ? ORDER BY rowid", (case.id,))
+    holds = db.execute("SELECT record FROM case_holds WHERE case_id = ? ORDER BY rowid", (case.id,))
+    return CaseDetail(
+        **case.model_dump(),
+        hypotheses=[Hypothesis.model_validate_json(row["record"]) for row in hypotheses],
+        holds=[CaseHold.model_validate_json(row["record"]) for row in holds],
+        evidence=[CaseEvidence.model_validate_json(item["record"]) for item in evidence],
+        tasks=[CaseTask.model_validate_json(task["record"]).model_copy(update={"state": task["state"]}) for task in tasks],
+    )
+
+
+def asset_path(db: sqlite3.Connection, asset_id: str) -> list[str]:
+    rows = db.execute("""
+        WITH RECURSIVE path(id, parent_id, label, distance) AS (
+            SELECT id, parent_id, label, 0 FROM assets WHERE id = ?
+            UNION ALL
+            SELECT a.id, a.parent_id, a.label, p.distance + 1 FROM assets a JOIN path p ON a.id = p.parent_id
+        )
+        SELECT label FROM path ORDER BY distance DESC
+    """, (asset_id,))
+    return [row["label"] for row in rows]
+
+
+def publish_case_event(db, kind, case, farm_time, wall_time):
+    revision = db.execute("""
+        UPDATE farm_state SET revision = revision + 1 WHERE workspace_id = ? RETURNING revision
+    """, (WORKSPACE_ID,)).fetchone()[0]
+    payload = EventPayload(
+        farm_id=FARM_ID, run_id=case.run_id, case_id=case.id, asset_id=case.asset_id,
+        causation_id=case.causation_id,
+    ).model_dump_json(exclude_none=True)
+    db.execute("""
+        INSERT INTO farm_events (
+            workspace_id, kind, audience, source_id, entity_id, entity_revision,
+            workspace_revision, farm_time, wall_time, payload
+        ) VALUES (?, ?, 'workspace', 'synthetic-telemetry', ?, ?, ?, ?, ?, ?)
+    """, (WORKSPACE_ID, kind, case.id, case.revision, revision, farm_time.isoformat(), wall_time.isoformat(), payload))
+
+
+def record_candidate(
+    db: sqlite3.Connection, clock: ReplayClock, candidate: Candidate, detected_at: datetime,
+    wall_time: datetime, *, actor_id: str = "detector", causation_id: str | None = None,
+) -> CaseSummary:
+    evidence = sorted(candidate.evidence, key=lambda item: item.tick)
+    onset, latest = evidence[0].tick, evidence[-1]
+    quality = next((item.quality for item in reversed(evidence) if item.rule != "operator_request"), None)
+    history = db.execute("""
+        SELECT * FROM operational_cases WHERE workspace_id = ? AND run_id = ? AND asset_id = ? AND category = ?
+        ORDER BY last_tick DESC, onset_tick DESC
+    """, (WORKSPACE_ID, clock.run_id, candidate.asset_id, candidate.category)).fetchall()
+    records = {row["id"]: case_summary(row) for row in history}
+    if candidate.category == "weather":
+        overlapping = next((case for case in records.values() if case.weather_episode_id == candidate.weather_episode_id), None)
+        earlier = [case for case in records.values() if case.onset_tick < onset]
+        recurrence_id = next((case.id for case in earlier if case.stage in CLOSED_STAGES), None)
+        predecessor = overlapping or (earlier[0] if earlier else None)
+        budget_id = predecessor.budget_id if predecessor else None
+    else:
+        correlation = correlate_episode([
+            CaseEpisode(case.id, case.run_id, case.asset_id, case.category, case.stage,
+                        case.onset_tick, case.last_tick, case.budget_id)
+            for case in records.values()
+        ], clock.run_id, candidate.asset_id, candidate.category, onset, latest.tick)
+        overlapping = records.get(correlation.attach_to)
+        recurrence_id = correlation.recurrence_of
+        budget_id = correlation.budget_id
+    if overlapping is not None:
+        case = overlapping
+    else:
+        case_id = uuid4().hex
+        case = CaseSummary(
+            id=case_id, run_id=clock.run_id, replay_version=clock.version, asset_id=candidate.asset_id,
+            asset_path=asset_path(db, candidate.asset_id), category=candidate.category, stage="triage",
+            onset_tick=onset, last_tick=latest.tick, title=CASE_TITLES[candidate.category],
+            evidence_quality=quality or "usable", rules_version=RULES_VERSION, reference_version=REFERENCE_VERSION,
+            actor_id=actor_id, causation_id=causation_id or f"{clock.run_id}:minute:{latest.tick}",
+            recurrence_of=recurrence_id, budget_id=budget_id or case_id,
+            weather_episode_id=candidate.weather_episode_id, milestones=Milestones(detected_at=detected_at),
+            created_at=wall_time,
+        )
+        db.execute("""
+            INSERT INTO operational_cases VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (case.id, WORKSPACE_ID, case.run_id, case.asset_id, case.category, case.stage,
+              case.onset_tick, case.last_tick, case.weather_episode_id, case.model_dump_json()))
+        task = CaseTask(
+            id=f"{case.id}:diagnostic", case_id=case.id, run_id=case.run_id, replay_version=case.replay_version,
+            causation_id=case.causation_id, recipient="platform_engineer", kind="diagnostic", state="ready",
+            brief=f"Assess {case.title.lower()} at {case.asset_id} using observation quality, weather and peers.",
+            result_contract="platform-assessment-v1", created_at=wall_time,
+        )
+        db.execute("INSERT INTO case_tasks VALUES (?, ?, ?, ?, ?)",
+                   (task.id, case.id, task.kind, task.state, task.model_dump_json()))
+        hypothesis = initial_hypothesis(case, evidence)
+        db.execute("INSERT INTO case_hypotheses VALUES (?, ?, ?)",
+                   (hypothesis.id, case.id, hypothesis.model_dump_json()))
+
+    before = db.total_changes
+    db.executemany("INSERT OR IGNORE INTO case_evidence VALUES (?, ?, ?, ?, ?, ?)", (
+        (case.id, item.tick, item.rule, item.subject, item.asset_id, item.model_dump_json()) for item in evidence
+    ))
+    hold = evidence_hold(case, evidence)
+    if hold and case.stage not in CLOSED_STAGES:
+        db.execute("INSERT OR IGNORE INTO case_holds VALUES (?, ?, ?)", (hold.id, case.id, hold.model_dump_json()))
+    if overlapping is None:
+        publish_case_event(db, "case.opened", case, detected_at, wall_time)
+    elif db.total_changes > before:
+        case = case.model_copy(update={
+            "revision": case.revision + 1, "last_tick": max(case.last_tick, latest.tick),
+            "evidence_quality": quality if quality and latest.tick >= case.last_tick else case.evidence_quality,
+        })
+        db.execute("UPDATE operational_cases SET last_tick = ?, record = ? WHERE id = ?",
+                   (case.last_tick, case.model_dump_json(), case.id))
+        publish_case_event(db, "case.evidence_added", case, detected_at, wall_time)
+    return case

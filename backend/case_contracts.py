@@ -1,0 +1,193 @@
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, computed_field
+
+CaseStage = Literal[
+    "triage", "investigating", "decision_ready", "awaiting_work", "work_in_progress",
+    "awaiting_verification", "resolved", "closed_unresolved",
+]
+TaskState = Literal["ready", "running", "waiting", "blocked", "done", "cancelled"]
+CaseCategory = Literal["equipment", "reference", "telemetry", "meter", "weather"]
+DetectionRule = Literal[
+    "loss", "unexpected_zero", "alarm", "stale", "missing", "reference_disagreement",
+    "reference_inconclusive", "meter_discrepancy", "meter_coverage", "weather_drop",
+    "weather_residual", "operator_request",
+]
+EvidenceQuality = Literal["usable", "stale", "missing", "incomplete", "inconclusive"]
+
+
+class SampleLink(BaseModel):
+    sample_id: str
+    dataset_id: str | None = None
+    observed_at: datetime | None
+    scheduled_at: datetime | None
+
+
+class CaseEvidence(BaseModel):
+    rule: DetectionRule
+    tick: int
+    farm_time: datetime
+    asset_id: str
+    quality: EvidenceQuality
+    summary: str
+    subject: str = ""
+    samples: list[SampleLink] = Field(default_factory=list)
+    metrics: dict[str, float] = Field(default_factory=dict)
+    trusted_reference: str | None = None
+
+    @computed_field
+    @property
+    def id(self) -> str:
+        return f"{self.tick}:{self.asset_id}:{self.rule}:{self.subject}"
+
+
+class Milestones(BaseModel):
+    detected_at: datetime
+    attended_at: datetime | None = None
+    work_completed_at: datetime | None = None
+    returned_to_service_at: datetime | None = None
+    verified_outcome_at: datetime | None = None
+
+
+class Hypothesis(BaseModel):
+    id: str
+    cause: str
+    asset_id: str
+    state: Literal["proposed", "supported", "refuted", "inconclusive"]
+    evidence_for: list[str]
+    evidence_against: list[str]
+    limitations: list[str]
+    next_discriminating_test: str | None
+    author_id: str
+    revision: int
+
+
+class CaseHold(BaseModel):
+    id: str
+    reason: str
+    clearing_condition: str
+    affects: tuple[Literal["field_work"], Literal["closure"]] = ("field_work", "closure")
+    actor_id: str
+    causation_id: str
+    applied_at: datetime
+    released_at: datetime | None = None
+
+
+class TaskOutcome(BaseModel):
+    status: Literal["validated_success", "failed", "timed_out", "unvalidated", "cancelled"]
+    detail: str
+    recorded_at: datetime
+
+
+class CaseTask(BaseModel):
+    id: str
+    case_id: str
+    run_id: str
+    replay_version: int
+    causation_id: str
+    recipient: str
+    kind: Literal["diagnostic"]
+    state: TaskState
+    brief: str
+    parent_id: str | None = None
+    dependency_ids: list[str] = Field(default_factory=list)
+    deadline: datetime | None = None
+    result_contract: str
+    checkpoint: str | None = None
+    wait_condition: str | None = None
+    last_outcome: TaskOutcome | None = None
+    created_at: datetime
+
+
+class CaseSummary(BaseModel):
+    id: str
+    run_id: str
+    replay_version: int
+    revision: int = 1
+    asset_id: str
+    asset_path: list[str]
+    category: CaseCategory
+    stage: CaseStage
+    onset_tick: int
+    last_tick: int
+    title: str
+    evidence_quality: EvidenceQuality
+    owner_id: str = "farm_manager"
+    actor_id: str
+    causation_id: str
+    rules_version: str
+    reference_version: str
+    recurrence_of: str | None = None
+    budget_id: str
+    weather_episode_id: str | None = None
+    milestones: Milestones
+    created_at: datetime
+
+
+class CaseDetail(CaseSummary):
+    evidence: list[CaseEvidence]
+    tasks: list[CaseTask]
+    hypotheses: list[Hypothesis] = Field(default_factory=list)
+    holds: list[CaseHold] = Field(default_factory=list)
+
+
+class WeatherEpisode(BaseModel):
+    id: str
+    run_id: str
+    onset_tick: int
+    started_at: datetime
+    ended_at: datetime | None = None
+    affected_blocks: list[str]
+    explanation: Literal["consistent", "inconclusive", "unexplained"]
+    case_id: str | None = None
+    evidence: list[CaseEvidence]
+
+
+class MeterReconciliation(BaseModel):
+    tick: int
+    farm_time: datetime
+    state: Literal["consistent", "incomplete", "discrepant"]
+    covered_inverters: int
+    total_inverters: int
+    missing_inverter_ids: list[str]
+    measured_export_kw: float | None
+    expected_export_kw: float | None
+    residual_fraction: float | None
+
+
+class CaseQueue(BaseModel):
+    run_id: str
+    cases: list[CaseSummary]
+    weather_episodes: list[WeatherEpisode]
+    meter_reconciliation: MeterReconciliation | None
+
+
+class WeatherInvestigation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str
+    version: int = Field(ge=1)
+    command_id: str = Field(min_length=1, max_length=100)
+
+
+class BlockProduction(BaseModel):
+    asset_id: str
+    measured_kw: float
+    rated_kw: float
+    expected_kw: float | None
+    poa_wm2: float | None
+    samples: list[SampleLink]
+
+
+class FarmProduction(BaseModel):
+    tick: int
+    farm_time: datetime
+    control_state: str | None
+    blocks: list[BlockProduction]
+
+
+class WeatherProgress(BaseModel):
+    episode: WeatherEpisode
+    stable_minutes: int = 0
+    residual_minutes: int = 0

@@ -35,6 +35,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Cases */
+        get: operations["get_cases_api_cases_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cases/{case_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Case */
+        get: operations["get_case_api_cases__case_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cases/weather/{episode_id}/investigations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Investigate Drop */
+        post: operations["investigate_drop_api_cases_weather__episode_id__investigations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/bootstrap": {
         parameters: {
             query?: never;
@@ -432,11 +483,280 @@ export interface components {
             /** Context Epoch */
             context_epoch: number;
         };
+        /** CaseDetail */
+        CaseDetail: {
+            /** Id */
+            id: string;
+            /** Run Id */
+            run_id: string;
+            /** Replay Version */
+            replay_version: number;
+            /**
+             * Revision
+             * @default 1
+             */
+            revision: number;
+            /** Asset Id */
+            asset_id: string;
+            /** Asset Path */
+            asset_path: string[];
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "equipment" | "reference" | "telemetry" | "meter" | "weather";
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "triage" | "investigating" | "decision_ready" | "awaiting_work" | "work_in_progress" | "awaiting_verification" | "resolved" | "closed_unresolved";
+            /** Onset Tick */
+            onset_tick: number;
+            /** Last Tick */
+            last_tick: number;
+            /** Title */
+            title: string;
+            /**
+             * Evidence Quality
+             * @enum {string}
+             */
+            evidence_quality: "usable" | "stale" | "missing" | "incomplete" | "inconclusive";
+            /**
+             * Owner Id
+             * @default farm_manager
+             */
+            owner_id: string;
+            /** Actor Id */
+            actor_id: string;
+            /** Causation Id */
+            causation_id: string;
+            /** Rules Version */
+            rules_version: string;
+            /** Reference Version */
+            reference_version: string;
+            /** Recurrence Of */
+            recurrence_of?: string | null;
+            /** Budget Id */
+            budget_id: string;
+            /** Weather Episode Id */
+            weather_episode_id?: string | null;
+            milestones: components["schemas"]["Milestones"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Evidence */
+            evidence: components["schemas"]["CaseEvidence"][];
+            /** Tasks */
+            tasks: components["schemas"]["CaseTask"][];
+            /** Hypotheses */
+            hypotheses?: components["schemas"]["Hypothesis"][];
+            /** Holds */
+            holds?: components["schemas"]["CaseHold"][];
+        };
+        /** CaseEvidence */
+        CaseEvidence: {
+            /**
+             * Rule
+             * @enum {string}
+             */
+            rule: "loss" | "unexpected_zero" | "alarm" | "stale" | "missing" | "reference_disagreement" | "reference_inconclusive" | "meter_discrepancy" | "meter_coverage" | "weather_drop" | "weather_residual" | "operator_request";
+            /** Tick */
+            tick: number;
+            /**
+             * Farm Time
+             * Format: date-time
+             */
+            farm_time: string;
+            /** Asset Id */
+            asset_id: string;
+            /**
+             * Quality
+             * @enum {string}
+             */
+            quality: "usable" | "stale" | "missing" | "incomplete" | "inconclusive";
+            /** Summary */
+            summary: string;
+            /**
+             * Subject
+             * @default
+             */
+            subject: string;
+            /** Samples */
+            samples?: components["schemas"]["SampleLink"][];
+            /** Metrics */
+            metrics?: {
+                [key: string]: number;
+            };
+            /** Trusted Reference */
+            trusted_reference?: string | null;
+            /** Id */
+            readonly id: string;
+        };
+        /** CaseHold */
+        CaseHold: {
+            /** Id */
+            id: string;
+            /** Reason */
+            reason: string;
+            /** Clearing Condition */
+            clearing_condition: string;
+            /**
+             * Affects
+             * @default [
+             *       "field_work",
+             *       "closure"
+             *     ]
+             */
+            affects: [
+                "field_work",
+                "closure"
+            ];
+            /** Actor Id */
+            actor_id: string;
+            /** Causation Id */
+            causation_id: string;
+            /**
+             * Applied At
+             * Format: date-time
+             */
+            applied_at: string;
+            /** Released At */
+            released_at?: string | null;
+        };
+        /** CaseQueue */
+        CaseQueue: {
+            /** Run Id */
+            run_id: string;
+            /** Cases */
+            cases: components["schemas"]["CaseSummary"][];
+            /** Weather Episodes */
+            weather_episodes: components["schemas"]["WeatherEpisode"][];
+            meter_reconciliation: components["schemas"]["MeterReconciliation"] | null;
+        };
+        /** CaseSummary */
+        CaseSummary: {
+            /** Id */
+            id: string;
+            /** Run Id */
+            run_id: string;
+            /** Replay Version */
+            replay_version: number;
+            /**
+             * Revision
+             * @default 1
+             */
+            revision: number;
+            /** Asset Id */
+            asset_id: string;
+            /** Asset Path */
+            asset_path: string[];
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "equipment" | "reference" | "telemetry" | "meter" | "weather";
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "triage" | "investigating" | "decision_ready" | "awaiting_work" | "work_in_progress" | "awaiting_verification" | "resolved" | "closed_unresolved";
+            /** Onset Tick */
+            onset_tick: number;
+            /** Last Tick */
+            last_tick: number;
+            /** Title */
+            title: string;
+            /**
+             * Evidence Quality
+             * @enum {string}
+             */
+            evidence_quality: "usable" | "stale" | "missing" | "incomplete" | "inconclusive";
+            /**
+             * Owner Id
+             * @default farm_manager
+             */
+            owner_id: string;
+            /** Actor Id */
+            actor_id: string;
+            /** Causation Id */
+            causation_id: string;
+            /** Rules Version */
+            rules_version: string;
+            /** Reference Version */
+            reference_version: string;
+            /** Recurrence Of */
+            recurrence_of?: string | null;
+            /** Budget Id */
+            budget_id: string;
+            /** Weather Episode Id */
+            weather_episode_id?: string | null;
+            milestones: components["schemas"]["Milestones"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** CaseTask */
+        CaseTask: {
+            /** Id */
+            id: string;
+            /** Case Id */
+            case_id: string;
+            /** Run Id */
+            run_id: string;
+            /** Replay Version */
+            replay_version: number;
+            /** Causation Id */
+            causation_id: string;
+            /** Recipient */
+            recipient: string;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "diagnostic";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ready" | "running" | "waiting" | "blocked" | "done" | "cancelled";
+            /** Brief */
+            brief: string;
+            /** Parent Id */
+            parent_id?: string | null;
+            /** Dependency Ids */
+            dependency_ids?: string[];
+            /** Deadline */
+            deadline?: string | null;
+            /** Result Contract */
+            result_contract: string;
+            /** Checkpoint */
+            checkpoint?: string | null;
+            /** Wait Condition */
+            wait_condition?: string | null;
+            last_outcome?: components["schemas"]["TaskOutcome"] | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
         /** EventPayload */
         EventPayload: {
             /** Farm Id */
             farm_id: string;
             replay?: components["schemas"]["ReplayClock"] | null;
+            /** Run Id */
+            run_id?: string | null;
+            /** Case Id */
+            case_id?: string | null;
+            /** Causation Id */
+            causation_id?: string | null;
+            /** Asset Id */
+            asset_id?: string | null;
         };
         /** FarmEvent */
         FarmEvent: {
@@ -448,7 +768,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "farm.seeded" | "resources.seeded" | "scenario.state_changed" | "farm.observed" | "field_ops.run";
+            kind: "farm.seeded" | "resources.seeded" | "scenario.state_changed" | "farm.observed" | "field_ops.run" | "case.opened" | "case.evidence_added";
             /**
              * Audience
              * @enum {string}
@@ -731,6 +1051,32 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** Hypothesis */
+        Hypothesis: {
+            /** Id */
+            id: string;
+            /** Cause */
+            cause: string;
+            /** Asset Id */
+            asset_id: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "proposed" | "supported" | "refuted" | "inconclusive";
+            /** Evidence For */
+            evidence_for: string[];
+            /** Evidence Against */
+            evidence_against: string[];
+            /** Limitations */
+            limitations: string[];
+            /** Next Discriminating Test */
+            next_discriminating_test: string | null;
+            /** Author Id */
+            author_id: string;
+            /** Revision */
+            revision: number;
+        };
         /** ImageReceipt */
         ImageReceipt: {
             /** Evidence Id */
@@ -744,6 +1090,49 @@ export interface components {
             sha256: string;
             /** Byte Count */
             byte_count: number;
+        };
+        /** MeterReconciliation */
+        MeterReconciliation: {
+            /** Tick */
+            tick: number;
+            /**
+             * Farm Time
+             * Format: date-time
+             */
+            farm_time: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "consistent" | "incomplete" | "discrepant";
+            /** Covered Inverters */
+            covered_inverters: number;
+            /** Total Inverters */
+            total_inverters: number;
+            /** Missing Inverter Ids */
+            missing_inverter_ids: string[];
+            /** Measured Export Kw */
+            measured_export_kw: number | null;
+            /** Expected Export Kw */
+            expected_export_kw: number | null;
+            /** Residual Fraction */
+            residual_fraction: number | null;
+        };
+        /** Milestones */
+        Milestones: {
+            /**
+             * Detected At
+             * Format: date-time
+             */
+            detected_at: string;
+            /** Attended At */
+            attended_at?: string | null;
+            /** Work Completed At */
+            work_completed_at?: string | null;
+            /** Returned To Service At */
+            returned_to_service_at?: string | null;
+            /** Verified Outcome At */
+            verified_outcome_at?: string | null;
         };
         /** ModelRequestReceipt */
         ModelRequestReceipt: {
@@ -940,6 +1329,17 @@ export interface components {
             /** Label */
             label: string;
         };
+        /** SampleLink */
+        SampleLink: {
+            /** Sample Id */
+            sample_id: string;
+            /** Dataset Id */
+            dataset_id?: string | null;
+            /** Observed At */
+            observed_at: string | null;
+            /** Scheduled At */
+            scheduled_at: string | null;
+        };
         /** Scope */
         Scope: {
             /** Task Id */
@@ -973,6 +1373,21 @@ export interface components {
              */
             fixture_id: "F-017" | "F-041";
         };
+        /** TaskOutcome */
+        TaskOutcome: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "validated_success" | "failed" | "timed_out" | "unvalidated" | "cancelled";
+            /** Detail */
+            detail: string;
+            /**
+             * Recorded At
+             * Format: date-time
+             */
+            recorded_at: string;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -996,6 +1411,42 @@ export interface components {
             ir_wide: string;
             /** Ir Detail */
             ir_detail: string;
+        };
+        /** WeatherEpisode */
+        WeatherEpisode: {
+            /** Id */
+            id: string;
+            /** Run Id */
+            run_id: string;
+            /** Onset Tick */
+            onset_tick: number;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Ended At */
+            ended_at?: string | null;
+            /** Affected Blocks */
+            affected_blocks: string[];
+            /**
+             * Explanation
+             * @enum {string}
+             */
+            explanation: "consistent" | "inconclusive" | "unexplained";
+            /** Case Id */
+            case_id?: string | null;
+            /** Evidence */
+            evidence: components["schemas"]["CaseEvidence"][];
+        };
+        /** WeatherInvestigation */
+        WeatherInvestigation: {
+            /** Run Id */
+            run_id: string;
+            /** Version */
+            version: number;
+            /** Command Id */
+            command_id: string;
         };
         /** Workspace */
         Workspace: {
@@ -1109,6 +1560,161 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReplayClock"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_cases_api_cases_get: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseQueue"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_case_api_cases__case_id__get: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseDetail"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    investigate_drop_api_cases_weather__episode_id__investigations_post: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                episode_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WeatherInvestigation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseSummary"];
                 };
             };
             /** @description Forbidden */

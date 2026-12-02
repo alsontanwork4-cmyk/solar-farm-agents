@@ -1,31 +1,33 @@
 import { Aperture, Camera, ClipboardList, Clock3, MapPinned, Radio, SquareStack, Sun } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { AssetDetails } from './AssetDetails';
+import { CaseQueue } from './CaseQueue';
 import { CaseTimeline } from './CaseTimeline';
 import { FarmMap, assetHref } from './FarmMap';
 import { FieldOps } from './FieldOps';
 import { ReplayPanel } from './ReplayPanel';
-import { loadBootstrap, loadSnapshot } from './api';
-import type { Bootstrap, FarmSnapshot } from './api';
+import { loadBootstrap, loadCase, loadCaseQueue, loadSnapshot } from './api';
+import type { Bootstrap, CaseDetail, CaseQueueData, FarmSnapshot } from './api';
 import { useWorkspaceEvents } from './useWorkspaceEvents';
 
-function selectedAsset() {
+function selection() {
   const location = new URLSearchParams(window.location.hash.slice(1));
-  return location.get('asset') ?? undefined;
+  return { asset: location.get('asset') ?? undefined, caseId: location.get('case') ?? undefined };
 }
 
 const destinations = [
   { id: 'healthy-replay', label: 'Farm replay', Icon: Clock3 },
   { id: 'farm-map', label: 'Farm map', Icon: MapPinned },
   { id: 'asset-details', label: 'Asset details', Icon: SquareStack },
+  { id: 'case-queue', label: 'Case queue', Icon: ClipboardList },
   { id: 'case-timeline', label: 'Case timeline', Icon: ClipboardList },
 ];
 
 export function App() {
   const [persona, setPersona] = useState(() => new URLSearchParams(window.location.search).get('persona') ?? 'alice');
-  const [asset, setAsset] = useState(selectedAsset);
+  const [{ asset, caseId }, setSelection] = useState(selection);
   useEffect(() => {
-    const update = () => setAsset(selectedAsset());
+    const update = () => setSelection(selection());
     window.addEventListener('hashchange', update);
     return () => window.removeEventListener('hashchange', update);
   }, []);
@@ -37,18 +39,23 @@ export function App() {
     setPersona(next);
   }
 
-  return <Workspace key={persona} persona={persona} asset={asset} changePersona={changePersona} />;
+  return <Workspace key={persona} persona={persona} asset={asset} caseId={caseId} changePersona={changePersona} />;
 }
 
-function Workspace({ persona, asset, changePersona }: {
+function Workspace({ persona, asset, caseId, changePersona }: {
   persona: string;
   asset: string | undefined;
+  caseId: string | undefined;
   changePersona: (id: string) => void;
 }) {
   const [bootstrap, setBootstrap] = useState<Bootstrap>();
   const [snapshot, setSnapshot] = useState<FarmSnapshot>();
   const [bootstrapError, setBootstrapError] = useState<string>();
   const [snapshotError, setSnapshotError] = useState<string>();
+  const [caseQueue, setCaseQueue] = useState<CaseQueueData>();
+  const [caseError, setCaseError] = useState<string>();
+  const [caseDetail, setCaseDetail] = useState<CaseDetail>();
+  const [detailError, setDetailError] = useState<{ caseId: string; message: string }>();
   const [request, retry] = useState(0);
   const stream = useWorkspaceEvents(persona, !!bootstrap);
   const { reconnects, revision } = stream;
@@ -77,6 +84,41 @@ function Workspace({ persona, asset, changePersona }: {
       .catch((error: Error) => { if (!controller.signal.aborted) setSnapshotError(error.message); });
     return () => controller.abort();
   }, [persona, asset, request, reconnects, revision]);
+
+  const runId = snapshot?.replay?.run_id;
+  const queue = caseQueue?.run_id === runId ? caseQueue : undefined;
+  const selectedCase = queue?.cases.find((item) => item.id === caseId);
+  const selectedRevision = selectedCase?.revision;
+  const affectedBlocks = selectedCase?.category === 'weather'
+    ? queue?.weather_episodes.find((episode) => episode.id === selectedCase.weather_episode_id)?.affected_blocks
+    : undefined;
+  const detail = caseDetail?.run_id === runId && caseDetail?.id === caseId ? caseDetail : undefined;
+
+  useEffect(() => {
+    if (!runId) return;
+    const controller = new AbortController();
+    loadCaseQueue(persona, controller.signal).then((data) => {
+      if (controller.signal.aborted) return;
+      setCaseQueue(data);
+      setCaseError(undefined);
+    }).catch((reason: Error) => {
+      if (!controller.signal.aborted) setCaseError(reason.message);
+    });
+    return () => controller.abort();
+  }, [persona, runId, revision, reconnects, request]);
+
+  useEffect(() => {
+    if (!caseId || !runId || selectedRevision === undefined) return;
+    const controller = new AbortController();
+    loadCase(persona, caseId, controller.signal).then((data) => {
+      if (controller.signal.aborted) return;
+      setCaseDetail(data);
+      setDetailError(undefined);
+    }).catch((reason: Error) => {
+      if (!controller.signal.aborted) setDetailError({ caseId, message: reason.message });
+    });
+    return () => controller.abort();
+  }, [persona, runId, caseId, selectedRevision, reconnects, request]);
 
   const error = bootstrapError ?? snapshotError;
 
@@ -142,14 +184,26 @@ function Workspace({ persona, asset, changePersona }: {
             )}
             <FarmSummary snapshot={snapshot} />
             <div className="inspector-grid">
-              <FarmMap snapshot={snapshot} />
-              <AssetDetails snapshot={snapshot} />
+              <div className="map-and-asset">
+                <FarmMap snapshot={snapshot} selectedCase={selectedCase} affectedBlocks={affectedBlocks} />
+                <AssetDetails snapshot={snapshot} />
+              </div>
+              {snapshot.replay && <CaseQueue key={runId} queue={queue} selected={caseId} persona={persona}
+                operator={bootstrap?.selected.role === 'operator'} clock={snapshot.replay}
+                connected={stream.status === 'Connected'} error={caseError}
+                selectCase={(item) => {
+                  window.location.hash = assetHref(item.asset_id, item.id);
+                  retry((version) => version + 1);
+                }} />}
             </div>
+            <CaseTimeline
+              events={stream.events} revision={snapshot.revision} detail={detail} runId={runId}
+              hasCases={!!queue?.cases.length} error={detailError?.caseId === caseId ? detailError?.message : undefined}
+            />
             {(canInspectFrames || canBrowseCatalog) && <FieldOps
               persona={persona} events={stream.events} showFixture={!!canInspectFrames}
               clock={canBrowseCatalog ? replay ?? undefined : undefined} asset={snapshot.asset} reconnects={reconnects}
             />}
-            <CaseTimeline events={stream.events} revision={snapshot.revision} />
           </>
         )}
       </main>

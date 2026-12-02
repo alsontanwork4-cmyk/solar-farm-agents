@@ -3,9 +3,11 @@ from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
+from .case_store import CASE_SCHEMA
 from .contracts import EventPayload
 from .observations import SAMPLE_FARM_TIME, seed_observations
 from .seed import FARM_ID, WORKSPACE_ID, seed_demo, seed_farm
+from .weather_store import WEATHER_SCHEMA
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS demo_workspace (
@@ -124,7 +126,7 @@ def initialize(path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with connect(path) as db:
         db.execute("PRAGMA journal_mode = WAL")
-        db.executescript(SCHEMA)
+        db.executescript(SCHEMA + CASE_SCHEMA + WEATHER_SCHEMA)
         with db:
             db.execute("BEGIN IMMEDIATE")
             if db.execute("SELECT 1 FROM farm_state WHERE workspace_id = ?", (WORKSPACE_ID,)).fetchone() is None:
