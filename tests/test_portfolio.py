@@ -265,7 +265,9 @@ def test_revoked_group_source_hides_portfolio_artifacts_and_explanations(tmp_pat
         report = client.post(PORTFOLIO + '/reports', json=request_data(client, 'before-revocation')).json()
         turn = settled(client, report['explanation_task_id'])
         assert turn['task']['state'] == 'done'
-        send(client, 'retained-normal-chat', 'An unrelated group exchange.')
+        unrelated = send(client, 'retained-normal-chat', 'An unrelated group exchange.',
+                         mentions=['platform_engineer']).json()
+        assert settled(client, unrelated['task_id'])['task']['state'] == 'done'
         with connect(path) as db, db:
             db.execute("DELETE FROM demo_grants WHERE role = 'engineer' AND source_id = 'synthetic-telemetry'")
         assert client.get(PORTFOLIO, params={'demo_persona_id': 'bob'}).status_code == 403
@@ -626,6 +628,7 @@ def test_current_priority_quarantines_expired_restored_authorization(tmp_path, m
             request = demo_request(client, detail, 'ground_visual', case['asset_id'], queue_if_busy=True)
             assert client.post(endpoint + '/demo-assignments', json=request).status_code == 202
             jobs.append(eventually(lambda: client.get(endpoint).json(), lambda view: bool(view['jobs']))['jobs'][0])
+        eventually(lambda: clock(client), lambda view: not view.get('diagnostic_hold_task_id'))
         replay_to(client, wall, 513)
         first, future = jobs
         prior = client.get(PORTFOLIO).json()
