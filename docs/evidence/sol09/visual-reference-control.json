@@ -1,0 +1,95 @@
+{
+  "decisions": [
+    {
+      "id": "1b9c8f37b5cc47e49cd6f3ca55f2d24a:decision:result",
+      "option_id": "ground_visual:B02-I03",
+      "rationale": "Aligned telemetry confirms a shortfall at B02-I03 but does not isolate an MPPT. Authorize the $60 ground visual to check representative modules in the mapped sample for shade, deposits, or visible damage. Waiting costs $0 but does not test those causes. The estimate credits the visit with 0 kWh of recovery, and restoration is planning-only. If the sample shows no plausible surface cause, seek aligned MPPT readings and inverter limit flags before narrowing the inspection."
+    }
+  ],
+  "tasks": [
+    {
+      "kind": "diagnostic",
+      "recipient": "platform_engineer",
+      "state": "done",
+      "manager_trigger": null,
+      "last_outcome": {
+        "status": "validated_success",
+        "detail": "Platform assessment validated. Farm Manager decision is ready.",
+        "recorded_at": "2026-12-02T07:26:18.650639Z",
+        "code": "validated"
+      }
+    },
+    {
+      "kind": "decision",
+      "recipient": "farm_manager",
+      "state": "done",
+      "manager_trigger": null,
+      "last_outcome": {
+        "status": "validated_success",
+        "detail": "Farm Manager's scoped decision was committed.",
+        "recorded_at": "2026-12-02T07:26:45.792063Z",
+        "code": "validated"
+      }
+    },
+    {
+      "kind": "inspection_order",
+      "recipient": "field_ops_manager",
+      "state": "blocked",
+      "manager_trigger": null,
+      "last_outcome": {
+        "status": "failed",
+        "detail": "No compatible healthy neighboring reference is available. Farm Manager review required.",
+        "recorded_at": "2026-12-02T07:27:14.058672Z",
+        "code": "missing_input"
+      }
+    },
+    {
+      "kind": "inspection_interpretation",
+      "recipient": "field_ops_manager",
+      "state": "blocked",
+      "manager_trigger": null,
+      "last_outcome": {
+        "status": "failed",
+        "detail": "Prerequisite did not validate. No compatible healthy neighboring reference is available.",
+        "recorded_at": "2026-12-02T07:27:14.058860Z",
+        "code": "failed_prerequisite"
+      }
+    },
+    {
+      "kind": "inspection_synthesis",
+      "recipient": "platform_engineer",
+      "state": "blocked",
+      "manager_trigger": null,
+      "last_outcome": {
+        "status": "failed",
+        "detail": "Prerequisite did not validate. No compatible healthy neighboring reference is available.",
+        "recorded_at": "2026-12-02T07:27:14.058921Z",
+        "code": "failed_prerequisite"
+      }
+    },
+    {
+      "kind": "decision",
+      "recipient": "farm_manager",
+      "state": "waiting",
+      "manager_trigger": "reconsideration",
+      "last_outcome": null
+    },
+    {
+      "kind": "decision",
+      "recipient": "farm_manager",
+      "state": "running",
+      "manager_trigger": "escalation",
+      "last_outcome": null
+    }
+  ],
+  "scope_fence": "simulated visual availability control",
+  "jobs": [
+    {
+      "id": "job_54bb60e321e04fba8dbd272b520a2637",
+      "status": "failed",
+      "problem": "No compatible healthy neighboring reference is available.",
+      "charged_usd": 60,
+      "evidence_id": "job_54bb60e321e04fba8dbd272b520a2637:evidence"
+    }
+  ]
+}
