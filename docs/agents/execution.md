@@ -1,6 +1,6 @@
 # Autonomous v1 execution
 
-The user authorized an orchestrator to complete the GitHub v1 backlog, dispatch unblocked work in parallel, use Ralph iterations and TDD, and use GPT-6.2 Sol / high / fast for workers. Each issue is an AFK implementation task unless an actual human-only requirement is discovered. A missing prerequisite is a blocker, not permission to weaken acceptance criteria.
+The user authorized an orchestrator to complete the GitHub v1 backlog, dispatch unblocked work in parallel, use Ralph iterations and TDD, and use GPT-6.2 Sol / high / fast for workers. Workers report any of these settings that were unavailable. Each issue is an AFK implementation task unless an actual human-only requirement is discovered. A missing prerequisite is a blocker, not permission to weaken acceptance criteria.
 
 ## Test boundaries
 
@@ -15,7 +15,7 @@ The published issues already specify these public seams and their verification s
 
 For each slice, identify the applicable public seam in the progress entry, write one failing behavioral test, run it red, implement the smallest working change and run it green. Continue vertically. Test through interfaces; use known independent expected results, not assertions that repeat the implementation. Mock only external providers, time/randomness or other system boundaries. Required real-provider/vision integration checks still need actual runs.
 
-Use existing feedback commands once available. Run the targeted tests, affected typechecks/builds and relevant integration checks. Retain failures and partial results. Cleanup/refactoring follows a green slice and must preserve behavior.
+Run the targeted tests, affected typechecks/builds and relevant integration checks. Follow the test run with the lint check in [AGENTS.md](../../AGENTS.md) and include both results in the worker handoff. Retain failures and partial results. Cleanup/refactoring follows a green slice and must preserve behavior.
 
 ## Ralph and orchestration
 
