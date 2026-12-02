@@ -3,13 +3,17 @@ import type { FarmSnapshot, Observation } from './api';
 
 const qualities: Record<Observation['quality'], string> = {
   fixture: 'Synthetic sample',
+  good: 'Synthetic sample',
+  stale: 'Stale sample',
   missing: 'Sample missing',
   not_instrumented: 'Sensor not installed',
 };
 
 function formatReading(observation: Observation) {
   if (observation.value === null) return '—';
-  return observation.unit === 'state' ? observation.value : `${observation.value} ${observation.unit}`;
+  return typeof observation.value === 'number'
+    ? `${observation.value.toLocaleString('en-US', { maximumFractionDigits: 2 })} ${observation.unit}`
+    : observation.value;
 }
 
 export function AssetDetails({ snapshot }: { snapshot: FarmSnapshot }) {
@@ -60,7 +64,8 @@ export function AssetDetails({ snapshot }: { snapshot: FarmSnapshot }) {
                       <div><dt>Channel</dt><dd><code>{row.channel}</code></dd></div>
                       <div><dt>Asset scope</dt><dd><code>{row.asset_id}</code></dd></div>
                       <div><dt>Source</dt><dd>{row.source_id}</dd></div>
-                      <div><dt>Farm time</dt><dd>{row.observed_at_farm ?? 'Unavailable'}</dd></div>
+                      <div><dt>Observed civil time</dt><dd>{row.observed_at_farm ?? 'Unavailable'}</dd></div>
+                      {row.scheduled_at_farm && <div><dt>Scheduled civil time</dt><dd>{row.scheduled_at_farm}</dd></div>}
                       <div><dt>Arrival time</dt><dd>{row.arrived_at ?? 'Unavailable'}</dd></div>
                     </dl>
                   ))}

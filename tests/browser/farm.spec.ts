@@ -17,7 +17,7 @@ test('inspect a physical module and follow its electrical parents', async ({ pag
   await expect(detail.getByText('B02-I03-M04-R01', { exact: true })).toBeVisible();
   await expect(detail.getByText('Module power')).toBeVisible();
   await expect(detail.getByText('Sensor not installed')).toBeVisible();
-  await expect(detail.getByText('18.4 A')).toBeVisible();
+  await expect(detail.getByText(/^\d+(\.\d+)? A$/)).toBeVisible();
   await expect(detail.getByText('Observed at MPPT 04', { exact: true })).toBeVisible();
 
   const path = page.getByRole('navigation', { name: 'Electrical path' });
@@ -59,4 +59,52 @@ test('resume the workspace timeline without duplicate transitions or cross-perso
   await expect(details.getByRole('heading', { name: 'Module 01', exact: true })).toBeVisible();
   await expect(timeline.getByText('Canonical farm seeded')).toHaveCount(1);
   await expect(timeline.getByText('Field resources seeded')).toHaveCount(0);
+});
+
+test('run the healthy day, pause, reconnect without a browser and reset', async ({ page, context }) => {
+  await page.goto('/');
+  const replay = page.getByRole('region', { name: 'Healthy day replay' });
+  const state = replay.getByRole('status', { name: 'Replay state' });
+  const time = replay.getByLabel('Local solar time', { exact: true });
+  await expect(state).toHaveText('Ready');
+  await expect(time).toHaveText('08:30');
+  await expect(replay.getByText('09:43 MYT')).toBeVisible();
+  await replay.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(state).toHaveText('Running');
+  const production = replay.getByRole('img', { name: 'Production and grid export over local solar time' });
+  const weather = replay.getByRole('img', { name: 'Irradiance over local solar time' });
+  await expect(production.locator('path[data-series="grid_export"]')).toHaveAttribute('d', /M[^L]+L/);
+  await expect(weather.locator('path[data-series="poa_west"]')).toHaveAttribute('d', /M[^L]+L/);
+
+  await replay.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(state).toHaveText('Paused');
+  const pausedTime = await time.innerText();
+  const pausedClock = await (await context.request.get('/api/farm/snapshot')).json();
+  await expect(time).toHaveText(pausedClock.replay.solar_time);
+  await page.reload();
+  await expect(state).toHaveText('Paused');
+  await expect(time).toHaveText(pausedTime);
+  await replay.getByRole('button', { name: 'Resume', exact: true }).click();
+  await expect(state).toHaveText('Running');
+
+  const whenClosed = (await (await context.request.get('/api/farm/snapshot')).json()).replay;
+  await page.close();
+  await expect.poll(async () => {
+    const response = await context.request.get('/api/farm/snapshot');
+    return (await response.json()).replay.tick;
+  }).toBeGreaterThanOrEqual(whenClosed.tick + 2);
+
+  const reopened = await context.newPage();
+  await reopened.goto('/');
+  const controls = reopened.getByRole('region', { name: 'Healthy day replay' });
+  await expect(controls.getByRole('status', { name: 'Replay state' })).toHaveText('Running');
+  const westTrace = controls.getByRole('img', { name: 'Irradiance over local solar time' })
+    .locator('path[data-series="poa_west"]');
+  await expect(westTrace).toHaveAttribute('d', /M[^M]+M/, { timeout: 12_000 });
+  await controls.getByRole('button', { name: 'Reset', exact: true }).click();
+  await expect(controls.getByRole('status', { name: 'Replay state' })).toHaveText('Ready');
+  await expect(controls.getByLabel('Local solar time', { exact: true })).toHaveText('08:30');
+  const reset = (await (await context.request.get('/api/farm/snapshot')).json()).replay;
+  expect(reset.run_id).not.toBe(whenClosed.run_id);
+  expect(reset.context_epoch).toBe(whenClosed.context_epoch + 1);
 });

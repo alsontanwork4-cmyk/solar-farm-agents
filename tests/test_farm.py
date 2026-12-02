@@ -84,12 +84,12 @@ def test_demo_personas_restrict_sources_and_keep_module_evidence_at_observed_sco
 
         current = next(m for m in data["observations"] if m["channel"] == "mppt_current")
         assert current["asset_id"] == "B02-I03-M04"
-        assert current["value"] == 18.4
+        assert 15 < current["value"] < 25
         assert current["unit"] == "A"
         assert current["provenance"] == "synthetic"
         assert current["source_id"] == "synthetic-telemetry"
-        assert current["observed_at_farm"] == "2026-12-02T09:00:00+08:00"
-        assert current["arrived_at"] == "2026-12-02T01:00:02Z"
+        assert current["observed_at_farm"] == data["replay"]["farm_time"]
+        assert current["arrived_at"].endswith("Z")
 
         module_power = next(m for m in data["observations"] if m["channel"] == "module_power")
         assert module_power["asset_id"] == "B02-I03-M04-S01-P01"
@@ -102,14 +102,12 @@ def test_demo_personas_restrict_sources_and_keep_module_evidence_at_observed_sco
             "asset_id": "WX-01", "demo_persona_id": "bob",
         }).json()
         channels = {m["channel"]: m for m in weather["observations"]}
-        assert channels["poa_east"]["value"] == 720
-        assert channels["poa_west"]["value"] == 712
-        assert channels["ghi"]["value"] == 765
+        assert all(300 < channels[name]["value"] < 550 for name in ("poa_east", "poa_west", "ghi"))
         assert channels["poa_east"]["unit"] == "W/m²"
         assert channels["rain"]["value"] == 0
-        assert channels["rain"]["quality"] == "fixture"
-        assert channels["wind"]["value"] is None
-        assert channels["wind"]["quality"] == "missing"
+        assert channels["rain"]["quality"] == "good"
+        assert channels["wind"]["value"] > 0
+        assert channels["wind"]["quality"] == "good"
 
         assert client.get("/api/bootstrap", params={"demo_persona_id": "farm_manager"}).status_code == 403
         assert client.get("/api/farm/snapshot", params={"demo_persona_id": "unknown"}).status_code == 403

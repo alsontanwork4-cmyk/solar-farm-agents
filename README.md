@@ -14,7 +14,7 @@ The intended stack is a React/TypeScript web app and a Python/FastAPI backend us
 
 ## Current status
 
-The farm inspector is a controlled planning demo. It displays the canonical fixed-tilt layout, synthetic measurement fixtures and committed workspace activity. The case timeline starts empty, and AI execution is inactive.
+The farm inspector shows the canonical fixed-tilt layout, a seeded one-minute farm replay, and committed workspace activity. The case timeline starts empty, and AI execution is inactive.
 
 The [Hackathon v1 milestone](https://github.com/alsontanwork4-cmyk/solar-farm-agents/milestone/1) tracks the remaining scenarios and agent workflows. Architecture section H governs v1. Numerical thresholds, timings and costs remain proposed demo defaults.
 
@@ -29,7 +29,7 @@ npm run build
 uv run --locked uvicorn backend.api:app --host 127.0.0.1 --port 8000
 ```
 
-Open [the inspector](http://127.0.0.1:8000) in a browser. FastAPI serves the built UI, [API docs](http://127.0.0.1:8000/docs) and the event stream on the same origin.
+Open [the inspector](http://127.0.0.1:8000) in a browser and select **Start** in **Healthy day replay**. FastAPI serves the built UI, [API docs](http://127.0.0.1:8000/docs) and the event stream on the same origin. The replay continues in the backend when the browser closes. See [replay controls, measurements and model assumptions](docs/healthy-replay.md).
 
 The first startup seeds `data/workspaces/solar-demo/farm.sqlite3`. Later startups reuse that file. Set `SOLAR_DB_PATH` in the server environment to choose a different SQLite file. Keep larger artifacts in a separate workspace folder. No provider key is needed for this slice.
 
@@ -46,6 +46,6 @@ npm run typecheck
 npm run build
 ```
 
-`npm test` runs the HTTP/SSE integration tests and the Chromium browser tests, each against an isolated SQLite database. After changing the FastAPI contracts, run `npm run api:generate`. The typecheck detects stale generated contracts.
+`npm test` runs the HTTP/SSE integration tests and the Chromium browser tests, each against an isolated SQLite database. Use `SOLAR_E2E_PORT` to choose another browser-test port when 5187 is occupied. After changing the FastAPI contracts, run `npm run api:generate`. The typecheck detects stale generated contracts.
 
 To trace a module, open Northeast block → Inverter 03 → MPPT 04 → String 01 → Module 01. The asset pane shows `B02-I03-M04-S01-P01` and its physical row. The breadcrumb follows the electrical parents, and the input voltage/current retain the MPPT's scope. The timeline replays committed demo activity, and refresh restores the selected asset and persona from the URL.

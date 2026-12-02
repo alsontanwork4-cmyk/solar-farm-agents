@@ -91,6 +91,24 @@ CREATE TABLE IF NOT EXISTS farm_events (
     UNIQUE (workspace_id, kind, entity_id, entity_revision)
 );
 CREATE INDEX IF NOT EXISTS event_replay ON farm_events(workspace_id, id);
+CREATE TABLE IF NOT EXISTS replay_config (
+    workspace_id TEXT PRIMARY KEY REFERENCES demo_workspace(id),
+    fixture TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS replay_clock (
+    workspace_id TEXT PRIMARY KEY REFERENCES demo_workspace(id),
+    run_id TEXT NOT NULL,
+    context_epoch INTEGER NOT NULL,
+    version INTEGER NOT NULL,
+    state TEXT NOT NULL,
+    tick INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS replay_ticks (
+    run_id TEXT NOT NULL,
+    tick INTEGER NOT NULL,
+    arrived_at TEXT NOT NULL,
+    PRIMARY KEY (run_id, tick)
+);
 """
 
 

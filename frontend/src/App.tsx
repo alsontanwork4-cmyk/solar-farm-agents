@@ -1,8 +1,9 @@
-import { ClipboardList, MapPinned, Radio, SquareStack, Sun } from 'lucide-react';
+import { Clock3, ClipboardList, MapPinned, Radio, SquareStack, Sun } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { AssetDetails } from './AssetDetails';
 import { CaseTimeline } from './CaseTimeline';
 import { FarmMap, assetHref } from './FarmMap';
+import { ReplayPanel } from './ReplayPanel';
 import { loadBootstrap, loadSnapshot } from './api';
 import type { Bootstrap, FarmSnapshot } from './api';
 import { useWorkspaceEvents } from './useWorkspaceEvents';
@@ -13,6 +14,7 @@ function selectedAsset() {
 }
 
 const destinations = [
+  { id: 'healthy-replay', label: 'Farm replay', Icon: Clock3 },
   { id: 'farm-map', label: 'Farm map', Icon: MapPinned },
   { id: 'asset-details', label: 'Asset details', Icon: SquareStack },
   { id: 'case-timeline', label: 'Case timeline', Icon: ClipboardList },
@@ -85,7 +87,7 @@ function Workspace({ persona, asset, changePersona }: {
           ))}
         </nav>
         <div className="sidebar-status">
-          <Radio size={16} /><div><strong>AI execution inactive</strong><span>Inspector only</span></div>
+          <Radio size={16} /><div><strong>AI execution inactive</strong></div>
         </div>
       </aside>
       <main className="workspace">
@@ -95,7 +97,7 @@ function Workspace({ persona, asset, changePersona }: {
             <h1>Farm inspector</h1>
           </div>
           <div className="workspace-actions">
-            <span className="demo-label">Planning demo</span>
+            <span className="demo-label">Simulation demo</span>
             {bootstrap && <span className="connection" role="status" aria-label="Event connection" data-status={stream.status}>{stream.status}</span>}
             {bootstrap && (
               <label className="persona"><span>Demo persona</span>
@@ -117,6 +119,16 @@ function Workspace({ persona, asset, changePersona }: {
         {!snapshot && !error && <p role="status" className="loading">Loading the canonical farm…</p>}
         {snapshot && (!snapshotError || snapshot.asset.id === (asset ?? bootstrap?.farm_id)) && (
           <>
+            {snapshot.replay && (
+              <ReplayPanel
+                snapshotClock={snapshot.replay}
+                persona={persona}
+                operator={bootstrap?.selected.role === 'operator'}
+                connection={stream.status}
+                refresh={() => retry((version) => version + 1)}
+                civilZone={snapshot.site.timezone === 'Asia/Kuala_Lumpur' ? 'MYT' : snapshot.replay.farm_time.slice(-6)}
+              />
+            )}
             <FarmSummary snapshot={snapshot} />
             <div className="inspector-grid">
               <FarmMap snapshot={snapshot} />
