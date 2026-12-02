@@ -18,14 +18,21 @@ export type OperationsGroup = components['schemas']['OperationsGroup'];
 export type ChatTurn = components['schemas']['ChatTurn'];
 export type ChatMessage = components['schemas']['ChatMessage'];
 export type ChatCommand = components['schemas']['MessageCommand'];
+export type ChatEvent = components['schemas']['ChatEvent'];
 export type AgentID = NonNullable<ChatCommand['mentions']>[number];
 
 const api = createClient<paths>();
 
-export async function loadConversation(persona: string, conversation_id: string, signal?: AbortSignal, before?: string) {
+export async function loadConversation(persona: string, conversation_id: string, options?: {
+  signal?: AbortSignal;
+  before?: string;
+  messageIds?: string[];
+}) {
   const { data, error } = await api.GET('/api/conversations/{conversation_id}/messages', {
-    params: { path: { conversation_id }, query: { demo_persona_id: persona, before_message_id: before } },
-    signal, cache: 'no-store',
+    params: { path: { conversation_id }, query: {
+      demo_persona_id: persona, before_message_id: options?.before, message_ids: options?.messageIds,
+    } },
+    signal: options?.signal, cache: 'no-store',
   });
   if (!data) throw new Error(typeof error?.detail === 'string' ? error.detail : 'Could not load the conversation.');
   return data;

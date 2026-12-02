@@ -226,7 +226,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
               {group && replay && <div className="operations-column">
                 <button className="operations-back" type="button" onClick={() => visit('farm-map')}>Farm workspace</button>
                 <SolarOperations key={replay.context_epoch} group={group} persona={persona} epoch={replay.context_epoch}
-                  activity={stream.conversationRevision} reconnects={reconnects} selectedCase={selectedCase}
+                  subscribeConversation={stream.subscribeConversation} reconnects={reconnects} selectedCase={selectedCase}
                   assetId={snapshot.asset.id} canStartCase={bootstrap?.selected.role === 'operator'
                     && ['block', 'inverter', 'mppt'].includes(snapshot.asset.kind)}
                   openCase={(id, assetId) => {

@@ -2,7 +2,9 @@ import sqlite3
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from .case_contracts import CaseDetail, CaseEvidence, CaseHold, CaseSummary, CaseTask, Hypothesis, Milestones
+from .case_contracts import (
+    CaseDetail, CaseEvidence, CaseHold, CaseSummary, CaseTask, Hypothesis, Milestones, OperatorInvestigationRequest,
+)
 from .case_correlation import CLOSED_STAGES, CaseEpisode, correlate_episode
 from .case_initial_context import evidence_hold, initial_hypothesis
 from .contracts import EventPayload
@@ -166,6 +168,7 @@ def previous_replay_budget(db, clock, candidate, onset):
 def record_candidate(
     db: sqlite3.Connection, clock: ReplayClock, candidate: Candidate, detected_at: datetime,
     wall_time: datetime, *, actor_id: str = "detector", causation_id: str | None = None,
+    operator_request: OperatorInvestigationRequest | None = None,
 ) -> CaseSummary:
     evidence = sorted(candidate.evidence, key=lambda item: item.tick)
     onset, latest = evidence[0].tick, evidence[-1]
@@ -223,6 +226,7 @@ def record_candidate(
             id=f"{case.id}:diagnostic", case_id=case.id, run_id=case.run_id, replay_version=case.replay_version,
             causation_id=case.causation_id, recipient="platform_engineer", kind="diagnostic", state="ready",
             brief=f"Assess {case.title.lower()} at {case.asset_id} using observation quality, weather and peers.",
+            operator_request=operator_request,
             result_contract="platform-assessment-v1", created_at=wall_time,
         )
         db.execute("INSERT INTO case_tasks VALUES (?, ?, ?, ?, ?)",

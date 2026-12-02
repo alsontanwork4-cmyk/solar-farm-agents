@@ -87,6 +87,17 @@ class TaskOutcome(BaseModel):
     code: DiagnosisCode | InspectionOutcomeCode | None = None
 
 
+INVESTIGATION_QUESTION_LIMIT = 2000
+
+
+class OperatorInvestigationRequest(BaseModel):
+    message_id: str
+    actor_id: str
+    asset_id: str
+    question: str = Field(max_length=INVESTIGATION_QUESTION_LIMIT)
+    truncated: bool
+
+
 class CaseTask(BaseModel):
     id: str
     case_id: str
@@ -100,6 +111,7 @@ class CaseTask(BaseModel):
     ]
     state: TaskState
     brief: str
+    operator_request: OperatorInvestigationRequest | None = None
     parent_id: str | None = None
     dependency_ids: list[str] = Field(default_factory=list)
     deadline: datetime | None = None

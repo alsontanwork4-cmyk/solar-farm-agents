@@ -37,6 +37,10 @@ def with_catalog_evaluation(app, path):
 
 
 first_manager_held = False
+operations_holds = {
+    "Hold older reply for SSE update.": asyncio.Event(),
+    "Hold older reply through reconnect.": asyncio.Event(),
+}
 
 
 async def diagnosis_proxy(request):
@@ -66,11 +70,14 @@ async def diagnosis_proxy(request):
 
 
 async def operations_proxy(request):
-    from tests.test_operations import answer
+    from tests.test_operations import answer, decode_prompt
     from tests.test_platform_diagnosis import result_from, tool_response
 
     body = json.loads(request.content)
     if not any(item.get("type") == "function_call_output" for item in body["input"]):
+        question = decode_prompt(body)["Current attributed request and protected context"]["request"]["text"]
+        if hold := operations_holds.get(question):
+            await hold.wait()
         return tool_response(1, "get_farm_context")
     return answer(2, f"{result_from(body)['data']['farm_id']} is the selected farm.")
 
@@ -143,6 +150,14 @@ if __name__ == "__main__":
             operations_transport=None if live_operations else httpx.MockTransport(operations_proxy),
             **({"monotonic": wall} if recovery_browser else {"monotonic": lambda: 8 * monotonic()} if soiling else {}),
         )
+        if not live_operations:
+            @app.post("/__test__/operations/release")
+            async def release_operations(question: str):
+                operations_holds[question].set()
+                return {"released": True}
+
+            # Vite's production mount matches all paths.
+            app.router.routes.insert(0, app.router.routes.pop())
         if recovery_browser:
             from tests.recovery_browser_fixture import with_recovery_evidence
 

@@ -10,7 +10,7 @@ from backend.api import create_app
 from backend.platform_config import PlatformLimits
 from tests.test_case_queue import QUEUE, replay_to
 from tests.test_events import replay, serve
-from tests.test_platform_diagnosis import FIXTURE, result_from, scope_proxy, tool_response
+from tests.test_platform_diagnosis import FIXTURE, assessment, answer_response, result_from, scope_proxy, settled as settled_case, tool_response
 from tests.test_field_ops import response_events
 from tests.test_replay import WallClock, clock, command
 
@@ -82,6 +82,13 @@ def test_investigation_attaches_to_the_active_case_and_its_actual_task(tmp_path)
         ask = send(client, "question", "What does the current case show?", case_id=case["id"]).json()
         assert ask["case_id"] == case["id"]
         assert ask["case_task_recipient_id"] is None
+        single = send(client, "case-single", case_id=case["id"], mentions=["field_ops_manager"]).json()
+        joint = send(client, "case-joint", case_id=case["id"], mentions=["field_ops_manager", "platform_engineer"]).json()
+        assert (single["recipient_id"], single["consultation"]) == ("field_ops_manager", None)
+        assert (joint["recipient_id"], joint["consultation"]) == ("farm_manager", "unavailable")
+        assert all(receipt["case_id"] == case["id"] and receipt["case_task_recipient_id"] is None
+                   for receipt in (ask, single, joint))
+        assert len({receipt["task_id"] for receipt in (ask, single, joint)}) == 3
         base = {"intent": "investigate", "asset_id": case["asset_id"]}
         attached = send(client, "investigate", "Review the loss.", **base).json()
         diagnostic, = before["tasks"]
@@ -115,6 +122,80 @@ def test_explicit_operator_request_enters_existing_triage_path(tmp_path):
         )
         field = client.get(f"{QUEUE}/{case['id']}/inspections").json()
         assert field["assignments"] == field["jobs"] == []
+
+
+def test_investigation_receipt_and_platform_context_match_actual_case_task(tmp_path, monkeypatch):
+    scope_proxy(monkeypatch)
+    requests = []
+
+    async def proxy(request):
+        body = json.loads(request.content)
+        requests.append(body)
+        if len(requests) == 1:
+            return tool_response(1, "check_data_quality")
+        return answer_response(2, assessment(result_from(body)["evidence_id"]))
+
+    wall = WallClock()
+    with TestClient(create_app(
+        tmp_path / "farm.sqlite3", monotonic=wall, platform_transport=httpx.MockTransport(proxy),
+        manager_enabled=False,
+    )) as client:
+        fields = {"intent": "investigate", "asset_id": "B03"}
+        for key, mentions in (
+            ("single", ["field_ops_manager"]), ("joint", ["field_ops_manager", "platform_engineer"]),
+        ):
+            assert send(client, key, mentions=mentions, **fields).status_code == 422
+        assert client.get(QUEUE).json()["cases"] == []
+        assert transcript(client) == []
+        question = "Compare B03 inverter output with peers before proposing a field visit. " + "é" * 2100
+        receipt = send(client, "start-b03", question, **fields).json()
+        assert (receipt["recipient_id"], receipt["case_task_recipient_id"], receipt["consultation"]) == (
+            "platform_engineer", "platform_engineer", None,
+        )
+        retry = send(client, "start-b03", question, **fields).json()
+        attached = send(client, "attach-b03", "Follow the open investigation.", **fields).json()
+        assert retry == receipt
+        assert (attached["case_id"], attached["task_id"]) == (receipt["case_id"], receipt["task_id"])
+        assert attached["recipient_id"] == "platform_engineer"
+        assert all(turn["reply"] is turn["task"] is None for turn in transcript(client))
+        case = client.get(f"{QUEUE}/{receipt['case_id']}").json()
+        assert case["owner_id"] == "farm_manager"
+        assert command(client, "start", clock(client)).status_code == 200
+        tasks = settled_case(client, case["id"])["tasks"]
+        diagnostic, = [task for task in tasks if task["kind"] == "diagnostic"]
+        assert diagnostic["id"] == receipt["task_id"]
+        assert diagnostic["state"] == "done", diagnostic["last_outcome"]
+        checkpoint = json.loads(diagnostic["checkpoint"])
+        assert checkpoint["operator_request"] == {
+            "message_id": receipt["message_id"], "actor_id": "alice", "asset_id": "B03",
+            "question": question[:2000], "truncated": True,
+        }
+        assert "before proposing a field visit" not in json.dumps(checkpoint["observations"])
+        assert checkpoint["assignment"] == case["tasks"][0]["brief"]
+        for body in requests:
+            content = next(item["content"] for item in body["input"] if item.get("role") == "user")
+            if isinstance(content, list):
+                content = content[0]["text"]
+            assert json.loads(content.split("\n", 1)[1])["operator_request"] == checkpoint["operator_request"]
+        assert all("submit_inspection_job" not in {tool["name"] for tool in body["tools"]} for body in requests)
+        assert client.get(f"{QUEUE}/{case['id']}/inspections").json()["jobs"] == []
+
+
+def test_message_id_lookup_keeps_conversation_and_epoch_scope(tmp_path):
+    with TestClient(create_app(tmp_path / "farm.sqlite3")) as client:
+        one = send(client, "one").json()["message_id"]
+        two = send(client, "two").json()["message_id"]
+        lookup = client.get(MESSAGES, params=[("demo_persona_id", "bob"), ("message_ids", one)])
+        assert [turn["request"]["id"] for turn in lookup.json()["turns"]] == [one]
+        assert lookup.json()["next_before_message_id"] is None
+        assert client.get(MESSAGES, params={"message_ids": one, "before_message_id": two}).status_code == 422
+        assert client.get(MESSAGES, params=[("message_ids", one)] * 31).status_code == 422
+        assert client.get(MESSAGES.replace("solar-operations", "other"), params={"message_ids": one}).status_code == 404
+        assert client.get(MESSAGES, params={"message_ids": one, "demo_persona_id": "field_ops_manager"}).status_code == 403
+        assert command(client, "reset", clock(client)).status_code == 200
+        new = send(client, "new").json()["message_id"]
+        after = client.get(MESSAGES, params=[("message_ids", one), ("message_ids", new)]).json()
+        assert [turn["request"]["id"] for turn in after["turns"]] == [new]
 
 
 def test_accepted_before_provider_finishes_and_runtime_attributes_mcp_and_reply(tmp_path, monkeypatch):

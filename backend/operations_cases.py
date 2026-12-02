@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from .case_contracts import CaseEvidence, CaseTask
+from .case_contracts import INVESTIGATION_QUESTION_LIMIT, CaseEvidence, CaseTask, OperatorInvestigationRequest
 from .case_correlation import CLOSED_STAGES
 from .case_store import case_summary, record_candidate
 from .detector import Candidate
@@ -66,8 +66,14 @@ def link_case(db, clock, scope, command, message_id, *, manager_enabled):
         quality="inconclusive", summary="Operator requested investigation. No measured fault is implied.",
         subject=message_id,
     )
-    case = record_candidate(db, clock, Candidate(asset_id=command.asset_id, category="equipment", evidence=[evidence]),
-                            clock.farm_time, datetime.now(UTC), actor_id=scope.persona.id, causation_id=message_id)
+    request = OperatorInvestigationRequest(
+        message_id=message_id, actor_id=scope.persona.id, asset_id=command.asset_id,
+        question=command.text[:INVESTIGATION_QUESTION_LIMIT], truncated=len(command.text) > INVESTIGATION_QUESTION_LIMIT,
+    )
+    case = record_candidate(
+        db, clock, Candidate(asset_id=command.asset_id, category="equipment", evidence=[evidence]),
+        clock.farm_time, datetime.now(UTC), actor_id=scope.persona.id, causation_id=message_id, operator_request=request,
+    )
     if case.stage in CLOSED_STAGES:
         raise ChatError(409, "The matching episode has reached a disposition. Ask about its findings.")
     task = db.execute("SELECT record FROM case_tasks WHERE id = ?", (f"{case.id}:diagnostic",)).fetchone()

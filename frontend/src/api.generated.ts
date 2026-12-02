@@ -1007,6 +1007,7 @@ export interface components {
             state: "ready" | "running" | "waiting" | "blocked" | "done" | "cancelled";
             /** Brief */
             brief: string;
+            operator_request?: components["schemas"]["OperatorInvestigationRequest"] | null;
             /** Parent Id */
             parent_id?: string | null;
             /** Dependency Ids */
@@ -2074,7 +2075,7 @@ export interface components {
             /** Case Asset Id */
             case_asset_id?: string | null;
             /** Case Task Recipient Id */
-            case_task_recipient_id?: string | null;
+            case_task_recipient_id?: ("farm_manager" | "platform_engineer" | "field_ops_manager") | null;
             /** Context Epoch */
             context_epoch: number;
         };
@@ -2260,6 +2261,19 @@ export interface components {
             audience: "workspace";
             /** Members */
             members: components["schemas"]["GroupMember"][];
+        };
+        /** OperatorInvestigationRequest */
+        OperatorInvestigationRequest: {
+            /** Message Id */
+            message_id: string;
+            /** Actor Id */
+            actor_id: string;
+            /** Asset Id */
+            asset_id: string;
+            /** Question */
+            question: string;
+            /** Truncated */
+            truncated: boolean;
         };
         /** OptionEstimate */
         OptionEstimate: {
@@ -3971,6 +3985,7 @@ export interface operations {
             query?: {
                 before_message_id?: string | null;
                 limit?: number;
+                message_ids?: string[] | null;
                 demo_persona_id?: string;
             };
             header?: never;

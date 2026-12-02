@@ -128,8 +128,6 @@ def accept(db, clock, scope, conversation_id, command, link_case):
 
     if not set(command.mentions) <= {member.id for member in group.members if member.kind == "agent"}:
         raise ChatError(422, "Mention an agent who belongs to Solar Operations.")
-    recipient = command.mentions[0] if len(command.mentions) == 1 else "farm_manager"
-    consultation = "unavailable" if len(command.mentions) > 1 else None
     now = datetime.now(UTC)
     message = ChatMessage(
         id=f"msg_{uuid4().hex}", actor_id=caller, actor_kind="human", text=command.text,
@@ -137,6 +135,10 @@ def accept(db, clock, scope, conversation_id, command, link_case):
         mentions=command.mentions, correction=command.correction, resolves=command.resolves,
     )
     case, existing_task = link_case(db, clock, scope, command, message.id)
+    recipient = existing_task.recipient if existing_task else (
+        command.mentions[0] if len(command.mentions) == 1 else "farm_manager"
+    )
+    consultation = "unavailable" if len(command.mentions) > 1 else None
     for resolved in command.resolves:
         cleared = db.execute("""
             UPDATE conversation_turns SET correction_open = 0, resolved_by = ?
@@ -196,11 +198,15 @@ def publish(db, clock, message_id, actor_id, *, message=None, task=None, tools=(
           clock.farm_time.isoformat(), datetime.now(UTC).isoformat(), payload.model_dump_json(exclude_none=True)))
 
 
-def page(db, clock, scope, conversation_id, before, limit):
+def page(db, clock, scope, conversation_id, before, limit, message_ids):
     group = require_group(db, scope, conversation_id)
     where = "c.workspace_id = ? AND c.conversation_id = ? AND c.audience = ? AND c.run_id = ? AND c.context_epoch = ?"
     params = (scope.workspace_id, group.id, group.audience, clock.run_id, clock.context_epoch)
-    if before:
+    if message_ids is not None:
+        where += " AND c.id IN (" + ", ".join("?" for _ in message_ids) + ")"
+        params += tuple(message_ids)
+        limit = len(message_ids)
+    elif before:
         anchor = db.execute(f"SELECT rowid FROM conversation_turns c WHERE {where} AND c.id = ?",
                             (*params, before)).fetchone()
         if not anchor:

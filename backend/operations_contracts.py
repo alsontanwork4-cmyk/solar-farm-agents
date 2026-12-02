@@ -42,6 +42,8 @@ class MessageCommand(BaseModel):
             raise ValueError("Mention and correction IDs must be unique.")
         if self.intent == "investigate" and (not (self.case_id or self.asset_id) or self.correction or self.resolves):
             raise ValueError("An investigation requires a case or asset. Send corrections as a separate message.")
+        if self.intent == "investigate" and self.mentions:
+            raise ValueError("Use Question to address an agent. Investigate submits a case command.")
         return self
 
 
@@ -68,8 +70,16 @@ class MessageAccepted(BaseModel):
     consultation: Literal["unavailable"] | None = None
     case_id: str | None = None
     case_asset_id: str | None = None
-    case_task_recipient_id: str | None = None
+    case_task_recipient_id: AgentID | None = None
     context_epoch: int
+
+    @model_validator(mode="after")
+    def identify_case_task_recipient(self):
+        # Older stored receipts may label a case task as a chat reply.
+        if self.case_task_recipient_id:
+            self.recipient_id = self.case_task_recipient_id
+            self.consultation = None
+        return self
 
 
 class ChatTask(BaseModel):

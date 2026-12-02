@@ -5,7 +5,7 @@ from fastapi.concurrency import run_in_threadpool
 
 from .contracts import ApiError
 from .demo import FarmReadScope
-from .operations_contracts import ChatPage, ChatTask, MessageAccepted, MessageCommand
+from .operations_contracts import ChatPage, ChatTask, Identifier, MessageAccepted, MessageCommand
 from .operations_store import ChatError, accept, page
 from .operations_tasks import stop
 from .replay import read_clock, site_for_replay
@@ -21,12 +21,15 @@ def operations_router(replay, persona_scope, link_case, runtime):
     def get_messages(
         conversation_id: str, response: Response, scope: Annotated[FarmReadScope, Depends(persona_scope)],
         before_message_id: str | None = None, limit: Annotated[int, Query(ge=1, le=50)] = 30,
+        message_ids: Annotated[list[Identifier] | None, Query(min_length=1, max_length=30)] = None,
     ) -> ChatPage:
+        if before_message_id is not None and message_ids is not None:
+            raise HTTPException(422, "Use either a transcript cursor or specific message IDs.")
         response.headers["Cache-Control"] = "no-store"
         try:
             with connect(replay.path) as db:
                 db.execute("BEGIN")
-                return page(db, read_clock(db, site_for_replay(db)), scope, conversation_id, before_message_id, limit)
+                return page(db, read_clock(db, site_for_replay(db)), scope, conversation_id, before_message_id, limit, message_ids)
         except ChatError as exc:
             raise HTTPException(exc.status, str(exc)) from None
 
