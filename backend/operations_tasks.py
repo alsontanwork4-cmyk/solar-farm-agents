@@ -103,8 +103,7 @@ def require_active(db, scope):
 
 
 def claim(db, clock, limits):
-    row = db.execute(SELECT_TURN + " AND t.state = 'ready'" + DAILY_DURING_SKIP +
-                     " ORDER BY c.rowid LIMIT 1", (bool(clock.skipping),)).fetchone()
+    row = db.execute(SELECT_TURN + " AND t.state = 'ready' ORDER BY c.rowid LIMIT 1").fetchone()
     if row is None:
         return None
     if row["context_epoch"] != clock.context_epoch or row["run_id"] != clock.run_id:
@@ -155,14 +154,8 @@ def claim(db, clock, limits):
     return ChatRun(scope, f"{soul.strip()}\n\n{policy}", monotonic() + limits.root_seconds)
 
 
-DAILY_DURING_SKIP = """
-    AND (NOT ? OR NOT EXISTS (SELECT 1 FROM portfolio_records p WHERE p.task_id = c.task_id AND p.kind = 'daily'))
-"""
-
-
 def ready_reply(db, clock):
-    return db.execute(SELECT_TURN + " AND c.run_id = ? AND t.state = 'ready'" + DAILY_DURING_SKIP +
-                      " LIMIT 1", (clock.run_id, bool(clock.skipping))).fetchone() is not None
+    return db.execute(SELECT_TURN + " AND c.run_id = ? AND t.state = 'ready' LIMIT 1", (clock.run_id,)).fetchone() is not None
 
 
 def update_task(db, task, **changes):

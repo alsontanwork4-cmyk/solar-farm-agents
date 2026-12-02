@@ -209,8 +209,8 @@ def explain_now(db, clock, scope, command):
     return persist(db, clock, scope.workspace_id, snapshot(db, clock, record_id, "operator", explanation=task), payload)
 
 
-def on_replay_commit(db, previous, current, *, explain_daily=True):
+def on_replay_commit(db, previous, current):
     from .portfolio_store import due_reports
 
     reconsider(db, current)
-    due_reports(db, previous, current, explain=explain_daily)
+    due_reports(db, previous, current)

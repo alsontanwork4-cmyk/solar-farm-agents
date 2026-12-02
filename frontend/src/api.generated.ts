@@ -1231,7 +1231,7 @@ export interface components {
              * Actor Kind
              * @enum {string}
              */
-            actor_kind: "human" | "agent" | "system";
+            actor_kind: "human" | "agent";
             /** Text */
             text: string;
             /**

@@ -59,7 +59,7 @@ export function SolarOperations({
   const olderHeight = useRef<number | undefined>(undefined);
   const knownTasks = useRef(new Map<string, string>());
   const linkedCase = selectedCase?.id === linkedCaseId ? selectedCase : undefined;
-  const labels: Record<string, string> = { ...Object.fromEntries(group.members.map(({ id, label }) => [id, label])), report_scheduler: 'Report scheduler' };
+  const labels = Object.fromEntries(group.members.map(({ id, label }) => [id, label]));
 
   const merge = useCallback((items: ChatTurn[]) => {
     const byId = loadedTurns.current;

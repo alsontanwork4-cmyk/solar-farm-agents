@@ -4,8 +4,6 @@ import json
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 
-from .demo import INSPECTION_TASK, FarmReadScope
-from .contracts import Persona
 from .case_store import case_summary
 from .operations_contracts import MessageCommand
 from .operations_store import CHAT_SOURCE, GROUP_ID, ChatError, accept, require_group
@@ -93,27 +91,24 @@ def persist(db, clock, workspace_id, record, command=None):
     return record
 
 
-def queue_explanation(db, clock, scope, record_id, text, *, scheduled=False):
+def queue_explanation(db, clock, scope, record_id, text):
     receipt = accept(
         db, clock, scope, GROUP_ID,
         MessageCommand(client_message_id=f"portfolio:{clock.context_epoch}:{record_id}",
                        context_epoch=clock.context_epoch, text=text),
-        lambda *_: (None, None), system_actor="report_scheduler" if scheduled else None,
+        lambda *_: (None, None),
     )
     return receipt.task_id
 
 
-def make_report(db, clock, scope, record_id, start, end, kind, command=None, *, explain=True):
-    explanation = queue_explanation(db, clock, scope, record_id,
-                                    "Explain the simulated daily farm report." if kind == "daily"
-                                    else "Prepare the simulated farm report.", scheduled=kind == "daily") if explain else None
+def make_report(db, clock, workspace_id, record_id, start, end, kind, *, explanation=None, command=None):
     report = FarmReport(
         id=record_id, run_id=clock.run_id, context_epoch=clock.context_epoch, kind=kind,
         farm_time=end, wall_time=datetime.now(UTC), actor_id="report-calculator",
         explanation_task_id=explanation, from_farm=start, through_farm=end,
-        **report_totals(db, scope.workspace_id, clock, start, end),
+        **report_totals(db, workspace_id, clock, start, end),
     )
-    return persist(db, clock, scope.workspace_id, report, command)
+    return persist(db, clock, workspace_id, report, command)
 
 
 def report_now(db, clock, scope, command):
@@ -127,34 +122,25 @@ def report_now(db, clock, scope, command):
     validate_command(clock, command)
     end = clock.farm_time
     start = end - timedelta(minutes=min(MINUTES_PER_DAY - 1, max(0, clock.tick - START_TICK)))
-    return make_report(db, clock, scope, record_id, start, end, "on_demand", payload)
+    explanation = queue_explanation(db, clock, scope, record_id, "Prepare the simulated farm report.")
+    return make_report(db, clock, scope.workspace_id, record_id, start, end, "on_demand",
+                       explanation=explanation, command=payload)
 
 
-def due_reports(db, current, updated, *, explain=True):
-    """Consume crossed replay-day boundaries, including skips, in their commit."""
+def due_reports(db, current, updated):
+    """Publish the ledger at crossed solar-day boundaries in the clock commit."""
     if current.run_id != updated.run_id or updated.tick <= current.tick:
-        return False
+        return
     boundaries = range((current.tick // MINUTES_PER_DAY + 1) * MINUTES_PER_DAY, updated.tick + 1, MINUTES_PER_DAY)
     if not boundaries or not group_shares_sources(db, WORKSPACE_ID):
-        return False
-    row = db.execute("""
-        SELECT p.* FROM demo_personas p JOIN conversation_members m ON m.workspace_id = p.workspace_id
-          AND m.member_id = p.id AND m.kind = 'human' AND m.conversation_id = ?
-        WHERE p.workspace_id = ? AND p.role = 'operator' ORDER BY p.id LIMIT 1
-    """, (GROUP_ID, WORKSPACE_ID)).fetchone()
-    if row is None:
-        return False
-    scope = FarmReadScope(WORKSPACE_ID, Persona(**dict(row)), INSPECTION_TASK, SHARED_SOURCES)
-    published = False
+        return
     for boundary in boundaries:
         record_id = f"daily:{boundary // MINUTES_PER_DAY}"
         if prior_record(db, WORKSPACE_ID, updated, record_id):
             continue
         end = updated.farm_time - timedelta(minutes=updated.tick - boundary)
         start = end - timedelta(minutes=boundary - max(START_TICK, boundary - MINUTES_PER_DAY + 1))
-        make_report(db, updated, scope, record_id, start, end, "daily", explain=explain)
-        published = True
-    return published
+        make_report(db, updated, WORKSPACE_ID, record_id, start, end, "daily")
 
 
 def task_record(db, scope):

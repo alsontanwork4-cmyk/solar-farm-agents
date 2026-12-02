@@ -201,12 +201,8 @@ def test_crossed_day_and_cadence_coalesce_on_duplicate_signals(tmp_path, monkeyp
     requests = []
 
     async def proxy(request):
-        body = json.loads(request.content)
-        requests.append(body)
-        if len(requests) % 2 == 1:
-            return tool_response(1, 'read_portfolio_record')
-        assert result_from(body)['data']['kind'] == 'daily'
-        return answer(2, 'Daily simulated work cost is USD 0.')
+        requests.append(request)
+        raise AssertionError("A scheduled ledger report should not make a provider request.")
 
     path = tmp_path / 'farm.sqlite3'
     with TestClient(create_app(path, platform_enabled=False, operations_transport=httpx.MockTransport(proxy))) as client:
@@ -231,11 +227,10 @@ def test_crossed_day_and_cadence_coalesce_on_duplicate_signals(tmp_path, monkeyp
         assert (day['from_farm'], day['through_farm']) == (
             '2026-12-02T09:43:00+08:00', '2026-12-03T01:13:00+08:00',
         )
-        completed = settled(client, day['explanation_task_id'])
-        assert completed['request']['actor_kind'] == 'system'
-        assert completed['request']['actor_id'] == 'report_scheduler'
-        assert completed['task']['state'] == 'done', completed
-        assert len(requests) == 2
+        assert day['explanation_task_id'] is None
+        assert not any(turn['task'] for turn in transcript(client))
+        assert requests == []
+
 
     from tests.test_events import replay, serve
 
@@ -286,7 +281,7 @@ def test_sol11_solar_days_commit_once_without_interrupting_skip(tmp_path, monkey
     from tests.test_idle_replay import until_clock
     from tests.test_replay import WallClock, command
 
-    # This path has no explanation provider. Calendar reports still commit at midnight.
+    # Calendar reports commit at midnight without using the role runtime.
     monkeypatch.delenv('OPENAI_API_KEY', raising=False)
     monkeypatch.delenv('OPENAI_BASE_URL', raising=False)
     with TestClient(create_app(tmp_path / 'farm.sqlite3', monotonic=WallClock(), platform_enabled=False,
