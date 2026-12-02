@@ -179,6 +179,8 @@ class FieldOpsRuntime:
                             run.delta_count += 1
                             if len(run.observation) > MAX_OBSERVATION_CHARS:
                                 run.observation = run.observation[:MAX_OBSERVATION_CHARS]
+                                # Closing the consumer waits for the producer, so cancel it first.
+                                result.cancel()
                                 raise VisionFailure("The streamed observation exceeded the Field Ops output bound.")
                             now = asyncio.get_running_loop().time()
                             if now - last_publish >= 0.25:

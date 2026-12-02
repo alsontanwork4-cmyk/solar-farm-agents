@@ -3,6 +3,7 @@ import base64
 import json
 import time
 from hashlib import sha256
+from pathlib import Path
 from threading import Event
 
 import httpx
@@ -27,10 +28,6 @@ def test_solar_mcp_returns_only_the_server_selected_frames():
                 async with solar.connect(FieldOpsScope("solar-demo", "farm_manager", "proof-test", "F-017")):
                     pytest.fail("Non-Field Ops role received a client")
             assert [tool.name for tool in await client.list_tools()] == ["get_selected_frames"]
-            rejected = await client.call_tool("get_selected_frames", {"agent_id": "farm_manager", "fixture_id": "F-041"})
-            assert rejected.isError
-            assert not any(isinstance(block, ImageContent) for block in rejected.content)
-
             selected = await client.call_tool("get_selected_frames", {})
             assert not selected.isError
             metadata, rgb, ir = selected.content
@@ -44,6 +41,43 @@ def test_solar_mcp_returns_only_the_server_selected_frames():
                 assert isinstance(block, ImageContent)
                 assert block.mimeType == media_type
                 assert base64.b64decode(block.data).startswith(signature)
+
+    asyncio.run(inspect())
+
+
+@pytest.mark.parametrize("first_attempt", ["extra_arguments", "missing_frame"])
+def test_rejected_frame_attempt_cannot_be_retried(first_attempt, monkeypatch):
+    actual_open = Path.open
+    opened = []
+
+    def fail_first_frame_open(path, *args, **kwargs):
+        if path.name == "F-017-RGB.jpg":
+            opened.append(path.name)
+            if first_attempt == "missing_frame" and len(opened) == 1:
+                raise FileNotFoundError(path.name)
+        return actual_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", fail_first_frame_open)
+
+    async def inspect():
+        solar = SolarMCP()
+        scope = FieldOpsScope("solar-demo", "field_ops_manager", "one-attempt-test", "F-017")
+        async with solar.lifespan():
+            async with solar.connect(scope) as client:
+                arguments = {"agent_id": "farm_manager", "fixture_id": "F-041"} if first_attempt == "extra_arguments" else {}
+                rejected = await client.call_tool("get_selected_frames", arguments)
+                assert rejected.isError
+                assert not any(isinstance(block, ImageContent) for block in rejected.content)
+                assert isinstance(rejected.content[0], TextContent)
+                expected = "accepts no arguments" if arguments else "Missing selected image: F-017-RGB"
+                assert expected in rejected.content[0].text
+            async with solar.connect(scope) as client:
+                retry = await client.call_tool("get_selected_frames", {})
+                assert retry.isError
+                assert isinstance(retry.content[0], TextContent)
+                assert "used its one frame tool attempt" in retry.content[0].text
+                assert not any(isinstance(block, ImageContent) for block in retry.content)
+        assert len(opened) == (1 if first_attempt == "missing_frame" else 0)
 
     asyncio.run(inspect())
 
@@ -88,6 +122,36 @@ def select_frames_response():
         "type": "function_call", "id": "fc_test", "call_id": "call_test", "name": "get_selected_frames",
         "arguments": "{}", "status": "completed",
     }])
+
+
+def test_duplicate_provider_tool_calls_read_the_selected_pair_once(tmp_path, monkeypatch):
+    opened = []
+    requests = []
+    actual_open = Path.open
+
+    def track_frame_open(path, *args, **kwargs):
+        if requests and path.name in {"F-017-RGB.jpg", "F-017-IR.png"}:
+            opened.append(path.name)
+        return actual_open(path, *args, **kwargs)
+
+    async def proxy(request):
+        requests.append(request.url.path)
+        calls = [{
+            "type": "function_call", "id": f"fc_test_{index}", "call_id": f"call_test_{index}",
+            "name": "get_selected_frames", "arguments": "{}", "status": "completed",
+        } for index in range(2)]
+        return response_events(1, calls)
+
+    monkeypatch.setattr(Path, "open", track_frame_open)
+    monkeypatch.setenv("OPENAI_API_KEY", "test-proxy-key")
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://127.0.0.1:8317/v1")
+    with TestClient(create_app(tmp_path / "farm.sqlite3", vision_transport=httpx.MockTransport(proxy))) as client:
+        assert client.post("/api/field-ops/runs", json={"fixture_id": "F-017"}).status_code == 202
+        run = settled(client)
+        assert opened == ["F-017-RGB.jpg", "F-017-IR.png"]
+        assert requests == ["/v1/responses"]
+        assert run["status"] == "failed"
+        assert run["observation"] == ""
 
 
 def observe_response():
@@ -157,12 +221,16 @@ def test_streamed_runner_sends_the_displayed_pixels_and_persists_receipts(tmp_pa
 
 
 class HoldAfterDelta(httpx.AsyncByteStream):
-    def __init__(self):
+    def __init__(self, delta="A visible patch"):
+        self.delta = delta
+        self.sent = Event()
         self.closed = Event()
 
     async def __aiter__(self):
-        yield (b'data: {"type":"response.output_text.delta","delta":"A visible patch",'
-               b'"sequence_number":0,"item_id":"msg_held","content_index":0,"output_index":0,"logprobs":[]}\n\n')
+        event = {"type": "response.output_text.delta", "delta": self.delta, "sequence_number": 0,
+                 "item_id": "msg_held", "content_index": 0, "output_index": 0, "logprobs": []}
+        self.sent.set()
+        yield f"data: {json.dumps(event)}\n\n".encode()
         await asyncio.Event().wait()
 
     async def aclose(self):
@@ -177,6 +245,27 @@ def held_proxy(stream=None):
         return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=stream or HoldAfterDelta())
 
     return httpx.MockTransport(proxy)
+
+
+def test_output_cap_closes_provider_before_inactivity_and_persists_truncated_text(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-proxy-key")
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://127.0.0.1:8317/v1")
+    monkeypatch.setattr("backend.field_ops_model.INACTIVITY_SECONDS", 2.0)
+    retained = "Observed RGB and IR. " + "x" * 2379
+    stream = HoldAfterDelta(retained + " beyond the bound")
+    path = tmp_path / "farm.sqlite3"
+    with TestClient(create_app(path, vision_transport=held_proxy(stream))) as client:
+        assert client.post("/api/field-ops/runs", json={"fixture_id": "F-017"}).status_code == 202
+        assert stream.sent.wait(3)
+        assert stream.closed.wait(0.75), client.get("/api/field-ops/runs/latest").json()["status"]
+        run = settled(client)
+        assert run["status"] == "failed"
+        assert run["observation"] == retained
+        assert run["problem"] == "The streamed observation exceeded the Field Ops output bound."
+        assert run["usage"]["total_tokens"] == 330 and not run["usage"]["complete"]
+
+    with TestClient(create_app(path)) as client:
+        assert client.get("/api/field-ops/runs/latest").json() == run
 
 
 def test_stop_closes_the_provider_stream_and_preserves_the_partial_run(tmp_path, monkeypatch):

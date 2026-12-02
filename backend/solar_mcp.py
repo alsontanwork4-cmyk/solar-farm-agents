@@ -1,7 +1,7 @@
 import base64
 import json
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 import httpx
@@ -20,18 +20,31 @@ FRAME_TOOL = "get_selected_frames"
 MCP_TIMEOUT = 10
 
 
+@dataclass
+class FrameAttempt:
+    used: bool = False
+
+
 @dataclass(frozen=True)
 class FieldOpsScope:
     workspace_id: str
     agent_id: str
     task_id: str
     fixture_id: FixtureID
+    _frame_attempt: FrameAttempt = field(default_factory=FrameAttempt, init=False, compare=False, repr=False)
 
     def allows_frames(self) -> bool:
         return (
             self.workspace_id == WORKSPACE_ID and self.agent_id == FIELD_OPS
             and bool(self.task_id) and self.fixture_id in FIXTURES
         )
+
+    def claim_frame_attempt(self) -> bool:
+        # There is no await between checking and claiming on the host event loop.
+        if self._frame_attempt.used:
+            return False
+        self._frame_attempt.used = True
+        return True
 
 
 class SolarMCP:
@@ -50,12 +63,16 @@ class SolarMCP:
                 annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False),
             )]
 
-        @server.call_tool()
+        @server.call_tool(validate_input=False)
         async def get_selected_frames(name: str, arguments: dict) -> CallToolResult:
             request = server.request_context.request
             scope = request.scope.get("solar_field_ops_scope") if isinstance(request, Request) else None
-            if name != FRAME_TOOL or arguments or not isinstance(scope, FieldOpsScope) or not scope.allows_frames():
+            if name != FRAME_TOOL or not isinstance(scope, FieldOpsScope) or not scope.allows_frames():
                 return _tool_error("Selected frames are outside this task's scope.")
+            if not scope.claim_frame_attempt():
+                return _tool_error("This Field Ops task has used its one frame tool attempt.")
+            if arguments:
+                return _tool_error("The frame tool accepts no arguments. The selection is bound to this task.")
             selected = FIXTURES[scope.fixture_id]
             try:
                 images = [ImageContent(
