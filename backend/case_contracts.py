@@ -5,6 +5,8 @@ from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from .platform_contracts import DiagnosisCode, PlatformAssessment, PlatformObserved
 
+from .recovery_contracts import RecoveryRecord
+
 CaseStage = Literal[
     "triage", "investigating", "decision_ready", "awaiting_work", "work_in_progress",
     "awaiting_verification", "resolved", "closed_unresolved",
@@ -90,7 +92,7 @@ class CaseTask(BaseModel):
     replay_version: int
     causation_id: str
     recipient: str
-    kind: Literal["diagnostic", "decision"]
+    kind: Literal["diagnostic", "decision", "verification_wait", "recovery_interpretation"]
     state: TaskState
     brief: str
     parent_id: str | None = None
@@ -132,6 +134,7 @@ class CaseSummary(BaseModel):
 
 class CaseDetail(CaseSummary):
     evidence: list[CaseEvidence]
+    recovery: list[RecoveryRecord] = Field(default_factory=list)
     tasks: list[CaseTask]
     hypotheses: list[Hypothesis] = Field(default_factory=list)
     holds: list[CaseHold] = Field(default_factory=list)

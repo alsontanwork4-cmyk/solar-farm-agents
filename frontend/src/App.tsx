@@ -89,8 +89,8 @@ function Workspace({ persona, asset, caseId, changePersona }: {
   const queue = caseQueue?.run_id === runId ? caseQueue : undefined;
   const selectedCase = queue?.cases.find((item) => item.id === caseId);
   const selectedRevision = selectedCase?.revision;
-  const diagnosticActivity = stream.events.reduce((last, { id, kind, payload }) =>
-    kind === 'case.diagnostic_activity' && 'farm_id' in payload && payload.run_id === runId && payload.case_id === caseId
+  const caseActivity = stream.events.reduce((last, { id, kind, payload }) =>
+    (kind === 'case.diagnostic_activity' || kind.startsWith('case.verification_')) && 'farm_id' in payload && payload.run_id === runId && payload.case_id === caseId
       ? id : last, 0);
   const affectedBlocks = selectedCase?.category === 'weather'
     ? queue?.weather_episodes.find((episode) => episode.id === selectedCase.weather_episode_id)?.affected_blocks
@@ -121,7 +121,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
       if (!controller.signal.aborted) setDetailError({ caseId, message: reason.message });
     });
     return () => controller.abort();
-  }, [persona, runId, caseId, selectedRevision, diagnosticActivity, reconnects, request]);
+  }, [persona, runId, caseId, selectedRevision, caseActivity, reconnects, request]);
 
   const error = bootstrapError ?? snapshotError;
 

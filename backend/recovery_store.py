@@ -1,0 +1,499 @@
+"""SQLite records for recovery. Call writers inside the replay transaction."""
+
+from datetime import UTC, datetime, timedelta
+
+from pydantic import TypeAdapter
+
+from .case_contracts import CaseEvidence, CaseHold, CaseTask, TaskOutcome
+from .case_store import case_summary, publish_case_event
+from .contracts import RecoveryEventPayload
+from .recovery_contracts import (
+    ClosureGate, RecoveryCheck, RecoveryContract, RecoveryInterpretation, RecoveryObservation,
+    RecoveryRecord, RecoveryServiceReceipt, RecoverySource, RecoveryVerdict, SampleEligibility,
+)
+from .recovery_numerics import CONSISTENCY_CHECKS, assess_window, freeze_contract, source_roles, strictly_greater
+from .seed import FARM_ID, WORKSPACE_ID
+
+RECOVERY_SCHEMA = """
+CREATE TABLE IF NOT EXISTS recovery_sources (
+    run_id TEXT NOT NULL, id TEXT NOT NULL, record TEXT NOT NULL,
+    PRIMARY KEY (run_id, id)
+);
+CREATE TABLE IF NOT EXISTS recovery_samples (
+    run_id TEXT NOT NULL, id TEXT NOT NULL, source_id TEXT NOT NULL, record TEXT NOT NULL,
+    PRIMARY KEY (run_id, id),
+    FOREIGN KEY (run_id, source_id) REFERENCES recovery_sources(run_id, id)
+);
+CREATE INDEX IF NOT EXISTS recovery_samples_source ON recovery_samples(run_id, source_id);
+CREATE TABLE IF NOT EXISTS recovery_contracts (
+    id TEXT PRIMARY KEY, case_id TEXT NOT NULL REFERENCES operational_cases(id),
+    version INTEGER NOT NULL, contract TEXT NOT NULL,
+    UNIQUE (case_id, version)
+);
+CREATE TABLE IF NOT EXISTS recovery_windows (
+    contract_id TEXT PRIMARY KEY REFERENCES recovery_contracts(id),
+    started_at TEXT NOT NULL, expires_at TEXT NOT NULL,
+    service_id TEXT UNIQUE, service TEXT, post_evidence TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS recovery_post_samples (
+    contract_id TEXT NOT NULL REFERENCES recovery_contracts(id),
+    run_id TEXT NOT NULL, sample_id TEXT NOT NULL,
+    PRIMARY KEY (contract_id, sample_id),
+    FOREIGN KEY (run_id, sample_id) REFERENCES recovery_samples(run_id, id)
+);
+CREATE TABLE IF NOT EXISTS recovery_checks (
+    contract_id TEXT NOT NULL REFERENCES recovery_contracts(id), id TEXT NOT NULL, record TEXT NOT NULL,
+    PRIMARY KEY (contract_id, id)
+);
+CREATE TABLE IF NOT EXISTS recovery_verdicts (
+    contract_id TEXT PRIMARY KEY REFERENCES recovery_contracts(id), record TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS recovery_interpretations (
+    contract_id TEXT PRIMARY KEY REFERENCES recovery_verdicts(contract_id), record TEXT NOT NULL
+);
+"""
+
+INTERPRETATION = "recovery_interpretation"
+INTERPRETATION_KIND = INTERPRETATION + ":*"
+SAMPLE_EVIDENCE = TypeAdapter(tuple[SampleEligibility, ...])
+COUNTEREVIDENCE_RULES = {
+    "loss", "unexpected_zero", "alarm", "weather_residual", "reference_disagreement",
+    "reference_inconclusive", "stale", "missing", "meter_discrepancy",
+}
+
+
+class RecoveryConflict(ValueError):
+    pass
+
+
+def in_scope(db, ancestor, asset):
+    if ancestor == asset:
+        return db.execute("SELECT 1 FROM assets WHERE id = ?", (asset,)).fetchone() is not None
+    return db.execute("""
+        WITH RECURSIVE path(id, parent_id) AS (
+            SELECT id, parent_id FROM assets WHERE id = ?
+            UNION ALL SELECT a.id, a.parent_id FROM assets a JOIN path p ON a.id = p.parent_id
+        )
+        SELECT 1 FROM path WHERE id = ?
+    """, (asset, ancestor)).fetchone() is not None
+
+
+def require_case(db, clock, run_id, case_id):
+    if run_id != clock.run_id:
+        raise RecoveryConflict("The recovery input belongs to a different replay.")
+    row = db.execute(
+        "SELECT * FROM operational_cases WHERE id = ? AND run_id = ? AND workspace_id = ?",
+        (case_id, run_id, WORKSPACE_ID),
+    ).fetchone()
+    if row is None:
+        raise RecoveryConflict("Case is outside the current recovery context.")
+    return case_summary(row)
+
+
+def read_model(model, record):
+    return model.model_validate_json(record) if record is not None else None
+
+
+def records(db, case_id):
+    rows = db.execute("""
+        SELECT c.contract, w.started_at, w.expires_at, w.service, w.post_evidence, v.record AS verdict,
+            i.record AS interpretation, max(c.version) OVER () AS latest_version, c.version
+        FROM recovery_contracts c
+        LEFT JOIN recovery_windows w ON w.contract_id = c.id
+        LEFT JOIN recovery_verdicts v ON v.contract_id = c.id
+        LEFT JOIN recovery_interpretations i ON i.contract_id = c.id
+        WHERE c.case_id = ? ORDER BY c.version
+    """, (case_id,))
+    result = []
+    for row in rows:
+        verdict = read_model(RecoveryVerdict, row["verdict"])
+        state = "registered"
+        if verdict:
+            state = verdict.trigger
+        elif row["started_at"]:
+            state = "waiting"
+        elif row["latest_version"] != row["version"]:
+            state = "superseded"
+        result.append(RecoveryRecord(
+            contract=read_model(RecoveryContract, row["contract"]), state=state,
+            window_start=datetime.fromisoformat(row["started_at"]) if row["started_at"] else None,
+            expires_at=datetime.fromisoformat(row["expires_at"]) if row["expires_at"] else None,
+            service=read_model(RecoveryServiceReceipt, row["service"]), verdict=verdict,
+            post_evidence=SAMPLE_EVIDENCE.validate_json(row["post_evidence"]) if row["post_evidence"] and not verdict else (),
+            interpretation=read_model(RecoveryInterpretation, row["interpretation"]),
+        ))
+    return result
+
+
+def get_contract(db, clock, run_id, contract_id):
+    row = db.execute("SELECT case_id FROM recovery_contracts WHERE id = ?", (contract_id,)).fetchone()
+    if row is None:
+        raise RecoveryConflict("Unknown verification contract.")
+    case = require_case(db, clock, run_id, row["case_id"])
+    versions = records(db, case.id)
+    return case, next(item for item in versions if item.contract.id == contract_id), versions[-1]
+
+
+def source_by_id(db, run_id, source_id):
+    row = db.execute("SELECT record FROM recovery_sources WHERE run_id = ? AND id = ?", (run_id, source_id)).fetchone()
+    return read_model(RecoverySource, row["record"]) if row else None
+
+
+def validate_measurement(db, case, draft, sources):
+    kind = db.execute("SELECT kind FROM assets WHERE id = ?", (draft.asset_id,)).fetchone()[0]
+    if draft.measurement == "weather_consistency":
+        allowed = case.category == "weather" and draft.asset_id == case.asset_id
+    elif draft.measurement == "reference_consistency":
+        allowed = case.category == "reference" and draft.asset_id == case.asset_id
+    elif draft.measurement == "ac_pi":
+        allowed = case.category == "equipment" and kind in ("inverter", "block")
+    else:
+        allowed = case.category == "equipment" and kind in ("inverter", "mppt", "string")
+    if not allowed:
+        raise RecoveryConflict("Measurement does not match the case category or electrical boundary.")
+    for source in sources:
+        if source.kind == "unaffected_peer":
+            peer_kind = db.execute("SELECT kind FROM assets WHERE id = ?", (source.asset_id,)).fetchone()[0]
+            if peer_kind != kind or in_scope(db, case.asset_id, source.asset_id):
+                raise RecoveryConflict("The calibrated peer must be an equivalent asset outside the affected case.")
+        if draft.measurement == "reference_consistency" and source.poa_reference_id == draft.asset_id:
+            raise RecoveryConflict("Reference consistency requires a separate trusted reference.")
+
+
+def register(db, clock, case, draft, criteria, *, registration_task_id=None):
+    if case.stage in ("awaiting_work", "work_in_progress", "resolved", "closed_unresolved"):
+        raise RecoveryConflict("Register the contract before restorative work on an open case.")
+    versions = records(db, case.id)
+    latest = versions[-1] if versions else None
+    if latest and latest.contract.draft == draft and latest.contract.criteria == criteria:
+        return latest
+    if draft.supersedes_id != (latest.contract.id if latest else None):
+        raise RecoveryConflict("A criteria revision must name the current contract.")
+    if latest and latest.state == "waiting":
+        raise RecoveryConflict("An active observation window retains its preregistered criteria.")
+    if not latest and (case.milestones.attended_at or case.milestones.returned_to_service_at):
+        raise RecoveryConflict("The visit already started before this proposal.")
+    if not in_scope(db, case.asset_id, draft.asset_id):
+        raise RecoveryConflict("Verification footprint is outside the affected case.")
+    if draft.measurement == "dc_pi" and not draft.required_checks:
+        raise RecoveryConflict("Preregister a required electrical component check for a DC contract.")
+    sources, samples = [], []
+    for source_id, (phase, _) in source_roles(draft).items():
+        source = source_by_id(db, clock.run_id, source_id)
+        if source is None:
+            raise RecoveryConflict("Source does not belong to this replay or is unavailable.")
+        sources.append(source)
+        if phase != "post":
+            lower, upper = (draft.reference_from, draft.reference_until) if phase == "reference" else (
+                draft.baseline_from, draft.baseline_until,
+            )
+            for row in db.execute("SELECT record FROM recovery_samples WHERE run_id = ? AND source_id = ?",
+                                  (clock.run_id, source_id)):
+                sample = read_model(RecoveryObservation, row["record"])
+                if lower <= sample.farm_time <= upper:
+                    samples.append(sample)
+    validate_measurement(db, case, draft, sources)
+    try:
+        contract = freeze_contract(
+            case.id, clock.run_id, len(versions) + 1, clock.farm_time, draft, sources, samples, criteria,
+            registration_task_id=registration_task_id,
+        )
+    except ValueError as error:
+        raise RecoveryConflict(str(error)) from error
+    db.execute(
+        "INSERT INTO recovery_contracts VALUES (?, ?, ?, ?)",
+        (contract.id, case.id, contract.version, contract.model_dump_json()),
+    )
+    recovery_event(db, clock, case, contract.id, "case.verification_registered")
+    return RecoveryRecord(contract=contract, state="registered")
+
+
+def begin_non_fault(db, clock, run_id, contract_id):
+    case, record, latest = get_contract(db, clock, run_id, contract_id)
+    if record == latest and record.window_start and record.contract.draft.measurement == "weather_consistency":
+        return record
+    if (record != latest or record.state != "registered" or case.stage != "decision_ready"
+            or record.contract.draft.measurement != "weather_consistency"):
+        raise RecoveryConflict("A non-fault window requires the current registered weather contract and assessment.")
+    return start_window(db, clock, case, record.contract, clock.farm_time)
+
+
+def start_window(db, clock, case, contract, start, service=None):
+    if db.execute("""
+        SELECT 1 FROM case_tasks WHERE case_id = ? AND
+            ((kind GLOB ? AND state IN ('ready', 'running')) OR (kind = 'diagnostic' AND state = 'running'))
+    """, (case.id, INTERPRETATION_KIND)).fetchone():
+        raise RecoveryConflict("The earlier Platform task must settle before the next window starts.")
+    now = datetime.now(UTC)
+    for row in db.execute("""
+        SELECT id FROM case_tasks WHERE case_id = ? AND (kind = 'decision' OR kind GLOB 'decision:*')
+            AND state IN ('ready', 'waiting')
+    """, (case.id,)).fetchall():
+        update_task(db, row["id"], "cancelled", TaskOutcome(
+            status="cancelled", code="superseded", detail="A new verification window has started.", recorded_at=now,
+        ))
+    deadline = start + timedelta(minutes=contract.criteria.expiry_minutes)
+    db.execute(
+        "INSERT INTO recovery_windows VALUES (?, ?, ?, ?, ?, '[]')",
+        (contract.id, start.isoformat(), deadline.isoformat(), service.id if service else None,
+         service.model_dump_json() if service else None),
+    )
+    milestones = case.milestones.model_copy(update={
+        "attended_at": service.attended_at if service else None,
+        "work_completed_at": service.work_completed_at if service else None,
+        "returned_to_service_at": service.returned_to_service_at if service else None,
+        "verified_outcome_at": None,
+    })
+    case = update_case(db, case, "awaiting_verification", milestones)
+    create_task(db, clock, case, contract, "verification_wait", "waiting", brief="Wait for committed farm-time verification evidence.",
+                wait_condition=f"Eligible observations and required checks, or expiry at {deadline.isoformat()}.", deadline=deadline)
+    recovery_event(db, clock, case, contract.id, "case.verification_started")
+    return RecoveryRecord(contract=contract, state="waiting", window_start=start, expires_at=deadline, service=service)
+
+
+def update_case(db, case, stage, milestones):
+    updated = case.model_copy(update={"stage": stage, "revision": case.revision + 1, "milestones": milestones})
+    db.execute("UPDATE operational_cases SET stage = ?, record = ? WHERE id = ?", (stage, updated.model_dump_json(), case.id))
+    return updated
+
+
+def task_id(contract_id, kind):
+    return f"{contract_id}:{kind}"
+
+
+def create_task(db, clock, case, contract, kind, state, *, brief, wait_condition=None, parent=None, dependency=None, deadline=None):
+    task = CaseTask(
+        id=task_id(contract.id, kind), case_id=case.id, run_id=case.run_id, replay_version=clock.version,
+        recipient="farm_manager" if kind == "decision" else "platform_engineer",
+        kind=kind, state=state, causation_id=parent or contract.id, parent_id=parent,
+        dependency_ids=[dependency] if dependency else [], deadline=deadline, result_contract={
+            "verification_wait": "recovery-verdict-v1", INTERPRETATION: "recovery-interpretation-v1",
+            "decision": "manager-decision-v1",
+        }[kind], brief=brief, wait_condition=wait_condition, created_at=datetime.now(UTC),
+    )
+    # The prior queue's unique case/kind key scopes original tasks. Versioned
+    # verification tasks use per-contract keys while exposing typed kinds.
+    db.execute("INSERT INTO case_tasks VALUES (?, ?, ?, ?, ?)",
+               (task.id, case.id, f"{kind}:{contract.id}", state, task.model_dump_json()))
+    return task
+
+
+def record_return(db, clock, run_id, contract_id, service):
+    case, record, latest = get_contract(db, clock, run_id, contract_id)
+    if record.service == service:
+        return record
+    if (record != latest or record.state != "registered" or case.stage in ("resolved", "closed_unresolved")
+            or record.contract.draft.measurement == "weather_consistency"):
+        raise RecoveryConflict("Return to service needs the current unused restorative contract.")
+    if (not record.contract.registered_at <= service.attended_at
+            or service.returned_to_service_at > clock.farm_time):
+        raise RecoveryConflict("Service must start after registration and return by the committed farm minute.")
+    if not in_scope(db, FARM_ID, service.asset_id):
+        raise RecoveryConflict("Service receipt footprint is outside the farm.")
+    if db.execute("SELECT 1 FROM recovery_windows WHERE service_id = ?", (service.id,)).fetchone():
+        raise RecoveryConflict("This service receipt already belongs to another contract.")
+    activated = start_window(db, clock, case, record.contract, service.returned_to_service_at, service)
+    if activated.expires_at <= clock.farm_time:
+        evaluate(db, clock, case_summary(db.execute(
+            "SELECT * FROM operational_cases WHERE id = ?", (case.id,),
+        ).fetchone()), activated, expires=True)
+        return records(db, case.id)[-1]
+    return activated
+
+
+def authorize_restoration(db, clock, run_id, contract_id, asset_id):
+    case, record, latest = get_contract(db, clock, run_id, contract_id)
+    contract = record.contract
+    if (record != latest or record.state != "registered" or case.stage not in ("decision_ready", "awaiting_work")
+            or contract.draft.asset_id != asset_id or contract.draft.measurement == "weather_consistency"):
+        raise RecoveryConflict("Restoration requires the current unused contract for that exact footprint.")
+    if not contract.draft.post_source_ids or contract.pi_ref is None or (
+        contract.draft.measurement in ("ac_pi", "dc_pi") and (
+            contract.deficit is None or not strictly_greater(contract.deficit, contract.deficit_noise)
+        )
+    ):
+        raise RecoveryConflict("The contract needs a comparable baseline, trusted reference and follow-up source.")
+    if has_hold(db, case.id, "field_work"):
+        raise RecoveryConflict("Field work is held for this case.")
+    return contract
+
+
+def recovery_event(db, clock, case, contract_id, kind, verdict_id=None):
+    revision = db.execute("""
+        UPDATE farm_state SET revision = revision + 1 WHERE workspace_id = ? RETURNING revision
+    """, (WORKSPACE_ID,)).fetchone()[0]
+    payload = RecoveryEventPayload(
+        farm_id=FARM_ID, run_id=case.run_id, case_id=case.id, asset_id=case.asset_id,
+        causation_id=contract_id, recovery_contract_id=contract_id, recovery_verdict_id=verdict_id,
+    )
+    db.execute("""
+        INSERT INTO farm_events (
+            workspace_id, kind, audience, source_id, entity_id, entity_revision, workspace_revision,
+            farm_time, wall_time, payload
+        ) VALUES (?, ?, 'workspace', 'synthetic-telemetry', ?, ?, ?, ?, ?, ?)
+    """, (WORKSPACE_ID, kind, contract_id, revision, revision, clock.farm_time.isoformat(),
+          datetime.now(UTC).isoformat(), payload.model_dump_json(exclude_none=True)))
+
+
+def samples_for_window(db, contract_id):
+    return tuple(read_model(RecoveryObservation, row["record"]) for row in db.execute("""
+        SELECT s.record FROM recovery_post_samples p
+        JOIN recovery_samples s ON s.run_id = p.run_id AND s.id = p.sample_id WHERE p.contract_id = ?
+        ORDER BY s.id
+    """, (contract_id,)))
+
+
+def checks_for_window(db, contract_id):
+    return tuple(read_model(RecoveryCheck, row["record"]) for row in db.execute(
+        "SELECT record FROM recovery_checks WHERE contract_id = ? ORDER BY id", (contract_id,),
+    ))
+
+
+def update_task(db, id, state, outcome, wait_condition=None):
+    task = task_record(db, id)
+    if task is None:
+        return
+    updated = task.model_copy(update={"state": state, "last_outcome": outcome, "wait_condition": wait_condition})
+    db.execute("UPDATE case_tasks SET state = ?, record = ? WHERE id = ?", (state, updated.model_dump_json(), id))
+
+
+def task_record(db, id):
+    row = db.execute("SELECT record FROM case_tasks WHERE id = ?", (id,)).fetchone()
+    return read_model(CaseTask, row["record"]) if row else None
+
+
+def evaluate(db, clock, case, record, *, expires=False, evidence_changed=False):
+    if record.state != "waiting":
+        return
+    contract = record.contract
+    window = assess_window(
+        contract, record.window_start, samples_for_window(db, contract.id), checks_for_window(db, contract.id),
+        serviced_asset=record.service.asset_id if record.service else None, expired=expires,
+        case_contradiction=contract.draft.measurement == "weather_consistency" and has_counterevidence(db, case.id),
+    )
+    if not window.ready and not expires:
+        if evidence_changed:
+            db.execute("UPDATE recovery_windows SET post_evidence = ? WHERE contract_id = ?", (
+                SAMPLE_EVIDENCE.dump_json(window.post_evidence).decode(), contract.id,
+            ))
+            recovery_event(db, clock, case, contract.id, "case.verification_evidence")
+        return
+    trigger = "expired" if expires else "ready"
+    verified_at = record.expires_at if expires else clock.farm_time
+    verdict = RecoveryVerdict(
+        id=f"{contract.id}:verdict", contract_id=contract.id, trigger=trigger, verified_at=verified_at, window=window,
+    )
+    db.execute("INSERT INTO recovery_verdicts VALUES (?, ?)", (contract.id, verdict.model_dump_json()))
+    case = update_case(db, case, "awaiting_verification", case.milestones.model_copy(update={"verified_outcome_at": verified_at}))
+    now = datetime.now(UTC)
+    wait = task_id(contract.id, "verification_wait")
+    update_task(db, wait, "done", TaskOutcome(
+        status="validated_success", detail="Code recorded the expired window and its inconclusive verdict." if expires
+        else "Code recorded the eligible window and its verdict.", recorded_at=now,
+    ))
+    interpretation = create_task(
+        db, clock, case, contract, INTERPRETATION, "ready", parent=wait, dependency=wait,
+        brief="Explain the committed verification verdict, supporting evidence and limitations.",
+    )
+    create_task(
+        db, clock, case, contract, "decision", "waiting", parent=interpretation.id, dependency=interpretation.id,
+        brief="Review the verification verdict and Platform interpretation.",
+        wait_condition="Waiting for a validated Platform interpretation.",
+    )
+    committed_clock = clock.model_copy(update={"farm_time": verified_at})
+    recovery_event(db, committed_clock, case, contract.id, f"case.verification_window_{trigger}", verdict.id)
+
+
+def expire_windows(db, clock):
+    for row in db.execute("""
+        SELECT c.case_id, c.id FROM recovery_windows w JOIN recovery_contracts c ON c.id = w.contract_id
+        JOIN operational_cases o ON o.id = c.case_id AND o.run_id = ? AND o.workspace_id = ?
+        LEFT JOIN recovery_verdicts v ON v.contract_id = c.id
+        WHERE v.contract_id IS NULL AND julianday(w.expires_at) <= julianday(?)
+        ORDER BY w.expires_at, c.id
+    """, (clock.run_id, WORKSPACE_ID, clock.farm_time.isoformat())).fetchall():
+        case, record, _ = get_contract(db, clock, clock.run_id, row["id"])
+        evaluate(db, clock, case, record, expires=True)
+
+
+def verification_context(db, interpretation_task):
+    contract_id = interpretation_task.id.removesuffix(f":{INTERPRETATION}")
+    return next((item for item in records(db, interpretation_task.case_id) if item.contract.id == contract_id), None)
+
+
+def finish_interpretation(db, clock, case, task, outcome, state, interpretation, actor_id):
+    record = verification_context(db, task)
+    contract = record.contract
+    update_task(db, task.id, state, outcome)
+    decision_id = task_id(contract.id, "decision")
+    if interpretation is None:
+        hold = CaseHold(
+            id=f"{task.id}:{outcome.code}", reason=outcome.detail, actor_id=actor_id,
+            causation_id=task.id, applied_at=clock.farm_time,
+            clearing_condition="Operator review and a validated interpretation are required.",
+        )
+        db.execute("INSERT OR IGNORE INTO case_holds VALUES (?, ?, ?)", (hold.id, case.id, hold.model_dump_json()))
+        update_task(db, decision_id, "blocked", None, f"Platform interpretation prerequisite: {outcome.detail}")
+    else:
+        db.execute("INSERT INTO recovery_interpretations VALUES (?, ?)", (contract.id, interpretation.model_dump_json()))
+        update_task(db, decision_id, "ready", None)
+        case = update_case(db, case, "decision_ready", case.milestones)
+    publish_case_event(db, "case.diagnostic_activity", case, clock.farm_time, datetime.now(UTC))
+    return case
+
+
+def has_hold(db, case_id, action):
+    holds = (read_model(CaseHold, row["record"]) for row in db.execute(
+        "SELECT record FROM case_holds WHERE case_id = ?", (case_id,),
+    ))
+    return any(hold.released_at is None and action in hold.affects for hold in holds)
+
+
+def has_counterevidence(db, case_id, after=None):
+    evidence = (read_model(CaseEvidence, row["record"]) for row in db.execute(
+        "SELECT record FROM case_evidence WHERE case_id = ?", (case_id,),
+    ))
+    return any(item.rule in COUNTEREVIDENCE_RULES and (after is None or item.farm_time > after) for item in evidence)
+
+
+def closure_gate(db, clock, decision):
+    case = require_case(db, clock, decision.run_id, decision.case_id)
+    versions = records(db, case.id)
+    record = versions[-1] if versions else None
+    reasons = []
+    if record is None or record.contract.id != decision.contract_id or record.verdict is None:
+        return ClosureGate(allowed=False, reasons=("A current immutable recovery verdict is required.",))
+    contract, verdict = record.contract, record.verdict
+    if contract.draft.asset_id != case.asset_id:
+        reasons.append("The verified footprint covers only part of the affected case.")
+    required_status = "consistent" if contract.draft.measurement in CONSISTENCY_CHECKS else "recovered"
+    if verdict.trigger != "ready" or verdict.window.status != required_status:
+        reasons.append("The recovery or non-fault gate did not pass.")
+    parent = task_record(db, task_id(contract.id, INTERPRETATION))
+    manager = task_record(db, task_id(contract.id, "decision"))
+    interpretation = record.interpretation
+    submitted = set(decision.evidence_ids)
+    if (case.stage != "decision_ready" or not interpretation or not parent or not parent.last_outcome
+            or parent.state != "done" or parent.last_outcome.status != "validated_success"
+            or not manager or manager.state not in ("ready", "running")
+            or decision.verdict_id != verdict.id or decision.interpretation_task_id != parent.id
+            or not decision.rationale.strip() or verdict.id not in submitted
+            or not submitted <= {verdict.id, *interpretation.evidence_ids}):
+        reasons.append("A Manager closure decision must cite the current validated interpretation and verdict.")
+    if has_hold(db, case.id, "closure"):
+        reasons.append("The case has an active closure hold.")
+    evidence_cutoff = None if contract.draft.measurement == "weather_consistency" else max(
+        (row.sample.farm_time for row in verdict.window.post_evidence if row.pi is not None), default=verdict.verified_at,
+    )
+    if has_counterevidence(db, case.id, evidence_cutoff) or any(
+        row.source_id in contract.draft.post_source_ids and row.run_id == contract.run_id
+        and row.asset_id == contract.draft.asset_id and row.farm_time >= record.window_start
+        and row.quality == "contradictory"
+        for row in samples_for_window(db, contract.id)
+    ) or any(
+        check.check in contract.component_checks and check.asset_id == contract.draft.asset_id
+        and check.run_id == contract.run_id and check.farm_time >= record.window_start and check.outcome == "fail"
+        for check in checks_for_window(db, contract.id)
+    ):
+        reasons.append("Contradictory evidence remains in the case or verification window.")
+    return ClosureGate(allowed=not reasons, reasons=tuple(reasons))

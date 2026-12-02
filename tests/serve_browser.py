@@ -68,11 +68,23 @@ if __name__ == "__main__":
             from tests.test_platform_diagnosis import FIXTURE, GAP_FIXTURE
 
             fixture = GAP_FIXTURE if os.environ.get("SOLAR_PLATFORM_FIXTURE") == "data-gap" else FIXTURE
+        recovery_browser = os.environ.get("SOLAR_E2E_RECOVERY") == "1"
+        if recovery_browser:
+            from tests.test_platform_diagnosis import FIXTURE
+            from tests.test_replay import WallClock
+
+            fixture = FIXTURE
+            wall = WallClock()
         path = Path(directory) / "farm.sqlite3"
         app = create_app(
             path, vision_transport=transport, replay_fixture=fixture, platform_enabled=platform_enabled,
             platform_transport=httpx.MockTransport(diagnosis_proxy) if platform_enabled and not live_platform else None,
+            **({"monotonic": wall} if recovery_browser else {}),
         )
+        if recovery_browser:
+            from tests.recovery_browser_fixture import with_recovery_evidence
+
+            with_recovery_evidence(app, wall)
         if os.environ.get("SOLAR_CATALOG_BROWSER_FIXTURE") == "1":
             with_catalog_evaluation(app, path)
         uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("SOLAR_E2E_PORT", "5187")), log_level="warning", timeout_graceful_shutdown=1)
