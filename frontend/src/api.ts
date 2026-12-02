@@ -73,6 +73,14 @@ export async function loadCaptures(persona: string, signal?: AbortSignal, offset
   return data;
 }
 
+export async function loadCapture(persona: string, captureId: string, signal: AbortSignal) {
+  const { data } = await api.GET('/api/inspection-media/captures/{capture_id}', {
+    params: { path: { capture_id: captureId }, query: { demo_persona_id: persona } }, cache: 'no-store', signal,
+  });
+  if (!data) throw new Error('Could not load the active inspection capture.');
+  return data;
+}
+
 export async function captureString(persona: string, asset: string, clock: ReplayClock) {
   const { data, error } = await api.POST('/api/inspection-media/captures', {
     params: { query: { demo_persona_id: persona } },

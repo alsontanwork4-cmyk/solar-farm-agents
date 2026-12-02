@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer } from 'node:net';
 import { once } from 'node:events';
+import type { CaptureMetadata, FarmSnapshot } from '../../frontend/src/api';
 
 let server: ChildProcess | undefined;
 let base: string;
@@ -69,4 +70,57 @@ test('show reflection as inconclusive and clear old captures when the replay res
   await page.getByRole('button', { name: 'Reset', exact: true }).click();
   await expect(viewer.getByRole('img')).toHaveCount(0);
   await expect(viewer.getByText('No captures in this simulation run.')).toBeVisible();
+});
+
+test('reload an active inspection of an older capture and keep paging and reset scoped', async ({ page }) => {
+  const asset = 'B02-I03-M04-S01';
+  await page.goto(`${base}/#asset=${asset}`);
+  const snapshot = await page.request.get(`${base}/api/farm/snapshot`);
+  expect(snapshot.ok()).toBeTruthy();
+  const { replay } = await snapshot.json() as FarmSnapshot;
+  const captures: CaptureMetadata[] = [];
+  for (let index = 0; index < 32; index++) {
+    const response = await page.request.post(`${base}/api/inspection-media/captures`, {
+      data: { asset_id: asset, simulation_run_id: replay!.run_id, context_epoch: replay!.context_epoch },
+    });
+    expect(response.status()).toBe(201);
+    captures.push(await response.json() as CaptureMetadata);
+  }
+  const [oldest, nextOldest] = captures;
+  await page.reload();
+  const viewer = page.getByRole('region', { name: 'Inspection media' });
+  const saved = viewer.getByRole('combobox', { name: 'Saved capture' });
+  const older = viewer.getByRole('button', { name: 'Older captures' });
+  await expect(saved.locator('option')).toHaveCount(30);
+  await older.click();
+  await saved.selectOption(oldest!.capture_id);
+  await viewer.getByRole('button', { name: 'Run Field Ops' }).click();
+  const report = viewer.getByRole('article', { name: 'Field Ops observation' });
+  await expect(report.getByText('A visible patch', { exact: true })).toBeVisible();
+
+  await page.reload();
+  await expect(report.getByRole('heading', { name: 'Field Ops Manager' })).toBeVisible();
+  await expect(report.getByText('A visible patch', { exact: true })).toBeVisible();
+  await expect(viewer.getByRole('button', { name: 'Stop inspection' })).toBeEnabled();
+  await expect(saved).toHaveValue(oldest!.capture_id);
+  const expectedFrames = new Map([
+    ['RGB wide', oldest!.views.rgb_wide], ['RGB detail', oldest!.views.rgb_detail],
+    ['IR wide', oldest!.views.ir_wide], ['IR detail', oldest!.views.ir_detail],
+  ]);
+  for (const [label, frame] of expectedFrames) {
+    const image = viewer.getByRole('img', { name: `${label} evidence` });
+    await expect(image).toHaveAttribute('src', `/api/inspection-media/captures/${oldest!.capture_id}/frames/${frame}?demo_persona_id=alice`);
+    await expect(image).toHaveJSProperty('naturalWidth', label.endsWith('wide') ? 960 : 720);
+  }
+  await older.click();
+  await expect(saved.locator(`option[value="${nextOldest!.capture_id}"]`)).toHaveCount(1);
+  await expect(saved.locator(`option[value="${oldest!.capture_id}"]`)).toHaveCount(1);
+  await viewer.getByRole('button', { name: 'Stop inspection' }).click();
+  await expect(report.getByText('Stopped', { exact: true })).toBeVisible();
+  await expect(saved).toHaveValue(oldest!.capture_id);
+  await page.getByRole('button', { name: 'Reset', exact: true }).click();
+  await expect(viewer.getByText('No captures in this simulation run.')).toBeVisible();
+  await expect(viewer.getByRole('img')).toHaveCount(0);
+  await expect(viewer.getByText('A visible patch', { exact: true })).toHaveCount(0);
+  expect((await page.request.get(`${base}/api/inspection-media/captures/${oldest!.capture_id}`)).status()).toBe(404);
 });

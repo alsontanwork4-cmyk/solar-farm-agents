@@ -11,6 +11,8 @@ from .inspection_contracts import INSPECTION_SOURCE, CaptureMetadata, CaptureReq
 from .seed import WORKSPACE_ID
 from .storage import connect
 
+MAX_SQLITE_OFFSET = (1 << 63) - 1
+
 
 class InspectionRoute(APIRoute):
     def get_route_handler(self):
@@ -55,7 +57,8 @@ def inspection_router(inspection_scope, service: InspectionCaptureService) -> AP
     @router.get("/captures")
     def list_captures(
         response: Response, scope: Annotated[FarmReadScope, Depends(authorize)],
-        limit: Annotated[int, Query(ge=1, le=50)] = 30, offset: Annotated[int, Query(ge=0)] = 0,
+        limit: Annotated[int, Query(ge=1, le=50)] = 30,
+        offset: Annotated[int, Query(ge=0, le=MAX_SQLITE_OFFSET)] = 0,
     ) -> list[CaptureMetadata]:
         response.headers["Cache-Control"] = "no-store"
         return service.list_captures(scope.workspace_id, limit, offset)

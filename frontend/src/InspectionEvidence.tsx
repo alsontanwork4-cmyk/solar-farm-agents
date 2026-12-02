@@ -1,6 +1,6 @@
 import { Aperture, Play, Square } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { captureFrameUrl, capturePageSize, captureString, loadCaptures } from './api';
+import { captureFrameUrl, capturePageSize, captureString, loadCapture, loadCaptures } from './api';
 import type { Asset, CaptureFieldOpsRun, CaptureMetadata, InspectionRun, ReplayClock } from './api';
 import { assetHref } from './FarmMap';
 import { InspectionReport } from './InspectionReport';
@@ -33,16 +33,19 @@ export function InspectionEvidence({
   onRun: (captureId: string) => void;
 }) {
   const [captures, setCaptures] = useState<CaptureMetadata[]>([]);
+  const [restoredCapture, setRestoredCapture] = useState<CaptureMetadata>();
   const [hasOlder, setHasOlder] = useState(false);
   const [selection, setSelection] = useState<string>();
   const [pending, setPending] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [regions, setRegions] = useState(false);
-  const selected = running
-    ? captures.find(({ capture_id }) => capture_id === running.capture_id)
-    : captures.find(({ capture_id }) => capture_id === selection) ?? captures[0];
-  const runCaptureId = running?.capture_id ?? selected?.capture_id;
+  const activeCaptureId = running?.capture_id;
+  // Keep the restored capture outside the paged list so it never advances the next offset.
+  const browsable = restoredCapture ? mergeCaptures(captures, [restoredCapture]) : captures;
+  const selected = browsable.find(({ capture_id }) => capture_id === (activeCaptureId ?? selection))
+    ?? (activeCaptureId ? undefined : captures[0]);
+  const runCaptureId = activeCaptureId ?? selected?.capture_id;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -59,6 +62,20 @@ export function InspectionEvidence({
     });
     return () => controller.abort();
   }, [persona, reconnects, clock.run_id, clock.context_epoch]);
+
+  useEffect(() => {
+    if (!activeCaptureId) return;
+    const controller = new AbortController();
+    loadCapture(persona, activeCaptureId, controller.signal).then((item) => {
+      if (controller.signal.aborted || item.capture_id !== activeCaptureId
+          || item.simulation_run_id !== clock.run_id || item.context_epoch !== clock.context_epoch) return;
+      setRestoredCapture(item);
+      setSelection(item.capture_id);
+    }).catch((problem: Error) => {
+      if (!controller.signal.aborted) setError(problem.message);
+    });
+    return () => controller.abort();
+  }, [persona, reconnects, activeCaptureId, clock.run_id, clock.context_epoch]);
 
   async function capture() {
     setError(undefined);
@@ -117,7 +134,7 @@ export function InspectionEvidence({
             <div className="capture-browse">
               <label>Saved capture
                 <select value={selected.capture_id} disabled={!!running} onChange={(event) => setSelection(event.target.value)}>
-                  {captures.map((item) => (
+                  {browsable.map((item) => (
                     <option key={item.capture_id} value={item.capture_id}>
                       {item.asset_ids[0]} · {farmTime(item.captured_at_farm)} · {item.capture_id.slice(-8)}
                     </option>

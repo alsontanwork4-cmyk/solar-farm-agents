@@ -67,6 +67,24 @@ def test_operator_captures_four_mapped_views_at_the_current_farm_minute(tmp_path
             assert item[key] is None
 
 
+def test_capture_pagination_accepts_valid_offsets_and_rejects_sqlite_overflow(tmp_path):
+    with TestClient(create_app(tmp_path / "farm.sqlite3"), raise_server_exceptions=False) as client:
+        clock = client.get("/api/farm/snapshot").json()["replay"]
+        first = capture(client, clock).json()
+        second = capture(client, clock, CONTROL).json()
+        listing = "/api/inspection-media/captures"
+        assert client.get(listing, params={"offset": 0, "limit": 1}).json() == [second]
+        assert client.get(listing, params={"offset": 1, "limit": 1}).json() == [first]
+        assert client.get(listing, params={"offset": 2}).json() == []
+        last = client.get(listing, params={"offset": "9223372036854775807"})
+        assert last.status_code == 200 and last.json() == []
+        for offset in ("-1", "9223372036854775808"):
+            invalid = client.get(listing, params={"offset": offset})
+            assert invalid.status_code == 422, invalid.text
+            assert invalid.json() == {"detail": "Invalid inspection request."}
+        assert client.get(listing, params={"offset": 1, "demo_persona_id": "bob"}).status_code == 403
+
+
 def test_capture_keeps_original_pixels_and_mapped_radiometry_as_physical_state_changes(tmp_path):
     path = tmp_path / "farm.sqlite3"
     wall = WallClock()
