@@ -1,5 +1,7 @@
 # SOL-11 adaptive replay evidence
 
+[Acceptance fixes and combined SOL-17 gates](acceptance-9916790.md)
+
 The worktree started at `58035f0655b35ddbddeb50c019c9bb3634e581a8`, which integrates the accepted SOL-10 commit `2a84290`. GitHub returned `CLOSED` and `COMPLETED` for #10 with `closedAt=2026-12-02T09:42:52Z` before implementation. The verified implementation is `a0c6c61d5829140f5df385de0351b700302f9dc8`. Orca names the local worker model `gpt-6.2-sol`. Its process launched with `model_reasoning_effort=high` and its account config selected `service_tier=fast`. The effective worker tier was unavailable.
 
 The tests use controlled wall clocks and Responses transports. The accepted SOL-10 CLI Proxy trace and exact pixel evidence remain at their original source revisions. SOL-11 did not issue new live provider calls. [Accepted SOL-10 evidence](../sol10/acceptance-95b5861/README.md)
