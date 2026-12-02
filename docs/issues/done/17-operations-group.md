@@ -48,3 +48,5 @@ Section H is authoritative for hackathon v1. Numerical values remain proposed de
 ## Evidence
 
 The browser received separately attributed replies from all three agents through the local CLI Proxy. The approved case/SSE and SDK/MCP checks exercised routing, effect refusals, case ownership, correction retention and replay isolation. The tested implementation is `7b0146f820543b80ed2eea03cd6174d614103f3a`. [SOL-17 verification and receipts](../../evidence/sol17/README.md)
+
+The tested review fixes are in `2756ddcce360ebaeed0a684ba37ead0780b28ef0`. Investigate reports the actual case assignment, and the browser reconciles older loaded replies through SSE and reconnect. [Targeted review fix evidence](../../evidence/sol17/review-ce08a9a.md)
