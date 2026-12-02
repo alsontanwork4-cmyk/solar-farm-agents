@@ -561,3 +561,4 @@ h4 { color: var(--ink); font-size: 14px; }
 .recorded-evidence img { display: block; max-width: min(100%, 32rem); border-radius: .35rem; }
 .execution-picker { min-width: 0; max-width: 100%; }
 .execution-picker select { min-width: 0; width: 20rem; max-width: 100%; }
+.weather-series-scroll { overflow-x: auto; }
