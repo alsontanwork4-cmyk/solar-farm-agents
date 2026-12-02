@@ -166,24 +166,31 @@ def recording_router(inspection_scope: Callable[..., FarmReadScope]) -> APIRoute
             "events": read_events(run),
         }, headers={"Cache-Control": "no-cache"})
 
+    def validated_events(
+        run: Annotated[StoredRecording, Depends(resolve_recording)],
+    ) -> list[dict]:
+        return read_events(run)
+
     @router.get("/{run_id}/events", response_class=EventSourceResponse, responses={200: {"model": FarmEvent}})
     def get_events(
-        run: Annotated[StoredRecording, Depends(resolve_recording)],
+        events: Annotated[list[dict], Depends(validated_events)],
         after: Annotated[int, Query(ge=0)] = 0,
         last_event_id: Annotated[int | None, Header(ge=0)] = None,
     ):
         cursor = after if last_event_id is None else last_event_id
-        for event in read_events(run):
+        for event in events:
             if event["id"] > cursor:
                 yield ServerSentEvent(event=event["kind"], id=str(event["id"]), raw_data=json.dumps(event))
         yield ServerSentEvent(comment="caught up")
 
     @router.get("/{run_id}/artifacts/{artifact_id}")
     def get_artifact(run: Annotated[StoredRecording, Depends(resolve_recording)], artifact_id: str):
-        types = {"image": "image/jpeg", "sdk_spans": "application/json"}
         for artifact in run.artifacts:
-            if artifact.id == artifact_id and artifact.kind in types:
-                return Response(artifact_bytes(artifact.path, artifact.sha256), media_type=types[artifact.kind],
+            if artifact.id == artifact_id:
+                media_type = {
+                    ".gz": "application/gzip", ".json": "application/json", ".jpg": "image/jpeg",
+                }.get(Path(artifact.path).suffix, "application/octet-stream")
+                return Response(artifact_bytes(artifact.path, artifact.sha256), media_type=media_type,
                                 headers={"ETag": f'"{artifact.sha256}"', "Cache-Control": "private, no-cache"})
         raise HTTPException(404, "Recorded artifact not found.")
 

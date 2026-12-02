@@ -1,4 +1,9 @@
+import asyncio
+import json
 from pathlib import Path
+
+import httpx
+from fastapi.testclient import TestClient
 
 
 def test_score_uses_public_commit_times_scope_and_independent_costs():
@@ -61,3 +66,54 @@ def test_frozen_manifest_is_separate_and_partial_observations_are_unavailable():
     for key in ("missed_case", "unnecessary_action_usd", "metered_interval_export_kwh",
                 "forecast_net_after_incurred_usd", "billed_usd", "wall_latency_seconds", "request_receipts"):
         assert unknown[key] is None
+
+
+def test_archived_case_is_not_a_farm_wide_case_census():
+    from evaluation.sol12.scoring import archived_trace, read_expectations, score_case
+
+    expected, footprints, _ = read_expectations()
+    run = json.loads(Path("docs/evidence/sol12/recordings.v1.json").read_bytes())["runs"][0]
+    row = score_case(expected[0], footprints[expected[0]["footprint"]], archived_trace(run))
+    assert row["false_cases"] is None
+    assert row["farm_detection_delay_minutes"] == 2
+    assert row["request_receipts"] == 22
+    assert row["requests_with_usage"] == 22
+    assert row["forecast_net_after_incurred_usd"] == 5110.399022573437
+
+
+def test_evaluation_truth_is_outside_sdk_prompt_and_solar_mcp_scope(tmp_path, monkeypatch):
+    from backend.api import create_app
+    from backend.replay_fixture import soiling_demo
+    from backend.solar_mcp import FRAME_TOOL, FieldOpsScope, SolarMCP
+    from tests.test_case_queue import replay_to
+    from tests.test_inspection_jobs import workflow_proxy
+    from tests.test_platform_diagnosis import scope_proxy, settled
+    from tests.test_replay import WallClock
+
+    scope_proxy(monkeypatch)
+    private_markers = ("expectations.v1.json", "b02_soiling", "compatible_media", "string_pattern", "gate_trigger")
+    inputs = []
+
+    async def provider(request):
+        inputs.append(request.content.decode())
+        return await workflow_proxy(request)
+
+    wall = WallClock()
+    with TestClient(create_app(tmp_path / "solar.sqlite3", monotonic=wall, replay_fixture=soiling_demo(),
+                               platform_transport=httpx.MockTransport(provider), manager_enabled=False)) as client:
+        replay_to(client, wall, 514)
+        case, = client.get("/api/cases").json()["cases"]
+        result = settled(client, case["id"])
+        assert inputs and len(result["tasks"][0]["runtime_observed"]["requests"]) == 2
+        assert not any(marker in content for content in [*inputs, json.dumps(result)] for marker in private_markers)
+
+    async def request_private_file():
+        solar = SolarMCP()
+        scope = FieldOpsScope("solar-demo", "field_ops_manager", "private-read-check", fixture_id="F-017")
+        async with solar.lifespan(), solar.connect(scope) as mcp:
+            assert {tool.name for tool in await mcp.list_tools()} == {FRAME_TOOL}
+            result = await mcp.call_tool(FRAME_TOOL, {"path": "evaluation/sol12/expectations.v1.json"})
+            assert result.isError
+            assert "selection is bound to this task" in result.content[0].text
+
+    asyncio.run(request_private_file())

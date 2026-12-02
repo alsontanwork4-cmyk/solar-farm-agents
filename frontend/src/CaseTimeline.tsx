@@ -23,6 +23,7 @@ export function CaseTimeline({ events, revision, detail, hasCases, runId, error,
   const latestByRun = new Map(events.filter((event) => event.kind === 'field_ops.run').map((event) => [event.entity_id, event.id]));
   const activity = events.filter((event) => {
     if (event.kind === 'conversation.activity') return false;
+    if (recordedPane) return true;
     if (event.kind === 'scenario.skipped') return 'farm_id' in event.payload && event.payload.replay?.run_id === runId;
     if (event.kind === 'field_ops.run') return latestByRun.get(event.entity_id) === event.id;
     if (event.kind === 'case.evidence_added' || event.kind === 'case.diagnostic_activity' || event.kind === 'case.verification_evidence') return false;

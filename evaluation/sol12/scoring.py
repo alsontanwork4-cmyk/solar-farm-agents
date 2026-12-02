@@ -48,6 +48,7 @@ def receipt_total(rows, key):
 def score_case(expected, footprint, trace):
     observed = trace["cases"]
     complete = trace["complete"]
+    census_complete = trace.get("case_census_complete", complete)
     scopes = footprint["observable"]
     attributable = [row for row in observed if row["detail"]["asset_id"] in scopes]
     subject = attributable[0]["detail"] if attributable else None
@@ -115,7 +116,7 @@ def score_case(expected, footprint, trace):
 
     return {
         "id": expected["id"], "input": expected.get("input"), "observed_cases": len(observed),
-        "false_cases": false_cases if complete or false_cases else None,
+        "false_cases": false_cases if census_complete or false_cases else None,
         "missed_case": subject is None if expected["cause"] and (subject or complete) else None,
         "farm_detection_delay_minutes": delay, "supported_localization": bool(subject) if expected["cause"] and (
             subject or complete) else None,
@@ -131,6 +132,8 @@ def score_case(expected, footprint, trace):
         "closure": closed if complete or closed else None,
         "false_closure": (closed and (not expected["closure"] or gate != "recovered")) if complete or closed else None,
         "request_receipts": len(requests) if receipts_available else None,
+        "requests_with_http_response": sum(row.get("http_status") is not None for row in requests) if receipts_available else None,
+        "requests_completed": sum(row.get("response_status") == "completed" for row in requests) if receipts_available else None,
         "requests_with_usage": len(reported) if receipts_available else None,
         "reported_tokens": receipt_total(reported, "total_tokens") if reported else (0 if receipts_available and not requests else None),
         "tool_attempts": len(tools) if receipts_available else None,
@@ -158,13 +161,16 @@ def archived_trace(run):
     last_outcomes = [task["last_outcome"]["recorded_at"] for task in ledger["detail"]["tasks"] if task.get("last_outcome")]
     latency = max(0, (max(map(datetime.fromisoformat, last_outcomes)) - datetime.fromisoformat(opening)).total_seconds()
                   ) if opening and last_outcomes else None
-    return {"cases": [ledger], "events": events, "wall_latency_seconds": latency, "complete": True}
+    return {"cases": [ledger], "events": events, "wall_latency_seconds": latency, "complete": True,
+            "case_census_complete": False}
 
 
 def main():
     expected, footprints, expected_hash = read_expectations()
     by_id = {row["id"]: row for row in expected}
     controls = json.loads((DESTINATION / "controlled-captures" / "index.v1.json").read_bytes())
+    if controls["expectations_sha256"] != expected_hash:
+        raise ValueError("Controlled capture used a different evaluator manifest.")
     public_index = json.loads((DESTINATION / "recordings.v1.json").read_bytes())
     output = {"version": 1, "frozen_expectations_sha256": expected_hash, "controlled": [], "cli_proxy": []}
     for captured in controls["traces"]:

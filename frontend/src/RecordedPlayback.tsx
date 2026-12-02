@@ -5,6 +5,7 @@ import { ManagerDecisions } from './ManagerDecisions';
 import { RecoveryVerification } from './RecoveryVerification';
 import { loadRecording, recordedArtifactUrl } from './api';
 import type { CaseTask, RecordedRun } from './api';
+import { eventLabels } from './useWorkspaceEvents';
 
 const noop = () => undefined;
 const roles: Record<string, string> = {
@@ -79,7 +80,8 @@ export function RecordedPlayback({ id, persona }: { id: string; persona: string 
         </label>
       </div>
       <p aria-label="Recorded position">{event ? <>
-        Event {event.id} · {position + 1}/{record.events.length} · Farm <time dateTime={event.farm_time}>{event.farm_time}</time>
+        {eventLabels[event.kind]} · Event {event.id} · {position + 1}/{record.events.length}
+        {' · '}Farm <time dateTime={event.farm_time}>{event.farm_time}</time>
         {' · '}Wall <time dateTime={event.wall_time}>{event.wall_time}</time>
       </> : 'Terminal case snapshot'}</p>
       <details className="case-hypothesis">
@@ -89,8 +91,9 @@ export function RecordedPlayback({ id, persona }: { id: string; persona: string 
           {Object.entries(record.source_versions).map(([name, version]) =>
             <div key={name}><dt>{name}</dt><dd><code>{version}</code></dd></div>)}
           {record.artifacts.map((artifact) => <div key={artifact.id}><dt>
-            {artifact.kind === 'sdk_spans'
-              ? <a href={recordedArtifactUrl(persona, id, artifact.id)}>Sanitized SDK trace</a> : artifact.provenance}
+            <a href={recordedArtifactUrl(persona, id, artifact.id)} target="_blank" rel="noreferrer">
+              {artifact.kind === 'sdk_spans' ? 'Sanitized SDK trace' : artifact.provenance}
+            </a>
           </dt><dd><code>SHA-256 {artifact.sha256}</code></dd></div>)}
         </dl>
       </details>

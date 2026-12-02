@@ -555,4 +555,5 @@ h4 { color: var(--ink); font-size: 14px; }
 .recorded-provenance dd { margin: .15rem 0 .5rem; }
 .recorded-evidence { margin: .5rem 0; overflow-wrap: anywhere; }
 .recorded-evidence img { display: block; max-width: min(100%, 32rem); border-radius: .35rem; }
-.workspace-actions select { max-width: min(24rem, 85vw); }
+.execution-picker { min-width: 0; max-width: 100%; }
+.execution-picker select { min-width: 0; max-width: 24rem; }

@@ -7,6 +7,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 from backend.api import create_app
+from backend import recorded_runs
 
 
 ORIGINAL = Path("docs/evidence/sol10/acceptance-95b5861/live")
@@ -92,3 +93,22 @@ def test_recorded_sse_cursor_and_failed_attempt_retain_native_receipts(tmp_path)
         assert {row["task_id"] for row in spans["traces"].values()} == {task["id"]}
         assert {row["trace_id"] for row in spans["spans"].values()} == set(spans["traces"])
         assert all("input" not in row and "output" not in row for row in spans["spans"].values())
+
+
+def test_corrupt_recording_fails_before_starting_a_stream(tmp_path, monkeypatch):
+    evidence = tmp_path / "evidence"
+    evidence.mkdir()
+    damaged = evidence / "events.json"
+    damaged.write_text("[]")
+    index = json.loads(recorded_runs.INDEX.read_bytes())
+    entry = next(run for run in index["runs"] if run["id"] == ID)
+    event_ref = next(item for item in entry["artifacts"] if item["kind"] == "events")
+    event_ref["path"] = damaged.name
+    inventory = evidence / "index.json"
+    inventory.write_text(json.dumps(index))
+    monkeypatch.setattr(recorded_runs, "EVIDENCE", evidence)
+    monkeypatch.setattr(recorded_runs, "INDEX", inventory)
+    with TestClient(create_app(tmp_path / "solar.sqlite3")) as client:
+        response = client.get(f"/api/recorded-runs/{ID}/events")
+        assert response.status_code == 503
+        assert response.json() == {"detail": "Recording artifact failed its integrity check."}

@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
 import type { FarmSnapshot } from '../../frontend/src/api';
 
+test.use({ baseURL: `http://127.0.0.1:${Number(process.env.SOLAR_E2E_PORT ?? '5187') + 7}` });
+
 test('recorded selection, scrub, failures and reconnect leave live execution untouched', async ({ page, context }) => {
   const initial = async () => await (await page.request.get('/api/farm/snapshot')).json() as FarmSnapshot;
   const live = await initial();
@@ -8,8 +10,8 @@ test('recorded selection, scrub, failures and reconnect leave live execution unt
   let recording = false;
   page.on('request', (request) => {
     const pathname = new URL(request.url()).pathname;
-    if (recording && pathname.startsWith('/api/') &&
-      (request.method() !== 'GET' || !pathname.startsWith('/api/recorded-runs'))) forbidden.push(pathname);
+    if (pathname.startsWith('/api/') &&
+      (request.method() !== 'GET' || (recording && !pathname.startsWith('/api/recorded-runs')))) forbidden.push(pathname);
   });
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeEnabled();
@@ -30,7 +32,7 @@ test('recorded selection, scrub, failures and reconnect leave live execution unt
   await expect(settled).toContainText('2026-12-02T16:38:00+08:00');
   await expect(page.getByRole('region', { name: 'Recovery verification' })).toContainText('Recovered');
   await expect(page.getByRole('img', { name: /Sampled RGB/ }).first()).toBeVisible();
-  expect(await page.getByRole('img', { name: /Sampled RGB/ }).first().evaluate(
+  await expect.poll(() => page.getByRole('img', { name: /Sampled RGB/ }).first().evaluate(
     (image: HTMLImageElement) => image.complete && image.naturalWidth > 0,
   )).toBe(true);
   await expect(page.getByText('The scoped inspection result was validated.', { exact: true }).first()).toBeVisible();
@@ -42,15 +44,25 @@ test('recorded selection, scrub, failures and reconnect leave live execution unt
   await expect(settled).toContainText('2026-12-02T16:38:00+08:00');
   await page.getByRole('button', { name: 'Replay from beginning' }).click();
   await expect(cursor).toHaveValue('0');
+  await page.getByRole('button', { name: 'Play recording' }).click();
+  await expect(cursor).not.toHaveValue('0');
+  await page.getByRole('button', { name: 'Pause playback' }).click();
   await picker.selectOption('sol10-attempt-1');
   await expect(page.getByText('Closure refused', { exact: true })).toBeVisible();
   await page.getByLabel('Recorded event position').press('End');
-  await expect(page.getByText(/closure|citation/i).filter({ visible: true }).first()).toBeVisible();
+  await expect(page.getByText('A Manager closure decision must cite the current validated interpretation and verdict.',
+    { exact: true })).toBeVisible();
+  const partial = page.getByText('Partial or unvalidated model output', { exact: true }).first();
+  await partial.click();
+  await expect(partial.locator('..')).toContainText('evidence_ids');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   expect(forbidden).toEqual([]);
   recording = false;
   await picker.selectOption('');
   await expect(page.getByRole('heading', { name: 'Farm inspector' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeEnabled();
+  expect(forbidden).toEqual([]);
   expect(await initial()).toEqual(live);
   expect((await (await page.request.get('/api/cases')).json()).cases).toEqual([]);
   expect(await (await page.request.get('/api/field-ops/runs/latest')).json()).toBeNull();

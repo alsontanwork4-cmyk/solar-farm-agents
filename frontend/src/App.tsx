@@ -187,7 +187,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
           <div className="workspace-actions">
             <span className="demo-label">Simulation demo</span>
             {!recording && bootstrap && <span className="connection" role="status" aria-label="Event connection" data-status={stream.status}>{stream.status}</span>}
-            {(recording || !!recordings.length) && <label className="persona"><span>Execution view</span>
+            {(recording || !!recordings.length) && <label className="persona execution-picker"><span>Execution view</span>
               <select value={recording} onChange={(event) => selectRecording(event.target.value)}>
                 <option value="">Live workspace</option>
                 {recording && !recordings.some((item) => item.id === recording) &&
