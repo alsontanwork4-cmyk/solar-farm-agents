@@ -45,6 +45,7 @@ def test_profiles_use_authored_roles_and_conversation_scope(tmp_path):
 def test_profile_case_scope_matches_current_grants_for_every_human_in_the_conversation(tmp_path):
     from backend.storage import connect
     from tests.test_case_queue import replay_to
+    from tests.test_operations import send as send_group
     from tests.test_platform_diagnosis import FIXTURE
 
     database, wall = tmp_path / "farm.sqlite3", WallClock()
@@ -55,6 +56,10 @@ def test_profile_case_scope_matches_current_grants_for_every_human_in_the_conver
         profile = "/api/agents/platform_engineer/profile"
         shared = {"case_id": case["id"], "demo_persona_id": "bob"}
         assert client.get(profile, params=shared).json()["checkpoint"]["case_id"] == case["id"]
+        assert command(client, "pause", clock(client)).status_code == 200
+        linked = send_group(client, "case-linked-profile", "What does this case show?",
+                            case_id=case["id"], mentions=["platform_engineer"]).json()
+        assert client.get(profile, params=shared).json()["current_task"]["id"] == linked["task_id"]
         thread = dm(client, "alice", "platform_engineer")
         with connect(database) as db, db:
             db.execute("DELETE FROM demo_grants WHERE role = 'engineer' AND source_id = 'farm-topology'")
@@ -62,6 +67,8 @@ def test_profile_case_scope_matches_current_grants_for_every_human_in_the_conver
         for persona in ("alice", "bob"):
             hidden = client.get(profile, params={**shared, "demo_persona_id": persona}).json()
             assert hidden["checkpoint"] is None and hidden["current_task"] is None
+            no_selection = client.get(profile, params={"demo_persona_id": persona}).json()
+            assert no_selection["current_task"] is None
         private = client.get(profile, params={"case_id": case["id"], "conversation_id": thread["id"]}).json()
         assert private["checkpoint"]["case_id"] == case["id"]
 

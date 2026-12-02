@@ -124,12 +124,12 @@ def profile(db, path, clock, caller, role_id, conversation_id, case_id, asset_id
     task = db.execute("""
         SELECT t.id, t.kind, t.state, t.record, json_extract(t.record, '$.deadline') deadline,
                coalesce(json_extract(c.accepted, '$.case_asset_id'), json_extract(c.command, '$.asset_id')) asset_id,
-               json_extract(c.accepted, '$.case_id') case_id
+               json_extract(c.accepted, '$.case_id') linked_case_id
         FROM conversation_turns c JOIN case_tasks t ON c.task_id = t.id AND t.kind = 'group_chat'
         WHERE c.workspace_id = ? AND c.conversation_id = ? AND c.audience = ?
           AND c.run_id = ? AND c.context_epoch = ? AND c.recipient_id = ?
-          AND t.state IN ('ready', 'running') AND (? IS NULL OR case_id = ?)
-          AND (? OR case_id IS NULL)
+          AND t.state IN ('ready', 'running') AND (? IS NULL OR linked_case_id = ?)
+          AND (? OR linked_case_id IS NULL)
           AND EXISTS (
               SELECT 1 FROM conversation_members m WHERE m.workspace_id = c.workspace_id
               AND m.conversation_id = c.conversation_id AND m.kind = 'human' AND m.member_id = c.caller_id
@@ -153,7 +153,7 @@ def profile(db, path, clock, caller, role_id, conversation_id, case_id, asset_id
           role_id, role_id, case_access, case_id, case_id)).fetchall()
     checkpoint = None
     charter = db.execute("SELECT label FROM agent_roles WHERE id = ?", (role_id,)).fetchone()
-    selected_case = case_id or (task["case_id"] if task else None)
+    selected_case = case_id or (task["linked_case_id"] if task else None)
     if selected_case and case_access:
         row = db.execute("""
             SELECT * FROM operational_cases WHERE workspace_id = ? AND run_id = ? AND id = ?
