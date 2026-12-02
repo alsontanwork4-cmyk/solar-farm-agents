@@ -1718,7 +1718,7 @@ export interface components {
              * Inspection Type
              * @enum {string}
              */
-            inspection_type: "drone_rgb" | "drone_thermal" | "ground_visual" | "string_current_clamp" | "iv_curve_test" | "insulation_test" | "sensor_check" | "cleaning_test_section" | "cleaning_block";
+            inspection_type: "drone_rgb" | "drone_thermal" | "ground_visual" | "string_current_clamp" | "iv_curve_test" | "insulation_test" | "sensor_check" | "cleaning_test_section" | "cleaning_block" | "connector_repair" | "module_replace";
             /** Target Id */
             target_id: string;
             /**
@@ -1758,7 +1758,7 @@ export interface components {
             /** Asset Id */
             asset_id?: string | null;
             /** Inspection Transition */
-            inspection_transition?: ("assigned" | "scheduled" | "rescheduled" | "attending" | "completed" | "cancelled" | "failed" | "reasoning" | "stopped" | "resumed") | null;
+            inspection_transition?: ("assigned" | "scheduled" | "rescheduled" | "attending" | "completed" | "returned" | "cancelled" | "failed" | "reasoning" | "stopped" | "resumed") | null;
             /** Inspection Job Id */
             inspection_job_id?: string | null;
             /** Inspection Assignment Id */
@@ -2329,7 +2329,7 @@ export interface components {
             /** Target Ids */
             target_ids: string[];
             /** Allowed Types */
-            allowed_types: ("drone_rgb" | "drone_thermal" | "ground_visual" | "string_current_clamp" | "iv_curve_test" | "insulation_test" | "sensor_check" | "cleaning_test_section" | "cleaning_block")[];
+            allowed_types: ("drone_rgb" | "drone_thermal" | "ground_visual" | "string_current_clamp" | "iv_curve_test" | "insulation_test" | "sensor_check" | "cleaning_test_section" | "cleaning_block" | "connector_repair" | "module_replace")[];
             /** Quantity Cap */
             quantity_cap: number;
             /** Cost Cap Usd */
@@ -2391,7 +2391,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "surface_deposit_like" | "surface_shadow_like" | "surface_damage_like" | "surface_no_distinct_pattern" | "thermal_pattern" | "thermal_readings" | "current_readings" | "current_difference" | "iv_readings" | "insulation_readings" | "reference_readings" | "reference_difference" | "uncertain";
+            kind: "surface_deposit_like" | "surface_shadow_like" | "surface_damage_like" | "surface_no_distinct_pattern" | "thermal_pattern" | "thermal_readings" | "current_readings" | "current_difference" | "iv_readings" | "connector_seating" | "module_test_readings" | "insulation_readings" | "reference_readings" | "reference_difference" | "uncertain";
             /** Asset Ids */
             asset_ids: string[];
         };
@@ -2524,7 +2524,7 @@ export interface components {
              * Inspection Type
              * @enum {string}
              */
-            inspection_type: "drone_rgb" | "drone_thermal" | "ground_visual" | "string_current_clamp" | "iv_curve_test" | "insulation_test" | "sensor_check" | "cleaning_test_section" | "cleaning_block";
+            inspection_type: "drone_rgb" | "drone_thermal" | "ground_visual" | "string_current_clamp" | "iv_curve_test" | "insulation_test" | "sensor_check" | "cleaning_test_section" | "cleaning_block" | "connector_repair" | "module_replace";
             /** Label */
             label: string;
             /** Target Unit */
@@ -4099,6 +4099,7 @@ export interface components {
             required_checks: string[];
             /** Supersedes Id */
             supersedes_id?: string | null;
+            service_target?: components["schemas"]["RecoveryServiceTarget"] | null;
         };
         /** RecoveryEventPayload */
         RecoveryEventPayload: {
@@ -4114,7 +4115,7 @@ export interface components {
             /** Asset Id */
             asset_id?: string | null;
             /** Inspection Transition */
-            inspection_transition?: ("assigned" | "scheduled" | "rescheduled" | "attending" | "completed" | "cancelled" | "failed" | "reasoning" | "stopped" | "resumed") | null;
+            inspection_transition?: ("assigned" | "scheduled" | "rescheduled" | "attending" | "completed" | "returned" | "cancelled" | "failed" | "reasoning" | "stopped" | "resumed") | null;
             /** Inspection Job Id */
             inspection_job_id?: string | null;
             /** Inspection Assignment Id */
@@ -4287,6 +4288,18 @@ export interface components {
              */
             returned_to_service_at: string;
         };
+        /** RecoveryServiceTarget */
+        RecoveryServiceTarget: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "connector_repair" | "module_replace";
+            /** Target Id */
+            target_id: string;
+            /** Evidence Ids */
+            evidence_ids: string[];
+        };
         /** RecoverySource */
         RecoverySource: {
             /** Id */
@@ -4355,7 +4368,7 @@ export interface components {
              * @default healthy-day
              * @enum {string}
              */
-            scenario_id: "healthy-day" | "soiling-recovery";
+            scenario_id: "healthy-day" | "soiling-recovery" | "string-fault";
             /** Run Id */
             run_id: string;
             /** Context Epoch */
@@ -4961,6 +4974,8 @@ export interface components {
         SurveyCapture: {
             /** Capture Id */
             capture_id: string;
+            /** Quality */
+            quality?: ("usable" | "inconclusive") | null;
             /** Asset Ids */
             asset_ids: string[];
             /** Reference Asset Id */

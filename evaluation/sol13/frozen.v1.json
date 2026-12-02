@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "authored": {
+    "seed": 30417,
+    "onset_tick": 512,
+    "injected_cause": "separated connector",
+    "affected_component": "B02-I01-M04-S01",
+    "affected_observable_scope": "B02-I01-M04",
+    "retained_branch_current": 0.55,
+    "expected_detection_max_minutes": 4,
+    "expected_media": "generated mapped glare, with no radiometry",
+    "admissible_evidence": ["paired current differential", "direct circuit seating measurement"],
+    "expected_repair": "connector_repair",
+    "expected_verdict": "recovered"
+  },
+  "controls": {
+    "wrong_cleaning": "no verified recovery",
+    "wrong_target": "no effect on the affected component and no verified recovery",
+    "wrong_type": "no effect on the affected component and no verified recovery",
+    "ambiguous_only": "no unique repair target",
+    "small_noisy": "no verified recovery from a power gain below the frozen limit",
+    "clipping": "qualified affected-input DC or inconclusive; no AC recovery claim",
+    "matched_module": "only the independently tested exact module changes"
+  }
+}

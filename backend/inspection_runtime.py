@@ -210,8 +210,11 @@ class InspectionRuntime(PlatformRuntime):
         limits, scope = run.limits, run.scope
         prepare_cleaning = bool(run.prior and run.prior.disposition == 'scoped_observation'
                                 and any(claim.kind == 'surface_deposit_like' for claim in run.prior.claims or ()))
+        electrical_report = run.prior if run.prior and run.prior.disposition == 'scoped_observation' and any(
+            claim.kind in ('connector_seating', 'module_test_readings') for claim in run.prior.claims
+        ) else None
         tools = InspectionTools(self.replay, self.solar.captures, scope, lambda: trace.expires_at,
-                                criteria=self.recovery_criteria, prepare_cleaning=prepare_cleaning)
+                                criteria=self.recovery_criteria, prepare_cleaning=prepare_cleaning, electrical_report=electrical_report)
         try:
             expected = tools.evidence_payload(run.job, tools.selected_frames(run.job))
         except CaptureMissing as exc:
@@ -225,7 +228,15 @@ class InspectionRuntime(PlatformRuntime):
             role_policy = POLICY / scope.agent_id
             instructions = '\n\n'.join((scope.kind.upper().replace('_', ' '), (role_policy / 'soul.md').read_text(),
                                         (role_policy / 'inspection.md').read_text()))
-            if GET_RECOVERY_INPUTS in tools.operations:
+            if electrical_report:
+                instructions += (
+                    '\nRead the committed inspection evidence, then call get_recovery_inputs. '
+                    'Only a populated draft combines supported target evidence and the affected MPPT baseline. '
+                    'If the evidence supports that exact repair, copy one unchanged draft with its service_target '
+                    'to register_recovery_contract. If no draft is available, carry the scoped observation forward '
+                    'without proposing a unique repair. Then return the scoped synthesis.'
+                )
+            elif GET_RECOVERY_INPUTS in tools.operations:
                 instructions += (
                     '\nIf the surface deposit observation and electrical loss support a cleaning option, call '
                     'get_recovery_inputs. Its drafts use committed telemetry. Choose an exact serviced scope and '

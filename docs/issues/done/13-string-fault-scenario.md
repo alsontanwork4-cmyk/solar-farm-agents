@@ -4,7 +4,7 @@
 
 **GitHub:** https://github.com/alsontanwork4-cmyk/solar-farm-agents/issues/13
 
-**Status:** open
+**Status:** verified after consolidated acceptance fixes
 
 **Blocking issue numbers:** 12
 
@@ -17,15 +17,19 @@ Replay a panel/string problem where agents localize the loss using electrical an
 
 ## Acceptance criteria
 
-- [ ] Add the panel/string fixture and static playbook through existing APIs, map, case, task, evidence and evaluator contracts; keep fault labels private.
-- [ ] Use MPPT aggregate data plus authorized string-current/I–V/insulation tests to distinguish plausible causes. Do not identify a unique module from insufficient aggregate or visual data.
-- [ ] Implement connector_repair and module_replace with exact typed target, D.1 quote/duration, relevant downtime and only their matching physical effect. Unrelated repair or cleaning consumes time/cost without fixing the fault.
-- [ ] Require the same Manager authorization, Field Ops action limits and preregistered affected-scope contract. A small string fault cannot be diluted into the farm average or verified using uninformative clipped AC.
-- [ ] Expose the actual evidence, action choice, tested circuit, verification and uncertainty in the existing UI; reuse the evaluation/recording path.
+- [x] Add the panel/string fixture and static playbook through existing APIs, map, case, task, evidence and evaluator contracts; keep fault labels private.
+- [x] Use MPPT aggregate data plus authorized string-current/I–V/insulation tests to distinguish plausible causes. Do not identify a unique module from insufficient aggregate or visual data.
+- [x] Implement connector_repair and module_replace with exact typed target, D.1 quote/duration, relevant downtime and only their matching physical effect. Unrelated repair or cleaning consumes time/cost without fixing the fault.
+- [x] Require the same Manager authorization, Field Ops action limits and preregistered affected-scope contract. A small string fault cannot be diluted into the farm average or verified using uninformative clipped AC.
+- [x] Expose the actual evidence, action choice, tested circuit, verification and uncertainty in the existing UI; reuse the evaluation/recording path.
 
 ## Verification
 
 Run one real authored fault seed and deterministic wrong-cleaning/wrong-repair, ambiguous-image and small-scope checks. Verify a matching repair and abstain when localization is insufficient.
+
+The live CLI Proxy run resolved the exact affected MPPT after a matching S01 connector repair. The controlled suite covered component ambiguity, clipping, wrong work, exact-once accounting and interrupted assignments. [SOL-13 evidence and regression commands](../../evidence/sol13/README.md)
+
+The consolidated fixes passed on the application combining accepted SOL-19 and SOL-22. [Single-review fixes and combined verification](../../evidence/sol13/README.md#consolidated-fixes-from-the-single-acceptance-review)
 
 ## Blocked by
 

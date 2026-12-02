@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
 from pydantic import Field, ValidationError
 
-from .inspection_jobs_catalog import CATALOG, CLEANING_UNITS
+from .inspection_jobs_catalog import CATALOG, RESTORATION_UNITS
 from .manager_contracts import ManagerRecord
 from .manager_planning import PAGE_SIZE, SERVICE_QUOTES, catalog_page, estimate
 from .manager_store import require_active
@@ -77,7 +77,7 @@ class ManagerTools:
                         "unavailable_service_types": {
                             action: {"target_kind": unit, "simulated_usd": cost, "farm_minutes": duration}
                             for action, (unit, duration, cost) in SERVICE_QUOTES.items()
-                            if action not in CLEANING_UNITS
+                            if action not in RESTORATION_UNITS
                         },
                     }
                     self.catalog_pages.add(args.page)

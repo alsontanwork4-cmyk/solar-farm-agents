@@ -68,6 +68,8 @@ class StoredRecording(RecordingSummary):
     source_versions: dict[str, str]
     limitations: list[str]
     artifacts: list[StoredArtifact]
+    topology_path: str | None = None
+    topology_sha256: str | None = None
 
 
 class RecordingIndex(BaseModel):
@@ -176,51 +178,59 @@ def recording_router(inspection_scope: Callable[..., FarmReadScope]) -> APIRoute
             raise HTTPException(403, "Recorded runs are outside this demo persona's source scope.")
         return scope
 
-    def recording_index() -> RecordingIndex:
+    def recording_indexes() -> tuple[RecordingIndex, ...]:
+        secondary = EVIDENCE / "sol13" / "recordings.v1.json"
+        paths = (INDEX, secondary) if secondary.is_file() else (INDEX,)
         try:
-            return RecordingIndex.model_validate_json(INDEX.read_bytes())
+            indexes = tuple(RecordingIndex.model_validate_json(path.read_bytes()) for path in paths)
+            ids = [run.id for index in indexes for run in index.runs]
+            if len(set(ids)) != len(ids):
+                raise ValueError("Duplicate recorded execution IDs")
+            return indexes
         except (OSError, ValueError):
             raise HTTPException(503, "Recording inventory is unavailable.") from None
 
     def resolve_recording(
         run_id: str, _scope: Annotated[FarmReadScope, Depends(recording_scope)],
-        index: Annotated[RecordingIndex, Depends(recording_index)],
-    ) -> StoredRecording:
-        for run in index.runs:
-            if run.id == run_id:
-                return run
+        indexes: Annotated[tuple[RecordingIndex, ...], Depends(recording_indexes)],
+    ) -> tuple[RecordingIndex, StoredRecording]:
+        for index in indexes:
+            for run in index.runs:
+                if run.id == run_id:
+                    return index, run
         raise HTTPException(404, "Recorded run not found.")
 
     @router.get("", response_model=list[RecordingSummary])
     def list_recordings(
         _scope: Annotated[FarmReadScope, Depends(recording_scope)],
-        index: Annotated[RecordingIndex, Depends(recording_index)],
+        indexes: Annotated[tuple[RecordingIndex, ...], Depends(recording_indexes)],
     ):
-        return index.runs
+        return [run for index in indexes for run in index.runs]
 
     @router.get("/{run_id}", response_model=RecordedRun)
-    def get_recording(
-        run: Annotated[StoredRecording, Depends(resolve_recording)],
-        index: Annotated[RecordingIndex, Depends(recording_index)],
-    ):
+    def get_recording(recording: Annotated[tuple[RecordingIndex, StoredRecording], Depends(resolve_recording)]):
+        index, run = recording
+        if bool(run.topology_path) != bool(run.topology_sha256):
+            raise HTTPException(503, "Recording topology is unavailable.")
         traces = [row for row in run.artifacts if row.kind == "case_ledger"]
         if len(traces) != 1:
             raise HTTPException(503, "Recording artifact is unavailable.")
         # Return the stored wire data. Defaults and timestamp normalization from
         # today's live contracts would change observations in older recordings.
         return JSONResponse({
-            **run.model_dump(exclude={"artifacts"}),
+            **run.model_dump(exclude={"artifacts", "topology_path", "topology_sha256"}),
             "manifest_version": index.manifest_version,
             "artifacts": [row.model_dump(exclude={"path"}) for row in run.artifacts],
-            "map": archive_json(artifact_bytes(index.topology_path, index.topology_sha256), TOPOLOGY),
+            "map": archive_json(artifact_bytes(run.topology_path or index.topology_path,
+                                               run.topology_sha256 or index.topology_sha256), TOPOLOGY),
             "ledger": read_artifact(traces[0]),
             "events": read_events(run),
         }, headers={"Cache-Control": "no-cache"})
 
     def validated_events(
-        run: Annotated[StoredRecording, Depends(resolve_recording)],
+        recording: Annotated[tuple[RecordingIndex, StoredRecording], Depends(resolve_recording)],
     ) -> list[dict]:
-        return read_events(run)
+        return read_events(recording[1])
 
     @router.get("/{run_id}/events", response_class=EventSourceResponse, responses={200: {"model": FarmEvent}})
     def get_events(
@@ -235,8 +245,10 @@ def recording_router(inspection_scope: Callable[..., FarmReadScope]) -> APIRoute
         yield ServerSentEvent(comment="caught up")
 
     @router.get("/{run_id}/artifacts/{artifact_id}")
-    def get_artifact(run: Annotated[StoredRecording, Depends(resolve_recording)], artifact_id: str):
-        for artifact in run.artifacts:
+    def get_artifact(
+        recording: Annotated[tuple[RecordingIndex, StoredRecording], Depends(resolve_recording)], artifact_id: str,
+    ):
+        for artifact in recording[1].artifacts:
             if artifact.id == artifact_id:
                 media_type = {
                     ".gz": "application/gzip", ".json": "application/json", ".jpg": "image/jpeg",
