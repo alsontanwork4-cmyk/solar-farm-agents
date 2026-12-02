@@ -2,7 +2,7 @@ import json
 from dataclasses import replace
 from datetime import UTC, datetime
 
-from .ai_spend import check_workspace_breach, reserve_workspace, settle_workspace, workspace_spent
+from .ai_spend import check_workspace_breach, reservation_charge, reserve_workspace, settle_workspace, workspace_spent
 from .custom_mcp_contracts import READ_CUSTOM
 from .platform_config import DiagnosisHalt, PlatformLimits
 from .platform_contracts import PlatformObserved, PlatformRequest, PlatformToolActivity
@@ -74,6 +74,8 @@ def observed(db, task_id: str) -> PlatformObserved | None:
 
 
 def balances(db, workspace_id, budget_id, limits: PlatformLimits, now: datetime) -> dict[str, int]:
+    from .case_steering import policy_cap
+
     args = (workspace_id, budget_id)
     requests, spent = db.execute("""
         SELECT count(*), coalesce(sum(accounted), 0)
@@ -88,11 +90,12 @@ def balances(db, workspace_id, budget_id, limits: PlatformLimits, now: datetime)
         SELECT count(*) FROM platform_tool_attempts t JOIN platform_roots p ON p.id = t.root_id
         WHERE p.workspace_id = ? AND p.budget_id = ?
     """, args).fetchone()[0]
+    cap = policy_cap(db, budget_id, "case_ai_microusd")
     return {
         "case_starts_remaining": limits.case_starts - starts,
         "case_requests_remaining": limits.case_turns - requests,
         "case_tools_remaining": limits.case_tools - tools,
-        "case_ai_microusd_remaining": limits.case_microusd - spent,
+        "case_ai_microusd_remaining": (limits.case_microusd if cap is None else cap) - spent,
         "workspace_today_ai_microusd_remaining": limits.workspace_microusd - workspace_spent(
             db, workspace_id, now.date().isoformat(),
         ),
@@ -150,6 +153,17 @@ def record_elapsed(db, task_id):
                (min(limit, elapsed) if elapsed >= 0 else limit, root["id"]))
 
 
+class CaseReservationRefusal(DiagnosisHalt):
+    def __init__(self, required_microusd, detail="The next request would exceed the case AI allowance."):
+        super().__init__("case_limit", detail)
+        self.required_microusd = required_microusd
+
+
+def check_case_reservation(remaining, amount):
+    if amount > remaining["case_ai_microusd_remaining"]:
+        raise CaseReservationRefusal(amount)
+
+
 def spend_step_allowance(db, root_id, allowance):
     """Persist the single retry or output correction across attempts of a step."""
     key = f'$.{allowance}'
@@ -162,7 +176,7 @@ def spend_step_allowance(db, root_id, allowance):
     ''', (key, root_id, key)).rowcount)
 
 
-def check_start(db, workspace_id, budget_id, remaining, limits, now, *, resuming=False):
+def check_start_budget(db, workspace_id, budget_id, remaining, limits, now, *, resuming=False, required=None):
     check_case_breach(db, workspace_id, budget_id)
     check_workspace_breach(db, workspace_id, now.date().isoformat())
     if (remaining["case_starts_remaining"] <= 0 and not resuming) or remaining["case_requests_remaining"] <= 0:
@@ -171,9 +185,18 @@ def check_start(db, workspace_id, budget_id, remaining, limits, now, *, resuming
     if limits.root_tools <= 0:
         raise DiagnosisHalt("tool_limit", "The original diagnostic tool-attempt allowance is exhausted.")
     if remaining["case_ai_microusd_remaining"] <= 0:
-        raise DiagnosisHalt("case_limit", "The original case AI allowance is exhausted.")
+        raise CaseReservationRefusal(required or reservation_charge(limits, 0, limits.response_reserve),
+                                     "The original case AI allowance is exhausted.")
     if remaining["workspace_today_ai_microusd_remaining"] <= 0:
         raise DiagnosisHalt("workspace_limit", "Today's workspace AI allowance is exhausted.")
+    if required is not None:
+        check_case_reservation(remaining, required)
+        if required > remaining["workspace_today_ai_microusd_remaining"]:
+            raise DiagnosisHalt("workspace_limit", "The next request would exceed today's workspace AI allowance.")
+
+
+def check_start(db, workspace_id, budget_id, remaining, limits, now, *, resuming=False, required=None):
+    check_start_budget(db, workspace_id, budget_id, remaining, limits, now, resuming=resuming, required=required)
     # An inspection order yields its inference root while the job is pending.
     # Use one terminal task outcome per executed order and place it when the
     # result committed, even when other steps ran after that order was booked.
@@ -199,7 +222,8 @@ def check_start(db, workspace_id, budget_id, remaining, limits, now, *, resuming
             'context_limit', 'output_limit', 'timeout', 'root_limit', 'tool_limit', 'repeat_limit',
             'out_of_scope', 'interrupted', 'provider_error'
         ) OR (playbook IN ('manager_decision', 'inspection_order', 'inspection_interpretation', 'inspection_synthesis')
-              AND outcome NOT IN ('validated', 'stopped', 'superseded', 'paused'))
+              AND outcome NOT IN ('validated', 'stopped', 'superseded', 'paused', 'case_hold',
+                                  'case_limit', 'workspace_limit', 'usage_over_reserve'))
         ORDER BY replace(rtrim(occurred_at, 'Z'), '+00:00', '') DESC, sequence DESC LIMIT ?
     """, (workspace_id, budget_id, limits.consecutive_failures)).fetchall()
     if len(outcomes) == limits.consecutive_failures and all(row[0] != "validated" for row in outcomes):
@@ -218,8 +242,7 @@ def reserve_request(db, scope, limits, receipt: PlatformRequest):
     if original_next == 1:
         check_case_tools(remaining)
     check_case_breach(db, scope.workspace_id, scope.budget_id)
-    if receipt.reserved_microusd > remaining["case_ai_microusd_remaining"]:
-        raise DiagnosisHalt("case_limit", "The next request would exceed the case AI allowance.")
+    check_case_reservation(remaining, receipt.reserved_microusd)
     reserve_workspace(db, scope.workspace_id, scope.root_id, receipt.number, limits, receipt.reserved_microusd, now)
     db.execute("INSERT INTO platform_requests VALUES (?, ?, ?, ?)", (
         scope.root_id, receipt.number, receipt.accounted_microusd, receipt.model_dump_json(),

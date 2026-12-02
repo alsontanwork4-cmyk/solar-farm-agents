@@ -54,7 +54,7 @@ def catalog_page(db, clock, case, page, authorized_repeat=None):
     scope = sorted(options_for(db, case), key=lambda pair: (
         pair[1] != case.asset_id, is_input and not pair[1].startswith(case.asset_id + "-"), pair[1], pair[0],
     ))
-    field_work_held = has_hold(db, case.id, "field_work")
+    field_work_held = has_hold(db, case.id, "field_work") or case.operator_direction == "wait"
     offset = page * PAGE_SIZE
     items = []
     for action, target in scope[offset:offset + PAGE_SIZE]:

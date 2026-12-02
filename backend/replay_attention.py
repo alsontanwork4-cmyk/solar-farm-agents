@@ -15,6 +15,7 @@ def attention_since(db, cursor) -> list[SkipReason]:
         ('case.verification_window_ready', 'verification_ready'),
         ('case.verification_window_expired', 'verification_expired'),
         ('case.verification_window_scenario_ended', 'verification_scenario_ended'),
+        ('case.operator_request', 'operator_decision'),
     ):
         if kind in kinds:
             reasons.append(reason)

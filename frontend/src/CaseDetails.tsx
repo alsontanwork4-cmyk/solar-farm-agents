@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { stopDiagnosis, stopManagerDecision } from './api';
 import type { CaseDetail, CaseEvidence, CaseTask, ReplayClock } from './api';
+import { CaseControls } from './CaseControls';
 import { caseStages, evidenceQuality } from './caseLabels';
 import { CaseInspections } from './CaseInspections';
 import { RecoveryVerification } from './RecoveryVerification';
@@ -49,6 +50,7 @@ export function CaseDetails({ detail, persona, refresh, clock, canBrowse, operat
         </div>
         <span className="case-stage">{caseStages[detail.stage]}</span>
       </div>
+      {clock?.run_id === detail.run_id && <CaseControls detail={detail} persona={persona} clock={clock} refresh={refresh} />}
       {detail.recurrence_of && <p className="case-rule-note">
         Recurrence of case {detail.recurrence_from_prior_replay ? <code>{detail.recurrence_of} · prior replay</code>
           : <a href={assetHref(detail.asset_id, detail.recurrence_of)}>{detail.recurrence_of}</a>}

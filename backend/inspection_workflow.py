@@ -5,6 +5,9 @@ from time import monotonic
 from uuid import uuid4
 
 from .case_contracts import CaseTask
+from .case_control import settle_at_boundary
+from .case_holds import limit_hold, no_hold, user_stopped
+from .case_steering import require_boundary
 from .inspection_job_lifecycle import advance_manager_case, advance_step, block_dependents, escalate_manager_case, step, task_outcome
 from .inspection_jobs import (
     InspectionRefusal, assignment_job, load_assignment, load_case, publish_inspection, require_current_objective,
@@ -16,6 +19,15 @@ from .platform_config import DiagnosisHalt, PlatformLimits
 from .platform_ledger import balances, check_start
 from .platform_store import PlatformScope, compact_evidence, evidence_window, read_record, save_task, terminate_root
 from .seed import WORKSPACE_ID
+
+READY_INSPECTION = f"""
+    SELECT t.record, s.assignment_id FROM case_tasks t JOIN inspection_steps s ON s.task_id = t.id
+    JOIN operational_cases c ON c.id = t.case_id
+    WHERE c.workspace_id = ? AND c.run_id = ? AND t.state = 'ready'
+      AND {no_hold("c.id", "user_stop")}
+      AND (t.kind NOT GLOB 'inspection_order:*' OR {no_hold("c.id", "instruction_conflict")})
+    ORDER BY t.rowid LIMIT 1
+"""
 
 
 @dataclass(frozen=True)
@@ -34,7 +46,7 @@ class InspectionRun:
     prior: InspectionReport | None
 
 
-def require_active(db, scope):
+def require_active(db, scope, *, check_steering=True):
     recipient = 'platform_engineer' if scope.kind == 'inspection_synthesis' else 'field_ops_manager'
     if not isinstance(scope, InspectionScope) or scope.agent_id != recipient or scope.workspace_id != WORKSPACE_ID:
         raise DiagnosisHalt('out_of_scope', 'The active credential has no grant for this inspection step.')
@@ -57,6 +69,8 @@ def require_active(db, scope):
     from .memory_context import require_operational_dependencies
 
     require_operational_dependencies(db, scope)
+    if check_steering:
+        require_boundary(db, scope.case_id)
     return read_record(CaseSummary, row)
 
 
@@ -89,11 +103,7 @@ def ready_step(db, clock, limits):
 
     if clock.state not in ('running', 'finished') or clock.inference_held:
         return None
-    row = db.execute('''
-        SELECT t.record, s.assignment_id FROM case_tasks t JOIN inspection_steps s ON s.task_id = t.id
-        JOIN operational_cases c ON c.id = t.case_id WHERE c.workspace_id = ? AND c.run_id = ? AND t.state = 'ready'
-        ORDER BY t.rowid LIMIT 1
-    ''', (WORKSPACE_ID, clock.run_id)).fetchone()
+    row = db.execute(READY_INSPECTION, (WORKSPACE_ID, clock.run_id)).fetchone()
     if row is None:
         return None
     task = read_record(CaseTask, row)
@@ -102,8 +112,6 @@ def ready_step(db, clock, limits):
     now = datetime.now(UTC)
     prior = step(db, assignment.id, 'inspection_interpretation').inspection_account if task.kind == 'inspection_synthesis' else None
     try:
-        if task.inspection_resume_pending:
-            require_field_work(db, case)
         if any(not validated(db, dependency) for dependency in task.dependency_ids):
             raise InspectionRefusal('failed_prerequisite', 'A validated predecessor is required.')
         if task.kind == 'inspection_synthesis' and (prior is None or not prior.claims):
@@ -125,7 +133,8 @@ def ready_step(db, clock, limits):
                 raise DiagnosisHalt('timeout', 'The original inspection step deadline expired while paused.')
             step_limits = replace(step_limits, root_seconds=seconds)
     except (DiagnosisHalt, InspectionRefusal) as exc:
-        block_step(db, clock, case, task, assignment.id, exc.code, str(exc))
+        block_step(db, clock, case, task, assignment.id, exc.code, str(exc),
+                   required=getattr(exc, 'required_microusd', None))
         return None
     deadline = monotonic() + step_limits.root_seconds
     scope = InspectionScope(WORKSPACE_ID, task.recipient, task.id, uuid4().hex, clock.run_id, clock.context_epoch,
@@ -141,6 +150,8 @@ def ready_step(db, clock, limits):
     job = assignment_job(db, assignment.id)
     checkpoint = json.dumps({
         'role': task.recipient, 'step': task.kind, 'assignment': assignment.model_dump(mode='json'),
+        'assignment_revision': case.assignment_revision, 'operator_direction': case.operator_direction,
+        'operator_direction_id': case.operator_direction_id,
         'quote': CATALOG[assignment.allowed_types[0]].model_dump(mode='json'), 'case_id': case.id,
         'farm_time': clock.farm_time.isoformat(), 'committed_tick': clock.tick, 'case_scope': case.asset_path,
         'case_observations': compact_evidence(evidence_window(db, case.id, 3)), 'job_id': job.id if job else None,
@@ -154,7 +165,8 @@ def ready_step(db, clock, limits):
     return InspectionRun(scope, checkpoint, deadline, step_limits, job, prior)
 
 
-def block_step(db, clock, case, task, assignment_id, code, detail):
+def block_step(db, clock, case, task, assignment_id, code, detail, *, required=None):
+    limit_hold(db, clock, case, task, code, detail, required)
     task_outcome(db, task, 'blocked', code, f'{detail} Farm Manager review required.')
     block_dependents(db, assignment_id, task.kind, detail)
     if code not in ('superseded', 'interrupted', 'stopped'):
@@ -212,10 +224,13 @@ def resume_paused(db, clock):
     for row in rows:
         task = read_record(CaseTask, row)
         case = load_case(db, clock, task.case_id)
+        if user_stopped(db, case.id):
+            continue
         try:
-            require_field_work(db, case)
+            if task.kind == 'inspection_order':
+                require_field_work(db, case)
         except InspectionRefusal as exc:
-            if task.state == 'blocked' and exc.code == 'case_hold':
+            if exc.code == 'case_hold':
                 continue
             block_step(db, clock, case, task, row['assignment_id'], exc.code, str(exc))
             continue
@@ -248,6 +263,8 @@ def settle_superseded(db, clock, case, *, root_id=None):
 
 def settle(db, clock, run, trace, code, detail, report):
     scope = run.scope
+    if settle_at_boundary(db, clock, scope):
+        return
     try:
         case = require_active(db, scope)
     except DiagnosisHalt:

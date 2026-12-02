@@ -7,6 +7,7 @@ from .inspection_jobs_contracts import InspectionOutcomeCode, InspectionReport
 from .manager_contracts import ManagerDecision
 from .platform_contracts import DiagnosisCode, PlatformAssessment, PlatformObserved
 from .recovery_contracts import RecoveryRecord
+from .steering_contracts import HumanInstruction, OperatorRequest, SteeringAudit
 
 CaseStage = Literal[
     "triage", "investigating", "decision_ready", "awaiting_work", "work_in_progress",
@@ -70,6 +71,7 @@ class Hypothesis(BaseModel):
 
 class CaseHold(BaseModel):
     id: str
+    kind: Literal["user_stop", "instruction_conflict", "budget", "repeated_failure", "evidence"] = "evidence"
     reason: str
     clearing_condition: str
     affects: tuple[Literal["field_work"], Literal["closure"]] = ("field_work", "closure")
@@ -78,6 +80,8 @@ class CaseHold(BaseModel):
     applied_at: datetime
     released_at: datetime | None = None
     stop_generation: str | None = None
+    limit_code: str | None = None
+    required_microusd: int | None = Field(default=None, gt=0)
 
 
 class TaskOutcome(BaseModel):
@@ -138,6 +142,10 @@ class CaseSummary(BaseModel):
     run_id: str
     replay_version: int
     revision: int = 1
+    steering_revision: int = 0
+    assignment_revision: int = 0
+    operator_direction: Literal["clean", "wait"] | None = None
+    operator_direction_id: str | None = None
     asset_id: str
     asset_path: list[str]
     category: CaseCategory
@@ -168,6 +176,10 @@ class CaseDetail(CaseSummary):
     holds: list[CaseHold] = Field(default_factory=list)
     decisions: list[ManagerDecision] = Field(default_factory=list)
     manager_available: bool = False
+    instructions: list[HumanInstruction] = Field(default_factory=list)
+    operator_requests: list[OperatorRequest] = Field(default_factory=list)
+    steering_audit: list[SteeringAudit] = Field(default_factory=list)
+    ai_cap_microusd: int | None = None
 
 
 class WeatherEpisode(BaseModel):
