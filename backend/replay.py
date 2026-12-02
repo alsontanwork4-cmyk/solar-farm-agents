@@ -138,6 +138,14 @@ class Replay:
                     else:
                         resume_paused(db, updated)
                     updated = read_clock(db, site)
+                if self.inspection_captures and action in ("pause", "resume"):
+                    from . import inspection_workflow
+
+                    if action == "pause":
+                        inspection_workflow.pause_active(db, updated)
+                    else:
+                        inspection_workflow.resume_paused(db, updated)
+                    updated = read_clock(db, site)
                 self._publish(db, updated, "scenario.state_changed", now)
                 if action == "start":
                     detect_minutes(db, replay_model(db, site), updated, range(START_TICK, START_TICK + 1), now)

@@ -6,7 +6,9 @@ from .demo import FarmReadScope
 from .contracts import ApiError
 from .inspection_job_lifecycle import resume_inspection, stop_assignment
 from .inspection_jobs import InspectionRefusal, create_demo_assignment, load_assignment, load_case, project
-from .inspection_jobs_contracts import DemoInspectionRequest, InspectionAssignment, InspectionCaseView, InspectionControl
+from .inspection_jobs_contracts import (
+    DemoInspectionRequest, InspectionAssignment, InspectionCaseView, InspectionControl, InspectionResume,
+)
 from .replay import read_clock, site_for_replay
 from .seed import WORKSPACE_ID
 from .storage import connect
@@ -72,13 +74,13 @@ def inspection_jobs_router(replay, inspection_scope, runtime):
         runtime.cancel_stale()
 
     @router.post('/resume', status_code=204)
-    def resume_work(case_id: str, request: InspectionControl,
+    def resume_work(case_id: str, request: InspectionResume,
                     scope: Annotated[FarmReadScope, Depends(job_scope)]) -> None:
         if scope.persona.role != 'operator':
             raise HTTPException(403, 'Case work requires explicit operator resume.')
 
         def resume(db, clock):
-            resume_inspection(db, clock, current_case(db, clock, case_id, request))
+            resume_inspection(db, clock, current_case(db, clock, case_id, request), request.stop_generation)
 
         try:
             replay.case_transaction(resume)

@@ -88,7 +88,8 @@ class InspectionTools:
             from .cleaning_replay import cleaning_drafts
             from .replay import site_for_replay
 
-            self.drafts = cleaning_drafts(db, site_for_replay(db), clock, case, job.evidence.capture, self.criteria)
+            self.drafts = cleaning_drafts(db, site_for_replay(db), clock, case, job.evidence.capture,
+                                          self.criteria, self.scope.task_id)
             return {'drafts': [draft.model_dump(mode='json') for draft in self.drafts]}, ()
         if name == REGISTER_RECOVERY:
             if args not in self.drafts:

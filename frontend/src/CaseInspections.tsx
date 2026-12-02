@@ -31,7 +31,7 @@ export function CaseInspections({ detail, persona, clock, activity, canBrowse, r
   const [pendingCommand, setPendingCommand] = useState<InspectionDemoRequest>();
   const steps = detail.tasks.filter((task) => task.kind in stepLabels);
   const order = steps.find((task) => task.kind === 'inspection_order');
-  const stopped = detail.holds?.some((hold) => hold.id === `${detail.id}:inspection-stop` && !hold.released_at);
+  const stopGeneration = detail.holds?.find((hold) => hold.id === `${detail.id}:inspection-stop` && !hold.released_at)?.stop_generation;
   const holds = detail.holds?.some((hold) => !hold.released_at && hold.affects?.includes('field_work'));
   const ready = detail.tasks.some((task) => task.kind === 'diagnostic' && task.last_outcome?.status === 'validated_success');
   const option = view?.options.find((item) => optionKey(item) === selected);
@@ -76,7 +76,7 @@ export function CaseInspections({ detail, persona, clock, activity, canBrowse, r
     }
   }
 
-  async function control(task: CaseTask, action: 'stop' | 'resume') {
+  async function control(task: CaseTask, action: 'stop' | { stopGeneration: string }) {
     setBusy(true);
     setError(undefined);
     try {
@@ -85,6 +85,7 @@ export function CaseInspections({ detail, persona, clock, activity, canBrowse, r
       refresh();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not change the inspection workflow.');
+      refresh();
     } finally {
       setBusy(false);
     }
@@ -111,7 +112,8 @@ export function CaseInspections({ detail, persona, clock, activity, canBrowse, r
       </button>
       <small>{ready ? 'Authorize each quoted unit separately.' : 'Available after a validated Platform diagnosis.'}</small>
     </div>}
-    {canBrowse && stopped && order && <button type="button" disabled={busy} onClick={() => void control(order, 'resume')}>
+    {canBrowse && stopGeneration && order && <button type="button" disabled={busy}
+      onClick={() => void control(order, { stopGeneration })}>
       Resume case work
     </button>}
     {view && <dl className="case-milestones inspection-calendar" aria-label="Shared resource calendar">
@@ -237,6 +239,8 @@ function StepCard({ task, stop, disabled }: { task: CaseTask; stop: () => void; 
     {runtime && <details>
       <summary>{runtime.requests.length} model requests · {runtime.tools.length} tool attempts</summary>
       {!report && runtime.partial_output && <pre className="diagnostic-record">{runtime.partial_output}</pre>}
+      {runtime.prior_partial_outputs?.map((output, index) =>
+        <pre key={index} className="diagnostic-record">{output}</pre>)}
       {runtime.tools.map((tool) => <p key={tool.number}>{tool.operation} · {tool.status}{tool.detail && ` · ${tool.detail}`}</p>)}
       <p>AI allowance used ${((runtime.accounted_microusd ?? 0) / 1_000_000).toFixed(4)} at configured ceilings.</p>
     </details>}

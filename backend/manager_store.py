@@ -345,11 +345,15 @@ def claim(db, clock, limits):
                                          "limitations": report.limitations, "next_evidence": report.next_evidence}
         ids.append(report.evidence_id)
     if verification and verification.verdict and verification.interpretation:
+        from .recovery_interpretation import pre_effect_context
+
         facts["verification"] = {
             "contract_id": verification.contract.id, "verdict_id": verification.verdict.id,
             "verdict": verification.verdict.window.status, "footprint": verification.contract.draft.asset_id,
             "evidence_ids": verification.interpretation.evidence_ids,
         }
+        if pre_effect := pre_effect_context(verification):
+            facts["verification"]["pre_effect"] = pre_effect
         ids.extend([verification.verdict.id, *verification.interpretation.evidence_ids])
     elif verification:
         facts["recovery_contract"] = {"id": verification.contract.id, "state": verification.state,

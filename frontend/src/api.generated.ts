@@ -996,6 +996,11 @@ export interface components {
              * @default false
              */
             manager_resume_pending: boolean;
+            /**
+             * Inspection Resume Pending
+             * @default false
+             */
+            inspection_resume_pending: boolean;
             runtime_observed?: components["schemas"]["PlatformObserved"] | null;
             /**
              * Created At
@@ -1784,6 +1789,15 @@ export interface components {
             /** Claims */
             claims?: components["schemas"]["InspectionClaim"][] | null;
         };
+        /** InspectionResume */
+        InspectionResume: {
+            /** Run Id */
+            run_id: string;
+            /** Replay Version */
+            replay_version: number;
+            /** Stop Generation */
+            stop_generation: string;
+        };
         /** InverterRecovery */
         InverterRecovery: {
             /** Baseline Kw */
@@ -2140,6 +2154,8 @@ export interface components {
             playbook?: string | null;
             /** Partial Output */
             partial_output?: string | null;
+            /** Prior Partial Outputs */
+            prior_partial_outputs?: string[];
             /**
              * Accounted Microusd
              * @default 0
@@ -2617,11 +2633,30 @@ export interface components {
              * Finding
              * @enum {string}
              */
-            finding: "thresholds_met" | "excess_residual" | "failed_checks" | "normalized_consistency" | "insufficient_evidence";
+            finding: "thresholds_met" | "excess_residual" | "failed_checks" | "normalized_consistency" | "insufficient_evidence" | "pre_effect_rebound";
             /** Evidence Ids */
             evidence_ids: string[];
             /** Next Test */
             next_test: ("inspect_failed_component" | "verify_footprint" | "obtain_trusted_reference" | "collect_eligible_samples" | "repeat_component_checks" | "review_contradictory_evidence" | "check_electrical_boundary") | null;
+        };
+        /** RecoveryIrradianceOrigin */
+        RecoveryIrradianceOrigin: {
+            /** Observation Id */
+            observation_id: string;
+            /** Source Id */
+            source_id: string;
+            /**
+             * Provenance
+             * @enum {string}
+             */
+            provenance: "synthetic" | "unavailable";
+            /**
+             * Quality
+             * @enum {string}
+             */
+            quality: "fixture" | "good" | "missing" | "stale" | "not_instrumented";
+            /** Observed At Farm */
+            observed_at_farm: string | null;
         };
         /** RecoveryObservation */
         RecoveryObservation: {
@@ -2651,6 +2686,7 @@ export interface components {
              * @enum {string}
              */
             poa_quality: "trusted" | "suspect" | "missing";
+            poa_origin?: components["schemas"]["RecoveryIrradianceOrigin"] | null;
             /**
              * Quality
              * @enum {string}
@@ -2665,6 +2701,41 @@ export interface components {
             /** Curtailed */
             curtailed: boolean;
         };
+        /** RecoveryPreEffect */
+        RecoveryPreEffect: {
+            /** Id */
+            id: string;
+            /**
+             * Method
+             * @default matched-pre-effect-v1
+             * @constant
+             */
+            method: "matched-pre-effect-v1";
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+            /**
+             * Effect At
+             * Format: date-time
+             */
+            effect_at: string;
+            /** Evidence */
+            evidence: components["schemas"]["SampleEligibility"][];
+            /** Required Independent Samples */
+            required_independent_samples: number;
+            /** Independent Samples */
+            independent_samples: number;
+            /** Support Sample Ids */
+            support_sample_ids: string[];
+            /** Strongest Pi */
+            strongest_pi: number | null;
+            /** Minimum Gain */
+            minimum_gain: number | null;
+            /** Material Rebound */
+            material_rebound: boolean;
+        };
         /** RecoveryRecord */
         RecoveryRecord: {
             contract: components["schemas"]["RecoveryContract"];
@@ -2678,6 +2749,7 @@ export interface components {
             /** Expires At */
             expires_at?: string | null;
             service?: components["schemas"]["RecoveryServiceReceipt"] | null;
+            pre_effect?: components["schemas"]["RecoveryPreEffect"] | null;
             verdict?: components["schemas"]["RecoveryVerdict"] | null;
             /**
              * Post Evidence
@@ -2749,6 +2821,8 @@ export interface components {
              */
             verified_at: string;
             window: components["schemas"]["RecoveryWindow"];
+            /** Pre Effect Id */
+            pre_effect_id?: string | null;
         };
         /** RecoveryWindow */
         RecoveryWindow: {
@@ -2864,7 +2938,7 @@ export interface components {
              * Phase
              * @enum {string}
              */
-            phase: "reference" | "baseline" | "post";
+            phase: "reference" | "baseline" | "pre_effect" | "post";
             /** Reasons */
             reasons: string[];
             /** Pi */
@@ -3851,7 +3925,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["InspectionControl"];
+                "application/json": components["schemas"]["InspectionResume"];
             };
         };
         responses: {

@@ -94,6 +94,7 @@ class PlatformObserved(BaseModel):
     tools: list[PlatformToolActivity]
     playbook: str | None = None
     partial_output: str | None = None
+    prior_partial_outputs: list[str] = Field(default_factory=list)
     accounted_microusd: int = 0
     unconfirmed_microusd: int = 0
     root_model_limit: int | None = None

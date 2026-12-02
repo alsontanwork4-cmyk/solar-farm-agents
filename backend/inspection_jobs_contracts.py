@@ -261,3 +261,7 @@ class InspectionControl(BaseModel):
 
     run_id: Identity
     replay_version: Annotated[int, Field(ge=1)]
+
+
+class InspectionResume(InspectionControl):
+    stop_generation: Identity

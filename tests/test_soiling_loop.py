@@ -272,7 +272,9 @@ def test_bob_stops_booked_cleaning_before_attendance(tmp_path, monkeypatch):
         body = {"run_id": case["run_id"], "replay_version": earlier["version"]}
         assert client.post(target, params={"demo_persona_id": "bob"}, json=body).status_code == 204
         resume = path + "/inspections/resume"
-        assert client.post(resume, params={"demo_persona_id": "bob"}, json=body).status_code == 403
+        stop = next(hold for hold in client.get(path).json()["holds"] if hold["id"].endswith(":inspection-stop"))
+        resume_body = {**body, "stop_generation": stop["stop_generation"]}
+        assert client.post(resume, params={"demo_persona_id": "bob"}, json=resume_body).status_code == 403
         assert work()["jobs"][1]["status"] == "cancelled"
         assert work()["jobs"][1]["charged_usd"] == 0 and work()["reserved_case_usd"] == 0
         assert work()["calendar"][1]["scheduled_job_id"] is None
@@ -280,7 +282,7 @@ def test_bob_stops_booked_cleaning_before_attendance(tmp_path, monkeypatch):
         detail = client.get(path).json()
         assert any(hold["actor_id"] == "bob" and not hold["released_at"] for hold in detail["holds"])
         assert detail["recovery"][0]["service"] is None
-        assert client.post(resume, json=body).status_code == 204
+        assert client.post(resume, json=resume_body).status_code == 204
         assert work()["jobs"][1]["status"] == "cancelled"
 
 

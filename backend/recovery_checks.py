@@ -39,6 +39,10 @@ def resolve_window_evidence(db, clock, contract, window_start, post, receipts, s
         return weather_observation_rejection(sample, committed_minute(sample.farm_time))
 
     reject_observation = weather_rejection if contract.draft.measurement == "weather_consistency" else None
+    if contract.draft.calibration == "cleaning-public-nameplate-v1":
+        def reject_observation(sample):
+            if sample.poa_origin is None:
+                return replay_irradiance(sample, committed_minute(sample.farm_time))[0]
     qualified = post_eligibility(contract, window_start, post, observation_rejection=reject_observation)
     samples = {row.sample.id: row.sample for row in eligible(qualified)}
     sources = {source.id: source for source in contract.sources}
@@ -69,18 +73,18 @@ def resolve_window_evidence(db, clock, contract, window_start, post, receipts, s
     return qualified, tuple(verified)
 
 
-def weather_observation_rejection(sample, observed):
+def replay_irradiance(sample, observed):
     if observed is None:
-        return "no_committed_replay_minute"
+        return "no_committed_replay_minute", None
     weather = {reading.channel: reading for reading in observed.read(WEATHER_ID)}
     channel = sample.poa_reference_id
     if channel not in ("poa_east", "poa_west"):
-        return "unavailable_replay_poa"
+        return "unavailable_replay_poa", None
     primary = number(weather[channel])
     if primary is None:
-        return "unavailable_replay_poa"
+        return "unavailable_replay_poa", None
     if not isclose(primary, sample.poa_wm2, rel_tol=0, abs_tol=1e-6):
-        return "replay_poa_value_mismatch"
+        return "replay_poa_value_mismatch", None
 
     ghi = number(weather["ghi"])
     site, tick = observed.model.site, observed.tick
@@ -89,8 +93,14 @@ def weather_observation_rejection(sample, observed):
     references, _ = compare_references(tick, weather, ghi_poa, CLEAR_SKY_PEAK * daylight(tick))
     trusted = {reference.channel for reference in (references.east, references.west) if reference is not None}
     if channel not in trusted:
-        return "unavailable_replay_poa"
+        return "unavailable_replay_poa", None
+    return None, references
 
+
+def weather_observation_rejection(sample, observed):
+    rejection, references = replay_irradiance(sample, observed)
+    if rejection:
+        return rejection
     if sample.clipped or sample.curtailed:
         return "incomparable_operating_regime"
     targets = [
@@ -100,7 +110,7 @@ def weather_observation_rejection(sample, observed):
     readings = {target.asset_id: {reading.channel: reading for reading in observed.read(target.asset_id)}
                 for target in targets}
     controller = next(reading for reading in observed.read(CONTROLLER_ID) if reading.channel == "state")
-    production = farm_production(tick, observed.farm_time, targets, readings, references, controller)
+    production = farm_production(observed.tick, observed.farm_time, targets, readings, references, controller)
     if (production.control_state != "Normal"
             or {block.asset_id for block in production.blocks} != {target.block_id for target in targets}
             or any(block.expected_kw is None for block in production.blocks)):

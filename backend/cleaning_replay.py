@@ -7,16 +7,18 @@ from .detector_references import CLEAR_SKY_PEAK, compare_references
 from .inspection_job_evidence import visual_evidence
 from .inspection_jobs_contracts import InspectionEvidence, InspectionJob, ServiceComparison
 from .recovery_contracts import (
-    RecoveryCheck, RecoveryComponentProtocol, RecoveryDraft, RecoveryObservation, RecoverySource,
+    RecoveryCheck, RecoveryComponentProtocol, RecoveryDraft, RecoveryIrradianceOrigin, RecoveryObservation, RecoverySource,
 )
-from .recovery_numerics import observation_interval, post_eligibility
+from .recovery_numerics import assess_pre_effect, observation_interval, post_eligibility
 from .recovery_service import ingest
 from .recovery_store import get_contract, in_scope, read_model, records
 from .replay_measurements import MinuteSamples, calibration_arrival, calibration_model, replay_model
 from .replay_physics import daylight, horizontal_irradiance
 from .seed import CONTROLLER_ID, WEATHER_ID
 
-CALIBRATION = 'cleaning-public-nameplate-v1'
+CALIBRATION = 'cleaning-public-nameplate-v2'
+LEGACY_CALIBRATION = 'cleaning-public-nameplate-v1'
+CLEANING_CALIBRATIONS = frozenset((LEGACY_CALIBRATION, CALIBRATION))
 VOLTAGE = RecoveryComponentProtocol(check='mppt-operating-voltage', unit='V', lower=450, upper=850)
 EFFECT_FRACTIONS = {'complete': 1.0, 'partial': 0.25, 'ineffective': 0.0}
 
@@ -96,7 +98,9 @@ def ac_basis(readings, units, poa):
 
 def observation(readings, source, boundary):
     measurement, units, dc_kw = boundary
-    poa = trusted_poa(readings, units[0].side)
+    selected = trusted_poa(readings, units[0].side)
+    observed = selected or next(item for item in readings.read(WEATHER_ID) if item.channel == source.poa_reference_id)
+    poa = selected if selected and selected.channel == source.poa_reference_id else None
     irradiance = number(poa) if poa else None
     controller = next(sample for sample in readings.read(CONTROLLER_ID) if sample.channel == 'state')
     clipped = False
@@ -120,8 +124,13 @@ def observation(readings, source, boundary):
         normal = False
     return RecoveryObservation(
         id=f'{source.id}:{readings.tick}', source_id=source.id, run_id=source.run_id, asset_id=source.asset_id,
-        farm_time=readings.farm_time, measured=measured, expected=expected, poa_wm2=irradiance,
-        poa_reference_id=source.poa_reference_id if poa else None, poa_quality='trusted' if poa else 'missing',
+        farm_time=readings.farm_time, measured=measured, expected=expected, poa_wm2=number(observed),
+        poa_reference_id=observed.channel,
+        poa_quality='trusted' if selected else 'suspect' if observed.value is not None else 'missing',
+        poa_origin=RecoveryIrradianceOrigin(
+            observation_id=observed.id, source_id=observed.source_id, provenance=observed.provenance,
+            quality=observed.quality, observed_at_farm=observed.observed_at_farm,
+        ),
         quality='usable' if measured is not None and expected is not None else 'incomplete',
         regime='normal' if normal else 'constrained', correlation_group=f'minute:{readings.tick}',
         clipped=clipped, curtailed=curtailing,
@@ -136,7 +145,41 @@ def committed_readings(db, model, run_id, tick):
     return MinuteSamples(db, model, tick, arrive)
 
 
-def cleaning_drafts(db, site, clock, case, capture, criteria):
+def pre_effect_evidence(db, site, clock, contract):
+    sources = [source for source in contract.sources if source.id in contract.draft.post_source_ids
+               and source.calibration in CLEANING_CALIBRATIONS]
+    if not sources:
+        return None
+    # Use the same committed pre-return minutes that the history API exposes.
+    # The effect minute belongs to the new operating state and is excluded.
+    minutes = int((clock.farm_time - contract.registered_at).total_seconds() / 60)
+    ticks = db.execute("""
+        SELECT tick FROM replay_ticks WHERE run_id = ? AND tick >= ? AND tick < ? ORDER BY tick
+    """, (clock.run_id, clock.tick - minutes, clock.tick))
+    model = replay_model(db, site)
+    boundary = public_boundary(db, model, contract.draft.asset_id)
+    samples = []
+    for (tick,) in ticks:
+        frame = committed_readings(db, model, clock.run_id, tick)
+        samples.extend(observation(frame, source, boundary)[0] for source in sources)
+    return assess_pre_effect(contract, clock.farm_time, samples)
+
+
+def legacy_pre_effect(db, clock, record):
+    """Rebuild the comparison for a service returned before provenance was stored."""
+    if record.service is None or record.contract.draft.calibration != LEGACY_CALIBRATION:
+        return None
+    effect = db.execute('SELECT effective_tick FROM cleaning_effects WHERE job_id = ? AND run_id = ?',
+                        (record.service.id, clock.run_id)).fetchone()
+    if effect is None:
+        return None
+    from .replay import site_for_replay
+
+    at_return = clock.model_copy(update={'tick': effect[0], 'farm_time': record.service.returned_to_service_at})
+    return pre_effect_evidence(db, site_for_replay(db), at_return, record.contract)
+
+
+def cleaning_drafts(db, site, clock, case, capture, criteria, task_id):
     if not capture or not capture.asset_ids or case.category != 'equipment':
         return []
     target = db.execute("SELECT parent_id FROM assets WHERE id = ? AND kind = 'string'", (capture.asset_ids[0],)).fetchone()
@@ -148,6 +191,8 @@ def cleaning_drafts(db, site, clock, case, capture, criteria):
     latest = records(db, case.id)
     if latest and latest[-1].state == 'waiting':
         return []
+    if latest and latest[-1].state == 'registered' and latest[-1].contract.registration_task_id == task_id:
+        return [latest[-1].contract.draft]
     model = replay_model(db, site)
     archive = calibration_model(model)
     drafts = []
@@ -162,7 +207,7 @@ def cleaning_drafts(db, site, clock, case, capture, criteria):
         if measurement == 'dc_pi':
             kinds.append('component_test')
         sources = [RecoverySource(
-            id=f'clean:{case.id}:{asset}:{kind}', run_id=clock.run_id, asset_id=asset, kind=kind,
+            id=f'{CALIBRATION}:{case.id}:{asset}:{kind}', run_id=clock.run_id, asset_id=asset, kind=kind,
             measurement=measurement, calibration=CALIBRATION, poa_reference_id=f'poa_{units[0].side}',
             component_protocol=VOLTAGE if kind == 'component_test' else None,
         ) for kind in kinds]
@@ -210,7 +255,7 @@ def collect_cleaning_samples(db, site, clock):
         boundary = public_boundary(db, model, contract.draft.asset_id)
         observations, checks = [], []
         for source in contract.sources:
-            if source.kind != 'follow_up' or source.calibration != CALIBRATION:
+            if source.kind != 'follow_up' or source.calibration not in CLEANING_CALIBRATIONS:
                 continue
             item, volts = observation(frame, source, boundary)
             items = post_eligibility(contract, record.window_start, (item,))

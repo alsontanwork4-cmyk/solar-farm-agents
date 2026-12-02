@@ -267,3 +267,36 @@ def test_baseline_selection_recomputes_anchor_after_excluding_an_outlier():
     assert contract.pi_ref == pytest.approx(.96)
     assert contract.n_eff_pre == 10
     assert [row.sample.id for row in contract.pre_evidence if row.phase == "baseline" and row.pi is None] == [rows[1].id]
+
+
+def test_pre_effect_review_uses_matched_independent_evidence():
+    from backend.recovery_numerics import assess_pre_effect
+
+    contract, _ = run_window([.96] * 12, .70, .96)
+    post = source("post", "follow_up")
+    effect = AT + timedelta(minutes=50)
+    good = samples(post, [.70] * 9 + [.96], AT)
+    confounded = samples(post, [.96] * 21, AT + timedelta(minutes=10))
+    confounded = tuple(row.model_copy(update={
+        "id": f"confounded-{index}",
+        **({"clipped": True} if index < 7 else {"curtailed": True} if index < 14 else {"poa_wm2": 290}),
+    }) for index, row in enumerate(confounded))
+    report = assess_pre_effect(contract, effect, good + confounded)
+    assert report.independent_samples == 10
+    assert report.strongest_pi == pytest.approx(.726)
+    assert report.minimum_gain == pytest.approx(.03)
+    assert not report.material_rebound
+    assert {reason for row in report.evidence for reason in row.reasons} == {
+        "ac_clipping", "ac_curtailment", "poa_outside_envelope",
+    }
+
+    rebound = samples(post, [.76] * 10, AT + timedelta(minutes=32))
+    rebound = tuple(row.model_copy(update={"id": f"rebound-{index}", "correlation_group": f"rebound-{index}"})
+                    for index, row in enumerate(rebound))
+    effect_sample, = samples(post, [1.0], effect)
+    persist = assess_pre_effect(contract, effect, good + confounded + rebound + (effect_sample,))
+    assert persist.material_rebound
+    assert "outside_observation_window" in persist.evidence[-1].reasons
+    grouped = tuple(row.model_copy(update={"correlation_group": "common"}) for row in rebound)
+    constant = samples(post, [.70] * 10, AT)
+    assert not assess_pre_effect(contract, effect, constant + grouped).material_rebound

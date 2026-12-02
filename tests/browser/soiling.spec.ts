@@ -30,6 +30,8 @@ test('soiling passes through the map, attributed field work and verified outcome
     const verification = page.getByRole('region', { name: 'Recovery verification' });
     await expect(verification).toContainText('Recovered');
     await expect(verification.getByRole('table', { name: 'Scoped production measurements' })).toContainText('Expected');
+    await verification.getByText('Production before the cleaning effect', { exact: true }).click();
+    await expect(verification).toContainText('independent comparable samples');
     await verification.getByText('Calculation and component checks').click();
     await expect(verification).toContainText('Restored fraction');
     const compare = page.getByRole('region', { name: 'Work return comparison' });

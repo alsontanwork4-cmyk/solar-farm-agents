@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from uuid import uuid4
 
 from .case_contracts import CaseHold, CaseTask, TaskOutcome
 from .inspection_job_evidence import test_evidence
@@ -23,7 +24,7 @@ def task_outcome(db, task, state, code, detail, report=None):
         status = 'timed_out'
     outcome = TaskOutcome(status=status, code=code, detail=detail, recorded_at=datetime.now(UTC))
     save_task(db, task.model_copy(update={'state': state, 'last_outcome': outcome, 'inspection_account': report,
-                                          'wait_condition': None}))
+                                          'wait_condition': None, 'inspection_resume_pending': False}))
     terminate_root(db, task.id, code)
 
 
@@ -113,10 +114,12 @@ def complete_job(db, site, clock, captures, job, case, arrived_at):
 
 
 def complete_cleaning(db, site, clock, captures, job, case, arrived_at):
-    from .cleaning_replay import apply_cleaning
+    from .cleaning_replay import apply_cleaning, pre_effect_evidence
     from .recovery_contracts import RecoveryServiceReceipt
-    from .recovery_store import record_return, require_case
+    from .recovery_store import get_contract, record_return, require_case
 
+    _, record, _ = get_contract(db, clock, clock.run_id, job.recovery_contract_id)
+    pre_effect = pre_effect_evidence(db, site, clock, record.contract)
     evidence, comparison = apply_cleaning(db, site, clock, captures, job, case)
     update_job(db, job.model_copy(update={
         'status': 'completed', 'completed_at_farm': clock.farm_time, 'returned_at_farm': clock.farm_time,
@@ -129,7 +132,7 @@ def complete_cleaning(db, site, clock, captures, job, case, arrived_at):
     record_return(db, clock, clock.run_id, job.recovery_contract_id, RecoveryServiceReceipt(
         id=job.id, asset_id=job.target_id, attended_at=job.attended_at_farm, work_completed_at=clock.farm_time,
         returned_to_service_at=clock.farm_time,
-    ))
+    ), pre_effect=pre_effect)
     publish_inspection(db, clock, require_case(db, clock, clock.run_id, case.id), job.assignment_id,
                        'completed', job_id=job.id, at=arrived_at)
 
@@ -210,18 +213,20 @@ def stop_assignment(db, clock, case, assignment, actor):
         publish_inspection(db, clock, case, assignment_id, 'stopped', job_id=job.id if job else None)
     hold = CaseHold(id=f'{case.id}:inspection-stop', reason='Inspection workflow stopped by user.', actor_id=actor,
                     causation_id=assignment.id, applied_at=clock.farm_time,
-                    clearing_condition='An operator must explicitly resume case work.')
+                    clearing_condition='An operator must explicitly resume case work.', stop_generation=uuid4().hex)
     db.execute('''INSERT INTO case_holds VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET record = excluded.record
                   WHERE json_extract(case_holds.record, '$.released_at') IS NOT NULL''',
                (hold.id, case.id, hold.model_dump_json()))
 
 
-def resume_inspection(db, clock, case):
+def resume_inspection(db, clock, case, stop_generation):
     row = db.execute('SELECT record FROM case_holds WHERE id = ? AND case_id = ?',
                      (f'{case.id}:inspection-stop', case.id)).fetchone()
     if not row:
         raise InspectionRefusal('no_stop', 'There is no inspection Stop to clear.')
     hold = read_record(CaseHold, row)
+    if stop_generation != hold.stop_generation:
+        raise InspectionRefusal('superseded', 'Refresh the current inspection Stop before resuming.')
     if hold.released_at is None:
         db.execute('UPDATE case_holds SET record = ? WHERE id = ?', (
             hold.model_copy(update={'released_at': clock.farm_time}).model_dump_json(), hold.id,

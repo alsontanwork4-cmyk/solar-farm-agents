@@ -206,7 +206,9 @@ def physical_balances(db, clock, case, *, except_assignment=None):
             FROM inspection_assignments a JOIN operational_cases c ON c.id = a.case_id
             JOIN inspection_steps s ON s.assignment_id = a.id JOIN case_tasks t ON t.id = s.task_id
             WHERE a.workspace_id = :workspace AND a.run_id = :run AND a.id IS NOT :excluded
-              AND json_extract(a.record, '$.origin') = 'farm_manager' AND t.state IN ('ready', 'running')
+              AND json_extract(a.record, '$.origin') = 'farm_manager'
+              AND (t.state IN ('ready', 'running')
+                   OR t.state = 'waiting' AND json_extract(t.record, '$.inspection_resume_pending') IS 1)
               AND json_extract(t.record, '$.kind') = 'inspection_order'
               AND NOT EXISTS (SELECT 1 FROM inspection_jobs WHERE assignment_id = a.id)
         ) SELECT coalesce(sum(reserved + charged) FILTER (WHERE run_id = :run), 0),
@@ -323,7 +325,8 @@ def authorize_manager_inspection(db, clock, case, decision_task, option, grant):
     pending_order = db.execute('''
         SELECT 1 FROM inspection_steps s JOIN case_tasks t ON t.id = s.task_id
         JOIN inspection_assignments a ON a.id = s.assignment_id
-        WHERE a.run_id = ? AND t.state IN ('ready', 'running')
+        WHERE a.run_id = ? AND (t.state IN ('ready', 'running')
+             OR t.state = 'waiting' AND json_extract(t.record, '$.inspection_resume_pending') IS 1)
           AND json_extract(t.record, '$.kind') = 'inspection_order'
           AND json_extract(a.record, '$.allowed_types[0]') IN ({})
         LIMIT 1
@@ -412,7 +415,9 @@ def reserve_job(db, clock, case, assignment, order):
     if assignment_job(db, assignment.id):
         raise InspectionRefusal('logical_action_conflict', 'This assignment already ordered its authorized unit.')
     require_field_work(db, case)
-    if assignment.origin == 'farm_manager' and (assignment.case_revision != case.revision or assignment.replay_version != clock.version):
+    # The grant records its original control version. The execution fence
+    # validates the live control version, and Reset changes the run and epoch.
+    if assignment.origin == 'farm_manager' and assignment.case_revision != case.revision:
         raise InspectionRefusal('superseded', 'The case changed before the authorized inspection was booked.')
     if clock.state != 'running':
         raise InspectionRefusal('replay_not_running', 'The replay must be running to reserve work.')

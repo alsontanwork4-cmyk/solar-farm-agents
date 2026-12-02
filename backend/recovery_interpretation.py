@@ -4,6 +4,16 @@ from .recovery_contracts import RecoveryInterpretation
 from .recovery_numerics import eligible
 
 
+def pre_effect_context(record):
+    if record.pre_effect is None:
+        return None
+    evidence = record.pre_effect
+    return {
+        **evidence.model_dump(mode="json", exclude={"evidence", "support_sample_ids"}),
+        "support_sample_ids": evidence.support_sample_ids[:3],
+    }
+
+
 def checkpoint_for(record, case_asset):
     contract, verdict = record.contract, record.verdict
     window = verdict.window
@@ -14,6 +24,10 @@ def checkpoint_for(record, case_asset):
         "recovered": "thresholds_met", "consistent": "normalized_consistency",
         "not_recovered": "failed_checks" if failures else "excess_residual", "inconclusive": "insufficient_evidence",
     }[window.status]
+    pre_effect = pre_effect_context(record)
+    rebound = bool(pre_effect and pre_effect["material_rebound"])
+    if rebound and window.status == "inconclusive":
+        expected = "pre_effect_rebound"
     tests = []
     if record.service and record.service.asset_id != contract.draft.asset_id:
         tests.append("verify_footprint")
@@ -26,11 +40,12 @@ def checkpoint_for(record, case_asset):
             tests.append("collect_eligible_samples")
         if missing_checks:
             tests.append("repeat_component_checks")
-        if any("quality_contradictory" in row.reasons for row in window.post_evidence):
+        if rebound or any("quality_contradictory" in row.reasons for row in window.post_evidence):
             tests.append("review_contradictory_evidence")
         tests.append("check_electrical_boundary")
     evidence_ids = tuple(dict.fromkeys((
         verdict.id, window.calculation.id, *(check.evidence_id for check in window.checks),
+        *((pre_effect["id"], *pre_effect["support_sample_ids"]) if rebound else ()),
         *(row.sample.id for row in qualified[:3]),
         *(row.sample.id for row in window.post_evidence if row.pi is None),
     )))[:18]
@@ -41,6 +56,7 @@ def checkpoint_for(record, case_asset):
         "expires_at": record.expires_at.isoformat(), "calculation": window.calculation.model_dump(mode="json"),
         "limitations": window.limitations, "allowed_evidence_ids": evidence_ids,
         "allowed_finding": expected, "allowed_next_tests": tests,
+        **({"pre_effect": pre_effect} if pre_effect else {}),
     }
 
 
