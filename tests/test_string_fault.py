@@ -167,6 +167,9 @@ def test_connector_repair_uses_ambiguous_pixels_and_exact_affected_scope(tmp_pat
             replay_to(client, wall, minute)
         job = eventually(work, lambda item: len(item["jobs"]) == 3, seconds=10)["jobs"][-1]
         assert job["quote"]["inspection_type"] == "connector_repair" and job["target_id"] == CIRCUIT
+        planned = next(row for row in detail()["decisions"] if row["assignment_id"] == job["assignment_id"])
+        estimate = next(row for row in planned["estimate"]["comparison"]["options"] if row["id"] == planned["option_id"])
+        assert 0 < estimate["downtime_export_kwh"] < 15.6
         contract, = detail()["recovery"]
         assert contract["contract"]["draft"]["asset_id"] == MPPT
         assert contract["contract"]["pi_before"] == pytest.approx(.775, abs=.001)

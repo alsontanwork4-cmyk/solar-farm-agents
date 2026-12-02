@@ -164,8 +164,11 @@ def comparable_curtailment_start(db, previous, current, before, after, fleet):
 
 def power_profile(path, db, clock, case, inspections, fleet):
     scoped = scope_inverters(db, case.asset_id, fleet)
+    is_input = db.execute("SELECT kind FROM assets WHERE id = ?", (case.asset_id,)).fetchone()[0] == "mppt"
     isolation_ids = {item.target_id for item in inspections if CATALOG[item.action].isolation}
     ids = [METER_ID, CONTROLLER_ID, WEATHER_ID, *(rating.asset_id for rating in fleet), *sorted(isolation_ids)]
+    if is_input:
+        ids.append(case.asset_id)
     frames = read_history(path, "run", ids, clock.run_id, None, clock.tick, 2).frames
     current = frame = frames[-1]
     latest = values = by_asset(current)
@@ -221,6 +224,13 @@ def power_profile(path, db, clock, case, inspections, fleet):
         ))
     total_ac = sum(ac.values())
     fractions = {case.asset_id: target / total_ac if total_ac else 0}
+    if is_input:
+        input_readings = values[case.asset_id]
+        voltage, current = (number(input_readings[channel]) for channel in ("mppt_voltage", "mppt_current"))
+        if voltage is not None and current is not None and total_ac:
+            fractions[case.asset_id] = voltage * current / 1000 * 0.9 / total_ac
+        else:
+            fractions.pop(case.asset_id, None)
     for asset_id in isolation_ids:
         channel = values.get(asset_id, {}).get("dc_power")
         kw = number(channel) if channel else None
@@ -342,15 +352,9 @@ def estimate(path, db, clock, case, estimate_id, page, policy, limits, now, cont
         scoped_profile = (
             profile if electrical else cleaning_profile(db, clock, validated_contract, profile, anchor_tick)
         ) if validated_contract else []
-        # The connection or module occupies one of the two installed branches.
-        # Use half the MPPT contribution as a conservative downtime estimate.
-        offline = fractions.get(target, 0)
-        if electrical and scoped_profile and loss_id:
-            loss_kw, _, _, _ = qualified_loss(db, case, anchor_tick)
-            loss = next(item for item in evidence_window(db, case.id, 30) if item.id == loss_id)
-            fleet_kw = sum(row.available_kw for row in scoped_profile) / len(scoped_profile)
-            if fleet_kw:
-                offline = .5 * (loss.metrics['measured_kw'] + loss_kw) * .9 / fleet_kw
+        # Approximate the offline branch from half the measured two-string
+        # input contribution at the same committed AC anchor.
+        offline = .5 * fractions.get(case.asset_id, 0) if electrical else fractions.get(target, 0)
         lifetime, decay = (CLEANING_HOURS, 0) if cleaning else SERVICE_BENEFITS.get(action, (SERVICE_HOURS, 0.75))
         for postponed in (False, True):
             wait = 24 * 60 if postponed else 0
@@ -392,6 +396,7 @@ def estimate(path, db, clock, case, estimate_id, page, policy, limits, now, cont
                     *missing_boundary,
                     *(("qualified_loss_for_exact_target",) if target != case.asset_id else ()),
                     *(("qualified_loss_at_committed_tick",) if loss_id is None else ()),
+                    *(("target_isolation_power_kw",) if electrical and case.asset_id not in fractions else ()),
                     *(("inverter_level_loss_allocation",) if kind == "block" else ()),
                 ) if lifetime and (not validated_contract or (electrical and not scoped_profile)) else (),
             ))
