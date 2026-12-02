@@ -100,12 +100,19 @@ class EventPayload(BaseModel):
     inspection_assignment_id: str | None = None
 
 
+class RecoveryEventPayload(EventPayload):
+    recovery_contract_id: str
+    recovery_verdict_id: str | None = None
+
+
 class FarmEvent(BaseModel):
     id: int
     workspace_id: str
     kind: Literal[
         "farm.seeded", "resources.seeded", "scenario.state_changed", "farm.observed",
         "field_ops.run", "case.opened", "case.evidence_added", "case.diagnostic_activity", "case.inspection_changed",
+        "case.verification_registered", "case.verification_started", "case.verification_evidence",
+        "case.verification_window_ready", "case.verification_window_expired",
     ]
     audience: Literal["workspace", "operator"]
     source_id: SourceID
@@ -114,7 +121,7 @@ class FarmEvent(BaseModel):
     workspace_revision: int
     farm_time: datetime
     wall_time: datetime
-    payload: EventPayload | InspectionRun
+    payload: EventPayload | RecoveryEventPayload | InspectionRun
 
 
 class ApiError(BaseModel):

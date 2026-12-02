@@ -20,8 +20,10 @@ from .inspection_capture import CaptureFrame, CaptureMissing, InspectionCaptureS
 from .inspection_contracts import INSPECTION_SOURCE
 from .inspection_job_tools import InspectionTools
 from .platform_config import DiagnosisHalt
-from .platform_reads import OPERATIONS, PlatformFarmReads, args_model
+from .platform_reads import PlatformFarmReads, args_model
 from .platform_store import PLATFORM
+from .recovery_platform import REGISTER_RECOVERY
+from .recovery_store import RecoveryConflict
 from .replay import ReplayConflict
 from .seed import WORKSPACE_ID
 
@@ -84,8 +86,8 @@ class SolarMCP:
                 return [Tool(
                     name=operation, description=description,
                     inputSchema=args_model(operation).model_json_schema(),
-                    annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False),
-                ) for operation, description in OPERATIONS.items()]
+                    annotations=ToolAnnotations(readOnlyHint=operation != REGISTER_RECOVERY, destructiveHint=False, openWorldHint=False),
+                ) for operation, description in platform.operations.items()]
             return [Tool(
                 name=FRAME_TOOL,
                 description="Read the RGB and colorized IR frames already selected for this Field Ops task.",
@@ -109,6 +111,8 @@ class SolarMCP:
                         status="refused", code=exc.code if isinstance(exc, DiagnosisHalt) else "superseded",
                         detail=str(exc), retryable=False,
                     )
+                except RecoveryConflict as exc:
+                    return _platform_result(status="refused", code="invalid_arguments", detail=str(exc), retryable=False)
                 except sqlite3.OperationalError as exc:
                     if getattr(exc, "sqlite_errorcode", 0) & 0xff not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
                         raise

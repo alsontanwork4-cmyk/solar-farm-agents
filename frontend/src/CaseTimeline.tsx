@@ -20,7 +20,7 @@ export function CaseTimeline({ events, revision, detail, hasCases, runId, error,
   const latestByRun = new Map(events.filter((event) => event.kind === 'field_ops.run').map((event) => [event.entity_id, event.id]));
   const activity = events.filter((event) => {
     if (event.kind === 'field_ops.run') return latestByRun.get(event.entity_id) === event.id;
-    if (event.kind === 'case.evidence_added' || event.kind === 'case.diagnostic_activity') return false;
+    if (event.kind === 'case.evidence_added' || event.kind === 'case.diagnostic_activity' || event.kind === 'case.verification_evidence') return false;
     if (event.kind === 'case.inspection_changed' && !('farm_id' in event.payload && event.payload.inspection_job_id
         && event.payload.inspection_transition !== 'reasoning')) return false;
     return !('farm_id' in event.payload && event.payload.case_id && event.payload.run_id !== runId);

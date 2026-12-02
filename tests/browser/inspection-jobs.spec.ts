@@ -67,4 +67,15 @@ test('an operator queues a drone survey and a clamp test and reads the attribute
     await drone.screenshot({ path: `${path}/drone-rgb.png` });
     await clamp.screenshot({ path: `${path}/string-current.png` });
   }
+
+  await page.reload();
+  await expect(synthesis(drone)).toContainText('Case synthesis · done');
+  await expect(synthesis(clamp)).toContainText('Case synthesis · done');
+  await expect(clamp.getByText('B02-I03-M04-S01 · Clamped string current')).toBeVisible();
+  const reloadedImage = drone.getByRole('img', { name: /Sampled RGB image of B02-I03-M04-S01/ });
+  await expect.poll(() => reloadedImage.evaluate((element) => (element as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  const reloaded = await (await page.request.get(`${url}/api/cases/${caseId}`)).json() as CaseDetail;
+  const persisted = reloaded.tasks.find((item) => item.id === task?.id);
+  expect(persisted?.inspection_account).toEqual(task?.inspection_account);
+  expect(persisted?.runtime_observed?.requests).toEqual(task?.runtime_observed?.requests);
 });

@@ -3,8 +3,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
-from .platform_contracts import DiagnosisCode, PlatformAssessment, PlatformObserved
 from .inspection_jobs_contracts import InspectionOutcomeCode, InspectionReport
+from .platform_contracts import DiagnosisCode, PlatformAssessment, PlatformObserved
+from .recovery_contracts import RecoveryRecord
 
 CaseStage = Literal[
     "triage", "investigating", "decision_ready", "awaiting_work", "work_in_progress",
@@ -91,7 +92,10 @@ class CaseTask(BaseModel):
     replay_version: int
     causation_id: str
     recipient: str
-    kind: Literal["diagnostic", "decision", "inspection_order", "inspection_interpretation", "inspection_synthesis"]
+    kind: Literal[
+        "diagnostic", "decision", "verification_wait", "recovery_interpretation",
+        "inspection_order", "inspection_interpretation", "inspection_synthesis",
+    ]
     state: TaskState
     brief: str
     parent_id: str | None = None
@@ -134,6 +138,7 @@ class CaseSummary(BaseModel):
 
 class CaseDetail(CaseSummary):
     evidence: list[CaseEvidence]
+    recovery: list[RecoveryRecord] = Field(default_factory=list)
     tasks: list[CaseTask]
     hypotheses: list[Hypothesis] = Field(default_factory=list)
     holds: list[CaseHold] = Field(default_factory=list)

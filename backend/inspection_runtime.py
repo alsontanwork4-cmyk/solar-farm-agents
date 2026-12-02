@@ -71,8 +71,7 @@ class InspectionTrace(PlatformTrace):
 
 class InspectionGateway(ToolGateway):
     def __init__(self, trace, mcp, operations, expected):
-        super().__init__(trace, mcp)
-        self.operations = operations
+        super().__init__(trace, mcp, operations)
         self.expected = expected
         self.image_result = []
         self.job_id = None

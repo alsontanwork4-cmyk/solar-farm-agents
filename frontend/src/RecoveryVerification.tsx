@@ -1,0 +1,190 @@
+import { useState } from 'react';
+import type { components } from './api.generated';
+
+type RecoveryRecord = components['schemas']['RecoveryRecord'];
+type SampleEligibility = components['schemas']['SampleEligibility'];
+
+const verdicts = {
+  recovered: 'Recovered',
+  not_recovered: 'Not recovered',
+  inconclusive: 'Inconclusive',
+  consistent: 'Reference consistency confirmed',
+} as const;
+
+const pending = {
+  registered: 'Awaiting service',
+  waiting: 'Collecting evidence',
+  superseded: 'Superseded before observation',
+  ready: 'Evidence ready',
+  expired: 'Window expired',
+} as const;
+
+const measures = {
+  ac_pi: 'AC production performance',
+  dc_pi: 'DC electrical performance',
+  reference_consistency: 'Reference and data quality',
+  weather_consistency: 'Normalized weather consistency',
+} as const;
+
+const rejectionLabels: Record<string, string> = {
+  source_outside_contract: 'Source outside contract',
+  wrong_run: 'Different replay',
+  wrong_footprint: 'Outside measurement footprint',
+  outside_observation_window: 'Outside observation window or settling time',
+  quality_stale: 'Stale observation',
+  quality_incomplete: 'Incomplete observation',
+  quality_contradictory: 'Contradictory evidence',
+  poa_reference_mismatch: 'Different POA reference',
+  untrusted_poa: 'Untrusted POA',
+  poa_outside_envelope: 'POA outside operating envelope',
+  incomparable_poa: 'Incomparable POA',
+  outside_selected_poa_support: 'Outside the selected comparable set',
+  incomparable_operating_regime: 'Incomparable operating regime',
+  missing_measurement: 'Missing measurement',
+  ac_clipping: 'AC clipping',
+  ac_curtailment: 'AC curtailment',
+  duplicate_observation_time: 'Duplicate observation time',
+  outside_selected_sample_count: 'Beyond the selected sample count',
+};
+
+const findings = {
+  thresholds_met: 'The measured gain, restored fraction and residual met the frozen thresholds.',
+  excess_residual: 'A residual deficit remained beyond the registered tolerance and noise band.',
+  failed_checks: 'A required component check failed at the registered footprint.',
+  normalized_consistency: 'The normalized observations and required checks support reference consistency.',
+  insufficient_evidence: 'The observations did not support a definitive outcome at the registered boundary.',
+} as const;
+
+const followUps = {
+  inspect_failed_component: 'Inspect the component that failed its check.',
+  verify_footprint: 'Confirm which footprint was serviced and which measurements cover it.',
+  obtain_trusted_reference: 'Obtain a comparable healthy history or unaffected peer reference.',
+  collect_eligible_samples: 'Collect comparable samples within the frozen measurement boundary.',
+  repeat_component_checks: 'Complete the outstanding required component checks.',
+  review_contradictory_evidence: 'Investigate the contradictory observations at the measurement boundary.',
+  check_electrical_boundary: 'Check the affected electrical boundary with a scoped component test.',
+} as const;
+
+export function RecoveryVerification({ records, caseAsset }: { records: RecoveryRecord[]; caseAsset: string }) {
+  const [selected, setSelected] = useState<number>();
+  const record = records.find(({ contract }) => contract.version === selected) ?? records.at(-1);
+  if (!record) return null;
+  const { contract, verdict, service, interpretation } = record;
+  const { draft, criteria } = contract;
+  const window = verdict?.window;
+  const calculation = window?.calculation;
+  const post = window?.post_evidence ?? record.post_evidence ?? [];
+  const allSamples = [...contract.pre_evidence, ...post];
+  const rejected = allSamples.filter((item) => item.reasons.length);
+  const limitations = window?.limitations ?? contract.limitations;
+  return (
+    <section className="recovery-verification" aria-labelledby="recovery-title">
+      <header className="recovery-heading">
+        <div>
+          <h3 id="recovery-title">Recovery verification</h3>
+          <p>{measures[draft.measurement]} · <strong>{draft.asset_id}</strong></p>
+        </div>
+        {records.length > 1 && <label className="recovery-version">Contract version
+          <select value={record.contract.version} onChange={(event) => setSelected(Number(event.target.value))}>
+            {records.map(({ contract: version }) => <option key={version.id} value={version.version}>Version {version.version}</option>)}
+          </select>
+        </label>}
+      </header>
+      <p className="recovery-status">{window ? verdicts[window.status] : pending[record.state]}
+        {record.state === 'expired' && <small> · Window expired</small>}
+      </p>
+      {draft.asset_id !== caseAsset && <p className="case-problem">This result covers {draft.asset_id}. Case footprint {caseAsset} still requires verification.</p>}
+      {service && service.asset_id !== draft.asset_id && <p className="case-problem">Service receipt footprint {service.asset_id}</p>}
+      <dl className="recovery-values">
+        <Ratio label="Healthy reference PI" value={contract.pi_ref} />
+        <Ratio label="Before PI" value={contract.pi_before} />
+        <Ratio label="After PI" value={calculation?.pi_after} />
+      </dl>
+      <dl className="case-milestones" aria-label="Contract milestones">
+        <Milestone label="Attended" time={service?.attended_at} />
+        <Milestone label="Work completed" time={service?.work_completed_at} />
+        <Milestone label="Returned to service" time={service?.returned_to_service_at} />
+        <Milestone label="Verified outcome" time={verdict?.verified_at} />
+      </dl>
+      {limitations.length > 0 && <ul className="recovery-limitations">{limitations.map((item) => <li key={item}>{item}</li>)}</ul>}
+      {interpretation && <div className="recovery-interpretation">
+        <strong>Platform interpretation</strong>
+        <p>{findings[interpretation.finding]}</p>
+        {interpretation.next_test && <p>{followUps[interpretation.next_test]}</p>}
+        <p className="case-rule-note">Evidence {interpretation.evidence_ids.map((id) => <code key={id}>{id}</code>)}</p>
+      </div>}
+      <details className="case-hypothesis">
+        <summary>Frozen contract · version {contract.version}</summary>
+        <p>{draft.expected_effect}</p>
+        <p>Registered <FarmTime time={contract.registered_at} />{record.expires_at && <> · Expires <FarmTime time={record.expires_at} /></>}</p>
+        <p>Reference <FarmTime time={draft.reference_from} /> to <FarmTime time={draft.reference_until} />
+          {' · '}{draft.reference_kind === 'healthy_history' ? 'Healthy history' : 'Calibrated unaffected peers'}</p>
+        {contract.episode_onset_at && <p>Observed episode onset <FarmTime time={contract.episode_onset_at} /></p>}
+        {draft.baseline_source_ids.length > 0 && <p>Faulted baseline <FarmTime time={draft.baseline_from} /> to <FarmTime time={draft.baseline_until} /></p>}
+        <p>{criteria.pre_samples} pre samples · {criteria.post_samples} post samples · {criteria.settling_minutes} farm minutes settling
+          {' · '}{criteria.expiry_minutes} farm minutes to expiry</p>
+        <p>POA {criteria.minimum_poa}–{draft.max_poa} W/m² · within {draft.max_poa_difference} W/m² of matched observations · {draft.regime} operating regime</p>
+        {contract.poa_anchor_wm2 != null && <p>Matched POA anchor {contract.poa_anchor_wm2.toFixed(0)} W/m²</p>}
+        <p>Calibration <code>{draft.calibration}</code> · Calculator <code>{contract.calculation_version}</code></p>
+        <p>Effective samples <code>{contract.effective_sample_recipe}</code> · {criteria.independence_minutes} farm-minute buckets</p>
+        <p>Contract <code>{contract.id}</code>{verdict && <> · Verdict <code>{verdict.id}</code></>}</p>
+        <p>Required checks {contract.component_checks.length ? contract.component_checks.join(', ') : 'None registered'}</p>
+        <ul>{contract.sources.map((source) => <li key={source.id}>
+          <code>{source.id}</code> · {source.kind.replaceAll('_', ' ')} · {source.asset_id}
+          {source.component_protocol
+            ? <> · {source.component_protocol.check} · {source.component_protocol.lower}–{source.component_protocol.upper} {source.component_protocol.unit}</>
+            : <> · POA <code>{source.poa_reference_id}</code></>}
+        </li>)}</ul>
+        <p>Proposed synthetic tolerances · {criteria.version}</p>
+        <p>{(100 * criteria.minimum_restored).toFixed(0)}% deficit restoration · {(100 * criteria.reference_residual_fraction).toFixed(0)}% reference
+          or {(100 * criteria.deficit_residual_fraction).toFixed(0)}% deficit residual allowance, whichever is larger</p>
+        <p>Residual noise floor {criteria.residual_noise_floor} · Gain floor {criteria.minimum_gain_floor} · Scatter multiplier {criteria.scatter_multiplier}</p>
+      </details>
+      {calculation && <details className="case-hypothesis">
+        <summary>Calculation and component checks</summary>
+        <dl className="recovery-values">
+          <Ratio label="Frozen deficit" value={calculation.deficit} />
+          <Ratio label="Gain" value={calculation.gain} />
+          <Ratio label="Restored fraction" value={calculation.restored_fraction} percent />
+          <Ratio label="Residual" value={calculation.residual} />
+          <Ratio label="Allowed residual" value={calculation.allowed_residual} />
+          <Ratio label="Noise band" value={calculation.tau} />
+          <Ratio label="Minimum gain" value={calculation.minimum_gain} />
+          <Ratio label="Healthy scatter" value={calculation.healthy_scatter} />
+        </dl>
+        <p>Effective samples {calculation.n_eff_ref} reference · {calculation.n_eff_pre} before · {calculation.n_eff_post} after</p>
+        <p><code>{calculation.id}</code></p>
+        {window?.checks.map((check) => <p key={check.id}><strong>{check.check} · {check.outcome}</strong> · <code>{check.evidence_id}</code></p>)}
+      </details>}
+      <Samples label="Eligible samples" samples={allSamples.filter((item) => item.pi != null)} />
+      <Samples label="Rejected samples" samples={rejected} />
+    </section>
+  );
+}
+
+function FarmTime({ time }: { time: string }) {
+  return <time dateTime={time} title={time}>{time.slice(0, 10)} {time.slice(11, 16)} civil</time>;
+}
+
+function Milestone({ label, time }: { label: string; time?: string | null }) {
+  return <div><dt>{label}</dt><dd>{time ? <FarmTime time={time} /> : 'Pending'}</dd></div>;
+}
+
+function Ratio({ label, value, percent = false }: { label: string; value?: number | null; percent?: boolean }) {
+  return <div><dt>{label}</dt><dd>{value == null ? 'Unavailable' : percent ? `${(value * 100).toFixed(1)}%` : value.toFixed(3)}</dd></div>;
+}
+
+function Samples({ label, samples }: { label: string; samples: SampleEligibility[] }) {
+  return <details className="case-hypothesis">
+    <summary>{label} ({samples.length})</summary>
+    <ul className="recovery-samples">
+      {samples.map(({ sample, phase, reasons, pi }) => (
+        <li key={`${phase}-${sample.id}`}>
+          <code>{sample.id}</code> · {phase} · <FarmTime time={sample.farm_time} />
+          {pi != null && <> · PI {pi.toFixed(3)}</>}
+          {reasons.length > 0 && <span>{reasons.map((reason) => rejectionLabels[reason] ?? reason).join(' · ')}</span>}
+        </li>
+      ))}
+    </ul>
+  </details>;
+}

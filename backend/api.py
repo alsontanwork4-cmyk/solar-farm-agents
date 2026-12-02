@@ -27,6 +27,8 @@ from .inspection_jobs_api import inspection_jobs_router
 from .inspection_runtime import InspectionRuntime
 from .platform_config import PlatformLimits
 from .platform_runtime import PlatformRuntime
+from .recovery_contracts import RecoveryCriteria
+from .recovery_service import RecoveryService
 from .replay import Replay
 from .replay_fixture import ReplayFixture
 from .scenarios import scenario_router
@@ -42,6 +44,7 @@ def create_app(
     platform_transport: httpx.AsyncBaseTransport | None = None,
     platform_limits: PlatformLimits | None = None,
     platform_enabled: bool | None = None,
+    recovery_criteria: RecoveryCriteria | None = None,
 ) -> FastAPI:
     if db_path is None:
         db_path = Path(os.environ.get("SOLAR_DB_PATH", "data/workspaces/solar-demo/farm.sqlite3"))
@@ -50,11 +53,12 @@ def create_app(
     captures = InspectionCaptureService(db_path)
     replay.inspection_captures = captures
     solar_mcp = SolarMCP(captures)
+    recovery = RecoveryService(replay, recovery_criteria)
     limits = platform_limits or PlatformLimits.configured()
     field_ops = FieldOpsRuntime(db_path, solar_mcp, vision_transport, limits)
     if platform_enabled is None:
         platform_enabled = platform_transport is not None or os.environ.get("SOLAR_PLATFORM_AUTODISPATCH") != "0"
-    platform = PlatformRuntime(replay, solar_mcp, platform_transport, limits) if platform_enabled else None
+    platform = PlatformRuntime(replay, solar_mcp, platform_transport, limits, recovery.criteria) if platform_enabled else None
     inspections = InspectionRuntime(replay, solar_mcp, platform_transport, limits)
 
     @asynccontextmanager
@@ -85,6 +89,7 @@ def create_app(
                 await field_ops.close(WORKSPACE_ID)
 
     app = FastAPI(title="Solar Operations API", version="0.1.0", lifespan=lifespan)
+    app.state.recovery = recovery
 
     def inspection_scope(demo_persona_id: Annotated[str, Query()] = "alice") -> FarmReadScope:
         scope = resolve_inspection_scope(db_path, demo_persona_id)

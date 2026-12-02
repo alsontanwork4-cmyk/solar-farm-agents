@@ -1,4 +1,4 @@
-"""Read-only farm service for a single committed Platform snapshot."""
+"""Scoped farm tools for a single committed Platform snapshot."""
 
 from collections import Counter
 from math import pi, sin
@@ -17,6 +17,8 @@ from .platform_numerics import (
     project_ghi_to_plane,
 )
 from .platform_store import PlatformScope, require_active
+from .recovery_contracts import RecoveryDraft
+from .recovery_platform import GET_RECOVERY_INPUTS, RECOVERY_OPERATIONS, REGISTER_RECOVERY, read_inputs, register_proposal, source_menu
 from .replay import site_for_replay
 from .replay_history import read_history
 from .seed import CONTROLLER_ID, FARM_ID, METER_ID, WEATHER_ID
@@ -50,6 +52,10 @@ class PlaybookArguments(NoArguments):
 
 
 def args_model(operation):
+    if operation == REGISTER_RECOVERY:
+        return RecoveryDraft
+    if operation == GET_RECOVERY_INPUTS:
+        return NoArguments
     if operation not in OPERATIONS:
         raise DiagnosisHalt("out_of_scope", "Platform has no grant for this operation.")
     return PlaybookArguments if operation == "get_evidence" else NoArguments
@@ -74,19 +80,35 @@ def observation_view(row):
 
 
 class PlatformFarmReads:
-    def __init__(self, path: Path, scope: PlatformScope):
+    def __init__(self, path: Path, scope: PlatformScope, recovery_criteria=None, check_time=None):
         self.path = path
         self.scope = scope
         self._expected = None
+        self.recovery_criteria = recovery_criteria
+        self.check_time = check_time
+        self.operations = OPERATIONS
+        if recovery_criteria is not None:
+            with connect(path) as db:
+                if source_menu(db, scope):
+                    self.operations = {**OPERATIONS, **RECOVERY_OPERATIONS}
 
     def read(self, name, arguments):
+        if name not in self.operations:
+            raise DiagnosisHalt("out_of_scope", "Platform has no grant for this operation.")
         try:
             args = args_model(name).model_validate(arguments)
         except ValidationError:
             raise DiagnosisHalt("out_of_scope", "Arguments exceed the active task's read scope.") from None
-        with connect(self.path) as db:
-            db.execute("BEGIN")
-            require_active(db, self.scope)
+        with connect(self.path) as db, db:
+            db.execute("BEGIN IMMEDIATE" if name == REGISTER_RECOVERY else "BEGIN")
+            case = require_active(db, self.scope)
+            if name == REGISTER_RECOVERY:
+                self.check_time()
+                result = register_proposal(db, self.scope, case, self.recovery_criteria, args)
+                self.check_time()
+                return result
+            if name == GET_RECOVERY_INPUTS:
+                return read_inputs(db, self.scope, self.recovery_criteria)
             if name == "get_evidence":
                 return {"playbook": args.id, "procedure": playbook_text(args.id)}
             if name == "get_farm_context":

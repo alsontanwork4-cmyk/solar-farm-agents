@@ -11,6 +11,7 @@ from fastapi.concurrency import run_in_threadpool
 
 from .contracts import EventPayload, Site
 from .detection_replay import detect_minutes
+from .recovery_store import expire_windows
 from .replay_contracts import ReplayAction, ReplayClock, ReplayCommand
 from .replay_fixture import ReplayFixture
 from .replay_measurements import calibration_model, replay_model
@@ -187,6 +188,7 @@ class Replay:
             UPDATE replay_clock SET tick = ?, state = ?, version = version + ? WHERE workspace_id = ?
         """, (end_tick, "finished" if finished else "running", int(finished), WORKSPACE_ID))
         updated = read_clock(db, site)
+        expire_windows(db, updated)
         self._publish(db, updated, "scenario.state_changed" if finished else "farm.observed", arrived_at)
         return updated
 
@@ -201,6 +203,7 @@ class Replay:
             clock = read_clock(db, site)
             completed = process_minute(db, site, clock, self.inspection_captures, arrived_at)
             detect_minutes(db, replay_model(db, site), current, range(tick, tick + 1), arrived_at)
+            expire_windows(db, clock)
             if completed:
                 break
         self._publish(db, clock, 'scenario.state_changed' if finished else 'farm.observed', arrived_at)

@@ -2,7 +2,7 @@ import asyncio
 import json
 import re
 from collections import Counter
-from contextlib import aclosing
+from contextlib import aclosing, nullcontext
 from datetime import UTC, datetime
 from itertools import chain
 from pathlib import Path
@@ -23,8 +23,12 @@ from .platform_config import DiagnosisHalt, PlatformLimits
 from .platform_contracts import PlatformAssessment
 from .platform_ledger import begin_tool, update_tool
 from .platform_model import OPTIONAL_PREFIX, TIMEOUT_DETAIL, PlatformResponses, PlatformTrace
-from .platform_reads import OPERATIONS, PlatformFarmReads, playbook_text
+from .platform_reads import PlatformFarmReads, playbook_text
 from .platform_store import claim, finish, recover_interrupted, require_active, stop
+from .recovery_contracts import RecoveryInterpretation
+from .recovery_interpretation import validate_interpretation
+from .recovery_platform import RECOVERY_OPERATIONS, REGISTER_RECOVERY
+from .recovery_store import INTERPRETATION_KIND
 from .replay import read_clock, site_for_replay
 from .storage import connect
 
@@ -34,10 +38,11 @@ TOOL_RESULT_BYTE_LIMIT = 8_192
 
 
 class ToolGateway:
-    def __init__(self, trace, mcp):
+    def __init__(self, trace, mcp, operations):
         self.trace = trace
         self.scope = trace.scope
         self.mcp = mcp
+        self.operations = operations
         self.fingerprints: Counter = Counter()
         self.evidence: set[str] = set()
         self.retried = False
@@ -46,8 +51,6 @@ class ToolGateway:
 
     def allows(self, operation):
         return operation in self.operations
-
-    operations = OPERATIONS
 
     def begin(self, operation):
         self.trace.check_time()
@@ -81,7 +84,7 @@ class ToolGateway:
         if self.fingerprints[fingerprint] >= 3:
             raise self.trace.fail("repeat_limit", "Three identical reads returned the same result without new evidence.")
         if attempt.evidence_id:
-            if attempt.operation != "get_evidence":
+            if attempt.operation != "get_evidence" and attempt.operation not in RECOVERY_OPERATIONS:
                 self.evidence.add(attempt.evidence_id)
             result["evidence_id"] = attempt.evidence_id
         return json.dumps(result, separators=(",", ":"))
@@ -207,6 +210,8 @@ class ToolGateway:
         return tool_problem("failed", "invalid_read", "Solar MCP returned an unexpected read result.")
 
     async def sdk_tools(self):
+        if not self.operations:
+            return []
         tools = [self.sdk_tool(tool) for tool in await self.mcp.list_tools() if self.allows(tool.name)]
         if {tool.name for tool in tools} != set(self.operations):
             raise DiagnosisHalt("provider_unavailable", "The scoped Solar MCP reads are unavailable.")
@@ -247,12 +252,13 @@ def validate_assessment(value, assignment, gateway, trace):
 
 
 class PlatformRuntime:
-    def __init__(self, replay, solar, transport=None, limits=None):
+    def __init__(self, replay, solar, transport=None, limits=None, recovery_criteria=None):
         self.replay = replay
         self.path = replay.path
         self.solar = solar
         self.transport = transport
         self.limits = limits or PlatformLimits.configured()
+        self.recovery_criteria = recovery_criteria
         self.proxy = ProxySettings.load()
         self.active = None
         self.assignment = None
@@ -294,8 +300,10 @@ class PlatformRuntime:
             ready = db.execute("""
                 SELECT 1 FROM case_tasks t JOIN operational_cases c ON c.id = t.case_id
                 JOIN replay_clock r ON r.run_id = c.run_id AND r.workspace_id = c.workspace_id
-                WHERE t.kind = 'diagnostic' AND t.state = 'ready' AND r.state IN ('running', 'finished') LIMIT 1
-            """).fetchone()
+                WHERE t.state = 'ready' AND r.state IN ('running', 'finished')
+                    AND ((t.kind = 'diagnostic' AND c.stage = 'triage')
+                        OR (t.kind GLOB ? AND c.stage = 'awaiting_verification')) LIMIT 1
+            """, (INTERPRETATION_KIND,)).fetchone()
         return self.replay.case_transaction(lambda db, clock: claim(db, clock, self.limits)) if ready else None
 
     def is_active(self):
@@ -331,7 +339,8 @@ class PlatformRuntime:
             async with asyncio.timeout(assignment.deadline - monotonic()):
                 assessment = await self.run_agent(assignment, trace)
             trace.check_time()
-            code, detail = "validated", "Platform assessment validated. Farm Manager decision is ready."
+            activity = "interpretation" if assignment.verification else "assessment"
+            code, detail = "validated", f"Platform {activity} validated. Farm Manager decision is ready."
         except asyncio.CancelledError:
             code, detail = "interrupted", "Platform diagnosis was interrupted."
         except (TimeoutError, APITimeoutError):
@@ -367,29 +376,47 @@ class PlatformRuntime:
 
     async def run_agent(self, assignment, trace):
         limits = self.limits
-        reads = PlatformFarmReads(self.path, assignment.scope)
+        verification = assignment.verification
+        reads = None if verification else PlatformFarmReads(
+            self.path, assignment.scope, self.recovery_criteria, trace.check_time,
+        )
+        connection = nullcontext() if verification else self.solar.connect_platform(reads, limits.inactivity_seconds)
         async with httpx.AsyncClient(
             transport=self.transport, timeout=limits.inactivity_seconds, trust_env=False,
             event_hooks={"request": [trace.outgoing], "response": [trace.incoming]},
-        ) as http, self.solar.connect_platform(reads, limits.inactivity_seconds) as mcp:
+        ) as http, connection as mcp:
             client = AsyncOpenAI(base_url=self.proxy.base_url, api_key=self.proxy.key, http_client=http, max_retries=0)
-            gateway = ToolGateway(trace, mcp)
+            gateway = ToolGateway(trace, mcp, reads.operations if reads else ())
             instructions = (
                 f"{SOUL.read_text()}\nSelected static playbook\n{playbook_text(assignment.playbook)}\n"
                 "Static playbook index: soiling, string-mppt, inverter, weather, coverage.\n"
                 "Task authority: selected farm and committed snapshot, initial diagnostic assessment only."
             )
+            if reads and REGISTER_RECOVERY in reads.operations:
+                instructions += (
+                    "\nPreregister recovery if committed inputs support a verification boundary. "
+                    "Use get_recovery_inputs for source IDs and time windows. Code freezes the baseline and computes any eventual verdict."
+                )
+            if verification:
+                instructions = (
+                    "Act as Platform Engineer. Interpret the immutable numerical verdict in this checkpoint. "
+                    "Select the grounded finding, cite exact evidence IDs, and choose a supported next test "
+                    "when listed. Recovery applies to the registered measurement and footprint."
+                )
             agent = Agent(
                 name="Platform Engineer", instructions=instructions, tools=await gateway.sdk_tools(),
-                model=PlatformResponses(client, trace, gateway), output_type=PlatformAssessment,
+                model=PlatformResponses(client, trace, gateway),
+                output_type=RecoveryInterpretation if verification else PlatformAssessment,
                 model_settings=ModelSettings(
                     parallel_tool_calls=False, max_tokens=limits.response_reserve, store=False,
                     reasoning=Reasoning(effort=limits.effort), extra_body={"service_tier": limits.tier},
                 ),
             )
-            inputs = [{"role": "user", "content": f"Assess this committed case checkpoint.\n{assignment.checkpoint}"}]
+            instruction = "Interpret" if verification else "Assess"
+            inputs = [{"role": "user", "content": f"{instruction} this committed case checkpoint.\n{assignment.checkpoint}"}]
             if assignment.optional_evidence:
                 inputs.append({"role": "user", "content": OPTIONAL_PREFIX + assignment.optional_evidence})
+            activity = "interpretation" if verification else "assessment"
             for correction in (False, True):
                 trace.check_time()
                 remaining = limits.root_turns - len(trace.requests)
@@ -398,6 +425,8 @@ class PlatformRuntime:
                 try:
                     result = await consume(agent, inputs, assignment.scope, remaining, trace)
                     trace.check_time()
+                    if verification:
+                        return validate_interpretation(result, verification)
                     return validate_assessment(result, assignment, gateway, trace)
                 except (ModelBehaviorError, ValueError) as exc:
                     if trace.halt:
@@ -413,7 +442,7 @@ class PlatformRuntime:
                     }
                     # Retain the same step's completed tool exchanges as protected evidence.
                     inputs = [*trace.last_input, {
-                        "role": "user", "content": f"Correct the assessment once.\n{json.dumps(repair)}",
+                        "role": "user", "content": f"Correct the {activity} once.\n{json.dumps(repair)}",
                     }]
 
 
