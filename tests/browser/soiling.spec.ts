@@ -19,6 +19,7 @@ test('soiling passes through the map, attributed field work and verified outcome
   try {
     await expect.poll(async () => (await readCase()).stage, { timeout: live ? 525_000 : 120_000 }).toBe('resolved');
     const detail = await readCase();
+    await expect(page.getByRole('region', { name: 'Soiling recovery replay' })).toBeVisible();
     const recovery = detail.recovery!.at(-1)!;
     const work = await readWork();
     const service = work.jobs.find((job) => job.quote.inspection_type === 'cleaning_block')!;

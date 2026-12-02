@@ -12,7 +12,10 @@ from backend.platform_config import PlatformLimits
 from backend.replay_fixture import CloudWindow, IrradianceReference, ReplayFixture, StringWindow
 from tests.test_events import replay, serve
 from tests.test_case_queue import replay_to
-from tests.test_platform_diagnosis import FIXTURE, GAP_FIXTURE, assessment, answer_response, app_for, result_from, scope_proxy, settled, tool_response
+from tests.test_platform_diagnosis import (
+    FIXTURE, GAP_FIXTURE, answer_response, app_for, assessment, prepare_checkpoint, result_from, scope_proxy, settled,
+    tool_response,
+)
 from tests.test_replay import WallClock, clock, command, observations
 
 
@@ -160,10 +163,13 @@ def test_finite_units_book_and_produce_scoped_evidence(tmp_path, monkeypatch, ac
     fixture = FIXTURE.model_copy(update={"power_noise": 0, "string_windows": (StringWindow(
         asset_id="B02-I03-M04-S01", start_tick=510, end_tick=900, transmission=0.79,
     ),)})
+    tick = 519 if action == "sensor_check" else 514
     if action == "sensor_check":
         fixture = ReplayFixture(clouds=False, weather_gaps=(), poa_east=IrradianceReference(bias=-0.3, noise=0))
-    tick = 519 if action == "sensor_check" else 514
+        prepare_checkpoint(tmp_path, wall, fixture, tick)
     with TestClient(app_for(tmp_path, wall, workflow_proxy, fixture=fixture)) as client:
+        if action == "sensor_check":
+            assert command(client, "resume", clock(client)).status_code == 200
         case, base = case_ready(client, wall, tick)
         response = client.post(base + "/demo-assignments", json=demo_request(client, case, action, target))
         assert response.status_code == 202, response.text

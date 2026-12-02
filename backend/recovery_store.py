@@ -100,9 +100,10 @@ def read_model(model, record):
     return model.model_validate_json(record) if record is not None else None
 
 
-def records(db, case_id):
+def records(db, case_id, *, include_post=True):
     rows = db.execute("""
-        SELECT c.contract, w.started_at, w.expires_at, w.service, w.post_evidence, v.record AS verdict,
+        SELECT c.contract, w.started_at, w.expires_at, w.service,
+            CASE WHEN ? THEN w.post_evidence END AS post_evidence, v.record AS verdict,
             i.record AS interpretation, p.record AS pre_effect, max(c.version) OVER () AS latest_version, c.version
         FROM recovery_contracts c
         LEFT JOIN recovery_windows w ON w.contract_id = c.id
@@ -110,7 +111,7 @@ def records(db, case_id):
         LEFT JOIN recovery_interpretations i ON i.contract_id = c.id
         LEFT JOIN recovery_pre_effect p ON p.contract_id = c.id
         WHERE c.case_id = ? ORDER BY c.version
-    """, (case_id,))
+    """, (include_post, case_id))
     result = []
     for row in rows:
         verdict = read_model(RecoveryVerdict, row["verdict"])
@@ -133,12 +134,12 @@ def records(db, case_id):
     return result
 
 
-def get_contract(db, clock, run_id, contract_id):
+def get_contract(db, clock, run_id, contract_id, *, include_post=True):
     row = db.execute("SELECT case_id FROM recovery_contracts WHERE id = ?", (contract_id,)).fetchone()
     if row is None:
         raise RecoveryConflict("Unknown verification contract.")
     case = require_case(db, clock, run_id, row["case_id"])
-    versions = records(db, case.id)
+    versions = records(db, case.id, include_post=include_post)
     return case, next(item for item in versions if item.contract.id == contract_id), versions[-1]
 
 

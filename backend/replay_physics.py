@@ -6,7 +6,7 @@ from threading import Lock
 
 from .contracts import Site
 from .replay_fixture import ReplayFixture
-from .solar_day import SOLAR_MIDNIGHT, START_TICK, SUNRISE, SUNSET, TICK_SECONDS
+from .solar_day import SOLAR_MIDNIGHT, START_TICK, SUNRISE, SUNSET, TICK_SECONDS, minute_of_day, solar_date
 CLEAR_POA = 900
 COLLECTION_EFFICIENCY = 0.98
 AUXILIARY_KW = 12
@@ -79,8 +79,9 @@ def normal(seed: int, tick: int, channel: str) -> float:
 
 
 def daylight(tick: int) -> float:
-    if SUNRISE < tick < SUNSET:
-        return sin(pi * (tick - SUNRISE) / (SUNSET - SUNRISE))
+    minute = minute_of_day(tick)
+    if SUNRISE < minute < SUNSET:
+        return sin(pi * (minute - SUNRISE) / (SUNSET - SUNRISE))
     return 0.0
 
 
@@ -88,11 +89,11 @@ def daylight(tick: int) -> float:
 def horizontal_irradiance(site: Site, tick: int, poa: float, midnight: datetime) -> float:
     if poa == 0:
         return 0.0
-    day = midnight.timetuple().tm_yday
+    day = solar_date(tick, midnight).timetuple().tm_yday
     declination = 23.44 * sin(2 * pi * (284 + day) / 365)
     sin_elevation = cos(radians(site.latitude_deg - declination)) * daylight(tick)
     cos_elevation = sqrt(1 - sin_elevation**2)
-    azimuth = 90 + 180 * (tick - SUNRISE) / (SUNSET - SUNRISE)
+    azimuth = 90 + 180 * (minute_of_day(tick) - SUNRISE) / (SUNSET - SUNRISE)
     tilt = radians(site.tilt_deg)
     incidence = sin_elevation * cos(tilt) + (
         cos_elevation * sin(tilt) * cos(radians(azimuth - site.azimuth_deg))
@@ -141,9 +142,10 @@ class HealthyReplay:
         offset = -5 if side == "west" else 5
         cloud = 1.0
         if self.fixture.clouds:
+            minute = minute_of_day(tick)
             for center, width, depth in ((615, 17, 0.35), (674, 12, 0.17), (920, 25, 0.4)):
-                intensity = depth * (1 + 0.12 * normal(self.fixture.seed, center, side))
-                cloud -= intensity * exp(-0.5 * ((tick - center - offset) / width)**2)
+                intensity = depth * (1 + 0.12 * normal(self.fixture.seed, tick - minute + center, side))
+                cloud -= intensity * exp(-0.5 * ((minute - center - offset) / width)**2)
         cloud *= min(
             (window.poa_fraction for window in self.fixture.cloud_windows if window.start_tick <= tick < window.end_tick),
             default=1,
@@ -164,7 +166,7 @@ class HealthyReplay:
 
         poa_mean = (east.poa + west.poa) / 2
         ghi = horizontal_irradiance(self.site, tick, poa_mean, self.midnight)
-        rain = max(0.0, 0.14 * (1 - abs(tick - 920) / 16)) if self.fixture.clouds else 0.0
+        rain = max(0.0, 0.14 * (1 - abs(minute_of_day(tick) - 920) / 16)) if self.fixture.clouds else 0.0
         return {
             "poa_east": reference(east.poa, self.fixture.poa_east, "poa_east"),
             "poa_west": reference(west.poa, self.fixture.poa_west, "poa_west"),

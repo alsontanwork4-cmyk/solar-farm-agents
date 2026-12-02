@@ -1,14 +1,31 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 ReplayState = Literal["ready", "running", "paused", "finished"]
-ReplayAction = Literal["start", "pause", "resume", "reset"]
+ReplayAction = Literal["start", "pause", "resume", "reset", "skip"]
+ReplayMode = Literal["adaptive", "interactive"]
+ScenarioId = Literal["healthy-day", "soiling-recovery"]
+SkipTrigger = Literal["adaptive", "manual"]
+SkipReason = Literal[
+    "detector_case", "resource_event", "operator_decision", "manager_decision", "sunrise",
+    "verification_eligible", "verification_ready", "verification_expired", "scenario_end",
+    "inference", "paused", "stopped", "reset", "restarted", "mode_changed",
+]
+
+
+class ReplaySkip(BaseModel):
+    trigger: SkipTrigger
+    from_tick: int
+    through_tick: int
+    from_farm_time: datetime
+    through_farm_time: datetime
+    reasons: tuple[SkipReason, ...]
 
 
 class ReplayClock(BaseModel):
-    scenario_id: Literal["healthy-day"] = "healthy-day"
+    scenario_id: ScenarioId = "healthy-day"
     run_id: str
     context_epoch: int
     version: int
@@ -16,7 +33,11 @@ class ReplayClock(BaseModel):
     tick: int
     farm_time: datetime
     solar_time: str
+    solar_date: date | None = None
     farm_seconds_per_wall_second: Literal[60] = 60
+    mode: ReplayMode = "adaptive"
+    skipping: SkipTrigger | None = Field(default=None, exclude_if=lambda value: value is None)
+    last_skip: ReplaySkip | None = Field(default=None, exclude_if=lambda value: value is None)
     diagnostic_hold_task_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
@@ -25,3 +46,7 @@ class ReplayCommand(BaseModel):
 
     run_id: str
     version: int = Field(ge=1)
+
+
+class ReplayModeCommand(ReplayCommand):
+    mode: ReplayMode

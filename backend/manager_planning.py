@@ -180,7 +180,6 @@ def power_profile(path, db, clock, case, inspections, fleet):
     limit = number(latest[CONTROLLER_ID]["export_limit"])
     metered = number(values[METER_ID]["grid_export"])
     target_ac = [ac[rating.asset_id] for rating in scoped]
-    nominal = clock.tick % END_TICK
     strength = daylight(anchor_tick)
     missing = [name for name, unavailable in (
         ("qualified_daylight_reference", not strength),
@@ -200,7 +199,7 @@ def power_profile(path, db, clock, case, inspections, fleet):
     # conversion are planning assumptions rather than simulated hidden inputs.
     profile = []
     for hour in range(24):
-        scale = daylight((nominal + 60 * hour + 30) % END_TICK) / strength
+        scale = daylight(clock.tick + 60 * hour + 30) / strength
         other_export = sum(min(ac[rating.asset_id] * scale, rating.ac_kw)
                            for rating in fleet if rating.asset_id not in scope_ids)
         target_export = sum(min(ac[rating.asset_id] * scale, rating.ac_kw) for rating in scoped)
@@ -253,7 +252,7 @@ def cleaning_profile(db, clock, contract, profile, anchor_tick):
     scale_at_anchor = daylight(anchor_tick)
     result = []
     for hour, row in enumerate(profile):
-        scale = daylight((clock.tick + 60 * hour + 30) % END_TICK) / scale_at_anchor
+        scale = daylight(clock.tick + 60 * hour + 30) / scale_at_anchor
         inverter_recovery = tuple(InverterRecovery(
             baseline_kw=actual * scale * COLLECTION_RATIO, cap_kw=unit.ac_kw * COLLECTION_RATIO,
             loss_kw=losses[unit.asset_id] * scale * COLLECTION_RATIO,

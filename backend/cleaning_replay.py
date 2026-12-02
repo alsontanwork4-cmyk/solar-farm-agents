@@ -15,6 +15,7 @@ from .recovery_store import get_contract, in_scope, read_model, records
 from .replay_measurements import MinuteSamples, calibration_arrival, calibration_model, replay_model
 from .replay_physics import daylight, horizontal_irradiance
 from .seed import CONTROLLER_ID, WEATHER_ID
+from .solar_day import SUNRISE, SUNSET, minute_of_day
 
 CALIBRATION = 'cleaning-public-nameplate-v2'
 LEGACY_CALIBRATION = 'cleaning-public-nameplate-v1'
@@ -198,7 +199,8 @@ def cleaning_drafts(db, site, clock, case, capture, criteria, task_id):
     drafts = []
     committed = [row[0] for row in db.execute("""
         SELECT tick FROM replay_ticks WHERE run_id = ? AND tick BETWEEN ? AND ? ORDER BY tick
-    """, (clock.run_id, max(case.onset_tick, case.last_tick - max(criteria.pre_samples, criteria.reference_samples, 35)), case.last_tick))]
+    """, (clock.run_id, max(case.onset_tick, case.last_tick - max(criteria.pre_samples, criteria.reference_samples, 35)), case.last_tick))
+                 if SUNRISE <= minute_of_day(row[0]) <= SUNSET]
     if len(committed) < criteria.pre_samples:
         return []
     for asset in assets:
@@ -214,7 +216,7 @@ def cleaning_drafts(db, site, clock, case, capture, criteria, task_id):
         history, baseline, followup = sources[:3]
         ref, pre = [], []
         for tick in committed:
-            frame = MinuteSamples(db, archive, tick, lambda minute: calibration_arrival(archive, minute))
+            frame = MinuteSamples(db, archive, minute_of_day(tick), lambda minute: calibration_arrival(archive, minute))
             ref.append(observation(frame, history, (measurement, units, dc_kw))[0])
             live = committed_readings(db, model, clock.run_id, tick)
             pre.append(observation(live, baseline, (measurement, units, dc_kw))[0])
@@ -241,26 +243,27 @@ def waiting_for_cleaning_samples(db, clock):
     """, (clock.run_id,)))
 
 
-def collect_cleaning_samples(db, site, clock):
-
-    ready = False
+def collect_cleaning_samples(db, clock, model):
+    first_eligible = False
     for contract_id in waiting_for_cleaning_samples(db, clock):
-        _, record, _ = get_contract(db, clock, clock.run_id, contract_id)
+        _, record, _ = get_contract(db, clock, clock.run_id, contract_id, include_post=False)
         contract = record.contract
         start, deadline = observation_interval(contract, record.window_start)
         if not start <= clock.farm_time <= deadline:
             continue
-        model = replay_model(db, site)
         frame = committed_readings(db, model, clock.run_id, clock.tick)
         boundary = public_boundary(db, model, contract.draft.asset_id)
-        observations, checks = [], []
+        observations, checks, rejected = [], [], []
         for source in contract.sources:
             if source.kind != 'follow_up' or source.calibration not in CLEANING_CALIBRATIONS:
                 continue
             item, volts = observation(frame, source, boundary)
             items = post_eligibility(contract, record.window_start, (item,))
             observations.append(item)
-            if items[0].pi is None or volts is None:
+            if items[0].pi is None:
+                rejected.append(items[0])
+                continue
+            if volts is None:
                 continue
             for component in contract.sources:
                 if component.kind != 'component_test' or component.component_protocol != VOLTAGE:
@@ -273,6 +276,12 @@ def collect_cleaning_samples(db, site, clock):
                     farm_time=item.farm_time, outcome='pass' if VOLTAGE.lower <= volts <= VOLTAGE.upper else 'fail',
                     evidence_id=electrical.id,
                 ))
-        ingest(db, clock, clock.run_id, observations=observations, checks=checks, contract_id=contract_id)
-        ready |= db.execute('SELECT 1 FROM recovery_verdicts WHERE contract_id = ?', (contract_id,)).fetchone() is not None
-    return ready
+        ineligible = len(rejected) == len(observations)
+        if not ineligible:
+            first_eligible |= db.execute("""
+                SELECT 1 FROM recovery_windows w, json_each(w.post_evidence) e
+                WHERE w.contract_id = ? AND json_extract(e.value, '$.pi') IS NOT NULL LIMIT 1
+            """, (contract_id,)).fetchone() is None
+        ingest(db, clock, clock.run_id, observations=observations, checks=checks, contract_id=contract_id,
+               rejected_minute=rejected if ineligible and contract.draft.calibration == CALIBRATION else ())
+    return first_eligible

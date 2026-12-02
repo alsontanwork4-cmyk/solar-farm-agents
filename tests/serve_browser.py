@@ -128,6 +128,7 @@ if __name__ == "__main__":
         app = create_app(
             path, vision_transport=transport, replay_fixture=fixture, platform_enabled=platform_enabled,
             manager_enabled=manager_enabled,
+            replay_mode="interactive" if recovery_browser else None,
             platform_transport=httpx.MockTransport(fixture_transport) if platform_enabled and not live_platform else None,
             **({"monotonic": wall} if recovery_browser else {"monotonic": lambda: 8 * monotonic()} if soiling else {}),
         )

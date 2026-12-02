@@ -1,6 +1,6 @@
 import json
 from sqlite3 import IntegrityError
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from math import ceil
@@ -13,7 +13,7 @@ from .inspection_jobs import InspectionRefusal, assignment_job, authorize_manage
 from .inspection_jobs_catalog import CLEANING_UNITS
 from .manager_contracts import DecisionEstimate, DecisionTrigger, ManagerDecision, ManagerProposal
 from .platform_config import DiagnosisHalt, PlatformLimits
-from .platform_ledger import balances, check_start
+from .platform_ledger import balances, check_start, record_elapsed, remaining_attempt_limits
 from .platform_store import PlatformScope, evidence_window, read_record, save_task, terminate_root
 from .recovery_contracts import SupportedManagerDecision
 from .recovery_store import (
@@ -261,26 +261,6 @@ def open_manager_inspection(db, case_id):
     """, (case_id,)).fetchone() is not None
 
 
-def remaining_attempt_limits(db, task, limits):
-    original = db.execute("SELECT controls FROM platform_roots WHERE task_id = ? ORDER BY rowid LIMIT 1",
-                          (task.id,)).fetchone()
-    if not original:
-        return limits, False
-    budget = json.loads(original["controls"])
-    turns, tools, seconds = db.execute("""
-        SELECT coalesce(sum((SELECT count(*) FROM platform_requests WHERE root_id = p.id)), 0),
-               coalesce(sum((SELECT count(*) FROM platform_tool_attempts WHERE root_id = p.id)), 0),
-               coalesce(sum(json_extract(p.controls, '$.elapsed_reasoning_seconds')), 0)
-        FROM platform_roots p WHERE task_id = ?
-    """, (task.id,)).fetchone()
-    turns = min(limits.root_turns, budget["root_model_limit"]) - turns
-    tools = min(limits.root_tools, budget["root_tool_limit"]) - tools
-    seconds = min(limits.root_seconds, budget["root_seconds"]) - seconds
-    if turns <= 0 or tools <= 0 or seconds <= 0:
-        raise DiagnosisHalt("root_limit", "The original Manager request, tool or reasoning-time allowance is exhausted.")
-    return replace(limits, root_turns=turns, root_tools=tools, root_seconds=seconds), True
-
-
 def claim(db, clock, limits):
     if clock.state not in ("running", "finished") or clock.diagnostic_hold_task_id:
         return None
@@ -295,7 +275,7 @@ def claim(db, clock, limits):
     now = datetime.now(UTC)
     remaining = balances(db, WORKSPACE_ID, case.budget_id, limits, now)
     try:
-        limits, resuming = remaining_attempt_limits(db, task, limits)
+        limits, resuming = remaining_attempt_limits(db, task, limits, now)
         check_start(db, WORKSPACE_ID, case.budget_id, remaining, limits, now, resuming=resuming)
     except DiagnosisHalt as exc:
         _complete(db, clock, case, task, exc.code, str(exc))
@@ -366,7 +346,8 @@ def claim(db, clock, limits):
     facts["evidence_ids"] = list(dict.fromkeys(ids))
     checkpoint = json.dumps(facts, separators=(",", ":"))
     save_task(db, task.model_copy(update={"state": "running", "checkpoint": checkpoint, "replay_version": clock.version,
-                                          "deadline": now + timedelta(seconds=limits.root_seconds),
+                                          "deadline": task.deadline if resuming and task.checkpoint and task.deadline else
+                                          now + timedelta(seconds=limits.root_seconds),
                                           "last_outcome": None, "manager_resume_pending": False}))
     publish(db, clock, case, task.id)
     return ManagerRun(scope, checkpoint, monotonic() + limits.root_seconds, tuple(facts["evidence_ids"]),
@@ -463,7 +444,7 @@ def resume_stopped(db, clock, case, request):
             delay = "Replay paused. Resume the replay to continue this Manager decision."
         task = task.model_copy(update={
             "state": "waiting" if delay else "ready", "wait_condition": delay,
-            "manager_resume_pending": paused, "deadline": task.deadline if legacy_timer else None,
+            "manager_resume_pending": paused,
         })
         save_task(db, task)
         if legacy_timer:
@@ -474,16 +455,6 @@ def resume_stopped(db, clock, case, request):
         publish(db, clock, case, task.id)
         return task_record(db, task.id)
     return None
-
-
-def record_elapsed(db, task_id):
-    root = db.execute("SELECT * FROM platform_roots WHERE task_id = ? AND outcome IS NULL", (task_id,)).fetchone()
-    if root is None:
-        return
-    limit = json.loads(root["controls"])["root_seconds"]
-    elapsed = (datetime.now(UTC) - datetime.fromisoformat(root["started_at"])).total_seconds()
-    db.execute("UPDATE platform_roots SET controls = json_set(controls, '$.elapsed_reasoning_seconds', ?) WHERE id = ?",
-               (min(limit, elapsed) if elapsed >= 0 else limit, root["id"]))
 
 
 def pause_active(db, clock):
@@ -499,7 +470,7 @@ def pause_active(db, clock):
     detail = "Replay paused. Resume the replay to continue this Manager decision."
     outcome = TaskOutcome(code="paused", status="cancelled", detail=detail, recorded_at=datetime.now(UTC))
     save_task(db, task.model_copy(update={
-        "state": "waiting", "wait_condition": detail, "deadline": None, "manager_resume_pending": True,
+        "state": "waiting", "wait_condition": detail, "manager_resume_pending": True,
         "last_outcome": outcome,
     }))
     record_elapsed(db, task.id)

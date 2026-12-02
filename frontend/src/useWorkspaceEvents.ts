@@ -7,6 +7,7 @@ export const eventLabels: Record<FarmEvent['kind'], string> = {
   'resources.seeded': 'Field resources seeded',
   'field_ops.run': 'Field Ops fixture proof',
   'scenario.state_changed': 'Replay state changed',
+  'scenario.skipped': 'Farm time skipped',
   'case.opened': 'Case opened in triage',
   'case.evidence_added': 'Case evidence updated',
   'case.diagnostic_activity': 'Platform task updated',

@@ -33,6 +33,7 @@ from .platform_runtime import PlatformRuntime
 from .recovery_contracts import RecoveryCriteria
 from .recovery_service import RecoveryService
 from .replay import Replay
+from .replay_contracts import ReplayMode
 from .replay_fixture import ReplayFixture, soiling_demo
 from .scenarios import scenario_router
 from .seed import FARM_ID, WORKSPACE_ID
@@ -50,13 +51,15 @@ def create_app(
     recovery_criteria: RecoveryCriteria | None = None,
     manager_enabled: bool | None = None,
     manager_policy: PlanningPolicy | None = None,
+    replay_mode: ReplayMode | None = None,
 ) -> FastAPI:
     if db_path is None:
         db_path = Path(os.environ.get("SOLAR_DB_PATH", "data/workspaces/solar-demo/farm.sqlite3"))
     if replay_fixture is None and os.environ.get("SOLAR_DEMO_SCENARIO") == "soiling":
         replay_fixture = soiling_demo()
 
-    replay = Replay(db_path, monotonic, replay_fixture)
+    mode = replay_mode or ("interactive" if os.environ.get("SOLAR_REPLAY_MODE") == "interactive" else "adaptive")
+    replay = Replay(db_path, monotonic, replay_fixture, mode)
     captures = InspectionCaptureService(db_path)
     replay.inspection_captures = captures
     solar_mcp = SolarMCP(captures)
@@ -66,6 +69,7 @@ def create_app(
     if platform_enabled is None:
         platform_enabled = platform_transport is not None or os.environ.get("SOLAR_PLATFORM_AUTODISPATCH") != "0"
     platform = PlatformRuntime(replay, solar_mcp, platform_transport, limits, recovery.criteria) if platform_enabled else None
+    replay.platform_enabled = platform is not None
     inspections = InspectionRuntime(replay, solar_mcp, platform_transport, limits, recovery.criteria)
     if manager_enabled is None:
         manager_enabled = platform_enabled and os.environ.get("SOLAR_MANAGER_AUTODISPATCH") != "0"

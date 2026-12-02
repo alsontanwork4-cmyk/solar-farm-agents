@@ -23,7 +23,7 @@ from backend.storage import connect
 from tests.serve_browser import with_catalog_evaluation
 from tests.test_case_queue import replay_to
 from tests.test_inspection_jobs import case_ready, demo_request, eventually, function_output, intent, read_step, workflow_proxy
-from tests.test_platform_diagnosis import FIXTURE, answer_response, app_for, scope_proxy, tool_response
+from tests.test_platform_diagnosis import FIXTURE, answer_response, app_for, prepare_checkpoint, scope_proxy, tool_response
 from tests.test_platform_review import fleet_drop
 from tests.test_replay import WallClock, clock, command, observations
 
@@ -205,8 +205,11 @@ def test_station_comparison_quality_requires_illumination(tmp_path, monkeypatch,
     if night:
         fixture = fleet_drop((1, 2, 3, 4))
     wall = WallClock()
+    start = 527 if night else 519
+    prepare_checkpoint(tmp_path, wall, fixture, start)
     with TestClient(app_for(tmp_path, wall, workflow_proxy, fixture=fixture)) as client:
-        case, base = case_ready(client, wall, 527 if night else 519)
+        assert command(client, "resume", clock(client)).status_code == 200
+        case, base = case_ready(client, wall, start)
         if night:
             replay_to(client, wall, 1090)
             case = client.get(f"/api/cases/{case['id']}").json()
@@ -325,7 +328,10 @@ def test_weather_revision_settles_only_the_obsolete_inspection_barrier(tmp_path,
         return await workflow_proxy(request)
 
     wall = WallClock()
-    with TestClient(app_for(tmp_path, wall, proxy, fixture=fleet_drop((1, 2, 3, 4)))) as client:
+    fixture = fleet_drop((1, 2, 3, 4))
+    prepare_checkpoint(tmp_path, wall, fixture, 527)
+    with TestClient(app_for(tmp_path, wall, proxy, fixture=fixture)) as client:
+        assert command(client, "resume", clock(client)).status_code == 200
         case, base = case_ready(client, wall, 527)
         assert case["category"] == "weather"
         response = client.post(base + "/demo-assignments", json=demo_request(client, case, "sensor_check", "WX-01"))
