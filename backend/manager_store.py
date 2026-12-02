@@ -440,7 +440,7 @@ def stop(db, clock, case, request, actor):
         return None
     if manager_stopped(db, case):
         return task
-    if task.state not in ("ready", "running", "waiting"):
+    if task.state not in ("ready", "running", "waiting") and not task.manager_resume_pending:
         raise DiagnosisHalt("superseded", "There is no pending Manager decision to stop.")
     active = db.execute("""
         SELECT record FROM case_tasks WHERE case_id = ? AND state = 'running'
@@ -524,9 +524,11 @@ def pause_active(db, clock):
 
 
 def resume_paused(db, clock, *, case_id=None):
+    from .replay_recovery import active_case_hold
+
     rows = db.execute("""
         SELECT c.*, t.record AS task_record FROM case_tasks t JOIN operational_cases c ON c.id = t.case_id
-        WHERE c.workspace_id = ? AND c.run_id = ? AND t.state = 'waiting'
+        WHERE c.workspace_id = ? AND c.run_id = ? AND t.state IN ('waiting', 'blocked')
           AND json_extract(t.record, '$.manager_resume_pending') IS 1
           AND (? IS NULL OR t.case_id = ?)
     """, (WORKSPACE_ID, clock.run_id, case_id, case_id)).fetchall()
@@ -535,11 +537,15 @@ def resume_paused(db, clock, *, case_id=None):
         if manager_stopped(db, case):
             continue
         task = CaseTask.model_validate_json(row["task_record"])
+        if task.state == 'blocked' and (case_id is not None or active_case_hold(db, case.id)):
+            continue
         save_task(db, task.model_copy(update={"state": "ready", "wait_condition": None, "manager_resume_pending": False}))
         publish(db, clock, case, task.id)
 
 
 def recover(db, clock):
+    from .replay_recovery import RESTART_DETAIL
+
     db.execute("""
         UPDATE case_holds AS h SET record = json_set(record, '$.stop_generation', lower(hex(randomblob(16))))
         WHERE h.case_id IN (SELECT id FROM operational_cases WHERE workspace_id = ? AND run_id = ?)
@@ -552,8 +558,10 @@ def recover(db, clock):
         WHERE c.workspace_id = ? AND c.run_id = ? AND t.state = 'running'
           AND (t.kind = 'decision' OR t.kind GLOB 'decision:*')
     """, (WORKSPACE_ID, clock.run_id)).fetchall():
-        _complete(db, clock, case_summary(row), CaseTask.model_validate_json(row["task_record"]), "interrupted",
-                  "The server restarted during Manager reasoning. An explicit operator request is required.")
+        task = CaseTask.model_validate_json(row['task_record'])
+        _complete(db, clock, case_summary(row), task, 'interrupted', RESTART_DETAIL)
+        task = task_record(db, task.id)
+        save_task(db, task.model_copy(update={'manager_resume_pending': True, 'wait_condition': RESTART_DETAIL}))
     for row in db.execute("""
         SELECT c.*, t.record AS task_record FROM case_tasks t JOIN operational_cases c ON c.id = t.case_id
         WHERE c.workspace_id = ? AND c.run_id = ? AND t.state IN ('ready', 'waiting')

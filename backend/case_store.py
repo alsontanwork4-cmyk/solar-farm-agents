@@ -149,7 +149,7 @@ def publish_case_event(db, kind, case, farm_time, wall_time, **event_details):
         farm_id=FARM_ID, run_id=case.run_id, case_id=case.id, asset_id=case.asset_id,
         causation_id=case.causation_id, **event_details,
     ).model_dump_json(exclude_none=True)
-    db.execute("""
+    return db.execute("""
         INSERT INTO farm_events (
             workspace_id, kind, audience, source_id, entity_id, entity_revision,
             workspace_revision, farm_time, wall_time, payload
@@ -157,7 +157,7 @@ def publish_case_event(db, kind, case, farm_time, wall_time, **event_details):
     """, (WORKSPACE_ID, kind, case.id, revision if kind in (
         "case.diagnostic_activity", "case.inspection_changed", "case.manager_decision",
     ) else case.revision,
-              revision, farm_time.isoformat(), wall_time.isoformat(), payload))
+              revision, farm_time.isoformat(), wall_time.isoformat(), payload)).lastrowid
 
 
 def previous_replay_budget(db, clock, candidate, onset):

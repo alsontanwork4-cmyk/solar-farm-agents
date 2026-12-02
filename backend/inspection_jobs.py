@@ -5,7 +5,7 @@ from .case_contracts import CaseTask
 from .case_store import case_summary, publish_case_event
 from .inspection_jobs_catalog import CATALOG, INVERTER_UNITS, REPAIR_UNITS, RESTORATION_UNITS, cleaning_options, options_for
 from .inspection_jobs_contracts import (
-    InspectionAssignment, InspectionCaseView, InspectionJob, InspectionOption, InspectionRepeatBasis, ResourceAvailability,
+    InspectionAssignment, InspectionCaseView, InspectionJob, InspectionOption, InspectionOrder, InspectionRepeatBasis, ResourceAvailability,
 )
 from .manager_contracts import INSPECTION_AUTHORIZATION_MINUTES
 from .operations_facts import invalidated_by
@@ -88,6 +88,13 @@ CREATE TABLE IF NOT EXISTS inspection_calendar_versions (
     revision INTEGER NOT NULL,
     PRIMARY KEY(workspace_id, run_id, resource)
 );
+CREATE TABLE IF NOT EXISTS inspection_terminal_consumptions (
+    workspace_id TEXT NOT NULL,
+    run_id TEXT NOT NULL,
+    job_id TEXT NOT NULL REFERENCES inspection_jobs(id),
+    event_id INTEGER NOT NULL UNIQUE REFERENCES farm_events(id),
+    PRIMARY KEY (workspace_id, run_id, job_id)
+);
 ''' + RESERVATION_TABLE
 
 
@@ -143,8 +150,8 @@ def next_start_tick(db, clock, resource):
 
 
 def publish_inspection(db, clock, case, assignment_id, transition, *, job_id=None, at=None):
-    publish_case_event(db, 'case.inspection_changed', case, clock.farm_time, at or datetime.now(UTC),
-                       inspection_transition=transition, inspection_job_id=job_id, inspection_assignment_id=assignment_id)
+    return publish_case_event(db, 'case.inspection_changed', case, clock.farm_time, at or datetime.now(UTC),
+                              inspection_transition=transition, inspection_job_id=job_id, inspection_assignment_id=assignment_id)
 
 
 def load_case(db, clock, case_id):
@@ -188,6 +195,11 @@ def load_assignment(db, assignment_id):
 def assignment_job(db, assignment_id):
     row = db.execute('SELECT record FROM inspection_jobs WHERE assignment_id = ?', (assignment_id,)).fetchone()
     return read_record(InspectionJob, row) if row else None
+
+
+def action_row(db, clock, action_id):
+    return db.execute('''SELECT * FROM inspection_jobs WHERE workspace_id = ? AND run_id = ? AND action_id = ?''',
+                      (WORKSPACE_ID, clock.run_id, action_id)).fetchone()
 
 
 def require_current_objective(db, assignment):
@@ -273,7 +285,9 @@ def physical_balances(db, clock, case=None, *, except_assignment=None):
     total, same_case, incurred = db.execute('''
         WITH costs AS (
             SELECT j.run_id, json_extract(c.record, '$.budget_id') AS budget_id,
-                   CASE WHEN j.run_id = :run THEN json_extract(j.record, '$.reserved_usd') ELSE 0 END AS reserved,
+                   CASE WHEN json_extract(j.record, '$.recovery_problem') IS NOT NULL
+                        THEN max(0, json_extract(j.record, '$.quote.cost_usd') - json_extract(j.record, '$.charged_usd'))
+                        WHEN j.run_id = :run THEN json_extract(j.record, '$.reserved_usd') ELSE 0 END AS reserved,
                    json_extract(j.record, '$.charged_usd') AS charged
             FROM inspection_jobs j JOIN operational_cases c ON c.id = j.case_id
             WHERE j.workspace_id = :workspace AND (j.run_id = :run OR json_extract(c.record, '$.budget_id') = :budget)
@@ -284,7 +298,7 @@ def physical_balances(db, clock, case=None, *, except_assignment=None):
             WHERE a.workspace_id = :workspace AND a.run_id = :run AND a.id IS NOT :excluded
               AND json_extract(a.record, '$.origin') = 'farm_manager'
               AND (t.state IN ('ready', 'running')
-                   OR t.state = 'waiting' AND json_extract(t.record, '$.inspection_resume_pending') IS 1)
+                   OR t.state IN ('waiting', 'blocked') AND json_extract(t.record, '$.inspection_resume_pending') IS 1)
               AND json_extract(t.record, '$.kind') = 'inspection_order'
               AND NOT EXISTS (SELECT 1 FROM inspection_jobs WHERE assignment_id = a.id)
         ) SELECT coalesce(sum(reserved + charged) FILTER (WHERE run_id = :run), 0),
@@ -515,11 +529,9 @@ def reserve_job(db, clock, case, assignment, order):
             or assignment.run_id != clock.run_id or assignment.context_epoch != clock.context_epoch):
         raise InspectionRefusal('out_of_scope', 'The active task does not own that assignment.', status=403)
     payload = order.model_dump_json()
-    existing = db.execute('''
-        SELECT record, intent FROM inspection_jobs WHERE workspace_id = ? AND run_id = ? AND action_id = ?
-    ''', (WORKSPACE_ID, clock.run_id, order.action_id)).fetchone()
+    existing = action_row(db, clock, order.action_id)
     if existing:
-        if existing['intent'] == payload:
+        if InspectionOrder.model_validate_json(existing['intent']) == order:
             return read_record(InspectionJob, existing)
         raise InspectionRefusal('action_conflict', 'This action ID was used for a different intent.')
     if assignment_job(db, assignment.id):

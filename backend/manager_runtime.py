@@ -9,7 +9,7 @@ from openai import APITimeoutError, AsyncOpenAI
 from openai.types.shared import Reasoning
 
 from .manager_contracts import ManagerProposal, PlanningPolicy
-from .manager_store import MANAGER_EVENT, claim, recover, require_active, select, settle
+from .manager_store import MANAGER_EVENT, claim, require_active, select, settle
 from .manager_tools import ManagerTools
 from .memory_context import FACT_POLICY, operational_prompt
 from .platform_config import DiagnosisHalt
@@ -55,9 +55,6 @@ class ManagerRuntime(PlatformRuntime):
     def __init__(self, replay, solar, transport, limits, policy=None):
         super().__init__(replay, solar, transport, limits)
         self.policy = policy or PlanningPolicy()
-
-    def recover(self):
-        self.replay.case_transaction(recover)
 
     def new_trace(self, run):
         return ManagerTrace(self.path, run, run.limits)
@@ -142,7 +139,7 @@ class ManagerRuntime(PlatformRuntime):
                 except (ModelBehaviorError, ValueError) as exc:
                     if trace.halt:
                         raise trace.halt
-                    if correction:
+                    if correction or not trace.spend_step_allowance('structured_output_correction'):
                         raise DiagnosisHalt("invalid_output", "The decision did not validate after one correction.") from None
                     reason = str(exc) if isinstance(exc, ValueError) else "Use the required structured decision schema."
                     inputs = [*trace.last_input, {"role": "user", "content": f"Correct the decision once. {reason}"}]

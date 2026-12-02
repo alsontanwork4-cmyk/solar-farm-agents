@@ -178,6 +178,15 @@ class PlatformTrace:
             await response.aclose()
             raise self.fail("provider_error", f"CLI Proxy returned HTTP {response.status_code}.")
 
+    def spend_step_allowance(self, allowance):
+        from .platform_ledger import spend_step_allowance
+
+        with connect(self.path) as db, db:
+            db.execute('BEGIN IMMEDIATE')
+            self.require_active(db)
+            self.check_time()
+            return spend_step_allowance(db, getattr(self.scope, 'tool_tree_id', self.scope.root_id), allowance)
+
     def update(self, receipt):
         # Reconcile only this request's pre-existing reservation, including after reset.
         with connect(self.path) as db, db:

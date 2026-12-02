@@ -15,7 +15,7 @@ from .inspection_capture import CaptureMissing
 from .inspection_claims import validate_report
 from .inspection_job_tools import InspectionTools, recovery_reports
 from .inspection_jobs_contracts import InspectionOrderAck, InspectionReportResult
-from .inspection_workflow import ready_step, recover_interrupted, require_active, settle
+from .inspection_workflow import ready_step, require_active, settle
 from .memory_context import FACT_POLICY, operational_prompt
 from .platform_config import DiagnosisHalt
 from .platform_model import IMAGE_TOKEN_CEILING, PlatformResponses, PlatformTrace, input_ceiling
@@ -155,9 +155,6 @@ class InspectionGateway(ToolGateway):
 
 
 class InspectionRuntime(PlatformRuntime):
-    def recover(self):
-        self.replay.case_transaction(recover_interrupted)
-
     def new_trace(self, run):
         return InspectionTrace(self.path, run)
 
@@ -277,7 +274,7 @@ class InspectionRuntime(PlatformRuntime):
                         raise DiagnosisHalt(gateway.reported_code or 'invalid_output',
                                             gateway.reported_problem or 'The order response did not validate.') from None
                     reason = str(exc) if isinstance(exc, ValueError) else 'Use the structured claim schema.'
-                if correction:
-                    raise DiagnosisHalt('invalid_output', f'Inspection claims did not validate after one correction. {reason}')
+                    if correction or not trace.spend_step_allowance('structured_output_correction'):
+                        raise DiagnosisHalt('invalid_output', f'Inspection claims did not validate after one correction. {reason}')
                 inputs = [*trace.last_input, {'role': 'user', 'content':
                           f'{reason} Copy the tool result’s evidence_id and select only supported claims and asset IDs.'}]

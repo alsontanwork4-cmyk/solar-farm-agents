@@ -17,7 +17,7 @@ READY_PLATFORM = """
     SELECT c.*, t.record AS task_record FROM case_tasks t JOIN operational_cases c ON c.id = t.case_id
     WHERE c.workspace_id = ? AND c.run_id = ? AND t.state = 'ready'
       AND ((t.kind = 'diagnostic' AND (c.stage = 'triage' OR (c.stage = 'investigating'
-            AND json_extract(t.record, '$.last_outcome.code') = 'paused')))
+            AND json_extract(t.record, '$.last_outcome.code') IN ('paused', 'interrupted'))))
            OR (t.kind GLOB ? AND c.stage = 'awaiting_verification'))
     ORDER BY t.rowid LIMIT 1
 """
@@ -296,7 +296,7 @@ def stop(db, clock, case_id, request, actor):
     task = CaseTask.model_validate_json(row["task_record"])
     if row["task_state"] == "cancelled":
         return task
-    paused = task.last_outcome and task.last_outcome.code == 'paused'
+    paused = task.last_outcome and task.last_outcome.code in ('paused', 'interrupted')
     if row["task_state"] not in ("ready", "running") and not paused:
         raise DiagnosisHalt("superseded", "There is no ready or active Platform diagnostic to stop.")
     activity = "diagnosis" if task.kind == "diagnostic" else "interpretation"
@@ -309,7 +309,8 @@ def stop(db, clock, case_id, request, actor):
 def fence_replay(db, clock, now):
     rows = db.execute("""
         SELECT t.record FROM case_tasks t JOIN operational_cases c ON c.id = t.case_id
-        WHERE c.workspace_id = ? AND c.run_id = ? AND t.state IN ('running', 'ready', 'waiting')
+        WHERE c.workspace_id = ? AND c.run_id = ? AND (t.state IN ('running', 'ready', 'waiting')
+            OR t.state = 'blocked' AND json_extract(t.record, '$.last_outcome.code') = 'interrupted')
     """, (WORKSPACE_ID, clock.run_id)).fetchall()
     for row in rows:
         task = read_record(CaseTask, row)
@@ -319,14 +320,22 @@ def fence_replay(db, clock, now):
 
 
 def recover_interrupted(db, clock):
+    from .replay_recovery import RESTART_DETAIL
+
     rows = db.execute("""
         SELECT c.*, t.record as task_record FROM case_tasks t JOIN operational_cases c ON c.id = t.case_id
         WHERE c.workspace_id = ? AND c.run_id = ? AND (t.kind = 'diagnostic' OR t.kind GLOB ?) AND t.state = 'running'
     """, (WORKSPACE_ID, clock.run_id, INTERPRETATION_KIND)).fetchall()
     for row in rows:
         task = CaseTask.model_validate_json(row["task_record"])
-        complete(db, clock, case_summary(row), task, "interrupted", "Server restarted during Platform analysis.")
+        now = datetime.now(UTC)
+        save_task(db, task.model_copy(update={
+            'state': 'blocked', 'wait_condition': RESTART_DETAIL,
+            'last_outcome': TaskOutcome(status='cancelled', code='interrupted', detail=RESTART_DETAIL, recorded_at=now),
+        }))
+        record_elapsed(db, task.id)
         terminate_root(db, task.id, "interrupted")
+        publish_case_event(db, 'case.diagnostic_activity', case_summary(row), clock.farm_time, now)
 
 
 def pause_active(db, clock):
@@ -351,13 +360,18 @@ def pause_active(db, clock):
 
 
 def resume_paused(db, clock):
+    from .replay_recovery import active_case_hold
+
     rows = db.execute("""
         SELECT c.*, t.record AS task_record FROM case_tasks t JOIN operational_cases c ON c.id = t.case_id
-        WHERE c.workspace_id = ? AND c.run_id = ? AND t.state = 'waiting'
+        WHERE c.workspace_id = ? AND c.run_id = ?
           AND (t.kind = 'diagnostic' OR t.kind GLOB ?)
-          AND json_extract(t.record, '$.last_outcome.code') = 'paused'
+          AND ((t.state = 'waiting' AND json_extract(t.record, '$.last_outcome.code') = 'paused')
+            OR (t.state = 'blocked' AND json_extract(t.record, '$.last_outcome.code') = 'interrupted'))
     """, (WORKSPACE_ID, clock.run_id, INTERPRETATION_KIND)).fetchall()
     for row in rows:
         task = CaseTask.model_validate_json(row['task_record'])
+        if task.state == 'blocked' and active_case_hold(db, task.case_id):
+            continue
         save_task(db, task.model_copy(update={'state': 'ready', 'wait_condition': None}))
         publish_case_event(db, 'case.diagnostic_activity', case_summary(row), clock.farm_time, datetime.now(UTC))

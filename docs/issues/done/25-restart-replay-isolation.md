@@ -4,7 +4,7 @@
 
 **GitHub:** https://github.com/alsontanwork4-cmyk/solar-farm-agents/issues/25
 
-**Status:** open
+**Status:** implemented and verified
 
 **Blocking issue numbers:** 11, 21
 
@@ -17,16 +17,18 @@ Restart the backend or reset a replay without repeating paid simulated work, los
 
 ## Acceptance criteria
 
-- [ ] On restart load the saved farm tick, enter paused, mark interrupted model steps blocked and present retained jobs/results/holds for explicit operator Resume or Reset. Do not replay models automatically.
-- [ ] Resume derives readiness from persisted outcomes, consumes terminal events once, retains pending work and rechecks assignment versions/holds/budgets. No blind effect retry or renewed case allowance.
-- [ ] Verify unique action/event-consumption keys and atomic quote/reservation/effect/cost/event commits across timeout/crash boundaries. Same-ID conflicting payloads fail.
-- [ ] If an effect/result cannot be established, keep it unresolved/blocked. Late results from old process/run/version cannot change current state.
-- [ ] Reset cancels old work and creates a new run/context epoch in ready state. Isolate transcripts, checkpoints, pending actions and live assumptions; only applicable general facts remain usable, with old cases explicitly historical.
-- [ ] Preserve wall-day workspace AI spending across resets, release stale inference barriers and discard offline elapsed wall time. Show the recovery/replay state clearly in the browser.
+- [x] On restart load the saved farm tick, enter paused, mark interrupted model steps blocked and present retained jobs/results/holds for explicit operator Resume or Reset. Do not replay models automatically.
+- [x] Resume derives readiness from persisted outcomes, consumes terminal events once, retains pending work and rechecks assignment versions/holds/budgets. No blind effect retry or renewed case allowance.
+- [x] Verify unique action/event-consumption keys and atomic quote/reservation/effect/cost/event commits across timeout/crash boundaries. Same-ID conflicting payloads fail.
+- [x] If an effect/result cannot be established, keep it unresolved/blocked. Late results from old process/run/version cannot change current state.
+- [x] Reset cancels old work and creates a new run/context epoch in ready state. Isolate transcripts, checkpoints, pending actions and live assumptions; only applicable general facts remain usable, with old cases explicitly historical.
+- [x] Preserve wall-day workspace AI spending across resets, release stale inference barriers and discard offline elapsed wall time. Show the recovery/replay state clearly in the browser.
 
 ## Verification
 
 Inject process termination before/after a job commit and during model execution; restart and resume explicitly, proving one effect/charge/wake. Reset during a pending child/job and attempt a late old-run commit.
+
+The disposable backend runs proved both crash sides through HTTP, SSE, controlled SDK/MCP, and numerical observations. Chromium verified retained work, independent Stop and persona/source scope after reconnect. The tested source is `0f4be5a6bde07db62d071f8f3fabe08f813959c1`. [Exact commands and evidence](../../evidence/sol25/README.md)
 
 ## Blocked by
 

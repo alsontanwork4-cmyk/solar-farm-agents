@@ -358,6 +358,10 @@ h4 { color: var(--ink); font-size: 14px; }
 .replay-state[data-state="running"] { color: #256048; background: #e9f5ee; }
 .replay-state[data-state="paused"] { color: #795112; background: #faf1e2; }
 .replay-body { padding: 14px 17px; }
+.replay-recovery { border-inline-start: 3px solid #a95d13; margin-block-end: 14px; padding-inline: 12px; }
+.replay-recovery h3 { margin: 0; font-size: 14px; }
+.replay-recovery p { margin-block: 5px; font-size: 12px; }
+.replay-recovery ul { margin-block: 6px 0; padding-inline-start: 18px; }
 .replay-readouts { display: flex; flex-wrap: wrap; gap: 10px 0; margin-bottom: 14px; }
 .replay-readouts > div { padding: 0 16px; border-left: 1px solid var(--line); }
 .replay-readouts > div:first-child { padding-left: 0; border-left: none; }
