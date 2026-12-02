@@ -17,6 +17,12 @@ class NumericalInput(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False, frozen=True)
 
 
+class InverterRecovery(NumericalInput):
+    baseline_kw: float = Field(ge=0)
+    cap_kw: float = Field(ge=0)
+    loss_kw: float = Field(ge=0)
+
+
 class Hour(NumericalInput):
     available_kw: float | None = Field(ge=0)
     recoverable_kw: float | None = Field(ge=0)
@@ -24,6 +30,7 @@ class Hour(NumericalInput):
     export_kw: float | None = Field(ge=0)
     curtailment_kw: float | None = Field(ge=0)
     target_export_contribution_kw: float | None = Field(default=None, ge=0)
+    inverter_recovery: tuple[InverterRecovery, ...] = ()
 
 
 class Rain(NumericalInput):
@@ -92,6 +99,13 @@ def _export(hour, available):
     return min(available, hour.inverter_kw, hour.export_kw, hour.curtailment_kw)
 
 
+def _inverter_gain(hour, effect):
+    if not hour.inverter_recovery:
+        return hour.recoverable_kw * effect
+    return sum(min(inverter.loss_kw * effect, max(0, inverter.cap_kw - inverter.baseline_kw))
+               for inverter in hour.inverter_recovery)
+
+
 def _timeline(horizon, action, rain):
     work_start = action.delay_hours
     offline_end = work_start + action.downtime_hours
@@ -122,7 +136,7 @@ def _evaluate(profile, action, horizon, price, rain, effect_index, *, rain_index
         # the waiting branch too, before either branch crosses an export cap.
         available = hour.available_kw
         if rain_residual < 1:
-            available += hour.recoverable_kw * (1 - rain_residual)
+            available += _inverter_gain(hour, 1 - rain_residual)
         base = _export(hour, available)
         if action.delay_hours <= start < offline_end:
             offline = (hour.target_export_contribution_kw if action.offline_inverter
@@ -133,9 +147,10 @@ def _evaluate(profile, action, horizon, price, rain, effect_index, *, rain_index
         elif work_end <= start < work_end + action.benefit_hours:
             age = (start + end) / 2 - work_end
             remaining = 1 - (1 - action.decay_to) * age / action.benefit_hours
-            kw = hour.recoverable_kw * action.effect[effect_index] * remaining * rain_residual
-            physical += kw * duration
-            extra = (_export(hour, available + kw) - base) * duration
+            effect = action.effect[effect_index] * remaining * rain_residual
+            physical += hour.recoverable_kw * effect * duration
+            joint = hour.available_kw + _inverter_gain(hour, 1 - rain_residual + effect)
+            extra = (_export(hour, joint) - base) * duration
             recovered += extra
             delta = extra * price
             if break_even is None and delta > 0 and value + delta >= cost:
@@ -146,7 +161,7 @@ def _evaluate(profile, action, horizon, price, rain, effect_index, *, rain_index
 
 def compare(*, profile: list[Hour], actions: list[Action], horizon_hours: int,
             price_usd_per_kwh: float | None, incurred_usd: float,
-            rain: tuple[Rain, ...] = ()) -> Comparison:
+            rain: tuple[Rain, ...] = (), action_profiles: dict[str, list[Hour]] | None = None) -> Comparison:
     if not 1 <= horizon_hours <= SERVICE_HOURS or not isfinite(incurred_usd) or incurred_usd < 0:
         raise ValueError("Require a bounded decision horizon and a finite incurred cost.")
     if price_usd_per_kwh is not None and (not isfinite(price_usd_per_kwh) or price_usd_per_kwh < 0):
@@ -156,9 +171,10 @@ def compare(*, profile: list[Hour], actions: list[Action], horizon_hours: int,
         export_value_usd=0, future_cost_usd=0, net_usd=0, net_range_usd=(0, 0), break_even_hour=0,
     )]
     for action in actions:
+        projected = action_profiles.get(action.id, profile) if action_profiles else profile
         missing = set(action.missing_inputs)
         needs_power = bool(action.benefit_hours or action.downtime_hours)
-        if needs_power and not profile:
+        if needs_power and not projected:
             missing.add("qualified_export_profile")
         if needs_power:
             required = {"available_kw", "inverter_kw", "export_kw", "curtailment_kw"}
@@ -166,7 +182,7 @@ def compare(*, profile: list[Hour], actions: list[Action], horizon_hours: int,
                 required.add("recoverable_kw")
             if action.offline_inverter:
                 required.add("target_export_contribution_kw")
-            missing.update(key for hour in profile for key in required if getattr(hour, key) is None)
+            missing.update(key for hour in projected for key in required if getattr(hour, key) is None)
         cost_inputs = ("intervention_usd", "setup_usd", "travel_usd")
         missing.update(key for key in (*cost_inputs, "delay_hours", "downtime_hours") if getattr(action, key) is None)
         if needs_power and price_usd_per_kwh is None:
@@ -188,7 +204,7 @@ def compare(*, profile: list[Hour], actions: list[Action], horizon_hours: int,
         rain_bands = range(3) if rain and action.kind == "cleaning" else (1,)
         scenarios = {
             (effect_band, rain_band): _evaluate(
-                profile, action, horizon_hours, price_usd_per_kwh, rain, effect_band, rain_index=rain_band,
+                projected, action, horizon_hours, price_usd_per_kwh, rain, effect_band, rain_index=rain_band,
             )
             for effect_band in range(3) for rain_band in rain_bands
         }
@@ -204,4 +220,5 @@ def compare(*, profile: list[Hour], actions: list[Action], horizon_hours: int,
             rain_sensitivity_usd=(min(rain_values), max(rain_values)) if len(rain_bands) > 1 else None,
             break_even_hour=break_even,
         ))
-    return Comparison(horizon_hours=horizon_hours, incurred_usd=incurred_usd, options=tuple(options))
+    version = "export-counterfactual-v4-scoped-cleaning" if action_profiles else ESTIMATE_VERSION
+    return Comparison(version=version, horizon_hours=horizon_hours, incurred_usd=incurred_usd, options=tuple(options))

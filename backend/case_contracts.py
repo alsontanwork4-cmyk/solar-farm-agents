@@ -115,6 +115,7 @@ class CaseTask(BaseModel):
     manager_review_source_id: str | None = None
     manager_repeat_assignment_id: str | None = None
     manager_resume_pending: bool = False
+    inspection_resume_pending: bool = False
     runtime_observed: PlatformObserved | None = None
     created_at: datetime
 
@@ -139,6 +140,7 @@ class CaseSummary(BaseModel):
     reference_version: str
     recurrence_of: str | None = None
     budget_id: str
+    physical_cap_usd: int = 800
     weather_episode_id: str | None = None
     milestones: Milestones
     created_at: datetime

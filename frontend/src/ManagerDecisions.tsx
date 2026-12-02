@@ -17,12 +17,14 @@ function DecisionCard({ decision, replacedTimer }: { decision: ManagerDecision; 
     <article className="case-task manager-decision" aria-label="Farm Manager decision record" id={decision.id}>
       <div><strong>Farm Manager</strong><span>{chosen.label}{chosen.target_id && ` · ${chosen.target_id}`}</span></div>
       <p>{decision.rationale}</p>
-      {decision.assignment_id && <p>Field Ops objective <a href={`#${decision.assignment_id}`}>{decision.assignment_id}</a>
+      {decision.assignment_id && <p><button className="capture-link" type="button"
+        onClick={() => document.getElementById(decision.assignment_id!)?.scrollIntoView()}>View Field Ops objective</button>
         {' · '}{chosen.duration_minutes} farm minutes · {usd.format(chosen.quote_usd ?? 0)} simulated</p>}
       {trigger.due_at_farm && (replacedTimer ? <p>Original timer · {farmStamp(trigger.due_at_farm)}</p> : <p>
         {trigger.kind === 'inspection_result' && 'Review material inspection findings or a blocked job. '}
         Reconsider after {hours >= 1 ? `${number.format(hours)} farm hours` : `${trigger.reconsider_minutes} farm minutes`} · {farmStamp(trigger.due_at_farm)}
       </p>)}
+      {trigger.kind === 'verification_result' && <p>Next decision follows the qualifying-window verdict and Platform interpretation.</p>}
       {trigger.kind === 'operator_review' && <p>Waiting for an operator review of the failed prerequisite.
         {sourceTaskId && <> <button type="button" className="capture-link"
           onClick={() => document.getElementById(sourceTaskId)?.scrollIntoView()}>View prerequisite</button></>}
@@ -38,14 +40,15 @@ function DecisionCard({ decision, replacedTimer }: { decision: ManagerDecision; 
             return <section key={option.id} aria-label={plan?.label ?? option.id}>
               <strong>{plan?.label ?? option.id}</strong>
               <p>{plan?.target_id}{plan?.target_id && ' · '}
-                {plan?.implemented === false ? 'Planning only' : plan?.kind === 'wait' ? 'Counterfactual' : 'Inspection'}
+                {plan?.implemented === false ? 'Planning only' : plan?.kind === 'wait' ? 'Counterfactual'
+                  : plan?.kind === 'restoration' ? 'Simulated service' : 'Inspection'}
                 {plan?.benefit_hours ? ` · up to ${number.format(plan.benefit_hours / 24)} benefit days` : ''}
                 {plan?.resource_delay_minutes ? ` · ${plan.resource_delay_minutes} min until start` : ''}
               </p>
               {plan?.unavailable_reason && <p>{plan.unavailable_reason}</p>}
               {option.missing_fields?.length ? <p>Incomplete · {option.missing_fields.join(', ')}</p> :
-                <p>{number.format(option.recoverable_export_kwh ?? 0)} recoverable exported kWh
-                  {option.physical_recovery_kwh ? ` · ${number.format(option.physical_recovery_kwh)} physical kWh` : ''}
+                <p>{number.format(option.recoverable_export_kwh ?? 0)} forecast additional exported kWh
+                  {option.physical_recovery_kwh ? ` · ${number.format(option.physical_recovery_kwh)} forecast physical kWh` : ''}
                   {option.downtime_cost_usd ? ` · ${usd.format(option.downtime_cost_usd)} downtime` : ''}
                   {option.export_value_usd ? ` · ${usd.format(option.export_value_usd)} export value` : ''}
                 </p>}
@@ -63,6 +66,8 @@ function DecisionCard({ decision, replacedTimer }: { decision: ManagerDecision; 
         <ul>{estimate.assumptions.map((assumption) => <li key={assumption}>{assumption}</li>)}</ul>
         <p>Remaining physical allowance {usd.format(estimate.remaining_simulated_case_usd)} case
           {' · '}{usd.format(estimate.remaining_simulated_workspace_usd)} workspace</p>
+        <p>Original caps {usd.format(estimate.original_simulated_case_cap_usd ?? 800)} case
+          {' · '}{usd.format(estimate.original_simulated_replay_cap_usd ?? 2400)} replay</p>
         <p className="manager-references">Estimate <code>{estimate.id}</code></p>
         <div className="manager-references">Evidence {decision.evidence_ids.map((id) =>
           <a key={id} href={`#${id}`} onClick={() => {

@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
 from pydantic import Field, ValidationError
 
-from .inspection_jobs_catalog import CATALOG
+from .inspection_jobs_catalog import CATALOG, CLEANING_UNITS
 from .manager_contracts import ManagerRecord
 from .manager_planning import PAGE_SIZE, SERVICE_QUOTES, catalog_page, estimate
 from .manager_store import require_active
@@ -14,10 +14,9 @@ from .replay import read_clock, site_for_replay
 from .storage import connect
 
 OPERATIONS = {
-    "compare_action_options": "Compare exact target quotes, wait, evidence and planning-only service on this case. "
-    "Pass page=0 for the first page. Use the resulting estimate and exact evidence IDs in your decision.",
-    "get_inspection_catalog": "Read the implemented inspection units for this case, resource calendar and "
-    "the finite list of unavailable service types. Pass a page number for scoped target quotes.",
+    "compare_action_options": "Read one frozen economic comparison with exact quotes and scopes, budget, and wait. "
+    "Start with page=0 and use its estimate ID in your decision. Another page is useful only for a different inspection scope.",
+    "get_inspection_catalog": "Find a specific inspection scope absent from the comparison page, with its quote and resources.",
 }
 
 
@@ -42,6 +41,8 @@ class ManagerTools:
         self.policy = policy
         self.check_time = check_time
         self.estimates = {}
+        self.catalog_pages = set()
+        self.decision_estimate = None
 
     def list(self):
         return [Tool(name=name, description=description, inputSchema=CatalogPage.model_json_schema(),
@@ -58,7 +59,15 @@ class ManagerTools:
                 db.execute("BEGIN")
                 case = require_active(db, self.scope)
                 clock = read_clock(db, site_for_replay(db))
+                estimate_id = f"{self.scope.root_id}:estimate:{args.page}"
+                delivered = self.decision_estimate or (estimate_id if estimate_id in self.estimates else None)
+                if delivered:
+                    return tool_result(status="refused", code="already_read",
+                                       detail=f"Use frozen comparison {delivered} for this decision.")
                 if name == "get_inspection_catalog":
+                    if args.page in self.catalog_pages:
+                        return tool_result(status="refused", code="already_read",
+                                           detail=f"Catalog page {args.page} is already in this task's context.")
                     options, total, calendar = catalog_page(db, clock, case, args.page, self.run.repeat_assignment)
                     data = {
                         "page": args.page, "page_size": PAGE_SIZE, "target_option_count": total,
@@ -68,18 +77,19 @@ class ManagerTools:
                         "unavailable_service_types": {
                             action: {"target_kind": unit, "simulated_usd": cost, "farm_minutes": duration}
                             for action, (unit, duration, cost) in SERVICE_QUOTES.items()
+                            if action not in CLEANING_UNITS
                         },
                     }
+                    self.catalog_pages.add(args.page)
                 else:
-                    estimate_id = f"{self.scope.root_id}:estimate:{args.page}"
-                    result = self.estimates.get(estimate_id)
-                    if result is None:
-                        result = estimate(self.path, db, clock, case, estimate_id, args.page, self.policy, self.limits,
-                                          datetime.now(UTC), self.run.evidence_ids, self.run.repeat_assignment)
-                        self.check_time()
-                        self.estimates[estimate_id] = result
+                    result = estimate(self.path, db, clock, case, estimate_id, args.page, self.policy, self.limits,
+                                      datetime.now(UTC), self.run.evidence_ids, self.run.repeat_assignment)
+                    self.check_time()
+                    self.estimates[estimate_id] = result
+                    if any(option.kind == "close" or option.recovery_contract_id for option in result.options):
+                        self.decision_estimate = estimate_id
                     data = result.model_dump(mode="json", exclude_none=True,
-                                             exclude={"repeating_profile": True, "action_inputs": True,
+                                             exclude={"repeating_profile": True, "action_profiles": True, "action_inputs": True,
                                                       "modeled_rain": True, "forecast": {"rain"}, "assumptions": True})
                     data["model_basis"] = (
                         "Illustrative simulated shortfall, caps and costs on a repeating hourly export profile. "

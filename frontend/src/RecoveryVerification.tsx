@@ -13,7 +13,7 @@ const verdicts = {
 
 const pending = {
   registered: 'Awaiting service',
-  waiting: 'Collecting evidence',
+  waiting: 'Waiting for comparable sunlight',
   superseded: 'Superseded before observation',
   ready: 'Evidence ready',
   expired: 'Window expired',
@@ -53,6 +53,7 @@ const findings = {
   failed_checks: 'A required component check failed at the registered footprint.',
   normalized_consistency: 'The normalized observations and required checks support reference consistency.',
   insufficient_evidence: 'The observations did not support a definitive outcome at the registered boundary.',
+  pre_effect_rebound: 'Comparable production had already improved before the cleaning effect.',
 } as const;
 
 const followUps = {
@@ -69,7 +70,7 @@ export function RecoveryVerification({ records, caseAsset }: { records: Recovery
   const [selected, setSelected] = useState<number>();
   const record = records.find(({ contract }) => contract.version === selected) ?? records.at(-1);
   if (!record) return null;
-  const { contract, verdict, service, interpretation } = record;
+  const { contract, verdict, service, interpretation, pre_effect: preEffect } = record;
   const { draft, criteria } = contract;
   const window = verdict?.window;
   const calculation = window?.calculation;
@@ -77,6 +78,9 @@ export function RecoveryVerification({ records, caseAsset }: { records: Recovery
   const allSamples = [...contract.pre_evidence, ...post];
   const rejected = allSamples.filter((item) => item.reasons.length);
   const limitations = window?.limitations ?? contract.limitations;
+  const production = draft.measurement === 'ac_pi' || draft.measurement === 'dc_pi';
+  const baseline = contract.pre_evidence.filter((item) => item.phase === 'baseline' && item.pi != null).at(-1);
+  const followUp = post.filter((item) => item.pi != null).at(-1);
   return (
     <section className="recovery-verification" aria-labelledby="recovery-title">
       <header className="recovery-heading">
@@ -93,6 +97,8 @@ export function RecoveryVerification({ records, caseAsset }: { records: Recovery
       <p className="recovery-status">{window ? verdicts[window.status] : pending[record.state]}
         {record.state === 'expired' && <small> · Window expired</small>}
       </p>
+      {record.state === 'waiting' && <p>{post.filter((item) => item.pi != null).length} of {criteria.post_samples} eligible samples.
+        {' '}The window uses comparable irradiance and operating conditions at {draft.asset_id}.</p>}
       {draft.asset_id !== caseAsset && <p className="case-problem">This result covers {draft.asset_id}. Case footprint {caseAsset} still requires verification.</p>}
       {service && service.asset_id !== draft.asset_id && <p className="case-problem">Service receipt footprint {service.asset_id}</p>}
       <dl className="recovery-values">
@@ -100,6 +106,28 @@ export function RecoveryVerification({ records, caseAsset }: { records: Recovery
         <Ratio label="Before PI" value={contract.pi_before} />
         <Ratio label="After PI" value={calculation?.pi_after} />
       </dl>
+      {preEffect && <details className="case-hypothesis">
+        <summary>Production before the cleaning effect</summary>
+        {preEffect.material_rebound && <p className="case-problem">
+          The earlier increase prevents attributing the measured gain to cleaning.
+        </p>}
+        <p>Committed observations from <FarmTime time={preEffect.start} /> until the effect at <FarmTime time={preEffect.effect_at} />.</p>
+        <p>{preEffect.independent_samples} independent comparable samples · {preEffect.required_independent_samples} needed to assess a material increase.</p>
+        <dl className="recovery-values">
+          <Ratio label="Highest comparable pre-effect PI" value={preEffect.strongest_pi} />
+          <Ratio label="Minimum detectable increase" value={preEffect.minimum_gain} />
+        </dl>
+        <Samples label="Matched pre-effect support" samples={preEffect.evidence.filter((row) =>
+          preEffect.support_sample_ids.includes(row.sample.id))} />
+        <Samples label="All pre-effect observations" samples={preEffect.evidence} />
+      </details>}
+      {production && <table className="recovery-production" aria-label="Scoped production measurements">
+        <thead><tr><th scope="col">{draft.asset_id}</th><th scope="col">Actual kW</th><th scope="col">Expected kW</th></tr></thead>
+        <tbody>
+          <PowerRow label="Before" observation={baseline} />
+          <PowerRow label="After" observation={followUp} />
+        </tbody>
+      </table>}
       <dl className="case-milestones" aria-label="Contract milestones">
         <Milestone label="Attended" time={service?.attended_at} />
         <Milestone label="Work completed" time={service?.work_completed_at} />
@@ -174,6 +202,14 @@ function Ratio({ label, value, percent = false }: { label: string; value?: numbe
   return <div><dt>{label}</dt><dd>{value == null ? 'Unavailable' : percent ? `${(value * 100).toFixed(1)}%` : value.toFixed(3)}</dd></div>;
 }
 
+function PowerRow({ label, observation }: { label: string; observation?: SampleEligibility }) {
+  const sample = observation?.sample;
+  return <tr>
+    <th scope="row">{label}{sample && <> · <FarmTime time={sample.farm_time} /></>}</th>
+    <td>{sample?.measured?.toFixed(1) ?? 'Pending'}</td><td>{sample?.expected?.toFixed(1) ?? 'Pending'}</td>
+  </tr>;
+}
+
 function Samples({ label, samples }: { label: string; samples: SampleEligibility[] }) {
   return <details className="case-hypothesis">
     <summary>{label} ({samples.length})</summary>
@@ -182,6 +218,9 @@ function Samples({ label, samples }: { label: string; samples: SampleEligibility
         <li key={`${phase}-${sample.id}`}>
           <code>{sample.id}</code> · {phase} · <FarmTime time={sample.farm_time} />
           {pi != null && <> · PI {pi.toFixed(3)}</>}
+          {phase === 'pre_effect' && sample.measured != null && <> · {sample.measured.toFixed(1)} kW measured</>}
+          {sample.poa_origin && <> · <code>{sample.poa_origin.observation_id}</code> · {sample.poa_origin.quality}
+            {sample.poa_wm2 != null && ` · ${sample.poa_wm2.toFixed(1)} W/m²`}</>}
           {reasons.length > 0 && <span>{reasons.map((reason) => rejectionLabels[reason] ?? reason).join(' · ')}</span>}
         </li>
       ))}

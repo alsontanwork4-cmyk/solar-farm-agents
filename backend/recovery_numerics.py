@@ -6,7 +6,7 @@ from math import isclose, sqrt
 from statistics import fmean, median, stdev
 
 from .recovery_contracts import (
-    RecoveryCalculation, RecoveryCheck, RecoveryContract, RecoveryCriteria, RecoveryWindow, SampleEligibility,
+    RecoveryCalculation, RecoveryCheck, RecoveryContract, RecoveryCriteria, RecoveryPreEffect, RecoveryWindow, SampleEligibility,
 )
 
 CONSISTENCY_CHECKS = {
@@ -86,15 +86,48 @@ def eligible(rows):
     return [row for row in rows if row.pi is not None]
 
 
-def effective_count(rows, criteria):
+def independent_samples(rows, criteria):
     groups, buckets = set(), set()
+    independent = []
     for row in rows:
         group = row.sample.correlation_group
         bucket = int(row.sample.farm_time.timestamp() // (60 * criteria.independence_minutes))
         if group not in groups and bucket not in buckets:
             groups.add(group)
             buckets.add(bucket)
-    return len(groups)
+            independent.append(row)
+    return independent
+
+
+def effective_count(rows, criteria):
+    return len(independent_samples(rows, criteria))
+
+
+def assess_pre_effect(contract, effect_at, samples):
+    """Compare persistent pre-effect observations to the original frozen deficit."""
+    criteria = contract.criteria
+    sources = {source.id: source for source in contract.sources if source.id in contract.draft.post_source_ids}
+    evidence = eligibility(
+        samples, sources, contract.run_id, contract.draft, criteria, "pre_effect", contract.registered_at,
+        effect_at - timedelta(microseconds=1), contract.poa_anchor_wm2,
+    )
+    count = max(2, criteria.pre_samples)
+    independent = independent_samples(eligible(evidence), criteria)
+    candidates = (independent[index:index + count] for index in range(len(independent) - count + 1))
+    support = max(candidates, key=lambda rows: fmean(row.pi for row in rows), default=())
+    pi = fmean(row.pi for row in support) if support else None
+    minimum = None
+    if contract.healthy_scatter is not None and contract.n_eff_pre:
+        minimum = max(criteria.minimum_gain_floor, criteria.scatter_multiplier * contract.healthy_scatter
+                      * sqrt(1 / contract.n_eff_pre + 1 / count))
+    rebound = (pi is not None and contract.pi_before is not None and minimum is not None
+               and strictly_greater(pi - contract.pi_before, minimum))
+    return RecoveryPreEffect(
+        id=f"{contract.id}:pre-effect", start=contract.registered_at, effect_at=effect_at,
+        evidence=evidence, required_independent_samples=count, independent_samples=len(independent),
+        support_sample_ids=tuple(row.sample.id for row in support), strongest_pi=pi,
+        minimum_gain=minimum, material_rebound=rebound,
+    )
 
 
 def freeze_contract(

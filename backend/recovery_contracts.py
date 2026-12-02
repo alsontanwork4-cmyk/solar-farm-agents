@@ -103,6 +103,14 @@ class RecoverySource(FrozenRecord):
         return self
 
 
+class RecoveryIrradianceOrigin(FrozenRecord):
+    observation_id: Identifier
+    source_id: Identifier
+    provenance: Literal["synthetic", "unavailable"]
+    quality: Literal["fixture", "good", "missing", "stale", "not_instrumented"]
+    observed_at_farm: AwareDatetime | None
+
+
 class RecoveryObservation(FrozenRecord):
     id: Identifier
     source_id: Identifier
@@ -114,6 +122,7 @@ class RecoveryObservation(FrozenRecord):
     poa_wm2: float | None = Field(ge=0, le=2500)
     poa_reference_id: Identifier | None
     poa_quality: Literal["trusted", "suspect", "missing"]
+    poa_origin: RecoveryIrradianceOrigin | None = None
     quality: Literal["usable", "stale", "incomplete", "contradictory"]
     regime: Identifier
     correlation_group: Identifier
@@ -123,9 +132,23 @@ class RecoveryObservation(FrozenRecord):
 
 class SampleEligibility(FrozenRecord):
     sample: RecoveryObservation
-    phase: Literal["reference", "baseline", "post"]
+    phase: Literal["reference", "baseline", "pre_effect", "post"]
     reasons: tuple[str, ...]
     pi: float | None = None
+
+
+class RecoveryPreEffect(FrozenRecord):
+    id: Identifier
+    method: Literal["matched-pre-effect-v1"] = "matched-pre-effect-v1"
+    start: AwareDatetime
+    effect_at: AwareDatetime
+    evidence: tuple[SampleEligibility, ...]
+    required_independent_samples: int
+    independent_samples: int
+    support_sample_ids: tuple[Identifier, ...]
+    strongest_pi: float | None
+    minimum_gain: float | None
+    material_rebound: bool
 
 
 class RecoveryCheck(FrozenRecord):
@@ -214,6 +237,7 @@ class RecoveryVerdict(FrozenRecord):
     trigger: Literal["ready", "expired"]
     verified_at: AwareDatetime
     window: RecoveryWindow
+    pre_effect_id: Identifier | None = None
 
 
 class RecoveryInterpretation(FrozenRecord):
@@ -222,6 +246,7 @@ class RecoveryInterpretation(FrozenRecord):
     calculation_id: Identifier
     finding: Literal[
         "thresholds_met", "excess_residual", "failed_checks", "normalized_consistency", "insufficient_evidence",
+        "pre_effect_rebound",
     ]
     evidence_ids: tuple[Identifier, ...] = Field(min_length=1, max_length=12)
     next_test: Literal[
@@ -236,6 +261,7 @@ class RecoveryRecord(FrozenRecord):
     window_start: AwareDatetime | None = None
     expires_at: AwareDatetime | None = None
     service: RecoveryServiceReceipt | None = None
+    pre_effect: RecoveryPreEffect | None = None
     verdict: RecoveryVerdict | None = None
     post_evidence: tuple[SampleEligibility, ...] = ()
     interpretation: RecoveryInterpretation | None = None

@@ -13,6 +13,9 @@ from .inspection_jobs import InspectionRefusal, assignment_job, load_assignment,
 from .inspection_jobs_contracts import InspectionEvidenceQuery, InspectionJobQuery, InspectionOrder
 from .inspection_workflow import InspectionScope, require_active
 from .platform_config import DiagnosisHalt
+from .recovery_contracts import RecoveryDraft
+from .recovery_platform import GET_RECOVERY_INPUTS, REGISTER_RECOVERY, register_proposal
+from .recovery_store import RecoveryConflict
 
 ORDER_OPERATIONS = {
     'request_inspection': (InspectionOrder, 'Reserve one quoted inspection unit for the active assignment.'),
@@ -24,16 +27,24 @@ RESULT_OPERATIONS = {
 
 
 class InspectionTools:
-    def __init__(self, replay, captures, scope: InspectionScope, active_deadline):
+    def __init__(self, replay, captures, scope: InspectionScope, active_deadline, *, criteria=None, prepare_cleaning=False):
         self.replay = replay
         self.captures = captures
         self.scope = scope
         self.active_deadline = active_deadline
         self.operations = ORDER_OPERATIONS if scope.kind == 'inspection_order' else RESULT_OPERATIONS
+        self.criteria = criteria
+        self.drafts = ()
+        if prepare_cleaning and scope.kind == 'inspection_synthesis':
+            self.operations = {
+                **self.operations,
+                GET_RECOVERY_INPUTS: (InspectionEvidenceQuery, 'Read committed baseline, reference and follow-up drafts for the serviced boundary.'),
+                REGISTER_RECOVERY: (RecoveryDraft, 'Preregister one exact draft returned by get_recovery_inputs.'),
+            }
 
     def list(self):
         return [Tool(name=name, description=description, inputSchema=contract.model_json_schema(),
-                     annotations=ToolAnnotations(readOnlyHint=name != 'request_inspection', destructiveHint=False,
+                     annotations=ToolAnnotations(readOnlyHint=name not in ('request_inspection', REGISTER_RECOVERY), destructiveHint=False,
                                                  openWorldHint=False))
                 for name, (contract, description) in self.operations.items()]
 
@@ -48,6 +59,8 @@ class InspectionTools:
             return reply(status='refused', code='invalid_arguments', detail='Use the exact inspection tool parameters.')
         except CaptureMissing:
             return reply(status='failed', code='missing_input', detail='Authorized inspection pixels were unavailable.')
+        except RecoveryConflict as exc:
+            return reply(status='refused', code='recovery_contract_required', detail=str(exc))
         except (InspectionRefusal, DiagnosisHalt) as exc:
             available = getattr(exc, 'next_available', None)
             return reply(status='refused', code=exc.code, detail=str(exc),
@@ -71,6 +84,17 @@ class InspectionTools:
             return {'job_id': job.id, 'status': 'waiting_for_event', 'due_at_farm': job.due_at_farm.isoformat()}, ()
         if not job or job.status != 'completed' or job.evidence is None:
             raise InspectionRefusal('missing_input', 'No completed job evidence is available to this task.')
+        if name == GET_RECOVERY_INPUTS:
+            from .cleaning_replay import cleaning_drafts
+            from .replay import site_for_replay
+
+            self.drafts = cleaning_drafts(db, site_for_replay(db), clock, case, job.evidence.capture,
+                                          self.criteria, self.scope.task_id)
+            return {'drafts': [draft.model_dump(mode='json') for draft in self.drafts]}, ()
+        if name == REGISTER_RECOVERY:
+            if args not in self.drafts:
+                raise RecoveryConflict('Use an unchanged draft returned by the committed recovery input tool.')
+            return register_proposal(db, self.scope, case, self.criteria, args), ()
         frames = self.selected_frames(job)
         return self.evidence_payload(job, frames), [
             ImageContent(type='image', mimeType=frame.media_type, data=base64.b64encode(frame.data).decode())

@@ -4,6 +4,7 @@ import json
 from contextlib import asynccontextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import monotonic
 
 import uvicorn
 import httpx
@@ -69,8 +70,9 @@ if __name__ == "__main__":
         transport = None
         platform_enabled = os.environ.get("SOLAR_E2E_PLATFORM") == "1"
         manager_enabled = os.environ.get("SOLAR_E2E_MANAGER") == "1"
+        soiling = os.environ.get("SOLAR_E2E_SOILING") == "1"
         live_platform = platform_enabled and (
-            os.environ.get("SOLAR_LIVE_MANAGER" if manager_enabled else "SOLAR_LIVE_PLATFORM") == "1"
+            os.environ.get("SOLAR_LIVE_SOILING" if soiling else "SOLAR_LIVE_MANAGER" if manager_enabled else "SOLAR_LIVE_PLATFORM") == "1"
         )
         if os.environ.get("SOLAR_LIVE_VISION") != "1":
             from tests.test_field_ops import held_proxy
@@ -116,11 +118,18 @@ if __name__ == "__main__":
             archive = Path(__file__).parent / "fixtures" / "sol09_abafe41_waits.sqlite3.xz"
             with open_xz(archive) as snapshot, path.open("wb") as destination:
                 copyfileobj(snapshot, destination)
+        fixture_transport = diagnosis_proxy
+        if soiling:
+            from backend.replay_fixture import soiling_demo
+            from tests.test_soiling_loop import soiling_proxy
+
+            fixture = soiling_demo()
+            fixture_transport = soiling_proxy([])
         app = create_app(
             path, vision_transport=transport, replay_fixture=fixture, platform_enabled=platform_enabled,
             manager_enabled=manager_enabled,
-            platform_transport=httpx.MockTransport(diagnosis_proxy) if platform_enabled and not live_platform else None,
-            **({"monotonic": wall} if recovery_browser else {}),
+            platform_transport=httpx.MockTransport(fixture_transport) if platform_enabled and not live_platform else None,
+            **({"monotonic": wall} if recovery_browser else {"monotonic": lambda: 8 * monotonic()} if soiling else {}),
         )
         if recovery_browser:
             from tests.recovery_browser_fixture import with_recovery_evidence

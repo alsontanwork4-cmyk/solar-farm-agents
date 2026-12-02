@@ -174,7 +174,7 @@ export async function queueInspection(persona: string, caseId: string, body: Ins
   return data;
 }
 
-export async function controlInspection(persona: string, task: CaseTask, replay: ReplayClock, action: 'stop' | 'resume') {
+export async function controlInspection(persona: string, task: CaseTask, replay: ReplayClock, action: 'stop' | { stopGeneration: string }) {
   const query = { demo_persona_id: persona };
   const body = { run_id: task.run_id, replay_version: replay.version };
   const path = { case_id: task.case_id };
@@ -182,7 +182,9 @@ export async function controlInspection(persona: string, task: CaseTask, replay:
     ? await api.POST('/api/cases/{case_id}/inspections/{assignment_id}/stop', {
         params: { path: { ...path, assignment_id: task.causation_id }, query }, body,
       })
-    : await api.POST('/api/cases/{case_id}/inspections/resume', { params: { path, query }, body });
+    : await api.POST('/api/cases/{case_id}/inspections/resume', {
+        params: { path, query }, body: { ...body, stop_generation: action.stopGeneration },
+      });
   if (!response.ok) throw new Error(typeof error?.detail === 'string' ? error.detail : 'Could not change inspection work.');
 }
 

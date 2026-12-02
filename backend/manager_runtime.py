@@ -33,9 +33,15 @@ class ManagerTrace(PlatformTrace):
 
 
 class ManagerGateway(ToolGateway):
-    def __init__(self, trace, mcp, operations):
-        super().__init__(trace, mcp, operations)
+    def __init__(self, trace, mcp, planning):
+        super().__init__(trace, mcp, planning.operations)
+        self.planning = planning
         self.completed_comparisons = set()
+
+    def sdk_tool(self, tool):
+        function = super().sdk_tool(tool)
+        function.is_enabled = lambda _context, _agent: self.planning.decision_estimate is None
+        return function
 
     def complete(self, attempt, arguments, result):
         reply = super().complete(attempt, arguments, result)
@@ -111,7 +117,7 @@ class ManagerRuntime(PlatformRuntime):
             event_hooks={"request": [trace.outgoing], "response": [trace.incoming]},
         ) as http, self.solar.connect_manager(tools, limits.inactivity_seconds) as mcp:
             client = AsyncOpenAI(base_url=self.proxy.base_url, api_key=self.proxy.key, http_client=http, max_retries=0)
-            gateway = ManagerGateway(trace, mcp, tools.operations)
+            gateway = ManagerGateway(trace, mcp, tools)
             agent = Agent(
                 name="Farm Manager", instructions=f"FARM MANAGER DECISION\n{SOUL.read_text()}",
                 tools=await gateway.sdk_tools(), model=PlatformResponses(client, trace, gateway), output_type=ManagerProposal,

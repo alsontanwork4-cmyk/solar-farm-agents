@@ -1,0 +1,426 @@
+import base64
+import json
+from datetime import datetime, timedelta
+from hashlib import sha256
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.api import create_app
+from backend.replay_fixture import soiling_demo
+from tests.test_case_queue import replay_to
+from tests.test_field_ops import response_events
+from tests.test_inspection_jobs import eventually, function_output, intent, workflow_proxy
+from tests.test_manager_decisions import decision_reply, field_reply
+from tests.test_platform_diagnosis import answer_response, scope_proxy, tool_response
+from tests.test_replay import WallClock, clock, command, observations
+
+
+def report(evidence):
+    return {"evidence_id": evidence["evidence_id"], "disposition": "scoped_observation",
+            "claims": [{"kind": "surface_deposit_like", "asset_ids": evidence["data"]["evidence"]["covered_asset_ids"]}]}
+
+
+def output_json(body):
+    output = function_output(body)
+    return json.loads(output[0]["text"] if isinstance(output, list) else output) if output else None
+
+
+def soiling_proxy(pixels, *, action="cleaning_block", verdict="recovered", omit_contract=False, wrong_scope=False, close_extra_citation=False, repeat_planning_reads=False):
+    async def respond(request):
+        body = json.loads(request.content)
+        assert all(key not in str(body["input"]) for key in ("cleaning_effect", "string_windows", "output_fraction"))
+        instructions = body["instructions"]
+        output = output_json(body)
+        if instructions.startswith("FARM MANAGER DECISION"):
+            checkpoint = json.loads(body["input"][0]["content"])
+            if output is None:
+                if repeat_planning_reads and "inspection_synthesis" in checkpoint:
+                    operations = [("compare_action_options", 0), ("get_inspection_catalog", 0),
+                                  ("get_inspection_catalog", 1), ("compare_action_options", 0)]
+                    return response_events(30, [{
+                        "type": "function_call", "id": f"fc_repeat_{i}", "call_id": f"call_repeat_{i}",
+                        "name": operation, "status": "completed", "arguments": json.dumps({"page": page}),
+                    } for i, (operation, page) in enumerate(operations)])
+                return tool_response(30, "compare_action_options")
+            if "verification" in checkpoint:
+                receipt = checkpoint["verification"]
+                assert receipt["verdict"] == verdict
+                if verdict != "recovered" or action == "cleaning_test_section":
+                    return answer_response(31, decision_reply(body, "request_evidence"))
+                evidence_ids = receipt["evidence_ids"][:3]
+                corrected = any(str(item.get("content", "")).startswith("Correct the decision once.") for item in body["input"])
+                if close_extra_citation and not corrected:
+                    evidence_ids = [*evidence_ids, checkpoint["evidence_ids"][0]]
+                return answer_response(31, decision_reply(body, "close", evidence_ids=evidence_ids,
+                                                          rationale="The exact block passed its committed recovery gate."))
+            if "inspection_synthesis" in checkpoint:
+                results = [item for item in body["input"] if item.get("type") == "function_call_output"]
+                if repeat_planning_reads:
+                    assert not body.get("tools"), "The exact scoped comparison should be followed by a decision turn."
+                    body = {**body, "input": [results[0]]}
+                contract = checkpoint.get("recovery_contract", {}).get("id")
+                return answer_response(31, field_reply(body, action, expires_in_farm_minutes=270,
+                                                       recovery_contract_id=contract))
+            return answer_response(31, field_reply(body, "drone_rgb"))
+        if instructions.startswith("INSPECTION ORDER") and 'cleaning_' in body["input"][0]["content"]:
+            if output is None:
+                attempted = {"inspection_type": "cleaning_block", "target_id": "B02"} if wrong_scope else {}
+                return tool_response(27, "request_inspection", json.dumps(intent(body, **attempted)))
+            calls = [item for item in body["input"] if item.get("type") == "function_call_output"]
+            if wrong_scope:
+                assert output["code"] == "out_of_scope"
+                return answer_response(29, {"job_id": "refused"})
+            if len(calls) == 1:
+                assert output["status"] == "ok", output
+                return tool_response(28, "request_inspection", json.dumps(intent(body)))
+            assert json.loads(calls[0]["output"])["data"]["job_id"] == output["data"]["job_id"]
+            return answer_response(29, {"job_id": output["data"]["job_id"]})
+        if instructions.startswith("INSPECTION INTERPRETATION"):
+            if output is None:
+                return tool_response(21, "read_inspection_evidence")
+            data = function_output(body)
+            pixels.extend(base64.b64decode(item["image_url"].split(",", 1)[1])
+                          for item in data if item["type"] == "input_image")
+            return answer_response(22, report(output))
+        if instructions.startswith("INSPECTION SYNTHESIS"):
+            if output is None:
+                return tool_response(23, "read_inspection_evidence")
+            outputs = [item for item in body["input"] if item.get("type") == "function_call_output"]
+            field = json.loads(outputs[0]["output"])
+            if omit_contract:
+                return answer_response(26, report(field))
+            if len(outputs) == 1:
+                return tool_response(24, "get_recovery_inputs")
+            if len(outputs) == 2:
+                kind = "ac_pi" if action == "cleaning_block" else "dc_pi"
+                draft = next(row for row in output["data"]["drafts"] if row["measurement"] == kind)
+                return tool_response(25, "register_recovery_contract", json.dumps(draft))
+            assert output["status"] == "ok", output
+            return answer_response(26, report(field))
+        if instructions.startswith("Act as Platform Engineer. Interpret"):
+            first = body["input"][0]["content"]
+            checkpoint = json.loads(first.split("\n", 1)[1])["verification"]
+            return answer_response(40, {
+                "contract_id": checkpoint["contract_id"], "verdict_id": checkpoint["verdict_id"],
+                "calculation_id": checkpoint["calculation"]["id"], "finding": checkpoint["allowed_finding"],
+                "evidence_ids": [checkpoint["verdict_id"]], "next_test": next(iter(checkpoint["allowed_next_tests"]), None),
+            })
+        return await workflow_proxy(request)
+    return respond
+
+
+@pytest.mark.parametrize(("action", "effect", "status", "footprint", "quote", "minutes"), [
+    ("cleaning_block", "complete", "recovered", "B02", 1000, 240),
+    ("cleaning_block", "partial", "not_recovered", "B02", 1000, 240),
+    ("cleaning_block", "ineffective", "not_recovered", "B02", 1000, 240),
+    ("cleaning_test_section", "complete", "recovered", "B02-I01-M04", 120, 45),
+])
+def test_cleaning_flows_through_roles_and_verification(tmp_path, monkeypatch, action, effect, status, footprint, quote, minutes):
+    scope_proxy(monkeypatch)
+    wall = WallClock()
+    pixels = []
+    app = create_app(tmp_path / "farm.sqlite3", monotonic=wall,
+                     replay_fixture=soiling_demo(cleaning_effect=effect, power_noise=0),
+                     platform_transport=httpx.MockTransport(soiling_proxy(pixels, action=action, verdict=status,
+                                                                  close_extra_citation=action == "cleaning_block" and status == "recovered")),
+                     manager_enabled=True)
+    with TestClient(app) as client:
+        replay_to(client, wall, 514)
+        case, = client.get("/api/cases").json()["cases"]
+        assert case["asset_id"] == "B02"
+        base = f"/api/cases/{case['id']}"
+        detail = lambda: client.get(base).json()
+        work = lambda: client.get(base + "/inspections").json()
+        eventually(work, lambda view: len(view["jobs"]) == 1)
+        eventually(lambda: clock(client), lambda value: not value.get("diagnostic_hold_task_id"))
+        replay_to(client, wall, 540)
+        eventually(work, lambda view: len(view["jobs"]) == 2, seconds=12)
+        eventually(lambda: clock(client), lambda value: not value.get("diagnostic_hold_task_id"))
+        inspection, cleaning = work()["jobs"]
+        assert inspection["status"] == "completed"
+        assert (cleaning["quote"]["inspection_type"], cleaning["target_id"], cleaning["reserved_usd"]) == (action, footprint, quote)
+        before = inspection["evidence"]["capture"]
+        url = f"/api/inspection-media/captures/{before['capture_id']}/frames/{before['views']['rgb_wide']}"
+        assert len(pixels) == 1 and sha256(pixels[0]).digest() == sha256(client.get(url).content).digest()
+        contract = detail()["recovery"][0]["contract"]
+        assert cleaning["recovery_contract_id"] == contract["id"]
+        assert contract["draft"]["asset_id"] == footprint
+        assert contract["pi_before"] < contract["pi_ref"] - .08
+        assert cleaning["quote"]["farm_minutes"] == minutes
+        assert (work()["case_cap_usd"], work()["replay_cap_usd"]) == (2000, 10000)
+        assert (work()["incurred_case_usd"], work()["reserved_case_usd"]) == (80, quote)
+        replay_time = datetime.fromisoformat(clock(client)["farm_time"])
+        due = clock(client)["tick"] + (datetime.fromisoformat(cleaning["due_at_farm"]) - replay_time) // timedelta(minutes=1)
+        replay_to(client, wall, due - 1)
+        assert detail()["stage"] == "work_in_progress"
+        assert work()["jobs"][1]["service_comparison"] is None
+        def input_current(asset):
+            return observations(client, asset)["mppt_current"]["value"]
+
+        if action == "cleaning_test_section":
+            assert input_current(footprint) / input_current("B02-I01-M05") == pytest.approx(1.1723, abs=.0001)
+        replay_to(client, wall, due)
+        if action == "cleaning_test_section":
+            assert input_current(footprint) / input_current("B02-I01-M05") == pytest.approx(1.3446, abs=.0001)
+        waiting = detail()
+        assert waiting["stage"] == "awaiting_verification"
+        assert [step["recipient"] for step in waiting["tasks"] if step["state"] == "waiting"] == ["platform_engineer"]
+        assert waiting["recovery"][0]["service"]["id"] == cleaning["id"]
+        after = work()["jobs"][1]
+        assert after["charged_usd"] == quote
+        assert after["evidence"]["comparison_capture_id"] == before["capture_id"]
+        assert after["evidence"]["capture"]["asset_ids"] == before["asset_ids"]
+        assert after["evidence"]["capture"]["captured_at_farm"] == after["returned_at_farm"]
+        assert work()["reserved_case_usd"] == 0
+        comparison = after["service_comparison"]
+        assert comparison["footprint_id"] == footprint
+        if effect == "ineffective":
+            assert comparison["physical_dc_delta_kw"] == comparison["delivered_export_delta_kw"] == 0
+        else:
+            assert comparison["physical_dc_delta_kw"] > 0
+        wall.seconds += 1050 - clock(client)["tick"]
+        resolved = eventually(detail, lambda case: len(case["decisions"]) == 3 or any(
+            (task.get("last_outcome") or {}).get("code") == "closure_held" for task in case["tasks"]
+        ), seconds=15)
+        full_recovery = action == "cleaning_block" and status == "recovered"
+        assert (resolved["stage"] == "resolved") == full_recovery
+        assert resolved["decisions"][-1]["chosen"]["kind"] == ("close" if full_recovery else "request_evidence")
+        record, = resolved["recovery"]
+        calculation = record["verdict"]["window"]["calculation"]
+        assert record["verdict"]["window"]["status"] == status
+        restored = calculation["restored_fraction"]
+        assert restored >= .80 if status == "recovered" else restored < .45
+        accepted = [item["sample"] for item in record["verdict"]["window"]["post_evidence"] if item["pi"] is not None]
+        assert len(accepted) >= 15
+        assert datetime.fromisoformat(accepted[0]["farm_time"]) >= datetime.fromisoformat(after["returned_at_farm"]) + timedelta(minutes=5)
+        assert len([task for task in resolved["tasks"] if task["kind"] == "recovery_interpretation"]) == 1
+        if action == "cleaning_test_section":
+            assert any(check["outcome"] == "pass" for check in record["verdict"]["window"]["checks"])
+            assert resolved["asset_id"] == "B02"
+        else:
+            assert record["verdict"]["verified_at"] > after["returned_at_farm"]
+        assert calculation["n_eff_post"] >= 15
+        assert len(resolved["decisions"]) == 3
+        assert work()["jobs"][1]["charged_usd"] == quote
+        order = next(task for task in resolved["tasks"] if task["causation_id"] == cleaning["assignment_id"])
+        tool_receipts = order["runtime_observed"]["tools"]
+        assert [(tool["operation"], tool["evidence_id"]) for tool in tool_receipts] == [
+            ("request_inspection", cleaning["id"]), ("request_inspection", cleaning["id"]),
+        ]
+        if full_recovery:
+            assert command(client, "reset", clock(client)).status_code == 200
+            replay_to(client, wall, 514)
+            reset_case, = client.get("/api/cases").json()["cases"]
+            assert reset_case["id"] != case["id"] and reset_case["budget_id"] == case["budget_id"]
+            history = client.get(f"/api/cases/{reset_case['id']}/inspections").json()
+            assert history["incurred_case_usd"] == 1080 and history["case_cap_usd"] == 2000
+            assert all(job["quote"]["inspection_type"] != "cleaning_block" for job in history["jobs"])
+
+
+def start_soiling(client, wall):
+    replay_to(client, wall, 514)
+    case, = client.get("/api/cases").json()["cases"]
+    path = f"/api/cases/{case['id']}"
+    work = lambda: client.get(path + "/inspections").json()
+    eventually(work, lambda view: len(view["jobs"]) == 1)
+    eventually(lambda: clock(client), lambda value: not value.get("diagnostic_hold_task_id"))
+    replay_to(client, wall, 540)
+    return case, path, work
+
+
+@pytest.mark.parametrize(("omit_contract", "wrong_scope", "case_cap", "failure"), [
+    (True, False, 2000, "recovery_contract_required"),
+    (False, True, 2000, "out_of_scope"),
+    (False, False, 800, "restoration_unavailable"),
+])
+def test_prerequisites_scope_and_original_allowance_block_a_restorative_job(
+    tmp_path, monkeypatch, omit_contract, wrong_scope, case_cap, failure,
+):
+    scope_proxy(monkeypatch)
+    wall = WallClock()
+    proxy = soiling_proxy([], action="cleaning_test_section" if wrong_scope else "cleaning_block",
+                         omit_contract=omit_contract, wrong_scope=wrong_scope)
+    app = create_app(tmp_path / "farm.sqlite3", monotonic=wall, replay_fixture=soiling_demo(physical_case_cap_usd=case_cap),
+                     platform_transport=httpx.MockTransport(proxy), manager_enabled=True)
+    with TestClient(app) as client:
+        _, path, work = start_soiling(client, wall)
+        def failed(view):
+            return any((task.get("last_outcome") or {}).get("code") == failure for task in view["tasks"])
+
+        result = eventually(lambda: client.get(path).json(), failed, seconds=8)
+        assert len(work()["jobs"]) == 1
+        assert work()["reserved_case_usd"] == 0 and work()["incurred_case_usd"] == 80
+        assert result["stage"] != "awaiting_verification"
+        if wrong_scope:
+            assert work()["assignments"][-1]["target_ids"] == ["B02-I01-M04"]
+        else:
+            assert len(work()["assignments"]) == 1
+
+
+def test_bob_stops_booked_cleaning_before_attendance(tmp_path, monkeypatch):
+    scope_proxy(monkeypatch)
+    wall = WallClock()
+    app = create_app(tmp_path / "farm.sqlite3", monotonic=wall, replay_fixture=soiling_demo(),
+                     platform_transport=httpx.MockTransport(soiling_proxy([])), manager_enabled=True)
+    with TestClient(app) as client:
+        case, path, work = start_soiling(client, wall)
+        job = eventually(work, lambda view: len(view["jobs"]) == 2)["jobs"][1]
+        earlier = clock(client)
+        target = path + f"/inspections/{job['assignment_id']}/stop"
+        body = {"run_id": case["run_id"], "replay_version": earlier["version"]}
+        assert client.post(target, params={"demo_persona_id": "bob"}, json=body).status_code == 204
+        resume = path + "/inspections/resume"
+        stop = next(hold for hold in client.get(path).json()["holds"] if hold["id"].endswith(":inspection-stop"))
+        resume_body = {**body, "stop_generation": stop["stop_generation"]}
+        assert client.post(resume, params={"demo_persona_id": "bob"}, json=resume_body).status_code == 403
+        assert work()["jobs"][1]["status"] == "cancelled"
+        assert work()["jobs"][1]["charged_usd"] == 0 and work()["reserved_case_usd"] == 0
+        assert work()["calendar"][1]["scheduled_job_id"] is None
+        replay_to(client, wall, earlier["tick"] + 4)
+        detail = client.get(path).json()
+        assert any(hold["actor_id"] == "bob" and not hold["released_at"] for hold in detail["holds"])
+        assert detail["recovery"][0]["service"] is None
+        assert client.post(resume, json=resume_body).status_code == 204
+        assert work()["jobs"][1]["status"] == "cancelled"
+
+
+def test_attending_cleaning_survives_restart_and_crew_contention(tmp_path, monkeypatch):
+    from tests.test_inspection_jobs import demo_request
+
+    scope_proxy(monkeypatch)
+    wall = WallClock()
+
+    def app():
+        return create_app(tmp_path / "farm.sqlite3", monotonic=wall, replay_fixture=soiling_demo(),
+                          platform_transport=httpx.MockTransport(soiling_proxy([])), manager_enabled=True)
+
+    with TestClient(app()) as client:
+        case, path, work = start_soiling(client, wall)
+        job = eventually(work, lambda view: len(view["jobs"]) == 2)["jobs"][1]
+        detail = lambda: client.get(path).json()
+        eventually(lambda: clock(client), lambda value: not value.get("diagnostic_hold_task_id"))
+        assert client.post(path + "/inspections/demo-assignments", json=demo_request(
+            client, detail(), "ground_visual", "B02-I01",
+        )).status_code == 202
+        eventually(detail, lambda item: any((t.get("last_outcome") or {}).get("code") == "resource_busy"
+                                            for t in item["tasks"]), seconds=8)
+        assert len(work()["jobs"]) == 2 and work()["reserved_case_usd"] == 1000
+        now = clock(client)
+        starts = now["tick"] + (datetime.fromisoformat(job["starts_at_farm"]) - datetime.fromisoformat(now["farm_time"])) // timedelta(minutes=1)
+        replay_to(client, wall, starts)
+        assert work()["jobs"][1]["status"] == "attending"
+
+    with TestClient(app()) as client:
+        assert clock(client)["state"] == "paused"
+        work = lambda: client.get(path + "/inspections").json()
+        assert work()["jobs"][1]["id"] == job["id"] and work()["reserved_case_usd"] == 1000
+        assert command(client, "resume", clock(client)).status_code == 200
+        replay_to(client, wall, starts + 240)
+        restored = work()["jobs"][1]
+        assert restored["id"] == job["id"] and restored["status"] == "completed"
+        assert restored["charged_usd"] == 1000 and work()["incurred_case_usd"] == 1080
+        assert restored["service_comparison"]["physical_dc_delta_kw"] > 300
+        detail = client.get(path).json()
+        assert detail["recovery"][0]["service"]["id"] == job["id"]
+
+
+def test_curtailed_return_keeps_physical_gain_and_expires_inconclusive(tmp_path, monkeypatch):
+    from backend.recovery_contracts import RecoveryCriteria
+    from backend.replay_fixture import ExportWindow
+
+    scope_proxy(monkeypatch)
+    wall = WallClock()
+    app = create_app(
+        tmp_path / "farm.sqlite3", monotonic=wall,
+        replay_fixture=soiling_demo(power_noise=0, export_limits=(ExportWindow(start_tick=777, end_tick=850, limit_kw=2000),)),
+        recovery_criteria=RecoveryCriteria(version="soiling-test-25-minute-expiry", expiry_minutes=25),
+        platform_transport=httpx.MockTransport(soiling_proxy([], verdict="inconclusive")), manager_enabled=True,
+    )
+    with TestClient(app) as client:
+        _, path, work = start_soiling(client, wall)
+        job = eventually(work, lambda view: len(view["jobs"]) == 2)["jobs"][1]
+        now = eventually(lambda: clock(client), lambda value: not value.get("diagnostic_hold_task_id"))
+        due = now["tick"] + (datetime.fromisoformat(job["due_at_farm"]) - datetime.fromisoformat(now["farm_time"])) // timedelta(minutes=1)
+        replay_to(client, wall, due)
+        applied = work()["jobs"][1]
+        assert applied["service_comparison"]["physical_dc_delta_kw"] > 300
+        assert applied["service_comparison"]["delivered_export_delta_kw"] == 0
+        wall.seconds += 26
+        result = eventually(lambda: client.get(path).json(), lambda view: len(view["decisions"]) == 3, seconds=12)
+        assert result["stage"] == "decision_ready"
+        assert result["decisions"][-1]["chosen"]["kind"] == "request_evidence"
+        verification, = result["recovery"]
+        assert verification["state"] == "expired"
+        assert verification["verdict"]["window"]["status"] == "inconclusive"
+        assert verification["verdict"]["window"]["calculation"]["n_eff_post"] == 0
+        assert any("ac_curtailment" in row["reasons"] for row in verification["verdict"]["window"]["post_evidence"])
+
+
+def test_attending_cleaning_yields_to_pause_and_preserves_case_hold(tmp_path, monkeypatch):
+    scope_proxy(monkeypatch)
+    wall = WallClock()
+    app = create_app(tmp_path / "farm.sqlite3", monotonic=wall, replay_fixture=soiling_demo(),
+                     platform_transport=httpx.MockTransport(soiling_proxy([])), manager_enabled=True)
+    with TestClient(app) as client:
+        case, path, work = start_soiling(client, wall)
+        job = eventually(work, lambda view: len(view["jobs"]) == 2)["jobs"][1]
+        now = eventually(lambda: clock(client), lambda value: not value.get("diagnostic_hold_task_id"))
+        starts = now["tick"] + (datetime.fromisoformat(job["starts_at_farm"]) - datetime.fromisoformat(now["farm_time"])) // timedelta(minutes=1)
+        replay_to(client, wall, starts)
+        current = clock(client)
+        assert client.post(path + f"/inspections/{job['assignment_id']}/stop", params={"demo_persona_id": "bob"},
+                           json={"run_id": case["run_id"], "replay_version": current["version"]}).status_code == 204
+        paused = command(client, "pause", current).json()
+        wall.seconds += 250
+        assert clock(client)["tick"] == starts
+        assert work()["jobs"][1]["status"] == "attending"
+        assert command(client, "resume", paused).status_code == 200
+        replay_to(client, wall, starts + 240)
+        detail = client.get(path).json()
+        assert detail["stage"] == "awaiting_verification"
+        assert any(hold["actor_id"] == "bob" and hold["released_at"] is None for hold in detail["holds"])
+        assert work()["jobs"][1]["charged_usd"] == 1000
+
+
+def test_manager_remains_within_context_after_repeated_planning_reads(tmp_path, monkeypatch):
+    scope_proxy(monkeypatch)
+    wall = WallClock()
+    app = create_app(tmp_path / "farm.sqlite3", monotonic=wall, replay_fixture=soiling_demo(),
+                     platform_transport=httpx.MockTransport(soiling_proxy([], repeat_planning_reads=True)),
+                     manager_enabled=True)
+    with TestClient(app) as client:
+        _, path, work = start_soiling(client, wall)
+        detail = lambda: client.get(path).json()
+        decided = eventually(detail, lambda item: any(task["manager_trigger"] == "inspection_synthesis"
+                             and task["state"] in ("done", "blocked") for task in item["tasks"]))
+        decision = next(task for task in decided["tasks"] if task["manager_trigger"] == "inspection_synthesis")
+        assert decision["state"] == "done", decision["last_outcome"]
+        tools = decision["runtime_observed"]["tools"]
+        assert [tool["operation"] for tool in tools if tool["status"] == "ok"] == [
+            "compare_action_options",
+        ]
+        assert sum(tool["code"] == "already_read" for tool in tools) == 3
+        assert len(eventually(work, lambda item: len(item["jobs"]) == 2)["jobs"]) == 2
+
+
+def test_reset_releases_uncompleted_cleaning_reservation_and_retains_survey_charge(tmp_path, monkeypatch):
+    scope_proxy(monkeypatch)
+    wall = WallClock()
+    app = create_app(tmp_path / "farm.sqlite3", monotonic=wall, replay_fixture=soiling_demo(),
+                     platform_transport=httpx.MockTransport(soiling_proxy([])), manager_enabled=True)
+    with TestClient(app) as client:
+        case, _, work = start_soiling(client, wall)
+        job = eventually(work, lambda view: len(view["jobs"]) == 2)["jobs"][1]
+        now = eventually(lambda: clock(client), lambda value: not value.get("diagnostic_hold_task_id"))
+        starts = now["tick"] + (datetime.fromisoformat(job["starts_at_farm"]) - datetime.fromisoformat(now["farm_time"])) // timedelta(minutes=1)
+        replay_to(client, wall, starts)
+        assert work()["jobs"][1]["status"] == "attending"
+        assert command(client, "reset", clock(client)).status_code == 200
+        replay_to(client, wall, 514)
+        replayed_case, = client.get("/api/cases").json()["cases"]
+        assert replayed_case["budget_id"] == case["budget_id"]
+        replayed_work = client.get(f"/api/cases/{replayed_case['id']}/inspections").json()
+        assert replayed_work["incurred_case_usd"] == 80
+        assert replayed_work["case_cap_usd"] == 2000

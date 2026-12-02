@@ -47,7 +47,7 @@ def observed(db, task_id: str) -> PlatformObserved | None:
     if root is None:
         return None
     roots = [root]
-    if root["playbook"] == "manager_decision":
+    if root["playbook"] in ("manager_decision", "inspection_order", "inspection_interpretation", "inspection_synthesis"):
         roots = db.execute("SELECT * FROM platform_roots WHERE task_id = ? ORDER BY rowid", (task_id,)).fetchall()
     requests, tools = [], []
     for attempt in roots:
@@ -62,6 +62,7 @@ def observed(db, task_id: str) -> PlatformObserved | None:
         tools = [item.model_copy(update={"number": number}) for number, item in enumerate(tools, 1)]
     return PlatformObserved(
         requests=requests, tools=tools, playbook=root["playbook"], partial_output=root["partial_output"],
+        prior_partial_outputs=[attempt["partial_output"] for attempt in roots[:-1] if attempt["partial_output"]],
         accounted_microusd=sum(item.accounted_microusd for item in requests),
         unconfirmed_microusd=sum(item.accounted_microusd for item in requests if item.usage is None),
         **json.loads(roots[0]["controls"]),
@@ -76,7 +77,9 @@ def balances(db, workspace_id, budget_id, limits: PlatformLimits, now: datetime)
         WHERE p.workspace_id = ? AND p.budget_id = ?
     """, args).fetchone()
     starts = db.execute("""
-        SELECT count(DISTINCT CASE WHEN playbook = 'manager_decision' THEN 'task:' || task_id ELSE 'root:' || id END)
+        SELECT count(DISTINCT CASE WHEN playbook IN (
+            'manager_decision', 'inspection_order', 'inspection_interpretation', 'inspection_synthesis'
+        ) THEN 'task:' || task_id ELSE 'root:' || id END)
         FROM platform_roots WHERE workspace_id = ? AND budget_id = ?
     """, args).fetchone()[0]
     tools = db.execute("""

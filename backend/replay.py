@@ -138,6 +138,14 @@ class Replay:
                     else:
                         resume_paused(db, updated)
                     updated = read_clock(db, site)
+                if self.inspection_captures and action in ("pause", "resume"):
+                    from . import inspection_workflow
+
+                    if action == "pause":
+                        inspection_workflow.pause_active(db, updated)
+                    else:
+                        inspection_workflow.resume_paused(db, updated)
+                    updated = read_clock(db, site)
                 self._publish(db, updated, "scenario.state_changed", now)
                 if action == "start":
                     detect_minutes(db, replay_model(db, site), updated, range(START_TICK, START_TICK + 1), now)
@@ -189,8 +197,9 @@ class Replay:
     def _commit_minutes(self, db, site, current, end_tick, arrived_at) -> ReplayClock:
         # Clock drivers share this sequential transaction boundary for farm minutes.
         if self.inspection_captures:
+            from .cleaning_replay import waiting_for_cleaning_samples
             from .inspection_job_lifecycle import pending
-            if pending(db, current.run_id):
+            if pending(db, current.run_id) or waiting_for_cleaning_samples(db, current):
                 return self._commit_inspection_minutes(db, site, current, end_tick, arrived_at)
         model = replay_model(db, site)
         ticks = range(current.tick + 1, end_tick + 1)
@@ -209,6 +218,7 @@ class Replay:
         return updated
 
     def _commit_inspection_minutes(self, db, site, current, end_tick, arrived_at):
+        from .cleaning_replay import collect_cleaning_samples
         from .inspection_job_lifecycle import process_minute
 
         for tick in range(current.tick + 1, end_tick + 1):
@@ -219,12 +229,13 @@ class Replay:
             clock = read_clock(db, site)
             completed = process_minute(db, site, clock, self.inspection_captures, arrived_at)
             detect_minutes(db, replay_model(db, site), current, range(tick, tick + 1), arrived_at)
+            verdict = collect_cleaning_samples(db, site, clock)
             expire_windows(db, clock)
             manager_due = False
             if self.manager_enabled:
                 from .manager_store import advance_due
                 manager_due = advance_due(db, clock)
-            if completed or manager_due:
+            if completed or verdict or manager_due:
                 break
         self._publish(db, clock, 'scenario.state_changed' if finished else 'farm.observed', arrived_at)
         return clock

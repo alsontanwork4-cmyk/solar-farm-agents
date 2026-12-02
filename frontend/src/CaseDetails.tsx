@@ -33,6 +33,8 @@ export function CaseDetails({ detail, persona, refresh, clock, canBrowse, inspec
   detail: CaseDetail; persona: string; refresh: () => void; clock?: ReplayClock; canBrowse: boolean; inspectionActivity: number;
 }) {
   const latest = [...detail.evidence].reverse();
+  const loss = latest.find((item) => item.asset_id === detail.asset_id && item.rule === 'loss'
+    && item.metrics?.measured_kw != null && item.metrics.expected_kw != null);
   const managerCanStop = !!detail.manager_available &&
     !detail.holds?.some((hold) => hold.id.endsWith(':manager-stop') && !hold.released_at);
   return (
@@ -44,6 +46,11 @@ export function CaseDetails({ detail, persona, refresh, clock, canBrowse, inspec
         </div>
         <span className="case-stage">{caseStages[detail.stage]}</span>
       </div>
+      {loss && !detail.recovery?.length && <dl className="case-milestones" aria-label={`Production at ${detail.asset_id}`}>
+        <div><dt>Actual power</dt><dd>{loss.metrics?.measured_kw?.toFixed(1)} kW</dd></div>
+        <div><dt>Expected power</dt><dd>{loss.metrics?.expected_kw?.toFixed(1)} kW</dd></div>
+        <div><dt>Farm measurement</dt><dd><time dateTime={loss.farm_time}>{loss.farm_time.slice(11, 16)} civil</time></dd></div>
+      </dl>}
       <dl className="case-milestones" aria-label="Visit and outcome milestones">
         {(Object.entries(milestoneLabels) as [keyof CaseDetail['milestones'], string][]).map(([key, label]) => {
           const timestamp = detail.milestones[key];

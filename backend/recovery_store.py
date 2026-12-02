@@ -9,7 +9,7 @@ from .case_store import case_summary, publish_case_event
 from .contracts import RecoveryEventPayload
 from .recovery_checks import resolve_window_evidence
 from .recovery_contracts import (
-    ClosureGate, RecoveryCheck, RecoveryContract, RecoveryInterpretation, RecoveryObservation,
+    ClosureGate, RecoveryCheck, RecoveryContract, RecoveryInterpretation, RecoveryObservation, RecoveryPreEffect,
     RecoveryRecord, RecoveryServiceReceipt, RecoverySource, RecoveryVerdict, SampleEligibility,
 )
 from .recovery_numerics import (
@@ -43,6 +43,9 @@ CREATE TABLE IF NOT EXISTS recovery_post_samples (
     run_id TEXT NOT NULL, sample_id TEXT NOT NULL,
     PRIMARY KEY (contract_id, sample_id),
     FOREIGN KEY (run_id, sample_id) REFERENCES recovery_samples(run_id, id)
+);
+CREATE TABLE IF NOT EXISTS recovery_pre_effect (
+    contract_id TEXT PRIMARY KEY REFERENCES recovery_windows(contract_id), record TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS recovery_checks (
     contract_id TEXT NOT NULL REFERENCES recovery_contracts(id), id TEXT NOT NULL, record TEXT NOT NULL,
@@ -100,11 +103,12 @@ def read_model(model, record):
 def records(db, case_id):
     rows = db.execute("""
         SELECT c.contract, w.started_at, w.expires_at, w.service, w.post_evidence, v.record AS verdict,
-            i.record AS interpretation, max(c.version) OVER () AS latest_version, c.version
+            i.record AS interpretation, p.record AS pre_effect, max(c.version) OVER () AS latest_version, c.version
         FROM recovery_contracts c
         LEFT JOIN recovery_windows w ON w.contract_id = c.id
         LEFT JOIN recovery_verdicts v ON v.contract_id = c.id
         LEFT JOIN recovery_interpretations i ON i.contract_id = c.id
+        LEFT JOIN recovery_pre_effect p ON p.contract_id = c.id
         WHERE c.case_id = ? ORDER BY c.version
     """, (case_id,))
     result = []
@@ -122,6 +126,7 @@ def records(db, case_id):
             window_start=datetime.fromisoformat(row["started_at"]) if row["started_at"] else None,
             expires_at=datetime.fromisoformat(row["expires_at"]) if row["expires_at"] else None,
             service=read_model(RecoveryServiceReceipt, row["service"]), verdict=verdict,
+            pre_effect=read_model(RecoveryPreEffect, row["pre_effect"]),
             post_evidence=SAMPLE_EVIDENCE.validate_json(row["post_evidence"]) if row["post_evidence"] and not verdict else (),
             interpretation=read_model(RecoveryInterpretation, row["interpretation"]),
         ))
@@ -196,7 +201,9 @@ def register(db, clock, case, draft, criteria, *, registration_task_id=None):
         raise RecoveryConflict("A criteria revision must name the current contract.")
     if latest and latest.state == "waiting":
         raise RecoveryConflict("An active observation window retains its preregistered criteria.")
-    if not latest and (case.milestones.attended_at or case.milestones.returned_to_service_at):
+    registering_task = task_record(db, registration_task_id) if registration_task_id else None
+    after_inspection = registering_task and registering_task.kind == "inspection_synthesis"
+    if not latest and (case.milestones.returned_to_service_at or (case.milestones.attended_at and not after_inspection)):
         raise RecoveryConflict("The visit already started before this proposal.")
     if not in_scope(db, case.asset_id, draft.asset_id):
         raise RecoveryConflict("Verification footprint is outside the affected case.")
@@ -252,7 +259,7 @@ def begin_non_fault(db, clock, run_id, contract_id):
     return start_window(db, clock, case, record.contract, clock.farm_time)
 
 
-def start_window(db, clock, case, contract, start, service=None):
+def start_window(db, clock, case, contract, start, service=None, *, pre_effect=None):
     if contract.episode_onset_at is None:
         raise RecoveryConflict("Register a revised contract with committed episode evidence before starting a new window.")
     if db.execute("""
@@ -274,6 +281,8 @@ def start_window(db, clock, case, contract, start, service=None):
         (contract.id, start.isoformat(), deadline.isoformat(), service.id if service else None,
          service.model_dump_json() if service else None),
     )
+    if pre_effect is not None:
+        save_pre_effect(db, contract.id, pre_effect)
     milestones = case.milestones.model_copy(update={
         "attended_at": service.attended_at if service else None,
         "work_completed_at": service.work_completed_at if service else None,
@@ -284,7 +293,12 @@ def start_window(db, clock, case, contract, start, service=None):
     create_task(db, clock, case, contract, "verification_wait", "waiting", brief="Wait for committed farm-time verification evidence.",
                 wait_condition=f"Eligible observations and required checks, or expiry at {deadline.isoformat()}.", deadline=deadline)
     recovery_event(db, clock, case, contract.id, "case.verification_started")
-    return RecoveryRecord(contract=contract, state="waiting", window_start=start, expires_at=deadline, service=service)
+    return RecoveryRecord(contract=contract, state="waiting", window_start=start, expires_at=deadline,
+                          service=service, pre_effect=pre_effect)
+
+
+def save_pre_effect(db, contract_id, evidence):
+    db.execute("INSERT INTO recovery_pre_effect VALUES (?, ?)", (contract_id, evidence.model_dump_json()))
 
 
 def update_case(db, case, stage, milestones):
@@ -314,9 +328,11 @@ def create_task(db, clock, case, contract, kind, state, *, brief, wait_condition
     return task
 
 
-def record_return(db, clock, run_id, contract_id, service):
+def record_return(db, clock, run_id, contract_id, service, *, pre_effect=None):
     case, record, latest = get_contract(db, clock, run_id, contract_id)
     if record.service == service:
+        if pre_effect is not None and record.pre_effect != pre_effect:
+            raise RecoveryConflict("The pre-effect evidence is already frozen.")
         return record
     if (record != latest or record.state != "registered" or case.stage in ("resolved", "closed_unresolved")
             or record.contract.draft.measurement == "weather_consistency"):
@@ -328,7 +344,8 @@ def record_return(db, clock, run_id, contract_id, service):
         raise RecoveryConflict("Service receipt footprint is outside the farm.")
     if db.execute("SELECT 1 FROM recovery_windows WHERE service_id = ?", (service.id,)).fetchone():
         raise RecoveryConflict("This service receipt already belongs to another contract.")
-    activated = start_window(db, clock, case, record.contract, service.returned_to_service_at, service)
+    activated = start_window(db, clock, case, record.contract, service.returned_to_service_at, service,
+                             pre_effect=pre_effect)
     if activated.expires_at <= clock.farm_time:
         evaluate(db, clock, case_summary(db.execute(
             "SELECT * FROM operational_cases WHERE id = ?", (case.id,),
@@ -462,6 +479,12 @@ def evaluate(db, clock, case, record, *, expires=False, evidence_changed=False):
     if record.state != "waiting":
         return
     contract = record.contract
+    if record.pre_effect is None:
+        from .cleaning_replay import legacy_pre_effect
+
+        if evidence := legacy_pre_effect(db, clock, record):
+            save_pre_effect(db, contract.id, evidence)
+            record = record.model_copy(update={"pre_effect": evidence})
     post = samples_for_window(db, contract.id)
     related = related_weather_faults(db, clock, case, record)
     qualified, checks = resolved_window_evidence(db, clock, case, record, post)
@@ -489,10 +512,17 @@ def evaluate(db, clock, case, record, *, expires=False, evidence_changed=False):
             "status": "inconclusive",
             "limitations": (*window.limitations, "This contract predates committed episode validation."),
         })
+    if record.pre_effect and record.pre_effect.material_rebound:
+        window = window.model_copy(update={
+            "status": "inconclusive" if window.status == "recovered" else window.status,
+            "limitations": (*window.limitations, "Comparable production improved before the cleaning effect. "
+                            "The comparison with the original deficit cannot establish a cleaning response."),
+        })
     trigger = "expired" if expires else "ready"
     verified_at = record.expires_at if expires else clock.farm_time
     verdict = RecoveryVerdict(
         id=f"{contract.id}:verdict", contract_id=contract.id, trigger=trigger, verified_at=verified_at, window=window,
+        pre_effect_id=record.pre_effect.id if record.pre_effect else None,
     )
     db.execute("INSERT INTO recovery_verdicts VALUES (?, ?)", (contract.id, verdict.model_dump_json()))
     case = update_case(db, case, "awaiting_verification", case.milestones.model_copy(update={"verified_outcome_at": verified_at}))
@@ -575,6 +605,8 @@ def closure_gate(db, clock, decision):
     if record is None or record.contract.id != decision.contract_id or record.verdict is None:
         return ClosureGate(allowed=False, reasons=("A current immutable recovery verdict is required.",))
     contract, verdict = record.contract, record.verdict
+    from .cleaning_replay import LEGACY_CALIBRATION, legacy_pre_effect
+
     if contract.episode_onset_at is None:
         reasons.append("Closure requires a contract with committed episode evidence.")
     if contract.draft.asset_id != case.asset_id:
@@ -582,6 +614,9 @@ def closure_gate(db, clock, decision):
     required_status = "consistent" if contract.draft.measurement in CONSISTENCY_CHECKS else "recovered"
     if verdict.trigger != "ready" or verdict.window.status != required_status:
         reasons.append("The recovery or non-fault gate did not pass.")
+    pre_effect = record.pre_effect or legacy_pre_effect(db, clock, record)
+    if pre_effect and pre_effect.material_rebound:
+        reasons.append("Comparable production improved before the cleaning effect. Investigate the earlier rebound.")
     parent = task_record(db, task_id(contract.id, INTERPRETATION))
     manager = task_record(db, task_id(contract.id, "decision"))
     interpretation = record.interpretation
@@ -601,7 +636,11 @@ def closure_gate(db, clock, decision):
         (row.sample.farm_time for row in verdict.window.post_evidence if row.pi is not None), default=verdict.verified_at,
     )
     post = samples_for_window(db, contract.id)
-    _, checks = resolved_window_evidence(db, clock, case, record, post)
+    qualified, checks = resolved_window_evidence(db, clock, case, record, post)
+    if contract.draft.calibration == LEGACY_CALIBRATION:
+        credited = {row.sample.id for row in verdict.window.post_evidence if row.pi is not None}
+        if not credited <= {row.sample.id for row in qualified if row.pi is not None}:
+            reasons.append("Previously credited cleaning samples fail the committed irradiance-source check.")
     if contract.draft.measurement == "weather_consistency" and verdict.window.status == "consistent":
         saved_post = tuple(row.sample for row in verdict.window.post_evidence if row.pi is not None)
         qualified, _ = resolved_window_evidence(db, clock, case, record, saved_post)

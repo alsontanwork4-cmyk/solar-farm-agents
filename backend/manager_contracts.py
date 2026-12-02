@@ -17,7 +17,7 @@ class ManagerAuthorization(ManagerRecord):
     quantity: Annotated[int, Field(strict=True, ge=1)]
     quote_version: Annotated[int, Field(strict=True, ge=1)]
     cost_cap_usd: Annotated[int, Field(strict=True, ge=0)]
-    expires_in_farm_minutes: Annotated[int, Field(strict=True, ge=1, le=120)]
+    expires_in_farm_minutes: Annotated[int, Field(strict=True, ge=1, le=300)]
     case_revision: Annotated[int, Field(strict=True, ge=1)]
     recovery_contract_id: Identifier | None
 
@@ -85,6 +85,8 @@ class PlanningOption(ManagerRecord):
     unavailable_reason: str | None = None
     benefit_hours: int | None = None
     evidence_condition: str | None = None
+    recovery_contract_id: str | None = None
+    closure_evidence_ids: tuple[str, ...] | None = None
 
 
 class DecisionEstimate(ManagerRecord):
@@ -98,15 +100,18 @@ class DecisionEstimate(ManagerRecord):
     assumptions: tuple[str, ...]
     export_value_usd_per_kwh: float
     repeating_profile: tuple[Hour, ...]
+    action_profiles: dict[str, tuple[Hour, ...]] = Field(default_factory=dict)
     action_inputs: tuple[Action, ...]
     modeled_rain: tuple[Rain, ...]
     remaining_simulated_case_usd: float
     remaining_simulated_workspace_usd: float
+    original_simulated_case_cap_usd: int = 800
+    original_simulated_replay_cap_usd: int = 2400
     remaining_ai: dict[str, int]
 
 
 class DecisionTrigger(ManagerRecord):
-    kind: Literal["reconsideration", "inspection_result", "operator_review", "closed"]
+    kind: Literal["reconsideration", "inspection_result", "verification_result", "operator_review", "closed"]
     due_at_farm: datetime | None
     cadence_version: str
     reconsider_minutes: int

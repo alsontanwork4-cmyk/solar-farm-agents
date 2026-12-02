@@ -107,3 +107,18 @@ def test_missing_source_is_explicit_while_known_quote_remains_visible():
     assert service.missing_fields == ("export_kw", "price_usd_per_kwh", "recoverable_kw")
     assert service.recoverable_export_kwh is service.net_usd is service.break_even_hour is None
     assert service.future_cost_usd == 10
+
+
+def test_cleaning_forecast_respects_each_affected_inverters_headroom():
+    from backend.manager_economics import InverterRecovery
+
+    hour = Hour(available_kw=60, recoverable_kw=20, inverter_kw=100, export_kw=100, curtailment_kw=100,
+                inverter_recovery=(InverterRecovery(baseline_kw=50, cap_kw=50, loss_kw=15),
+                                   InverterRecovery(baseline_kw=10, cap_kw=50, loss_kw=5)))
+    action = Action(id="clean", kind="cleaning", benefit_hours=1, downtime_hours=0,
+                    intervention_usd=0, setup_usd=0, travel_usd=0)
+    _, result = compare(profile=[hour], actions=[action], horizon_hours=1,
+                        price_usd_per_kwh=1, incurred_usd=0).options
+    assert result.physical_recovery_kwh == 20
+    assert result.recoverable_export_kwh == 5
+    assert result.net_usd == 5

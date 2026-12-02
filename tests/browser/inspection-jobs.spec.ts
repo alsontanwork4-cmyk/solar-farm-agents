@@ -79,3 +79,55 @@ test('an operator queues a drone survey and a clamp test and reads the attribute
   expect(persisted?.inspection_account).toEqual(task?.inspection_account);
   expect(persisted?.runtime_observed?.requests).toEqual(task?.runtime_observed?.requests);
 });
+
+test('inspection Resume sends the current Bob Stop generation', async ({ page }) => {
+  test.skip(process.env.SOLAR_LIVE_PLATFORM === '1', 'Uses the controlled inspection provider.');
+  await page.goto(url);
+  await page.getByRole('button', { name: 'Reset', exact: true }).click();
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  await page.getByRole('link', { name: /Production concern.*B02-I03/ }).first().click();
+  const persona = page.getByLabel('Demo persona');
+  const panel = page.getByRole('region', { name: 'Assigned inspections' });
+  const authorize = panel.getByRole('button', { name: 'Authorize demo assignment' });
+  const select = panel.getByLabel('Controlled demo assignment');
+  const resume = panel.getByRole('button', { name: 'Resume case work' });
+  const stop = panel.getByRole('button', { name: 'Stop case inspections' });
+  await select.selectOption('string_current_clamp|B02-I03-M04');
+  await expect(authorize).toBeEnabled({ timeout: 12_000 });
+  await authorize.click();
+  await persona.selectOption('bob');
+  await stop.click();
+  await expect(page.getByText(/Inspection workflow stopped by user/)).toBeVisible();
+  await expect(resume).toHaveCount(0);
+  await persona.selectOption('alice');
+
+  const queue = await (await page.request.get(url + '/api/cases')).json() as CaseQueueData;
+  const caseId = queue.cases.find((item) => item.asset_id === 'B02-I03')!.id;
+  const path = url + '/api/cases/' + caseId;
+  const readHold = async () => {
+    const detail = await (await page.request.get(path)).json() as CaseDetail;
+    return detail.holds?.find((item) => item.id.endsWith(':inspection-stop'));
+  };
+  const generation = (await readHold())?.stop_generation;
+  expect(generation).toBeTruthy();
+  const resumed = page.waitForResponse((item) => item.url().endsWith('/inspections/resume?demo_persona_id=alice'));
+  await resume.click();
+  const first = await resumed;
+  expect(first.status()).toBe(204);
+  const prior = first.request().postDataJSON();
+  expect(prior.stop_generation).toBe(generation);
+  await expect(resume).toHaveCount(0);
+
+  await select.selectOption('ground_visual|B02-I03');
+  await authorize.click();
+  await persona.selectOption('bob');
+  await stop.click();
+  const next = await readHold();
+  expect(next?.stop_generation).toBeTruthy();
+  expect(next?.stop_generation).not.toBe(generation);
+  expect((await page.request.post(path + '/inspections/resume', { data: prior })).status()).toBe(409);
+  expect((await readHold())?.released_at).toBeNull();
+  await persona.selectOption('alice');
+  await resume.click();
+  await expect(resume).toHaveCount(0);
+});

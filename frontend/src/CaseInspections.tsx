@@ -14,6 +14,7 @@ type Props = {
 };
 
 const localTime = (time: string) => time.slice(11, 16);
+const dollars = (amount: number) => '$' + amount.toLocaleString('en-US');
 const optionKey = (option: InspectionCase['options'][number]) => `${option.quote.inspection_type}|${option.target_id}`;
 const roleName = (task: CaseTask) => task.recipient === 'field_ops_manager' ? 'Field Ops Manager' : 'Platform Engineer';
 const stepLabels = {
@@ -30,10 +31,11 @@ export function CaseInspections({ detail, persona, clock, activity, canBrowse, r
   const [pendingCommand, setPendingCommand] = useState<InspectionDemoRequest>();
   const steps = detail.tasks.filter((task) => task.kind in stepLabels);
   const order = steps.find((task) => task.kind === 'inspection_order');
-  const stopped = detail.holds?.some((hold) => hold.id === `${detail.id}:inspection-stop` && !hold.released_at);
+  const stopGeneration = detail.holds?.find((hold) => hold.id === `${detail.id}:inspection-stop` && !hold.released_at)?.stop_generation;
   const holds = detail.holds?.some((hold) => !hold.released_at && hold.affects?.includes('field_work'));
   const ready = detail.tasks.some((task) => task.kind === 'diagnostic' && task.last_outcome?.status === 'validated_success');
   const option = view?.options.find((item) => optionKey(item) === selected);
+  const demoOptions = view?.options.filter((item) => !item.quote.inspection_type.startsWith('cleaning_')) ?? [];
 
   useEffect(() => {
     if (!canBrowse) return;
@@ -74,7 +76,7 @@ export function CaseInspections({ detail, persona, clock, activity, canBrowse, r
     }
   }
 
-  async function control(task: CaseTask, action: 'stop' | 'resume') {
+  async function control(task: CaseTask, action: 'stop' | { stopGeneration: string }) {
     setBusy(true);
     setError(undefined);
     try {
@@ -83,6 +85,7 @@ export function CaseInspections({ detail, persona, clock, activity, canBrowse, r
       refresh();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not change the inspection workflow.');
+      refresh();
     } finally {
       setBusy(false);
     }
@@ -93,11 +96,11 @@ export function CaseInspections({ detail, persona, clock, activity, canBrowse, r
     <h3>Assigned inspections</h3>
     {loadError && <p className="case-problem" role="alert">{loadError}</p>}
     {error && <p className="case-problem" role="alert">{error}</p>}
-    {canBrowse && !!view?.options.length && <div className="inspection-order-controls">
+    {canBrowse && !!demoOptions.length && <div className="inspection-order-controls">
       <label>Controlled demo assignment
         <select value={selected} onChange={(event) => { setSelected(event.target.value); setPendingCommand(undefined); }}>
           <option value="">Choose one quoted unit</option>
-          {view.options.map((item) => <option key={optionKey(item)} value={optionKey(item)}>
+          {demoOptions.map((item) => <option key={optionKey(item)} value={optionKey(item)}>
             {item.quote.label} · {item.target_id}
           </option>)}
         </select>
@@ -109,7 +112,8 @@ export function CaseInspections({ detail, persona, clock, activity, canBrowse, r
       </button>
       <small>{ready ? 'Authorize each quoted unit separately.' : 'Available after a validated Platform diagnosis.'}</small>
     </div>}
-    {canBrowse && stopped && order && <button type="button" disabled={busy} onClick={() => void control(order, 'resume')}>
+    {canBrowse && stopGeneration && order && <button type="button" disabled={busy}
+      onClick={() => void control(order, { stopGeneration })}>
       Resume case work
     </button>}
     {view && <dl className="case-milestones inspection-calendar" aria-label="Shared resource calendar">
@@ -118,15 +122,23 @@ export function CaseInspections({ detail, persona, clock, activity, canBrowse, r
         <dd>{slot.scheduled_job_id ? `Reserved until ${localTime(slot.next_available_at_farm)} farm time` : 'Available'}</dd>
       </div>)}
     </dl>}
+    {view && <p aria-label="Simulated field allowance">
+      {dollars(view.incurred_case_usd)} incurred · {dollars(view.reserved_case_usd)} reserved · {dollars(view.remaining_case_usd)} available
+      {' · '}{dollars(view.case_cap_usd)} original case cap · {dollars(view.replay_cap_usd)} original replay cap
+      {' · '}{dollars(view.remaining_replay_usd)} replay available · simulated USD
+    </p>}
     {view?.assignments.map((assignment) => {
       const job = view.jobs.find((item) => item.assignment_id === assignment.id);
+      const priorCapture = job?.evidence?.comparison_capture_id;
+      const before = priorCapture ? view.jobs.find((item) => item.evidence?.capture?.capture_id === priorCapture)
+        ?.evidence?.capture : undefined;
       return <article className="inspection-assignment" aria-label={`Assignment for ${assignment.target_ids.join(', ')}`}
         id={assignment.id} key={assignment.id}>
-        <header><strong>{assignment.target_ids.join(', ')}</strong><span>Demo assignment v{assignment.version}</span></header>
+        <header><strong>{assignment.target_ids.join(', ')}</strong><span>{assignment.origin === 'farm_manager' ? 'Manager objective' : 'Demo assignment'} v{assignment.version}</span></header>
         <p>{assignment.objective}</p>
         <p className="case-rule-note">Authorized by {assignment.authorized_by} · {assignment.quantity_cap} unit · ${assignment.cost_cap_usd} cap
           {' · Expires '}{localTime(assignment.expires_at_farm)} farm time</p>
-        {job && <JobCard job={job} persona={persona} />}
+        {job && <JobCard job={job} before={before} persona={persona} />}
         {steps.filter((task) => task.causation_id === assignment.id).map((task) => <StepCard key={task.id} task={task}
           disabled={busy} stop={() => void control(task, 'stop')} />)}
       </article>;
@@ -135,23 +147,47 @@ export function CaseInspections({ detail, persona, clock, activity, canBrowse, r
   </section>;
 }
 
-function JobCard({ job, persona }: { job: InspectionJob; persona: string }) {
+type SurveyCapture = NonNullable<NonNullable<InspectionJob['evidence']>['capture']>;
+
+function ComparisonFrame({ label, capture, persona }: { label: string; capture: SurveyCapture; persona: string }) {
+  const url = captureFrameUrl(persona, capture.capture_id, capture.views.rgb_wide);
+  return <figure>
+    <a href={url} target="_blank" rel="noreferrer">
+      <img alt={`${label} sampled RGB image of ${capture.asset_ids[0]}`} src={url} />
+    </a>
+    <figcaption>{label} · {localTime(capture.captured_at_farm)} farm · {capture.media_provenance}
+      <br />{capture.asset_ids.join(', ')} · {capture.frame_geometry.rgb_wide?.target_module_ids.length ?? 0} mapped modules
+    </figcaption>
+  </figure>;
+}
+
+function JobCard({ job, before, persona }: { job: InspectionJob; before?: SurveyCapture | null; persona: string }) {
   const evidence = job.evidence;
   const capture = evidence?.capture;
+  const service = job.recovery_contract_id;
+  const comparison = job.service_comparison;
   return <section className="inspection-job" aria-label={`${job.quote.label} job`}>
-    <header><strong>{job.quote.label} · {job.target_id}</strong><span role="status">{job.status}</span></header>
+    <header><strong>{service ? 'Simulated cleaning · ' : ''}{job.quote.label} · {job.target_id}</strong><span role="status">{job.status}</span></header>
     <p>Field Ops Manager · {job.quote.resource} · ${job.reserved_usd} reserved · ${job.charged_usd} charged (simulated)</p>
+    {service && <p className="case-rule-note">Quote <code>{job.quote.id}</code> · {job.quantity} unit · Recovery contract v{job.recovery_contract_version}</p>}
+    {comparison && <p>At return to service · {comparison.footprint_id} · modeled available DC change {comparison.physical_dc_delta_kw.toFixed(1)} kW
+      {' · '}incremental delivered farm export {comparison.delivered_export_delta_kw.toFixed(1)} kW
+      {' · '}same-minute simulated comparison</p>}
     <dl className="case-milestones" aria-label="Inspection farm times">
       {([
         ['Scheduled start', job.starts_at_farm], ['Estimated completion', job.due_at_farm], ['Attended', job.attended_at_farm],
         ['Completed', job.completed_at_farm], ['Returned to service', job.returned_at_farm],
-      ] as const).filter(([label, time]) => time || label !== 'Returned to service' || job.quote.isolation)
+      ] as const).filter(([label, time]) => time || label !== 'Returned to service' || job.quote.isolation || service)
         .map(([label, time]) => <div key={label}><dt>{label}</dt><dd>{time ? <time dateTime={time}>{localTime(time)} farm</time> : 'Pending'}</dd></div>)}
     </dl>
     {job.problem && <p className="case-problem">{job.problem}</p>}
     {evidence && <div className="inspection-job-evidence">
-      <h4>Inspection evidence · {evidence.quality}</h4>
-      {capture && <div className="inspection-job-images">
+      <h4>{service ? 'Mapped surface capture' : 'Inspection evidence'} · {evidence.quality}</h4>
+      {capture && service && <section className="inspection-job-images return-comparison" aria-label="Work return comparison">
+        {before && <ComparisonFrame label="Before" capture={before} persona={persona} />}
+        <ComparisonFrame label="After" capture={capture} persona={persona} />
+      </section>}
+      {capture && !service && <><div className="inspection-job-images">
         <a href={captureFrameUrl(persona, capture.capture_id, capture.views.rgb_wide)} target="_blank" rel="noreferrer">
           <img alt={`Sampled RGB image of ${capture.asset_ids[0]}`} src={captureFrameUrl(persona, capture.capture_id, capture.views.rgb_wide)} />
         </a>
@@ -159,7 +195,8 @@ function JobCard({ job, persona }: { job: InspectionJob; persona: string }) {
           target="_blank" rel="noreferrer">
           <img alt={`Sampled colorized IR image of ${capture.asset_ids[0]}`} src={captureFrameUrl(persona, capture.capture_id, capture.views.ir_wide)} />
         </a>}
-      </div>}
+      </div><p className="case-rule-note">{capture.media_provenance} · {capture.asset_ids.join(', ')}
+        {' · '}{localTime(capture.captured_at_farm)} farm · {evidence.source_id}</p></>}
       {capture && job.quote.inspection_type === 'drone_thermal' && <p>Radiometry {capture.radiometry_provenance}
         {capture.delta_t_c != null ? ` · Mapped temperature difference ${capture.delta_t_c} °C` : ''}</p>}
       {capture?.thermal_operating_point && <p className="case-rule-note">
@@ -202,6 +239,8 @@ function StepCard({ task, stop, disabled }: { task: CaseTask; stop: () => void; 
     {runtime && <details>
       <summary>{runtime.requests.length} model requests · {runtime.tools.length} tool attempts</summary>
       {!report && runtime.partial_output && <pre className="diagnostic-record">{runtime.partial_output}</pre>}
+      {runtime.prior_partial_outputs?.map((output, index) =>
+        <pre key={index} className="diagnostic-record">{output}</pre>)}
       {runtime.tools.map((tool) => <p key={tool.number}>{tool.operation} · {tool.status}{tool.detail && ` · ${tool.detail}`}</p>)}
       <p>AI allowance used ${((runtime.accounted_microusd ?? 0) / 1_000_000).toFixed(4)} at configured ceilings.</p>
     </details>}

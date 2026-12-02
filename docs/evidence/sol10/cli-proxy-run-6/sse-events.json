@@ -1,0 +1,319 @@
+[
+  {
+    "id": 7,
+    "workspace_id": "solar-demo",
+    "kind": "case.opened",
+    "audience": "workspace",
+    "source_id": "synthetic-telemetry",
+    "entity_id": "546c7ab1b74e44d99dd682a4a50420bb",
+    "entity_revision": 1,
+    "workspace_revision": 6,
+    "farm_time": "2026-12-02T09:47:00+08:00",
+    "wall_time": "2026-12-02T09:05:42.526159Z",
+    "payload": {
+      "farm_id": "FARM-01",
+      "run_id": "80987e667f0d4312bb436ae0b6d88fd8",
+      "case_id": "546c7ab1b74e44d99dd682a4a50420bb",
+      "causation_id": "80987e667f0d4312bb436ae0b6d88fd8:minute:514",
+      "asset_id": "B02"
+    }
+  },
+  {
+    "id": 76,
+    "workspace_id": "solar-demo",
+    "kind": "case.inspection_changed",
+    "audience": "workspace",
+    "source_id": "synthetic-telemetry",
+    "entity_id": "546c7ab1b74e44d99dd682a4a50420bb",
+    "entity_revision": 75,
+    "workspace_revision": 75,
+    "farm_time": "2026-12-02T09:47:00+08:00",
+    "wall_time": "2026-12-02T09:06:40.300294Z",
+    "payload": {
+      "farm_id": "FARM-01",
+      "run_id": "80987e667f0d4312bb436ae0b6d88fd8",
+      "case_id": "546c7ab1b74e44d99dd682a4a50420bb",
+      "causation_id": "80987e667f0d4312bb436ae0b6d88fd8:minute:514",
+      "asset_id": "B02",
+      "inspection_transition": "assigned",
+      "inspection_assignment_id": "asg_e7aa68a21a0b4a03aab4fe39b7cdd699"
+    }
+  },
+  {
+    "id": 77,
+    "workspace_id": "solar-demo",
+    "kind": "case.manager_decision",
+    "audience": "workspace",
+    "source_id": "synthetic-telemetry",
+    "entity_id": "546c7ab1b74e44d99dd682a4a50420bb",
+    "entity_revision": 76,
+    "workspace_revision": 76,
+    "farm_time": "2026-12-02T09:47:00+08:00",
+    "wall_time": "2026-12-02T09:06:40.301014Z",
+    "payload": {
+      "farm_id": "FARM-01",
+      "run_id": "80987e667f0d4312bb436ae0b6d88fd8",
+      "case_id": "546c7ab1b74e44d99dd682a4a50420bb",
+      "causation_id": "80987e667f0d4312bb436ae0b6d88fd8:minute:514",
+      "asset_id": "B02",
+      "manager_task_id": "546c7ab1b74e44d99dd682a4a50420bb:decision",
+      "manager_decision_id": "546c7ab1b74e44d99dd682a4a50420bb:decision:result"
+    }
+  },
+  {
+    "id": 80,
+    "workspace_id": "solar-demo",
+    "kind": "case.inspection_changed",
+    "audience": "workspace",
+    "source_id": "synthetic-telemetry",
+    "entity_id": "546c7ab1b74e44d99dd682a4a50420bb",
+    "entity_revision": 79,
+    "workspace_revision": 79,
+    "farm_time": "2026-12-02T09:47:00+08:00",
+    "wall_time": "2026-12-02T09:06:44.781737Z",
+    "payload": {
+      "farm_id": "FARM-01",
+      "run_id": "80987e667f0d4312bb436ae0b6d88fd8",
+      "case_id": "546c7ab1b74e44d99dd682a4a50420bb",
+      "causation_id": "80987e667f0d4312bb436ae0b6d88fd8:minute:514",
+      "asset_id": "B02",
+      "inspection_transition": "scheduled",
+      "inspection_job_id": "job_6c9a27da665b409c942ecedb125d71d1",
+      "inspection_assignment_id": "asg_e7aa68a21a0b4a03aab4fe39b7cdd699"
+    }
+  },
+  {
+    "id": 85,
+    "workspace_id": "solar-demo",
+    "kind": "case.inspection_changed",
+    "audience": "workspace",
+    "source_id": "synthetic-telemetry",
+    "entity_id": "546c7ab1b74e44d99dd682a4a50420bb",
+    "entity_revision": 84,
+    "workspace_revision": 84,
+    "farm_time": "2026-12-02T09:48:00+08:00",
+    "wall_time": "2026-12-02T09:06:48.612352Z",
+    "payload": {
+      "farm_id": "FARM-01",
+      "run_id": "80987e667f0d4312bb436ae0b6d88fd8",
+      "case_id": "546c7ab1b74e44d99dd682a4a50420bb",
+      "causation_id": "80987e667f0d4312bb436ae0b6d88fd8:minute:514",
+      "asset_id": "B02",
+      "inspection_transition": "attending",
+      "inspection_job_id": "job_6c9a27da665b409c942ecedb125d71d1",
+      "inspection_assignment_id": "asg_e7aa68a21a0b4a03aab4fe39b7cdd699"
+    }
+  },
+  {
+    "id": 136,
+    "workspace_id": "solar-demo",
+    "kind": "case.inspection_changed",
+    "audience": "workspace",
+    "source_id": "synthetic-telemetry",
+    "entity_id": "546c7ab1b74e44d99dd682a4a50420bb",
+    "entity_revision": 135,
+    "workspace_revision": 135,
+    "farm_time": "2026-12-02T10:13:00+08:00",
+    "wall_time": "2026-12-02T09:06:51.737371Z",
+    "payload": {
+      "farm_id": "FARM-01",
+      "run_id": "80987e667f0d4312bb436ae0b6d88fd8",
+      "case_id": "546c7ab1b74e44d99dd682a4a50420bb",
+      "causation_id": "80987e667f0d4312bb436ae0b6d88fd8:minute:514",
+      "asset_id": "B02",
+      "inspection_transition": "completed",
+      "inspection_job_id": "job_6c9a27da665b409c942ecedb125d71d1",
+      "inspection_assignment_id": "asg_e7aa68a21a0b4a03aab4fe39b7cdd699"
+    }
+  },
+  {
+    "id": 165,
+    "workspace_id": "solar-demo",
+    "kind": "case.verification_registered",
+    "audience": "workspace",
+    "source_id": "synthetic-telemetry",
+    "entity_id": "546c7ab1b74e44d99dd682a4a50420bb:recovery:1",
+    "entity_revision": 164,
+    "workspace_revision": 164,
+    "farm_time": "2026-12-02T10:13:00+08:00",
+    "wall_time": "2026-12-02T09:07:27.073404Z",
+    "payload": {
+      "farm_id": "FARM-01",
+      "run_id": "80987e667f0d4312bb436ae0b6d88fd8",
+      "case_id": "546c7ab1b74e44d99dd682a4a50420bb",
+      "causation_id": "546c7ab1b74e44d99dd682a4a50420bb:recovery:1",
+      "asset_id": "B02",
+      "recovery_contract_id": "546c7ab1b74e44d99dd682a4a50420bb:recovery:1"
+    }
+  },
+  {
+    "id": 206,
+    "workspace_id": "solar-demo",
+    "kind": "case.inspection_changed",
+    "audience": "workspace",
+    "source_id": "synthetic-telemetry",
+    "entity_id": "546c7ab1b74e44d99dd682a4a50420bb",
+    "entity_revision": 205,
+    "workspace_revision": 205,
+    "farm_time": "2026-12-02T10:13:00+08:00",
+    "wall_time": "2026-12-02T09:07:54.080774Z",
+    "payload": {
+      "farm_id": "FARM-01",
+      "run_id": "80987e667f0d4312bb436ae0b6d88fd8",
+      "case_id": "546c7ab1b74e44d99dd682a4a50420bb",
+      "causation_id": "80987e667f0d4312bb436ae0b6d88fd8:minute:514",
+      "asset_id": "B02",
+      "inspection_transition": "assigned",
+      "inspection_assignment_id": "asg_bb876abdd9c64ea4acea2644d2d74e38"
+    }
+  },
+  {
+    "id": 207,
+    "workspace_id": "solar-demo",
+    "kind": "case.manager_decision",
+    "audience": "workspace",
+    "source_id": "synthetic-telemetry",
+    "entity_id": "546c7ab1b74e44d99dd682a4a50420bb",
+    "entity_revision": 206,
+    "workspace_revision": 206,
+    "farm_time": "2026-12-02T10:13:00+08:00",
+    "wall_time": "2026-12-02T09:07:54.081622Z",
+    "payload": {
+      "farm_id": "FARM-01",
+      "run_id": "80987e667f0d4312bb436ae0b6d88fd8",
+      "case_id": "546c7ab1b74e44d99dd682a4a50420bb",
+      "causation_id": "80987e667f0d4312bb436ae0b6d88fd8:minute:514",
+      "asset_id": "B02",
+      "manager_task_id": "546c7ab1b74e44d99dd682a4a50420bb:manager:inspection_synthesis:61bfad6fa80ebd99fceb1767",
+      "manager_decision_id": "546c7ab1b74e44d99dd682a4a50420bb:manager:inspection_synthesis:61bfad6fa80ebd99fceb1767:result"
+    }
+  },
+  {
+    "id": 210,
+    "workspace_id": "solar-demo",
+    "kind": "case.inspection_changed",
+    "audience": "workspace",
+    "source_id": "synthetic-telemetry",
+    "entity_id": "546c7ab1b74e44d99dd682a4a50420bb",
+    "entity_revision": 209,
+    "workspace_revision": 209,
+    "farm_time": "2026-12-02T10:13:00+08:00",
+    "wall_time": "2026-12-02T09:07:58.065377Z",
+    "payload": {
+      "farm_id": "FARM-01",
+      "run_id": "80987e667f0d4312bb436ae0b6d88fd8",
+      "case_id": "546c7ab1b74e44d99dd682a4a50420bb",
+      "causation_id": "80987e667f0d4312bb436ae0b6d88fd8:minute:514",
+      "asset_id": "B02",
+      "inspection_transition": "scheduled",
+      "inspection_job_id": "job_655fe36ba7e94a34934edcd1a9d22d8d",
+      "inspection_assignment_id": "asg_bb876abdd9c64ea4acea2644d2d74e38"
+    }
+  },
+  {
+    "id": 216,
+    "workspace_id": "solar-demo",
+    "kind": "case.inspection_changed",
+    "audience": "workspace",
+    "source_id": "synthetic-telemetry",
+    "entity_id": "546c7ab1b74e44d99dd682a4a50420bb",
+    "entity_revision": 215,
+    "workspace_revision": 215,
+    "farm_time": "2026-12-02T10:14:00+08:00",
+    "wall_time": "2026-12-02T09:08:01.090451Z",
+    "payload": {
+      "farm_id": "FARM-01",
+      "run_id": "80987e667f0d4312bb436ae0b6d88fd8",
+      "case_id": "546c7ab1b74e44d99dd682a4a50420bb",
+      "causation_id": "80987e667f0d4312bb436ae0b6d88fd8:minute:514",
+      "asset_id": "B02",
+      "inspection_transition": "attending",
+      "inspection_job_id": "job_655fe36ba7e94a34934edcd1a9d22d8d",
+      "inspection_assignment_id": "asg_bb876abdd9c64ea4acea2644d2d74e38"
+    }
+  },
+  {
+    "id": 680,
+    "workspace_id": "solar-demo",
+    "kind": "case.verification_started",
+    "audience": "workspace",
+    "source_id": "synthetic-telemetry",
+    "entity_id": "546c7ab1b74e44d99dd682a4a50420bb:recovery:1",
+    "entity_revision": 679,
+    "workspace_revision": 679,
+    "farm_time": "2026-12-02T14:14:00+08:00",
+    "wall_time": "2026-12-02T09:08:31.012471Z",
+    "payload": {
+      "farm_id": "FARM-01",
+      "run_id": "80987e667f0d4312bb436ae0b6d88fd8",
+      "case_id": "546c7ab1b74e44d99dd682a4a50420bb",
+      "causation_id": "546c7ab1b74e44d99dd682a4a50420bb:recovery:1",
+      "asset_id": "B02",
+      "recovery_contract_id": "546c7ab1b74e44d99dd682a4a50420bb:recovery:1"
+    }
+  },
+  {
+    "id": 681,
+    "workspace_id": "solar-demo",
+    "kind": "case.inspection_changed",
+    "audience": "workspace",
+    "source_id": "synthetic-telemetry",
+    "entity_id": "546c7ab1b74e44d99dd682a4a50420bb",
+    "entity_revision": 680,
+    "workspace_revision": 680,
+    "farm_time": "2026-12-02T14:14:00+08:00",
+    "wall_time": "2026-12-02T09:08:30.950447Z",
+    "payload": {
+      "farm_id": "FARM-01",
+      "run_id": "80987e667f0d4312bb436ae0b6d88fd8",
+      "case_id": "546c7ab1b74e44d99dd682a4a50420bb",
+      "causation_id": "80987e667f0d4312bb436ae0b6d88fd8:minute:514",
+      "asset_id": "B02",
+      "inspection_transition": "completed",
+      "inspection_job_id": "job_655fe36ba7e94a34934edcd1a9d22d8d",
+      "inspection_assignment_id": "asg_bb876abdd9c64ea4acea2644d2d74e38"
+    }
+  },
+  {
+    "id": 957,
+    "workspace_id": "solar-demo",
+    "kind": "case.verification_window_ready",
+    "audience": "workspace",
+    "source_id": "synthetic-telemetry",
+    "entity_id": "546c7ab1b74e44d99dd682a4a50420bb:recovery:1",
+    "entity_revision": 956,
+    "workspace_revision": 956,
+    "farm_time": "2026-12-02T16:38:00+08:00",
+    "wall_time": "2026-12-02T09:08:49.038307Z",
+    "payload": {
+      "farm_id": "FARM-01",
+      "run_id": "80987e667f0d4312bb436ae0b6d88fd8",
+      "case_id": "546c7ab1b74e44d99dd682a4a50420bb",
+      "causation_id": "546c7ab1b74e44d99dd682a4a50420bb:recovery:1",
+      "asset_id": "B02",
+      "recovery_contract_id": "546c7ab1b74e44d99dd682a4a50420bb:recovery:1",
+      "recovery_verdict_id": "546c7ab1b74e44d99dd682a4a50420bb:recovery:1:verdict"
+    }
+  },
+  {
+    "id": 978,
+    "workspace_id": "solar-demo",
+    "kind": "case.manager_decision",
+    "audience": "workspace",
+    "source_id": "synthetic-telemetry",
+    "entity_id": "546c7ab1b74e44d99dd682a4a50420bb",
+    "entity_revision": 977,
+    "workspace_revision": 977,
+    "farm_time": "2026-12-02T16:38:00+08:00",
+    "wall_time": "2026-12-02T09:09:08.056788Z",
+    "payload": {
+      "farm_id": "FARM-01",
+      "run_id": "80987e667f0d4312bb436ae0b6d88fd8",
+      "case_id": "546c7ab1b74e44d99dd682a4a50420bb",
+      "causation_id": "80987e667f0d4312bb436ae0b6d88fd8:minute:514",
+      "asset_id": "B02",
+      "manager_task_id": "546c7ab1b74e44d99dd682a4a50420bb:recovery:1:decision",
+      "manager_decision_id": "546c7ab1b74e44d99dd682a4a50420bb:recovery:1:decision:result"
+    }
+  }
+]
