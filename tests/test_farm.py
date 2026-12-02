@@ -131,6 +131,9 @@ def test_bootstrap_upgrades_pre_fix_agent_ids_in_an_existing_workspace(tmp_path)
         {"id": "field_ops_manager", "label": "Field Ops Manager"},
     ]
     expected["conversations"][0]["members"][3]["label"] = "Demo Platform Engineer"
+    platform_dm = next(item for item in expected["conversations"] if item["id"] == "dm-alice-platform_engineer")
+    platform_dm["label"] = "Demo Platform Engineer DM"
+    platform_dm["members"][1]["label"] = "Demo Platform Engineer"
     for _ in range(2):
         with TestClient(create_app(path)) as client:
             bootstrap = client.get("/api/bootstrap")

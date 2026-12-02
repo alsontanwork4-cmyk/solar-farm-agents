@@ -41,6 +41,7 @@ operations_holds = {
     'Hold the farm clock for this reply.': asyncio.Event(),
     "Hold older reply for SSE update.": asyncio.Event(),
     "Hold older reply through reconnect.": asyncio.Event(),
+    "Hold a DM reply while its first transcript loads.": asyncio.Event(),
 }
 
 

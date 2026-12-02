@@ -60,6 +60,8 @@ function Workspace({ persona, asset, caseId, changePersona }: {
   const [detailError, setDetailError] = useState<{ caseId: string; message: string }>();
   const [request, retry] = useState(0);
   const [conversationOpen, setConversationOpen] = useState(false);
+  const [activeThread, setActiveThread] = useState('solar-operations');
+  const [visitedThreads, setVisitedThreads] = useState(new Set(['solar-operations']));
   const stream = useWorkspaceEvents(persona, !!bootstrap);
   const { reconnects, revision, scopeChanges } = stream;
   const canInspectFrames = bootstrap?.scope.source_ids.includes('field-ops-fixtures');
@@ -101,7 +103,8 @@ function Workspace({ persona, asset, caseId, changePersona }: {
     ? queue?.weather_episodes.find((episode) => episode.id === selectedCase.weather_episode_id)?.affected_blocks
     : undefined;
   const detail = caseDetail?.run_id === runId && caseDetail?.id === caseId ? caseDetail : undefined;
-  const group = bootstrap?.conversations[0];
+  const conversations = bootstrap?.conversations ?? [];
+  const group = conversations.find((item) => item.audience === 'workspace');
   const portfolioActivity = stream.events.reduce((last, { id, kind, payload }) =>
     ((kind === 'portfolio.changed' || kind === 'case.inspection_changed')
       && 'run_id' in payload && payload.run_id === runId) ? id : last, 0);
@@ -111,6 +114,12 @@ function Workspace({ persona, asset, caseId, changePersona }: {
   function visit(id: string) {
     setConversationOpen(id === 'solar-operations');
     requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView());
+  }
+
+  function openConversation(id: string) {
+    setActiveThread(id);
+    setVisitedThreads((current) => new Set(current).add(id));
+    visit('solar-operations');
   }
 
   useEffect(() => {
@@ -137,7 +146,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
       if (!controller.signal.aborted) setDetailError({ caseId, message: reason.message });
     });
     return () => controller.abort();
-  }, [persona, runId, caseId, selectedRevision, caseActivity, reconnects, request]);
+  }, [persona, runId, caseId, selectedRevision, caseActivity, reconnects, request, stream.factRevision]);
 
   const error = bootstrapError ?? snapshotError;
 
@@ -152,6 +161,9 @@ function Workspace({ persona, asset, caseId, changePersona }: {
             </button>
           ))}
           {group && <button type="button" onClick={() => visit('solar-operations')}><MessageSquare size={17} /> Conversation</button>}
+          {conversations.filter((item) => item.audience === persona).map((item) =>
+            <button className="workspace-dm" key={item.id} type="button" aria-pressed={activeThread === item.id}
+              onClick={() => openConversation(item.id)}><MessageSquare size={16} /> {item.label}</button>)}
           {canInspectFrames && <button type="button" onClick={() => visit('field-ops')}>
             <Camera size={17} /> Field Ops
           </button>}
@@ -174,13 +186,19 @@ function Workspace({ persona, asset, caseId, changePersona }: {
             {bootstrap && <span className="connection" role="status" aria-label="Event connection" data-status={stream.status}>{stream.status}</span>}
             {bootstrap && (
               <label className="persona"><span>Demo persona</span>
-                <select value={persona} onChange={(e) => changePersona(e.target.value)}>
+                <select value={persona} aria-label="Demo persona" aria-describedby="demo-identity-disclosure" onChange={(event) => {
+                  stream.close();
+                  changePersona(event.target.value);
+                }}>
                   {bootstrap.personas.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
                 </select>
               </label>
             )}
           </div>
         </header>
+        {bootstrap && <p id="demo-identity-disclosure" className="demo-disclosure">
+          Anyone with demo access can select Alice or Bob. Production authentication and privacy are unavailable.
+        </p>}
         {error && (
           <div className="card error" role="alert">
             <p>{error}</p>
@@ -231,18 +249,25 @@ function Workspace({ persona, asset, caseId, changePersona }: {
                   clock={canBrowseCatalog ? replay ?? undefined : undefined} asset={snapshot.asset} reconnects={reconnects}
                 />}
               </div>
-              {group && replay && <div className="operations-column">
+              {group && replay && <div className="operations-column" id="solar-operations">
                 <button className="operations-back" type="button" onClick={() => visit('farm-map')}>Farm workspace</button>
-                <SolarOperations key={`${persona}:${replay.context_epoch}`} group={group} persona={persona} epoch={replay.context_epoch}
-                  portfolio={<Portfolio key={persona} {...portfolio} mode="group"
-                    persona={persona} clock={replay} connected={connected} />}
-                  subscribeConversation={stream.subscribeConversation} reconnects={reconnects} scopeChanges={scopeChanges} selectedCase={selectedCase}
-                  assetId={snapshot.asset.id} canStartCase={bootstrap?.selected.role === 'operator'
-                    && ['block', 'inverter', 'mppt'].includes(snapshot.asset.kind)}
-                  openCase={(id, assetId) => {
-                    window.location.hash = assetHref(assetId, id);
-                    visit('case-timeline');
-                  }} />
+                {activeThread !== group.id && <button className="operations-group-link" type="button"
+                  onClick={() => openConversation(group.id)}>Solar Operations group</button>}
+                {conversations.filter((item) => visitedThreads.has(item.id)).map((item) =>
+                  <div key={item.id} hidden={item.id !== activeThread}>
+                    <SolarOperations key={replay.context_epoch} group={item} persona={persona} epoch={replay.context_epoch}
+                      roles={bootstrap?.roles} scopeChanges={scopeChanges}
+                      portfolio={item.id === group.id ? <Portfolio key={persona} {...portfolio} mode="group"
+                        persona={persona} clock={replay} connected={connected} /> : undefined}
+                      farmTime={replay.farm_time} factRevision={stream.factRevision} caseProgressRevision={stream.caseProgressRevision}
+                      subscribeConversation={stream.subscribeConversation} reconnects={reconnects} selectedCase={selectedCase}
+                      assetId={snapshot.asset.id} canStartCase={bootstrap?.selected.role === 'operator'
+                        && ['block', 'inverter', 'mppt'].includes(snapshot.asset.kind)}
+                      openCase={(id, assetId) => {
+                        window.location.hash = assetHref(assetId, id);
+                        visit('case-timeline');
+                      }} />
+                  </div>)}
               </div>}
             </div>
           </>

@@ -6,7 +6,10 @@ from uuid import uuid4
 
 from .case_contracts import CaseTask
 from .inspection_job_lifecycle import advance_manager_case, advance_step, block_dependents, escalate_manager_case, step, task_outcome
-from .inspection_jobs import InspectionRefusal, assignment_job, load_assignment, load_case, publish_inspection, require_field_work, validated
+from .inspection_jobs import (
+    InspectionRefusal, assignment_job, load_assignment, load_case, publish_inspection, require_current_objective,
+    require_field_work, validated,
+)
 from .inspection_jobs_catalog import CATALOG
 from .inspection_jobs_contracts import InspectionJob, InspectionReport
 from .platform_config import DiagnosisHalt, PlatformLimits
@@ -100,6 +103,7 @@ def ready_step(db, clock, limits):
             raise InspectionRefusal('failed_prerequisite', 'Synthesis requires a structured, validated Field Ops report.')
         if task.kind == 'inspection_order':
             require_field_work(db, case)
+            require_current_objective(db, assignment)
             if (assignment.run_id != clock.run_id or assignment.context_epoch != clock.context_epoch
                     or (assignment.origin == 'farm_manager' and assignment.case_revision != case.revision)):
                 raise InspectionRefusal('superseded', 'The case changed before booking the Manager objective.')

@@ -5,6 +5,8 @@ import json
 from .portfolio_scope import SHARED_SOURCES
 from .storage import connect
 
+PRIVATE_EVIDENCE_SOURCES = frozenset({"operations-group", "synthetic-telemetry", "farm-topology"})
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS conversation_source_uses (
     message_id TEXT PRIMARY KEY REFERENCES conversation_turns(id),
@@ -46,6 +48,8 @@ def tool_sources(operation, data):
         return set(SHARED_SOURCES)
     if operation == "get_case_evidence" and data.get("case_id"):
         return {"synthetic-telemetry"}
+    if operation == "get_private_evidence":
+        return set(PRIVATE_EVIDENCE_SOURCES)
     if operation == "get_farm_context":
         return {"farm-topology", *(item["source_id"] for item in data.get("observations", []))}
     return set()

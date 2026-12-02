@@ -4,7 +4,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from .field_ops_contracts import InspectionRun
-from .operations_contracts import ChatEvent, OperationsGroup
+from .operations_contracts import ChatEvent, OperationalFactEvent, OperationsGroup
 from .replay_contracts import ReplayClock
 from .portfolio_event import PortfolioEvent
 
@@ -118,18 +118,18 @@ class FarmEvent(BaseModel):
     kind: Literal[
         "farm.seeded", "resources.seeded", "scenario.state_changed", "scenario.skipped", "farm.observed",
         "field_ops.run", "case.opened", "case.evidence_added", "case.diagnostic_activity", "case.inspection_changed",
-        "case.manager_decision", "conversation.activity", "portfolio.changed",
+        "case.manager_decision", "conversation.activity", "farm.operational_fact", "portfolio.changed",
         "case.verification_registered", "case.verification_started", "case.verification_evidence",
         "case.verification_window_ready", "case.verification_window_expired", "case.verification_window_scenario_ended",
     ]
-    audience: Literal["workspace", "operator"]
+    audience: Literal["workspace", "operator", "alice", "bob"]
     source_id: SourceID
     entity_id: str
     entity_revision: int
     workspace_revision: int
     farm_time: datetime
     wall_time: datetime
-    payload: EventPayload | RecoveryEventPayload | InspectionRun | ChatEvent | PortfolioEvent
+    payload: EventPayload | RecoveryEventPayload | InspectionRun | ChatEvent | OperationalFactEvent | PortfolioEvent
 
 
 class ApiError(BaseModel):

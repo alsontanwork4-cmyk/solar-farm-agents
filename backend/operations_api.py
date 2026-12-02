@@ -2,22 +2,23 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import PlainTextResponse
 
 from .contracts import ApiError
 from .demo import FarmReadScope
 from .operations_contracts import ChatPage, ChatTask, Identifier, MessageAccepted, MessageCommand
-from .operations_store import ChatError, accept, page
+from .operations_store import ChatError, accept, page, private_artifact
 from .operations_tasks import stop
 from .replay import read_clock, site_for_replay
 from .storage import connect
 
 
 def operations_router(replay, persona_scope, link_case, runtime):
-    router = APIRouter(prefix="/api/conversations", responses={
+    router = APIRouter(prefix="/api", responses={
         status: {"model": ApiError} for status in (403, 404, 409)
     })
 
-    @router.get("/{conversation_id}/messages")
+    @router.get("/conversations/{conversation_id}/messages")
     def get_messages(
         conversation_id: str, response: Response, scope: Annotated[FarmReadScope, Depends(persona_scope)],
         before_message_id: str | None = None, limit: Annotated[int, Query(ge=1, le=50)] = 30,
@@ -33,7 +34,7 @@ def operations_router(replay, persona_scope, link_case, runtime):
         except ChatError as exc:
             raise HTTPException(exc.status, str(exc)) from None
 
-    @router.post("/{conversation_id}/messages", status_code=202)
+    @router.post("/conversations/{conversation_id}/messages", status_code=202)
     def post_message(conversation_id: str, command: MessageCommand,
                      scope: Annotated[FarmReadScope, Depends(persona_scope)]) -> MessageAccepted:
         if command.client_message_id.startswith("portfolio:"):
@@ -45,7 +46,18 @@ def operations_router(replay, persona_scope, link_case, runtime):
         except ChatError as exc:
             raise HTTPException(exc.status, str(exc)) from None
 
-    @router.post("/{conversation_id}/tasks/{task_id}/stop")
+    @router.get("/evidence/{artifact_id}/content", response_class=PlainTextResponse)
+    def get_private_evidence(artifact_id: Identifier, scope: Annotated[FarmReadScope, Depends(persona_scope)]):
+        with connect(replay.path) as db:
+            db.execute("BEGIN")
+            artifact = private_artifact(db, artifact_id, scope.workspace_id, scope.persona.id)
+            if artifact:
+                return PlainTextResponse(artifact["content"], headers={
+                    "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+                })
+        raise HTTPException(404, "Evidence unavailable for this demo persona and replay.")
+
+    @router.post("/conversations/{conversation_id}/tasks/{task_id}/stop")
     async def stop_reply(conversation_id: str, task_id: str,
                          scope: Annotated[FarmReadScope, Depends(persona_scope)]) -> ChatTask:
         try:
