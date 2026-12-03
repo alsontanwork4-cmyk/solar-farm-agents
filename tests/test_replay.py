@@ -1,4 +1,4 @@
-from time import sleep
+from time import monotonic, sleep
 
 from fastapi.testclient import TestClient
 
@@ -27,13 +27,20 @@ def command(client, action, current, *, persona="alice"):
     })
 
 
-def wait_for_tick(client, tick):
-    for _ in range(120):
+# The server simulates every farm minute it skips, so a long jump needs time in proportion to its length.
+# A 2,920-minute jump took 5.3 s on a developer Mac; CI runners are about twice as slow.
+SECONDS_PER_SKIPPED_TICK = 0.02
+
+
+def wait_for_tick(client, tick, seconds=6.0):
+    deadline = monotonic() + seconds
+    while True:
         current = clock(client)
         if current["tick"] == tick:
             return current
+        if monotonic() > deadline:
+            raise AssertionError(f"Expected tick {tick}, last clock state was {current}")
         sleep(0.05)
-    raise AssertionError(f"Expected tick {tick}, last clock state was {current}")
 
 
 def test_start_advances_one_farm_minute_per_wall_second(tmp_path):
