@@ -581,7 +581,7 @@ export function SolarOperations({
       </form>
       <p className="composer-caption">{isDM ? 'Private to your demo persona' : 'Farm Manager coordinates · @mention a specialist for a direct reply'}</p>
     </section>
-      {settingsOpen && panelRole && <AgentProfilePanel key={`${panelRole}:${profileRequest}:${persona}:${generation}:${connected}:${selectedCase?.id ?? ''}:${assetId}`}
+      {settingsOpen && panelRole && <AgentProfilePanel key={`${panelRole}:${profileRequest}:${persona}`} scopeGeneration={generation}
         role={panelRole} label={labels[panelRole] ?? panelRole} persona={persona} conversationId={group.id}
         initialTab={profileTab} selectRole={setProfileRole} agents={group.members.filter((member) => member.kind === 'agent').map((member) => ({ id: member.id as AgentID, label: member.label }))}
         caseId={selectedCase?.id} assetId={assetId} connected={connected} epoch={epoch} operator={operator} close={closeProfile}

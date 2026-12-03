@@ -51,3 +51,34 @@ test('the right side panel shows the current agent settings instead of farm deta
   await panel.getByRole('button', { name: 'Close profile', exact: true }).click();
   await expect(thread.getByRole('textbox', { name: 'Message', exact: true })).toBeInViewport();
 });
+
+test('the settings panel keeps its tab when connector access changes in the background', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await expect(page.getByRole('status', { name: 'Event connection' })).toHaveText('Connected');
+  await page.getByRole('button', { name: 'Platform Engineer DM', exact: true }).click();
+  const panel = page.getByRole('complementary', { name: 'Platform Engineer profile', exact: true });
+  await panel.getByRole('button', { name: 'Connectors', exact: true }).click();
+  await expect(panel.getByRole('button', { name: 'Connectors', exact: true })).toHaveAttribute('aria-pressed', 'true');
+
+  const created = await page.request.post('/api/connectors', { data: {
+    name: 'Background grant sample', kind: 'telemetry', format: 'csv', provenance: 'synthetic', source_reference: 'Panel tab fixture',
+    mapping: { asset: 'asset_id', measured_at: 'measured_at', value: 'value', unit: 'unit', metric: 'power_ac' },
+  } });
+  expect(created.ok()).toBeTruthy();
+  const source = (await created.json()).id;
+  const base = `/api/connectors/${source}`;
+  try {
+    const preview = await (await page.request.post(`${base}/test?config_revision=1`, {
+      data: 'asset_id,measured_at,value,unit\nGRID-01,2026-12-02T05:00:00Z,2750,W\n',
+    })).json();
+    expect((await page.request.patch(base, { data: { revision: preview.revision, enabled: true, resources: ['GRID-01'],
+      grants: [{ role: 'platform_engineer', identities: ['alice'] }] } })).ok()).toBeTruthy();
+    // The access change reaches the open panel: it lists the new source without resetting to soul.md.
+    await expect(panel.getByRole('article', { name: 'Background grant sample' })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Connectors', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  } finally {
+    const current = (await (await page.request.get('/api/connectors')).json()).find((item: { id: string }) => item.id === source);
+    if (current) await page.request.delete(`${base}?revision=${current.revision}`);
+  }
+});

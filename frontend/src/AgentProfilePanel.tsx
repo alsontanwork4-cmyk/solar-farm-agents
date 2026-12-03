@@ -24,6 +24,8 @@ type Props = {
   caseId?: string;
   assetId: string;
   connected: boolean;
+  /** Advances when connector access or the connection changes; the open panel reloads in place. */
+  scopeGeneration: number;
   epoch: number;
   caseProgressRevision: number;
   caseRevision?: number;
@@ -41,12 +43,12 @@ function display(value: string) {
   return value.replaceAll('_', ' ');
 }
 
-export function AgentProfilePanel({ role, label, persona, conversationId, caseId, assetId, connected, epoch, operator, close, correct,
+export function AgentProfilePanel({ role, label, persona, conversationId, caseId, assetId, connected, scopeGeneration, epoch, operator, close, correct,
   openCase, caseProgressRevision, caseRevision, subscribeConversation, initialTab = 'activity', agents, selectRole }: Props) {
   const panel = useRef<HTMLElement>(null);
   const [taskRevision, advanceTaskRevision] = useState(0);
   const [tab, setTab] = useState<SettingsTab>(initialTab);
-  const requestRevision = `${taskRevision}:${caseProgressRevision}:${caseRevision ?? ''}`;
+  const requestRevision = `${taskRevision}:${scopeGeneration}:${caseProgressRevision}:${caseRevision ?? ''}`;
   const [result, setResult] = useState<{ revision: string; profile?: AgentProfile; error?: string }>();
   const current = result?.revision === requestRevision;
   const profile = result?.profile;
@@ -101,7 +103,7 @@ export function AgentProfilePanel({ role, label, persona, conversationId, caseId
     <AgentSettingsEditor role={role} persona={persona} operator={operator} connected={connected} tab={tab}
       saved={() => advanceTaskRevision((revision) => revision + 1)} />
     {tab === 'connectors' && <Connectors agentRole={role} persona={persona} operator={operator} connected={connected}
-      scopeChanges={taskRevision} refreshFarm={() => advanceTaskRevision((revision) => revision + 1)} />}
+      scopeChanges={taskRevision + scopeGeneration} refreshFarm={() => advanceTaskRevision((revision) => revision + 1)} />}
     {!connected && <p role="status">Reconnecting…</p>}
     {connected && current && result.error && <p role="alert">{result.error}</p>}
     {connected && !current && <p role="status">Loading profile…</p>}
