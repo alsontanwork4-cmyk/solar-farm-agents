@@ -25,7 +25,7 @@ from tests.test_case_queue import replay_to
 from tests.test_inspection_jobs import case_ready, demo_request, eventually, function_output, intent, read_step, workflow_proxy
 from tests.test_platform_diagnosis import FIXTURE, answer_response, app_for, prepare_checkpoint, scope_proxy, tool_response
 from tests.test_platform_review import fleet_drop
-from tests.test_replay import WallClock, clock, command, observations
+from tests.test_replay import WallClock, clock, command
 
 STRING = "B02-I03-M04-S01"
 MPPT = "B02-I03-M04"
@@ -528,7 +528,7 @@ def test_two_failed_jobs_trip_the_case_breaker_before_the_third_order(tmp_path, 
             response = client.post(route, json=payload)
             assert response.status_code == 202, response.text
             assignment = response.json()
-            order = lambda: read_step(client, case["id"], assignment["id"], "inspection_order")
+            order = lambda assignment=assignment: read_step(client, case["id"], assignment["id"], "inspection_order")
             booked = eventually(order, lambda task: task["state"] == "waiting")["runtime_observed"]
             assert len(booked["requests"]) == 2 and booked["accounted_microusd"] > 0
             replay_to(client, wall, due)
@@ -603,7 +603,7 @@ def test_pending_order_is_neutral_until_success_commits(tmp_path, monkeypatch, p
         invalid = True
         for index in range(1 if prior_failure else 2):
             invalid_order = submit(f"invalid-{index}", "string_current_clamp", MPPT)
-            result = eventually(lambda: order(invalid_order), lambda task: task["state"] == "blocked")
+            result = eventually(lambda invalid_order=invalid_order: order(invalid_order), lambda task: task["state"] == "blocked")
             assert result["last_outcome"]["code"] == "invalid_arguments"
         assert len(order_calls) == 6
         refused = submit("held-during-pending", "string_current_clamp", MPPT)

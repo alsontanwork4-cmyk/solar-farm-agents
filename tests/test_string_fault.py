@@ -184,7 +184,7 @@ def test_connector_repair_uses_ambiguous_pixels_and_exact_affected_scope(tmp_pat
         detail = lambda: client.get(path).json()
         work = lambda: client.get(path + "/inspections").json()
         for count, minute in ((1, 545), (2, 566)):
-            eventually(work, lambda item: len(item["jobs"]) == count)
+            eventually(work, lambda item, count=count: len(item["jobs"]) == count)
             eventually(lambda: clock(client), lambda item: not item.get("diagnostic_hold_task_id"))
             replay_to(client, wall, minute)
         job = eventually(work, lambda item: len(item["jobs"]) == 3, seconds=10)["jobs"][-1]
@@ -255,7 +255,7 @@ def run_plan(client, wall, expected_actions, *, detection=514):
     detail = lambda: client.get(path).json()
     work = lambda: client.get(path + "/inspections").json()
     for number, action in enumerate(expected_actions, 1):
-        job = eventually(work, lambda view: len(view["jobs"]) == number, seconds=10)["jobs"][-1]
+        job = eventually(work, lambda view, number=number: len(view["jobs"]) == number, seconds=10)["jobs"][-1]
         assert job["quote"]["inspection_type"] == action
         state = eventually(lambda: clock(client), lambda view: not view.get("diagnostic_hold_task_id"))
         minutes = (datetime.fromisoformat(job["due_at_farm"]) - datetime.fromisoformat(state["farm_time"])) // timedelta(minutes=1)

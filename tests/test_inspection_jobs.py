@@ -336,7 +336,7 @@ def test_competing_crew_requests_cannot_overbook(tmp_path, monkeypatch):
             responses = list(pool.map(lambda body: client.post(base + "/demo-assignments", json=body), requests))
         assert [response.status_code for response in responses] == [202, 202]
         ids = [response.json()["id"] for response in responses]
-        writers = [eventually(lambda: read_step(client, case["id"], assignment, "inspection_order"),
+        writers = [eventually(lambda assignment=assignment: read_step(client, case["id"], assignment, "inspection_order"),
                               lambda task: task["state"] in ("waiting", "blocked")) for assignment in ids]
         winner, = [task for task in writers if task["state"] == "waiting"]
         loser, = [task for task in writers if task["state"] == "blocked"]

@@ -3,6 +3,7 @@
 import gzip
 import json
 from datetime import timedelta
+from itertools import pairwise
 from math import isclose
 from pathlib import Path
 from statistics import fmean, median
@@ -303,7 +304,7 @@ def supported_interpretation(verdict, interpretation):
 
 def ordered_events(*events):
     return all(first["id"] < second["id"] and timestamp(first["wall_time"]) <= timestamp(second["wall_time"])
-               for first, second in zip(events, events[1:]))
+               for first, second in pairwise(events))
 
 
 def valid_sdk_chain(detail, sdk, stages):

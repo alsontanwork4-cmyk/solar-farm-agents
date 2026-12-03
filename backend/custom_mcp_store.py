@@ -10,7 +10,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from . import connector_store as registry
-from .connector_contracts import READ_METER, ConnectorError, ConnectorFailure, MCPConfig, MCPSetup
+from .connector_contracts import ConnectorError, ConnectorFailure, MCPConfig, MCPSetup
 from .custom_mcp_contracts import DEMO_ASSET, SERVER_NAME, SERVER_VERSION, MCPConnector, MCPTest
 from .custom_mcp_protocol import approved_endpoint, read_meter
 

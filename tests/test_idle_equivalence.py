@@ -58,7 +58,7 @@ def run_cleaning(db, driver, verdict_tick=None, *, end_at_verdict=False):
                 else:
                     skipped = command(client, 'skip', current)
                     assert skipped.status_code == 200, skipped.text
-                current = until_clock(client, lambda item: item.get('last_skip', {}).get('from_tick') == start_tick)
+                current = until_clock(client, lambda item, start_tick=start_tick: item.get('last_skip', {}).get('from_tick') == start_tick)
                 reasons = [expected]
                 if end_at_verdict and expected == 'verification_ready':
                     reasons.append('scenario_end')

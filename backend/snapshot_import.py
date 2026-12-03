@@ -140,7 +140,7 @@ def read_rows(payload, format, columns):
         for fields in reader:
             if len(rows) == MAX_ROWS:
                 raise SnapshotError("row_limit", f"Upload at most {MAX_ROWS} data rows per snapshot.")
-            rows.append(dict(zip(headers, fields)) if len(fields) == len(headers) else None)
+            rows.append(dict(zip(headers, fields, strict=True)) if len(fields) == len(headers) else None)
         return rows
     except SnapshotError:
         raise

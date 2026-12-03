@@ -19,7 +19,6 @@ from backend.replay_fixture import inverter_trip_demo, soiling_demo
 from tests.serve_browser import operations_proxy
 from tests.test_inspection_jobs import intent, workflow_proxy
 from tests.test_inverter_scenario import controlled_policy
-from tests.test_operations import answer
 from tests.test_platform_diagnosis import FIXTURE, answer_response, tool_response
 from tests.test_soiling_loop import soiling_proxy
 

@@ -407,7 +407,7 @@ def observed_poa_window(client, run_id, feed, start, *, start_tick, count=15):
     frames = response.json()["frames"]
     assert len(frames) == count
     recorded = []
-    for item, frame in zip(samples(feed, [.96] * count, start), frames):
+    for item, frame in zip(samples(feed, [.96] * count, start), frames, strict=True):
         readings = {reading["channel"]: reading["value"] for reading in frame["observations"]}
         values = {"poa_wm2": readings["poa_east"]}
         if weather_calculation:

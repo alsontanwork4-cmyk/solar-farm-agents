@@ -43,7 +43,7 @@ def make_database(path):
         replay_to(client, wall, 514)
         cases = {item["asset_id"]: item["id"] for item in client.get("/api/cases").json()["cases"]}
         for asset, expected in (("B02-I03", "failed"), ("B04-I01", "validated_success")):
-            detail = eventually(lambda: client.get(f"/api/cases/{cases[asset]}").json(),
+            detail = eventually(lambda asset=asset: client.get(f"/api/cases/{cases[asset]}").json(),
                                 lambda case: len(case["decisions"]) == 1)
             diagnostic = next(item for item in detail["tasks"] if item["kind"] == "diagnostic")
             assert diagnostic["last_outcome"]["status"] == expected, diagnostic
