@@ -6,7 +6,7 @@ import { formatSnapshotValue, metricLabels, provenanceLabels } from './SnapshotE
 export const roles: Record<SnapshotGrant['role'], string> = {
   farm_manager: 'Farm Manager', platform_engineer: 'Platform Engineer', field_ops_manager: 'Field Ops Manager',
 };
-const identities: Record<SnapshotGrant['identities'][number], string> = {
+export const identities: Record<SnapshotGrant['identities'][number], string> = {
   alice: 'Operator Alice', bob: 'Engineer Bob', 'farm-service': 'Farm service',
 };
 type Metric = SnapshotConfig['mapping']['metric'];

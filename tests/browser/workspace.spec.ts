@@ -20,7 +20,7 @@ test('opens an agent workspace and preserves a DM draft while moving between far
   await expect(message).toHaveValue('Compare the selected asset with its peers.');
   await expect(message).toBeInViewport();
   await thread.getByRole('button', { name: 'Platform Engineer profile', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Platform Engineer profile', exact: true })).toBeVisible();
+  await expect(page.getByRole('complementary', { name: 'Platform Engineer profile', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Close profile', exact: true }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(message).toBeInViewport();

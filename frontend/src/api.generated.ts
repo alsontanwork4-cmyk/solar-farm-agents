@@ -987,6 +987,11 @@ export interface components {
             snapshot_grants: components["schemas"]["ProfileSnapshotGrant"][];
             /** Meter Grants */
             meter_grants: components["schemas"]["ProfileSnapshotGrant"][];
+            /**
+             * Tool Grants
+             * @default []
+             */
+            tool_grants: components["schemas"]["ProfileSnapshotGrant"][];
             /** Inspection Grants */
             inspection_grants: components["schemas"]["ProfileSnapshotGrant"][];
             /** Tools */
@@ -1918,7 +1923,7 @@ export interface components {
             /** Revision */
             revision: number;
             /** Config */
-            config?: components["schemas"]["SnapshotConfig"] | components["schemas"]["InspectionImportConfig"] | components["schemas"]["MCPSetup"] | components["schemas"]["SupabaseSetup"] | null;
+            config?: components["schemas"]["SnapshotConfig"] | components["schemas"]["InspectionImportConfig"] | components["schemas"]["MCPSetup"] | components["schemas"]["SupabaseSetup"] | components["schemas"]["RemoteMCPSetup"] | null;
             /**
              * Replace Snapshot
              * @default false
@@ -1931,7 +1936,7 @@ export interface components {
             /** Grants */
             grants?: components["schemas"]["SnapshotGrant"][] | null;
             /** Capabilities */
-            capabilities?: "read_demo_meter"[] | null;
+            capabilities?: string[] | null;
         };
         /** ConnectorFailure */
         ConnectorFailure: {
@@ -5304,6 +5309,123 @@ export interface components {
              */
             limitations: string[];
         };
+        /** RemoteMCPConfig */
+        RemoteMCPConfig: {
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "remote_mcp";
+            /** Endpoint */
+            endpoint: string;
+            /**
+             * Auth
+             * @default none
+             * @enum {string}
+             */
+            auth: "none" | "bearer" | "api_key";
+        };
+        /** RemoteMCPConnector */
+        RemoteMCPConnector: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "remote_mcp";
+            /** Revision */
+            revision: number;
+            /** Configuration Revision */
+            configuration_revision: number;
+            config: components["schemas"]["RemoteMCPConfig"];
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Health
+             * @enum {string}
+             */
+            health: "untested" | "healthy" | "failed";
+            /** Capabilities */
+            capabilities: string[];
+            /** Resources */
+            resources: string[];
+            /** Grants */
+            grants: components["schemas"]["SnapshotGrant"][];
+            last_test: components["schemas"]["RemoteMCPTest"] | null;
+            runtime_issue?: components["schemas"]["ConnectorFailure"] | null;
+        };
+        /**
+         * RemoteMCPSetup
+         * @description Any Streamable HTTP MCP server the operator can reach.
+         */
+        RemoteMCPSetup: {
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "remote_mcp";
+            /** Endpoint */
+            endpoint: string;
+            /**
+             * Auth
+             * @default none
+             * @enum {string}
+             */
+            auth: "none" | "bearer" | "api_key";
+            /** Secret */
+            secret?: string | null;
+        };
+        /** RemoteMCPTest */
+        RemoteMCPTest: {
+            /** Revision */
+            revision: number;
+            /** Configuration Revision */
+            configuration_revision: number;
+            /**
+             * Tested At
+             * Format: date-time
+             */
+            tested_at: string;
+            /** Passed */
+            passed: boolean;
+            /** Server Name */
+            server_name?: string | null;
+            /** Server Version */
+            server_version?: string | null;
+            /** Protocol */
+            protocol?: string | null;
+            /** Tools */
+            tools?: components["schemas"]["RemoteTool"][];
+            /** Discovered Assets */
+            discovered_assets?: string[];
+            issue?: components["schemas"]["ConnectorFailure"] | null;
+        };
+        /** RemoteTool */
+        RemoteTool: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Input Schema */
+            input_schema: {
+                [key: string]: unknown;
+            };
+            /** Read Only */
+            read_only: boolean;
+            /** Grantable */
+            grantable: boolean;
+            /** Review */
+            review: string;
+            /** Fingerprint */
+            fingerprint: string;
+        };
         /** ReplayClock */
         ReplayClock: {
             /**
@@ -8551,7 +8673,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": (components["schemas"]["SnapshotConnector"] | components["schemas"]["InspectionImportConnector"] | components["schemas"]["MCPConnector"] | components["schemas"]["SupabaseConnector"] | components["schemas"]["SimulatorConnector"])[];
+                    "application/json": (components["schemas"]["SnapshotConnector"] | components["schemas"]["InspectionImportConnector"] | components["schemas"]["MCPConnector"] | components["schemas"]["SupabaseConnector"] | components["schemas"]["RemoteMCPConnector"] | components["schemas"]["SimulatorConnector"])[];
                 };
             };
             /** @description Forbidden */
@@ -8621,7 +8743,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SnapshotConfig"] | components["schemas"]["InspectionImportConfig"] | components["schemas"]["MCPSetup"] | components["schemas"]["SupabaseSetup"];
+                "application/json": components["schemas"]["SnapshotConfig"] | components["schemas"]["InspectionImportConfig"] | components["schemas"]["MCPSetup"] | components["schemas"]["SupabaseSetup"] | components["schemas"]["RemoteMCPSetup"];
             };
         };
         responses: {
@@ -8631,7 +8753,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SnapshotConnector"] | components["schemas"]["InspectionImportConnector"] | components["schemas"]["MCPConnector"] | components["schemas"]["SupabaseConnector"];
+                    "application/json": components["schemas"]["SnapshotConnector"] | components["schemas"]["InspectionImportConnector"] | components["schemas"]["MCPConnector"] | components["schemas"]["SupabaseConnector"] | components["schemas"]["RemoteMCPConnector"];
                 };
             };
             /** @description Forbidden */
@@ -8790,7 +8912,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SnapshotConnector"] | components["schemas"]["InspectionImportConnector"] | components["schemas"]["MCPConnector"] | components["schemas"]["SupabaseConnector"];
+                    "application/json": components["schemas"]["SnapshotConnector"] | components["schemas"]["InspectionImportConnector"] | components["schemas"]["MCPConnector"] | components["schemas"]["SupabaseConnector"] | components["schemas"]["RemoteMCPConnector"];
                 };
             };
             /** @description Forbidden */
@@ -8873,7 +8995,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SnapshotPreview"] | components["schemas"]["InspectionImportPreview"] | components["schemas"]["MCPTest"] | components["schemas"]["SupabaseTest"];
+                    "application/json": components["schemas"]["SnapshotPreview"] | components["schemas"]["InspectionImportPreview"] | components["schemas"]["MCPTest"] | components["schemas"]["SupabaseTest"] | components["schemas"]["RemoteMCPTest"];
                 };
             };
             /** @description Forbidden */

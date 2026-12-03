@@ -14,7 +14,6 @@ import { SolarOperations } from './SolarOperations';
 import { loadBootstrap, loadCase, loadCaseQueue, loadRecordings, loadSnapshot } from './api';
 import type { Bootstrap, CaseDetail, CaseQueueData, FarmSnapshot, RecordingSummary, ReplayClock } from './api';
 import { useWorkspaceEvents } from './useWorkspaceEvents';
-import { FarmContext } from './FarmContext';
 import { FarmHero } from './FarmHero';
 import { AgentAvatar } from './AgentAvatar';
 import type { AgentID } from './api';
@@ -74,7 +73,14 @@ function Workspace({ persona, asset, caseId, changePersona }: {
   const [request, retry] = useState(0);
   const [view, setView] = useState<WorkspaceView>(initialView);
   const [navigationOpen, setNavigationOpen] = useState(false);
-  const [contextOpen, setContextOpen] = useState(true);
+  const [settingsOpen, setSettingsOpen] = useState(() => window.matchMedia('(min-width: 901px)').matches);
+  useEffect(() => {
+    // The side panel docks beside the chat on wide screens and is an explicit overlay on narrow ones.
+    const wide = window.matchMedia('(min-width: 901px)');
+    const follow = () => setSettingsOpen(wide.matches);
+    wide.addEventListener('change', follow);
+    return () => wide.removeEventListener('change', follow);
+  }, []);
   const [activeThread, setActiveThread] = useState(() => new URLSearchParams(window.location.search).get('thread') ?? 'solar-operations');
   const [visitedThreads, setVisitedThreads] = useState(() => new Set(['solar-operations', activeThread]));
   const [recording, setRecording] = useState(() => new URLSearchParams(window.location.search).get('recording') ?? '');
@@ -288,8 +294,8 @@ function Workspace({ persona, asset, caseId, changePersona }: {
                 {recordings.map((item) => <option key={item.id} value={item.id}>{recordingLabel(item.title)}</option>)}
               </select>
             </label>}
-            {!recording && view === 'chat' && <button className="icon-button context-toggle" type="button" aria-label="Farm context" aria-pressed={contextOpen}
-              onClick={() => setContextOpen((open) => !open)}><PanelRight size={17} /></button>}
+            {!recording && view === 'chat' && <button className="icon-button context-toggle" type="button" aria-label="Agent settings panel" aria-pressed={settingsOpen}
+              onClick={() => setSettingsOpen((open) => !open)}><PanelRight size={17} /></button>}
           </div>
         </header>
         {recording ? <div className="surface-scroll"><RecordedPlayback key={recording} id={recording} persona={persona} /></div> : <>
@@ -303,7 +309,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
         )}
         {!snapshot && !error && <p role="status" className="loading">Loading the canonical farm…</p>}
         {snapshot && (!snapshotError || snapshot.asset.id === (asset ?? bootstrap?.farm_id)) && (
-          <div className="workspace-body" data-context-open={contextOpen && view === 'chat'}>
+          <div className="workspace-body">
             <div className="farm-workflow surface-scroll" hidden={view !== 'farm'}>
               <FarmHero snapshot={snapshot} replay={replay} cases={queue?.cases.length ?? 0}
                 persona={bootstrap?.personas.find((option) => option.id === persona)?.label}
@@ -377,11 +383,10 @@ function Workspace({ persona, asset, caseId, changePersona }: {
                       openCase={(id, assetId) => {
                         window.location.hash = assetHref(assetId, id);
                         visit('case-timeline');
-                      }} openReplay={() => visit('healthy-replay')} />
+                      }} openReplay={() => visit('healthy-replay')}
+                      settingsOpen={settingsOpen} setSettingsOpen={setSettingsOpen} />
                   </div>)}
               </div>}
-              {view === 'chat' && contextOpen && replay && <FarmContext snapshot={snapshot} replay={replay}
-                selectedCase={selectedCase} cases={queue?.cases.length ?? 0} visit={visit} />}
           </div>
         )}
         </>}

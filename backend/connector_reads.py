@@ -112,13 +112,13 @@ def snapshot_scope_grants(db, workspace, role, identities, asset_id):
         return []
     params = (workspace, asset_id, json.dumps(identities))
     rows = db.execute(AUTHORITY_SQL + """
-        AND a.asset_id IN (
+        AND (a.asset_id IN (
             WITH RECURSIVE scoped(id) AS (
                 SELECT id FROM assets WHERE id = ?
                 UNION ALL
                 SELECT assets.id FROM assets JOIN scoped ON assets.parent_id = scoped.id
             ) SELECT id FROM scoped
-        ) AND a.identity IN (SELECT value FROM json_each(?))
+        ) OR a.source_id GLOB 'tool-*') AND a.identity IN (SELECT value FROM json_each(?))
         ORDER BY a.source_id, a.asset_id, a.identity
     """, params)
     grouped = {}
@@ -141,6 +141,13 @@ def run_has_snapshots(db, root_id, role):
 def meter_run_receipts(db, root_id, role):
     return db.execute("""
         SELECT * FROM snapshot_run_receipts WHERE root_id = ? AND role = ? AND source_id GLOB 'mcp-*'
+    """, (root_id, role)).fetchall()
+
+
+def tool_run_receipts(db, root_id, role):
+    """Farm-wide remote MCP grants pinned when this task started."""
+    return db.execute("""
+        SELECT * FROM snapshot_run_receipts WHERE root_id = ? AND role = ? AND source_id GLOB 'tool-*' ORDER BY source_id
     """, (root_id, role)).fetchall()
 
 
@@ -231,7 +238,7 @@ def pin_consultation_snapshots(db, child_id, origin_id, role, sources):
 
 def used_snapshots_current(db, workspace, root_id, sources):
     for source in sources:
-        if source.startswith(("snapshot-", "mcp-", "supabase-", "media-")):
+        if source.startswith(("snapshot-", "mcp-", "supabase-", "media-", "tool-")):
             receipt = db.execute("SELECT * FROM snapshot_run_receipts WHERE root_id = ? AND source_key = ?",
                                  (root_id, source)).fetchone()
             if receipt is None or not receipt_is_current(db, workspace, receipt):

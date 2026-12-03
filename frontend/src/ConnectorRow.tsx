@@ -1,12 +1,12 @@
-import { Cable, Camera, ChevronDown, CloudSun, Database, Sun } from 'lucide-react';
+import { Cable, Camera, ChevronDown, CloudSun, Database, Server, Sun } from 'lucide-react';
 import type { ReactNode } from 'react';
 
-export type ConnectorKind = 'simulator' | 'supabase' | 'mcp' | 'telemetry' | 'weather' | 'inspection_media';
+export type ConnectorKind = 'simulator' | 'supabase' | 'remote_mcp' | 'mcp' | 'telemetry' | 'weather' | 'inspection_media';
 export type ConnectorCategory = 'builtin' | 'mcp' | 'files' | 'media';
 
-export const kindIcons = { simulator: Sun, supabase: SupabaseMark, mcp: Cable, inspection_media: Camera, weather: CloudSun, telemetry: Database };
+export const kindIcons = { simulator: Sun, supabase: SupabaseMark, remote_mcp: Server, mcp: Cable, inspection_media: Camera, weather: CloudSun, telemetry: Database };
 export const kindCategory: Record<ConnectorKind, ConnectorCategory> = {
-  simulator: 'builtin', supabase: 'mcp', mcp: 'mcp', telemetry: 'files', weather: 'files', inspection_media: 'media',
+  simulator: 'builtin', supabase: 'mcp', remote_mcp: 'mcp', mcp: 'mcp', telemetry: 'files', weather: 'files', inspection_media: 'media',
 };
 
 /** Supabase's brand mark (Simple Icons, CC0), drawn in its brand green on a dark tile. */

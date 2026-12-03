@@ -18,6 +18,9 @@ export type MCPSetup = components['schemas']['MCPSetup'];
 export type SupabaseConnector = components['schemas']['SupabaseConnector'];
 export type SupabaseSetup = components['schemas']['SupabaseSetup'];
 export type SupabaseProject = components['schemas']['SupabaseProject'];
+export type RemoteMCPConnector = components['schemas']['RemoteMCPConnector'];
+export type RemoteMCPSetup = components['schemas']['RemoteMCPSetup'];
+export type RemoteTool = components['schemas']['RemoteTool'];
 
 const api = createClient<paths>();
 
@@ -41,7 +44,8 @@ export async function loadConnectors(persona: string, signal: AbortSignal) {
   return data ?? fail(error, 'Could not load connectors.');
 }
 
-export async function saveConnector(persona: string, body: SnapshotConfig | InspectionImportConfig | MCPSetup | SupabaseSetup) {
+export async function saveConnector(persona: string,
+  body: SnapshotConfig | InspectionImportConfig | MCPSetup | SupabaseSetup | RemoteMCPSetup) {
   const { data, error } = await api.POST('/api/connectors', { params: { query: { demo_persona_id: persona } }, body });
   return data ?? fail(error, 'Could not save this connector.');
 }
@@ -82,6 +86,15 @@ export async function testSupabase(persona: string, connector: SupabaseConnector
   return fail(error, 'Could not test this Supabase project.');
 }
 
+export async function testRemoteMcp(persona: string, connector: RemoteMCPConnector) {
+  const { data, error } = await api.POST('/api/connectors/{source_id}/test', {
+    params: { path: { source_id: connector.id },
+      query: { demo_persona_id: persona, config_revision: connector.configuration_revision } },
+  });
+  if (data && 'tools' in data) return data;
+  return fail(error, 'Could not test this MCP server.');
+}
+
 /** Ask the backend for this source's Supabase sign-in page. The browser signs in there, not here. */
 export async function startSupabaseSignIn(persona: string, connector: SupabaseConnector) {
   const { data, error } = await api.POST('/api/connectors/{source_id}/sign-in', {
@@ -99,7 +112,7 @@ export async function listSupabaseProjects(persona: string, source_id: string, s
 }
 
 export async function removeConnector(persona: string,
-  connector: SnapshotConnector | InspectionImportConnector | MCPConnector | SupabaseConnector) {
+  connector: SnapshotConnector | InspectionImportConnector | MCPConnector | SupabaseConnector | RemoteMCPConnector) {
   const { response, error } = await api.DELETE('/api/connectors/{source_id}', {
     params: { path: { source_id: connector.id }, query: { demo_persona_id: persona, revision: connector.revision } },
   });

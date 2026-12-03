@@ -124,6 +124,16 @@
 .snapshot-table caption { text-align: left; margin: 7px 0; }
 .snapshot-table th, .snapshot-table td { padding: 6px 10px 6px 0; border-bottom: 1px solid var(--line); }
 
+
+/* Tool review for a remote MCP server */
+.remote-tools { display: grid; gap: 6px; margin: 0 0 14px; }
+.snapshot-form label.remote-tool { display: flex; align-items: flex-start; gap: 9px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
+.remote-tool[data-grantable="false"] { opacity: .55; }
+.remote-tool > span { display: grid; gap: 3px; min-width: 0; }
+.remote-tool strong { font-size: 12px; font-weight: 550; color: var(--ink); overflow-wrap: anywhere; }
+.remote-tool small { color: var(--muted); font-size: 11px; line-height: 1.45; overflow-wrap: anywhere; }
+.remote-tool .remote-tool-review { color: var(--subtle); }
+
 /* Gallery of sources to add */
 .connector-gallery { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
 .connector-gallery li { display: flex; align-items: center; gap: 16px; padding: 16px 18px; border-radius: 18px; border: 1px solid var(--line); background: var(--surface-1);
