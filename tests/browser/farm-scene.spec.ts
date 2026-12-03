@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './server';
 
 // Software-rendered WebGL (no GPU acceleration) stalls the main thread for seconds while the
 // 3D farm is built. The farm overview must stay responsive there and keep its accessible map.

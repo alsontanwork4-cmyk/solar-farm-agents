@@ -1,7 +1,6 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './server';
 
-const caseURL = `http://127.0.0.1:${Number(process.env.SOLAR_E2E_PORT ?? '5187') + 1}`;
-test.use({ baseURL: caseURL });
+test.use({ serverEnv: { SOLAR_E2E_CASES: '1', SOLAR_LIVE_VISION: '0' } });
 
 test('follow live triage to the affected inverter and request one cloud assessment', async ({ page, context }) => {
   await page.goto('/?view=farm');

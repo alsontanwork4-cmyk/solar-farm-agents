@@ -1,5 +1,5 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import { expect, test, type APIResponse, type Page } from '@playwright/test';
+import { expect, test, type APIResponse, type Page } from './server';
 import type { ChatTurn, FarmEvent } from '../../frontend/src/api';
 
 const dm = (page: Page, name: string) => page.getByRole('region', { name: `${name} DM`, exact: true });

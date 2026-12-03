@@ -1,7 +1,8 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, MANAGER } from './server';
 import type { CaseDetail, CaseQueueData, FarmSnapshot, InspectionCase } from '../../frontend/src/api';
 
-test.use({ baseURL: `http://127.0.0.1:${Number(process.env.SOLAR_E2E_PORT ?? '5187') + 10}` });
+test.use({ serverEnv: { ...MANAGER, SOLAR_E2E_INVERTER: '1', SOLAR_E2E_INVERTER_STOP: '1' } });
+
 test.skip(process.env.SOLAR_TEST_INVERTER !== '1', 'Requires the isolated delayed inverter order fixture');
 
 test('an inherited inspection Stop requires an explicit operator Resume with no assignments', async ({ page }) => {

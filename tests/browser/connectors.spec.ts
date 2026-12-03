@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Request } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Request } from './server';
 import { navigate } from './navigation';
 
 test('Alice previews a snapshot, grants scoped agent evidence, and can disable and remove it', async ({ page }) => {

@@ -20,6 +20,10 @@ from tests.test_replay import SCENARIO, WallClock, clock, command
 from tests.test_soiling_loop import soiling_proxy, start_soiling
 
 
+# Skipping overnight to sunrise simulates about 1,300 farm minutes: about 11 s locally and over 20 s on CI runners.
+SUNRISE_SKIP_SECONDS = 60
+
+
 def until_clock(client, predicate, timeout=20):
     deadline = monotonic() + timeout
     while monotonic() < deadline:
@@ -267,7 +271,7 @@ def test_default_manager_deadline_competes_with_new_case_and_expires_public_fore
         assert initial['estimate']['repeating_profile'][18]['available_kw'] > 0
         until_clock(client, lambda item: 'diagnostic_hold_task_id' not in item)
         wall.seconds += 1
-        sunrise = until_clock(client, lambda item: item.get('last_skip', {}).get('reasons') == ['sunrise'])
+        sunrise = until_clock(client, lambda item: item.get('last_skip', {}).get('reasons') == ['sunrise'], timeout=SUNRISE_SKIP_SECONDS)
         assert sunrise['tick'] == 1830
         wall.seconds += 1
         endpoint = until_clock(client, lambda item: item.get('last_skip', {}).get('through_tick') == 2402)
@@ -374,7 +378,7 @@ def test_afternoon_cleaning_advances_to_next_day_verification(tmp_path, monkeypa
         assert work()['incurred_case_usd'] == 1080 and work()['reserved_case_usd'] == 0
 
         wall.seconds += 1
-        sunrise = until_clock(client, lambda item: item.get('last_skip', {}).get('reasons') == ['sunrise'])
+        sunrise = until_clock(client, lambda item: item.get('last_skip', {}).get('reasons') == ['sunrise'], timeout=SUNRISE_SKIP_SECONDS)
         assert sunrise['tick'] == 1830
         assert sunrise['last_skip']['from_tick'] == returned['tick']
         wall.seconds += 1

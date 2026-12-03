@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './server';
 import { navigate } from './navigation';
 
 test('Alice connects Supabase like an app: sign in, pick a project, choose agents', async ({ page }) => {

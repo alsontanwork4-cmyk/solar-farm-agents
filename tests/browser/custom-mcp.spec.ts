@@ -1,5 +1,5 @@
 import { readFileSync, statSync } from 'node:fs';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './server';
 import { navigate } from './navigation';
 
 test('Alice reconnects, enables and revokes an independent read-only MCP source', async ({ page }) => {

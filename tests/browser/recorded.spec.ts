@@ -1,7 +1,8 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './server';
 import type { FarmSnapshot } from '../../frontend/src/api';
 
-test.use({ baseURL: `http://127.0.0.1:${Number(process.env.SOLAR_E2E_PORT ?? '5187') + 7}` });
+test.use({ serverEnv: { SOLAR_LIVE_VISION: '0' } });
+
 
 test('recorded selection, scrub, failures and reconnect leave live execution untouched', async ({ page, context }) => {
   const initial = async () => await (await page.request.get('/api/farm/snapshot')).json() as FarmSnapshot;

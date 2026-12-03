@@ -1,8 +1,9 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import { expect, test } from '@playwright/test';
+import { expect, test, PLATFORM } from './server';
 import type { CaseDetail, CaseQueueData, ChatTurn } from '../../frontend/src/api';
 
-test.use({ baseURL: `http://127.0.0.1:${Number(process.env.SOLAR_E2E_PORT ?? '5187') + 2}` });
+test.use({ serverEnv: PLATFORM });
+
 
 test('shows blocked prerequisites, partial output and runtime allowances in the case and conversation', async ({ page }) => {
   test.skip(process.env.SOLAR_BOUNDED_FAILURE_BROWSER !== '1', 'Controlled bounded failure fixture');

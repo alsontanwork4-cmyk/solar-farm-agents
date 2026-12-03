@@ -1,33 +1,11 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './server';
 import { navigate } from './navigation';
-import { spawn, type ChildProcess } from 'node:child_process';
-import { createServer } from 'node:net';
-import { once } from 'node:events';
 import type { CaptureMetadata, FarmSnapshot } from '../../frontend/src/api';
 
-let server: ChildProcess | undefined;
+test.use({ serverEnv: { SOLAR_CATALOG_BROWSER_FIXTURE: '1', SOLAR_LIVE_VISION: '0' } });
+
 let base: string;
-
-test.beforeAll(async () => {
-  const listener = createServer().listen(0, '127.0.0.1');
-  await once(listener, 'listening');
-  const address = listener.address();
-  if (typeof address !== 'object' || !address) throw new Error('Could not allocate an isolated catalog browser port.');
-  await new Promise<void>((resolve) => listener.close(() => resolve()));
-  base = `http://127.0.0.1:${address.port}`;
-  server = spawn('uv', ['run', '--locked', 'python', '-m', 'tests.serve_browser'], {
-    stdio: 'inherit',
-    env: { ...process.env, SOLAR_E2E_PORT: String(address.port), SOLAR_CATALOG_BROWSER_FIXTURE: '1', SOLAR_LIVE_VISION: '0' },
-  });
-  await expect.poll(async () => (await fetch(`${base}/api/bootstrap`).catch(() => undefined))?.status).toBe(200);
-});
-
-test.afterAll(async () => {
-  if (server?.exitCode !== null) return;
-  const exited = once(server, 'exit');
-  server.kill('SIGTERM');
-  await exited;
-});
+test.beforeEach(({ baseURL }) => { base = baseURL!; });
 
 test('browse the bound RGB and IR pairs with simulator provenance and qualified readings', async ({ page }) => {
   await page.goto(`${base}/?view=inspection#asset=B02-I03-M04-S01`);
