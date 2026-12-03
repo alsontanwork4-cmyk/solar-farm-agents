@@ -20,5 +20,11 @@
     "compare_action_options",
     "get_inspection_catalog"
   ],
-  "skills": []
+  "skills": [
+    "decisions/visual-survey",
+    "decisions/cleaning",
+    "decisions/string-mppt",
+    "decisions/inverter",
+    "decisions/coverage"
+  ]
 }
