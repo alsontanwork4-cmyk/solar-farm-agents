@@ -8,6 +8,7 @@ from openai import APITimeoutError, AsyncOpenAI
 from openai.types.shared import Reasoning
 
 from .manager_contracts import ManagerProposal, PlanningPolicy
+from .manager_guides import case_playbook, decision_guides
 from .case_holds import no_hold
 from .manager_store import MANAGER_EVENT, claim, require_active, select, settle
 from .manager_tools import ManagerTools
@@ -107,6 +108,12 @@ class ManagerRuntime(PlatformRuntime):
         finally:
             self.settle(run, trace, code, detail, result)
 
+    def instructions(self, run):
+        text = f"FARM MANAGER DECISION\n{role_instructions(self.path, run.scope.workspace_id, run.scope.agent_id)}"
+        with connect(self.path) as db:
+            guides = decision_guides(case_playbook(db, run.scope.case_id))
+        return f"{text}\n\nDecision guide for this case\n{guides}" if guides else text
+
     async def run_agent(self, run, trace):
         limits = run.limits
         tools = ManagerTools(self.path, run, limits, self.policy, trace.check_time)
@@ -117,7 +124,7 @@ class ManagerRuntime(PlatformRuntime):
             client = AsyncOpenAI(base_url=self.proxy.base_url, api_key=self.proxy.key, http_client=http, max_retries=0)
             gateway = ManagerGateway(trace, mcp, tools)
             agent = Agent(
-                name="Farm Manager", instructions=f"FARM MANAGER DECISION\n{role_instructions(self.path, run.scope.workspace_id, run.scope.agent_id)}",
+                name="Farm Manager", instructions=self.instructions(run),
                 tools=await gateway.sdk_tools(), model=PlatformResponses(client, trace, gateway), output_type=ManagerProposal,
                 model_settings=ModelSettings(
                     parallel_tool_calls=False, max_tokens=limits.response_reserve, store=False,

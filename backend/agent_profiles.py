@@ -22,7 +22,7 @@ from .inspection_jobs import WORK_KINDS, assignment_job, validated
 from .manager_tools import OPERATIONS as MANAGER_TOOLS
 from .operations_access import conversation_humans, permitted_sources_sql
 from .operations_store import CHAT_SOURCE, ChatError, require_conversation
-from .agent_definitions import skill
+from .agent_definitions import definitions, skill
 from .operations_tasks import ROLE_SOURCES, ChatScope, conversation_sources
 from .operations_tools import ChatReads
 from .peer_contracts import AgentID
@@ -205,6 +205,9 @@ def profile(db, path, clock, caller, role_id, conversation_id, case_id, asset_id
     playbooks = [document(name, playbook_text(name)) for name in PLAYBOOKS]
     if role_id != "farm_manager":
         playbooks.append(document("inspection", skill(role_id, "inspection")))
+    else:
+        playbooks.extend(document(f"decision:{name.removeprefix('decisions/')}", skill(role_id, name))
+                         for name in definitions()[role_id].skills if name.startswith("decisions/"))
     current = None
     if task:
         if task["kind"] == "group_chat":

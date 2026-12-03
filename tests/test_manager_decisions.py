@@ -486,3 +486,50 @@ def test_healthy_platform_minutes_before_a_coverage_gap_do_not_prove_zero_loss(t
         assert service["missing_fields"] and service["recoverable_export_kwh"] is None
         assert service["net_usd"] is None
         assert service["future_cost_usd"] == 250
+
+
+DECISION_SECTIONS = {
+    "soiling": "For cleaning, compare the forecast",
+    "string-mppt": "For a localized MPPT deficit",
+    "inverter": "For an isolated inverter trip",
+    "coverage": "For a coverage gap under otherwise normal operation",
+}
+
+
+@pytest.mark.parametrize(("fixture", "tick"), [(FIXTURE, 514), (GAP_FIXTURE, 513)], ids=["array-loss", "coverage-gap"])
+def test_manager_reads_only_the_decision_guide_for_its_case_playbook(tmp_path, monkeypatch, fixture, tick):
+    import sqlite3
+
+    scope_proxy(monkeypatch)
+    seen = []
+    manager_proxy = use_manager(decision_reply)
+
+    async def proxy(request):
+        body = json.loads(request.content)
+        if body["instructions"].startswith("FARM MANAGER DECISION"):
+            seen.append(body["instructions"])
+            return await manager_proxy(request)
+        return await workflow_proxy(request)
+
+    wall = WallClock()
+    with TestClient(create_app(tmp_path / "farm.sqlite3", monotonic=wall, replay_fixture=fixture,
+                               platform_transport=httpx.MockTransport(proxy), manager_enabled=True)) as client:
+        replay_to(client, wall, tick)
+        case_id = client.get("/api/cases").json()["cases"][0]["id"]
+        eventually(lambda: client.get(f"/api/cases/{case_id}").json(), lambda view: bool(view.get("decisions")))
+    with sqlite3.connect(tmp_path / "farm.sqlite3") as db:
+        playbook, = db.execute("""SELECT p.playbook FROM platform_roots p JOIN case_tasks t ON t.id = p.task_id
+                                  WHERE t.case_id = ? AND p.playbook != 'manager_decision'""", (case_id,)).fetchone()
+    assert seen
+    for name, sentence in DECISION_SECTIONS.items():
+        assert (sentence in seen[0]) == (name == playbook), (playbook, name)
+    assert "You coordinate the investigation and own the next decision." in seen[0]
+
+
+def test_manager_without_a_platform_playbook_reads_every_decision_guide():
+    from backend.manager_guides import decision_guides
+
+    text = decision_guides(None)
+    assert all(sentence in text for sentence in DECISION_SECTIONS.values())
+    assert DECISION_SECTIONS["inverter"] in decision_guides("inverter")
+    assert decision_guides("weather") == ""
