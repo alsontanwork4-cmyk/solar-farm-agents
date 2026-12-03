@@ -134,9 +134,29 @@ def test_bootstrap_upgrades_pre_fix_agent_ids_in_an_existing_workspace(tmp_path)
     platform_dm = next(item for item in expected["conversations"] if item["id"] == "dm-alice-platform_engineer")
     platform_dm["label"] = "Demo Platform Engineer DM"
     platform_dm["members"][1]["label"] = "Demo Platform Engineer"
+    # Each restart fences interrupted replay work, which advances the revision and event cursor.
+    restart_fenced = ("revision", "event_cursor")
+    previous = expected
     for _ in range(2):
         with TestClient(create_app(path)) as client:
             bootstrap = client.get("/api/bootstrap")
             assert bootstrap.status_code == 200
-            assert bootstrap.json() == expected
-            assert client.get(snapshot_url).json() == existing_snapshot
+            body = bootstrap.json()
+            assert {key: value for key, value in body.items() if key not in restart_fenced} == {
+                key: value for key, value in expected.items() if key not in restart_fenced
+            }
+            assert all(body[key] > previous[key] for key in restart_fenced)
+            previous = body
+
+            snapshot = client.get(snapshot_url).json()
+            replay = snapshot.pop("replay")
+            assert replay["state"] == "paused" and replay["restart_pending"] is True
+            assert replay["version"] > existing_snapshot["replay"]["version"]
+            restart_replay_fields = {"state", "restart_pending", "version"}
+            assert {key: value for key, value in replay.items() if key not in restart_replay_fields} == {
+                key: value for key, value in existing_snapshot["replay"].items() if key not in restart_replay_fields
+            }
+            assert snapshot["revision"] > existing_snapshot["revision"]
+            assert {key: value for key, value in snapshot.items() if key != "revision"} == {
+                key: value for key, value in existing_snapshot.items() if key not in ("revision", "replay")
+            }

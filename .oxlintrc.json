@@ -1,0 +1,16 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "overrides": [
+    {
+      "files": ["tests/browser/*.spec.ts"],
+      "rules": {
+        "no-restricted-imports": ["error", {
+          "paths": [{
+            "name": "@playwright/test",
+            "message": "Import test and expect from './server' so each test gets its own server and database."
+          }]
+        }]
+      }
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './server';
 
 const TOKEN = 'warehouse-browser-fixture-token';
 

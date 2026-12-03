@@ -1,5 +1,5 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from './server';
 import type { ChatTurn, FarmEvent } from '../../frontend/src/api';
 
 type Peer = NonNullable<ChatTurn['consultations']>[number];

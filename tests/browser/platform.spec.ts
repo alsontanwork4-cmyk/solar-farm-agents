@@ -1,8 +1,10 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import { expect, test } from '@playwright/test';
+import { expect, test, PLATFORM } from './server';
 import type { CaseDetail, CaseQueueData } from '../../frontend/src/api';
 
-const platformURL = `http://127.0.0.1:${Number(process.env.SOLAR_E2E_PORT ?? '5187') + 2}`;
+test.use({ serverEnv: PLATFORM });
+let platformURL: string;
+test.beforeEach(({ baseURL }) => { platformURL = baseURL!; });
 const dataGap = process.env.SOLAR_PLATFORM_FIXTURE === 'data-gap';
 
 test('shows Platform analysis with attributed hypotheses and scoped evidence', async ({ page }) => {

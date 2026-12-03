@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { expect, test } from '@playwright/test';
+import { expect, test, MANAGER } from './server';
 import type { CaseDetail, CaseQueueData, InspectionCase } from '../../frontend/src/api';
 
-const url = 'http://127.0.0.1:' + (Number(process.env.SOLAR_E2E_PORT ?? '5187') + 6);
+test.use({ serverEnv: { ...MANAGER, SOLAR_E2E_SOILING: '1' } });
+let url: string;
+test.beforeEach(({ baseURL }) => { url = baseURL!; });
 const live = process.env.SOLAR_LIVE_SOILING === '1';
 
 test('soiling passes through the map, attributed field work and verified outcome', async ({ page }) => {

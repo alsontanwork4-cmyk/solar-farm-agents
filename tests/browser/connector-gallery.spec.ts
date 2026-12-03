@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './server';
 import { navigate } from './navigation';
 
 test('the connector gallery opens the matching setup and filters sources', async ({ page }) => {

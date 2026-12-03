@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './server';
 import type { FieldOpsRun } from '../../frontend/src/api';
 
 const fixtureIds = ['F-017', 'F-041'] as const;

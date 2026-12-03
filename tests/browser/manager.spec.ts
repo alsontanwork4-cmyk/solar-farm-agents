@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { expect, test } from '@playwright/test';
+import { expect, test, MANAGER } from './server';
 import type { CaseDetail, CaseQueueData, InspectionCase } from '../../frontend/src/api';
 
-const url = `http://127.0.0.1:${Number(process.env.SOLAR_E2E_PORT ?? '5187') + 5}`;
+test.use({ serverEnv: MANAGER });
+let url: string;
+test.beforeEach(({ baseURL }) => { url = baseURL!; });
 const waiting = process.env.SOLAR_MANAGER_FIXTURE === 'wait';
 const stopControl = process.env.SOLAR_MANAGER_FIXTURE === 'stop';
 const legacyControl = process.env.SOLAR_MANAGER_FIXTURE === 'legacy';

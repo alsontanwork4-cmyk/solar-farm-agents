@@ -1,6 +1,8 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './server';
 
-const recoveryURL = `http://127.0.0.1:${Number(process.env.SOLAR_E2E_PORT ?? '5187') + 4}`;
+test.use({ serverEnv: { SOLAR_E2E_RECOVERY: '1', SOLAR_LIVE_VISION: '0' } });
+let recoveryURL: string;
+test.beforeEach(({ baseURL }) => { recoveryURL = baseURL!; });
 
 test('inspects frozen verification evidence and the original verdict after a revision', async ({ page }) => {
   test.skip(process.env.SOLAR_RECOVERY_SCENARIO_END === '1', 'Uses the verification revision fixture');

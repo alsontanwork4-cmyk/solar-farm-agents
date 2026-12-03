@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './server';
 
 test('operator edits one agent and reconnects its sources without changing another agent', async ({ page }) => {
   const route = '/api/agents/platform_engineer/settings';
@@ -65,4 +65,26 @@ test('operator edits one agent and reconnects its sources without changing anoth
     const item = items.find((value: { id: string }) => value.id === source);
     if (item) await page.request.delete(`${base}?revision=${item.revision}`);
   }
+});
+
+test('the open agent settings panel keeps its section and unsaved draft across an event reconnect', async ({ page, context }) => {
+  await page.goto('/');
+  const connection = page.getByRole('status', { name: 'Event connection' });
+  await expect(connection).toHaveText('Connected');
+  await page.getByRole('button', { name: 'Platform Engineer DM', exact: true }).click();
+  await page.getByRole('button', { name: 'Agent settings', exact: true }).click();
+  const settings = page.getByRole('complementary', { name: 'Platform Engineer profile' });
+  await settings.getByRole('button', { name: 'memory.md', exact: true }).click();
+  await settings.getByRole('textbox', { name: 'memory.md', exact: true }).fill('Unsaved note kept across reconnect.');
+  const tools = settings.getByRole('button', { name: 'Tools', exact: true });
+  await tools.click();
+
+  await context.setOffline(true);
+  await expect(connection).not.toHaveText('Connected');
+  await context.setOffline(false);
+  await expect(connection).toHaveText('Connected');
+
+  await expect(tools).toHaveAttribute('aria-pressed', 'true');
+  await settings.getByRole('button', { name: 'memory.md', exact: true }).click();
+  await expect(settings.getByRole('textbox', { name: 'memory.md', exact: true })).toHaveValue('Unsaved note kept across reconnect.');
 });
