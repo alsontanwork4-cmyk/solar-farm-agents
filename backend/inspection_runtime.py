@@ -240,12 +240,12 @@ class InspectionRuntime(PlatformRuntime):
                                            synthesis=scope.kind == 'inspection_synthesis')
                 except (ModelBehaviorError, ValueError) as exc:
                     if trace.halt:
-                        raise trace.halt
+                        raise trace.halt from exc
                     if order:
                         raise DiagnosisHalt(gateway.reported_code or 'invalid_output',
                                             gateway.reported_problem or 'The order response did not validate.') from None
                     reason = str(exc) if isinstance(exc, ValueError) else 'Use the structured claim schema.'
                     if correction or not trace.begin_correction():
-                        raise DiagnosisHalt('invalid_output', f'Inspection claims did not validate after one correction. {reason}')
+                        raise DiagnosisHalt('invalid_output', f'Inspection claims did not validate after one correction. {reason}') from exc
                 inputs = [*trace.last_input, {'role': 'user', 'content':
                           f'{reason} Copy the tool result’s evidence_id and select only supported claims and asset IDs.'}]

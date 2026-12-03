@@ -14,7 +14,8 @@ from .connector_contracts import SnapshotToolRead
 from .connector_reads import run_evidence, used_snapshots_current
 from .connector_store import ConnectorError
 from .custom_mcp_contracts import MCPRead
-from .custom_mcp_reads import READ_CUSTOM, READ_PINNED_CUSTOM, retrieve
+from .custom_mcp_contracts import READ_CUSTOM
+from .custom_mcp_reads import READ_PINNED_CUSTOM, retrieve
 from .demo import INSPECTION_TASK, FarmReadScope
 from .contracts import Persona
 from .farm import read_snapshot

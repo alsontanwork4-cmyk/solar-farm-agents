@@ -2,7 +2,6 @@
 
 from datetime import timedelta
 from math import isclose
-from statistics import median
 
 from .detector import number, usable
 from .detector_quality import COLLECTION_RATIO, STATION_LOAD_KW, reconcile_meter_vs_inverters

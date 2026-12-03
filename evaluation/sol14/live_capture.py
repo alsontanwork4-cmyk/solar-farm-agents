@@ -1,6 +1,5 @@
 """Run one authored inverter replay through the local Responses proxy and record its public evidence."""
 
-import json
 import logging
 import os
 from datetime import UTC, datetime, timedelta

@@ -311,7 +311,7 @@ def main():
     scores = {}
     for recorded in manifest["runs"]:
         artifacts = {row["kind"]: row for row in recorded["artifacts"] if row["kind"] != "image"}
-        def load(kind):
+        def load(kind, artifacts=artifacts):
             artifact = artifacts[kind]
             return read_locked(EVIDENCE / artifact["path"], artifact["sha256"])
         metadata = load("capture_metadata")

@@ -8,7 +8,7 @@ from uuid import uuid4
 from .connector_contracts import ConnectorError, MCPConfig
 from .connector_reads import receipt_is_current
 from .connector_store import source_row
-from .custom_mcp_contracts import READ_CUSTOM, MCPEvidence
+from .custom_mcp_contracts import MCPEvidence
 from .custom_mcp_protocol import failure, read_meter
 from .custom_mcp_store import load_secret, save_runtime_issue, source_details
 from .operations_access import conversation_humans, origin_caller_sql, record_sources

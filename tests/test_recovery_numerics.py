@@ -260,7 +260,7 @@ def test_baseline_selection_recomputes_anchor_after_excluding_an_outlier():
     # The latest ten center at 650. Removing the outlier and backfilling
     # from the existing older sample shifts the selected median to 700.
     poa = (700, 350, 600, 600, 600, 600, 700, 700, 700, 700, 700)
-    baseline = tuple(item.model_copy(update={"poa_wm2": value}) for item, value in zip(rows, poa))
+    baseline = tuple(item.model_copy(update={"poa_wm2": value}) for item, value in zip(rows, poa, strict=True))
     reference = tuple(item.model_copy(update={"poa_wm2": 840})
                       for item in samples(history, [.96] * 12, AT - timedelta(hours=2)))
     contract = freeze_contract("backfill", RUN, 1, AT, draft(), (history, faulted, post), baseline + reference)

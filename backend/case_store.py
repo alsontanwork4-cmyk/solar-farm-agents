@@ -1,5 +1,5 @@
 import sqlite3
-from datetime import UTC, datetime
+from datetime import datetime
 from uuid import uuid4
 
 from .case_contracts import (

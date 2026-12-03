@@ -4,7 +4,6 @@ from .case_contracts import BlockProduction, CaseEvidence, FarmProduction, Weath
 from .detector import MIN_CAPACITY_FRACTION, MIN_POA, DetectorMemory, ElectricalTarget, links, number, usable
 from .detector_equipment import ac_unconstrained, bounded_ac
 from .detector_references import References
-from .seed import FARM_ID
 
 # Proposed demo defaults.
 DROP_FRACTION = 0.25
@@ -31,7 +30,7 @@ def farm_production(tick, farm_time, targets, readings, references: References, 
         expected = [bounded_ac(target, reference) for target in group]
         eligible = all(
             estimate is not None and ac_unconstrained(target, estimate, readings[target.asset_id]["state"], controller)
-            for target, estimate in zip(group, expected)
+            for target, estimate in zip(group, expected, strict=True)
         )
         blocks.append(BlockProduction(
             asset_id=block_id, measured_kw=sum(ac), rated_kw=sum(target.ac_kw for target in group),

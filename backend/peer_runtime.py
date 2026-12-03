@@ -15,7 +15,8 @@ from pydantic import ValidationError
 
 from .connector_reads import consultation_snapshot, inherited_snapshot_versions, pin_consultation_snapshots
 from .connector_store import ConnectorError
-from .custom_mcp_reads import EVIDENCE_PREFIX, READ_CUSTOM, READ_PINNED_CUSTOM, commit_evidence, consultation_evidence
+from .custom_mcp_contracts import READ_CUSTOM
+from .custom_mcp_reads import EVIDENCE_PREFIX, READ_PINNED_CUSTOM, commit_evidence, consultation_evidence
 from .inspection_jobs_catalog import CATALOG
 from .memory_context import FACT_POLICY, bind_dependencies, fact_excerpt, prompt_data, select_facts, uses_private_preferences
 from .operations_access import (
@@ -345,7 +346,7 @@ class PeerConsultations:
         return await self.execute(child, limits, selected, fact_context, memory, gateway)
 
     async def execute(self, child, limits, selected, fact_context, memory, parent_gateway):
-        scope, task = child.scope, child.scope.peer
+        task = child.scope.peer
         trace = self.runtime.new_trace(child, limits=limits)
         brief = json.dumps({
             "requester": task.requester_id, "purpose": task.purpose, "brief": task.brief, "case_id": task.case_id,

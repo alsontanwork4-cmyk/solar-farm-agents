@@ -512,12 +512,12 @@ def test_zero_tool_budget_blocks_before_any_provider_request(tmp_path, monkeypat
 
 def test_failure_breaker_survives_reset_but_a_validated_step_resets_the_streak(tmp_path, monkeypatch):
     scope_proxy(monkeypatch)
-    successful = False
+    provider = {"successful": False}
     requests = []
 
     async def proxy(request):
         requests.append(request)
-        if successful:
+        if provider["successful"]:
             return await valid_diagnosis(request)
         return httpx.Response(503)
 
@@ -527,6 +527,7 @@ def test_failure_breaker_survives_reset_but_a_validated_step_resets_the_streak(t
             ("provider_error", False, 1), ("validated", True, 3), ("provider_error", False, 4),
             ("provider_error", False, 5), ("failure_breaker", False, 5),
         ):
+            provider["successful"] = successful
             replay_to(client, wall, 514)
             case = settled(client, current_case(client)["id"])
             assert case["tasks"][0]["last_outcome"]["code"] == code

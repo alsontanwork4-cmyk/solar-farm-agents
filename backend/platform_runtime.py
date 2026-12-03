@@ -2,7 +2,6 @@ import asyncio
 import json
 import re
 from contextlib import aclosing, nullcontext
-from datetime import UTC, datetime
 from itertools import chain
 from time import monotonic
 

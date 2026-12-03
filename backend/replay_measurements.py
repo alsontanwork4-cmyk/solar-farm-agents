@@ -201,7 +201,7 @@ class MinuteSamples:
         if asset_id == WEATHER_ID:
             return [
                 self._sample_with_gaps(
-                    asset_id, channel, label, unit, lambda origin: self._weather_readings(origin)[channel],
+                    asset_id, channel, label, unit, lambda origin, channel=channel: self._weather_readings(origin)[channel],
                     [gap for gap in self.model.fixture.weather_gaps if gap.channel == channel],
                 )
                 for channel, label, unit in WEATHER_CHANNELS
