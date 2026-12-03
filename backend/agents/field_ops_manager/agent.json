@@ -1,0 +1,30 @@
+{
+  "id": "field_ops_manager",
+  "label": "Field Ops Manager",
+  "sources": [
+    "operations-group",
+    "synthetic-telemetry"
+  ],
+  "tools": [
+    "search_history",
+    "get_farm_context",
+    "get_case_evidence",
+    "get_private_evidence",
+    "get_snapshot_evidence",
+    "get_custom_meter_reading",
+    "get_custom_meter_evidence",
+    "query_supabase",
+    "read_portfolio_record",
+    "consult_peer",
+    "get_field_method",
+    "get_selected_frames",
+    "request_inspection",
+    "get_job",
+    "read_inspection_evidence",
+    "get_recovery_inputs",
+    "register_recovery_contract"
+  ],
+  "skills": [
+    "inspection"
+  ]
+}

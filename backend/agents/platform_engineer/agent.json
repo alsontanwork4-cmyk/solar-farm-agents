@@ -1,0 +1,38 @@
+{
+  "id": "platform_engineer",
+  "label": "Platform Engineer",
+  "sources": [
+    "operations-group",
+    "farm-topology",
+    "synthetic-telemetry"
+  ],
+  "tools": [
+    "search_history",
+    "get_farm_context",
+    "get_case_evidence",
+    "get_private_evidence",
+    "get_snapshot_evidence",
+    "get_custom_meter_reading",
+    "get_custom_meter_evidence",
+    "query_supabase",
+    "read_portfolio_record",
+    "consult_peer",
+    "check_data_quality",
+    "reconcile_irradiance",
+    "compare_peers",
+    "estimate_expected_output",
+    "estimate_loss",
+    "reconcile_meter",
+    "get_evidence",
+    "get_recovery_inputs",
+    "register_recovery_contract"
+  ],
+  "skills": [
+    "inspection",
+    "playbooks/coverage",
+    "playbooks/inverter",
+    "playbooks/soiling",
+    "playbooks/string-mppt",
+    "playbooks/weather"
+  ]
+}

@@ -1,5 +1,7 @@
 import sqlite3
 
+from .agent_definitions import definitions
+
 FARM_ID = "FARM-01"
 WORKSPACE_ID = "solar-demo"
 METER_ID = "GRID-01"
@@ -13,11 +15,8 @@ def seed_demo(db: sqlite3.Connection) -> None:
         ("alice", WORKSPACE_ID, "Operator Alice", "operator"),
         ("bob", WORKSPACE_ID, "Engineer Bob", "engineer"),
     ])
-    db.executemany("INSERT INTO agent_roles VALUES (?, ?)", [
-        ("farm_manager", "Farm Manager"),
-        ("platform_engineer", "Platform Engineer"),
-        ("field_ops_manager", "Field Ops Manager"),
-    ])
+    db.executemany("INSERT INTO agent_roles VALUES (?, ?)",
+                   [(role, definition.label) for role, definition in definitions().items()])
     db.executemany("INSERT INTO demo_grants VALUES (?, ?, 'farm-inspection', ?)", [
         (WORKSPACE_ID, "operator", "farm-topology"),
         (WORKSPACE_ID, "operator", "synthetic-telemetry"),

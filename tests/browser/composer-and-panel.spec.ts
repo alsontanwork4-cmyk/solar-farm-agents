@@ -27,7 +27,7 @@ test('the right side panel shows the current agent settings instead of farm deta
   await page.getByRole('button', { name: 'Field Ops Manager DM', exact: true }).click();
   const panel = page.getByRole('complementary', { name: 'Field Ops Manager profile', exact: true });
   await expect(panel).toBeVisible();
-  await expect(panel.getByRole('textbox', { name: 'soul.md', exact: true })).toBeVisible();
+  await expect(panel.getByRole('textbox', { name: 'SOUL.md', exact: true })).toBeVisible();
   const thread = page.getByRole('region', { name: 'Field Ops Manager DM', exact: true });
   const box = await thread.boundingBox();
   const side = await panel.boundingBox();
@@ -74,7 +74,7 @@ test('the settings panel keeps its tab when connector access changes in the back
     })).json();
     expect((await page.request.patch(base, { data: { revision: preview.revision, enabled: true, resources: ['GRID-01'],
       grants: [{ role: 'platform_engineer', identities: ['alice'] }] } })).ok()).toBeTruthy();
-    // The access change reaches the open panel: it lists the new source without resetting to soul.md.
+    // The access change reaches the open panel: it lists the new source without resetting to SOUL.md.
     await expect(panel.getByRole('article', { name: 'Background grant sample' })).toBeVisible();
     await expect(panel.getByRole('button', { name: 'Connectors', exact: true })).toHaveAttribute('aria-pressed', 'true');
   } finally {

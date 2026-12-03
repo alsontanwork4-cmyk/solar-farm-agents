@@ -4,10 +4,10 @@ import json
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
-from pathlib import Path
 from time import monotonic
 from uuid import uuid4
 
+from .agent_definitions import definitions
 from .agent_settings import instructions as settings_instructions
 
 from .connector_reads import meter_run_receipts, receipt_is_current, snapshot_run_grants, tool_run_receipts, used_snapshots_current
@@ -28,17 +28,8 @@ from .platform_store import save_task, terminate_root
 from .replay import read_clock, site_for_replay
 from .seed import FARM_ID
 
-SOULS = Path(__file__).parent / "agents"
-ROLES = {
-    "farm_manager": "Farm Manager",
-    "platform_engineer": "Platform Engineer",
-    "field_ops_manager": "Field Ops Manager",
-}
-ROLE_SOURCES = {
-    "farm_manager": {CHAT_SOURCE, "farm-topology", "synthetic-telemetry"},
-    "platform_engineer": {CHAT_SOURCE, "farm-topology", "synthetic-telemetry"},
-    "field_ops_manager": {CHAT_SOURCE, "synthetic-telemetry"},
-}
+ROLES = {role: definition.label for role, definition in definitions().items()}
+ROLE_SOURCES = {role: set(definition.sources) for role, definition in definitions().items()}
 MAX_EXECUTING_LEAVES = 2
 
 SELECT_TURN = """

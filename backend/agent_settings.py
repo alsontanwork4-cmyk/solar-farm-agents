@@ -1,10 +1,10 @@
 """Human-authored role settings; task grants and verified memory remain separate."""
 
 import json
-from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .agent_definitions import memory, soul
 from .peer_contracts import AgentID
 
 SCHEMA = """
@@ -79,8 +79,7 @@ def documents(db, workspace, role):
     if row:
         return {"revision": row["revision"], "soul": row["soul"], "memory": row["memory"],
                 "disabled_tools": json.loads(row["disabled_tools"])}
-    return {"revision": 0, "soul": (Path(__file__).parent / "agents" / role / "soul.md").read_text(),
-            "memory": "", "disabled_tools": []}
+    return {"revision": 0, "soul": soul(role), "memory": memory(role), "disabled_tools": []}
 
 
 def read_settings(db, workspace, role):

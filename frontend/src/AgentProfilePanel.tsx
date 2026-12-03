@@ -96,7 +96,7 @@ export function AgentProfilePanel({ role, label, persona, conversationId, caseId
         {agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.label}</option>)}
       </select></label>}
     <nav className="agent-settings-tabs" aria-label="Agent settings sections">
-      {([['soul', 'soul.md'], ['memory', 'memory.md'], ['tools', 'Tools'], ['connectors', 'Connectors'], ['activity', 'Activity']] as const).map(([id, title]) =>
+      {([['soul', 'SOUL.md'], ['memory', 'MEMORY.md'], ['tools', 'Tools'], ['connectors', 'Connectors'], ['activity', 'Activity']] as const).map(([id, title]) =>
         <button type="button" key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>{title}</button>)}
     </nav>
     <AgentSettingsEditor role={role} persona={persona} operator={operator} connected={connected} tab={tab}

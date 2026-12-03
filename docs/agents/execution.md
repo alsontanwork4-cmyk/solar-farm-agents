@@ -13,7 +13,7 @@ The published issues already specify these public seams and their verification s
 | Agent and MCP tool interfaces | Authorized reads/actions, actual image input, bounded execution, delegation and truthful results |
 | Public simulator/numerical services | Seeded physics, clock, quotes/effects, detection, economic comparison and preregistered recovery verdicts |
 
-For each slice, identify the applicable public seam in the progress entry, write one failing behavioral test, run it red, implement the smallest working change and run it green. Continue vertically. Test through interfaces; use known independent expected results, not assertions that repeat the implementation. Mock only external providers, time/randomness or other system boundaries. Required real-provider/vision integration checks still need actual runs.
+For each slice, identify the applicable public seam in the issue file, write one failing behavioral test, run it red, implement the smallest working change and run it green. Continue vertically. Test through interfaces; use known independent expected results, not assertions that repeat the implementation. Mock only external providers, time/randomness or other system boundaries. Required real-provider/vision integration checks still need actual runs.
 
 Run the targeted tests, affected typechecks/builds and relevant integration checks. Follow the test run with the lint check in [AGENTS.md](../../AGENTS.md) and include both results in the worker handoff. Retain failures and partial results. Cleanup/refactoring follows a green slice and must preserve behavior.
 

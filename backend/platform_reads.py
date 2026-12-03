@@ -7,6 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from .agent_definitions import skill
 from .detector import number, usable
 from .detector_quality import COLLECTION_RATIO, STATION_LOAD_KW, reconcile_meter_vs_inverters
 from .detector_references import CLEAR_SKY_PEAK, REFERENCE_LIMITATIONS, compare_references
@@ -25,7 +26,6 @@ from .replay_physics import daylight
 from .solar_day import minute_of_day
 from .storage import connect
 
-PLAYBOOK_DIR = Path(__file__).parent / "playbooks"
 SNAPSHOT_MINUTES = 5
 MIN_PEER_OVERLAP = 2
 # Fixed archive slice spans morning measurements into the approach to clipping.
@@ -62,7 +62,7 @@ def args_model(operation):
 
 
 def playbook_text(name):
-    return (PLAYBOOK_DIR / f"{name}.md").read_text().strip()
+    return skill("platform_engineer", f"playbooks/{name}").strip()
 
 
 def by_asset(frame):

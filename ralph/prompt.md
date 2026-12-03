@@ -60,13 +60,9 @@ If the repo uses different commands, infer them from package scripts, docs, or C
 
 # PROGRESS
 
-After completing, append to `progress.txt`:
+After completing, record the outcome in the issue file: the failing test, passing commands, acceptance coverage, key decisions and remaining limits or blockers.
 
-- Task completed and PRD reference
-- The failing test, passing commands and acceptance coverage
-- Key decisions made
-- Commit, and remaining limits or blockers for the next iteration
-- Ensure you commit `progress.txt` with the changed code
+Then update `progress.txt`, the short handoff for the next iteration. Replace the lines your work made stale instead of appending a log, and link to the issue file for detail. `npm run lint` fails if it grows past 60 lines or 8 KB. Commit it with the changed code.
 
 # COMMIT
 

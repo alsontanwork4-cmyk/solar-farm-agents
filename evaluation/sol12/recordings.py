@@ -45,7 +45,24 @@ def versions(revision):
         "backend/solar_day.py",
         "uv.lock",
     )
-    return {path: digest(git_blob(revision, path)) for path in paths}
+    return {pinned: digest(git_blob(revision, pinned)) for pinned in (located(revision, path) for path in paths)}
+
+
+# Agent files moved into per-agent folders; older sealed revisions keep the original paths.
+MOVED = {
+    "backend/agents/farm_manager/soul.md": "backend/agents/farm_manager/SOUL.md",
+    "backend/agents/platform_engineer/soul.md": "backend/agents/platform_engineer/SOUL.md",
+    "backend/agents/platform_engineer/inspection.md": "backend/agents/platform_engineer/skills/inspection.md",
+    "backend/agents/field_ops_manager/soul.md": "backend/agents/field_ops_manager/SOUL.md",
+    "backend/agents/field_ops_manager/inspection.md": "backend/agents/field_ops_manager/skills/inspection.md",
+    **{f"backend/playbooks/{name}.md": f"backend/agents/platform_engineer/skills/playbooks/{name}.md"
+       for name in ("soiling", "weather", "coverage", "inverter", "string-mppt")},
+}
+
+
+def located(revision, path):
+    listed = check_output(["git", "ls-tree", "--name-only", revision, "--", path], text=True).strip()
+    return path if listed == path else MOVED.get(path, path)
 
 
 def link(path, kind, artifact_id=None, provenance=None):

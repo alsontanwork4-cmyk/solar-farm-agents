@@ -3,7 +3,7 @@ from fastapi.testclient import TestClient
 
 from backend.api import create_app
 from backend.replay_fixture import ReplayFixture
-from tests.test_replay import WallClock, clock, command, observations, wait_for_tick
+from tests.test_replay import SECONDS_PER_SKIPPED_TICK, WallClock, clock, command, observations, wait_for_tick
 
 QUEUE = "/api/cases"
 
@@ -13,7 +13,7 @@ def replay_to(client, wall, tick):
     if current["state"] == "ready":
         assert command(client, "start", current).status_code == 200
     wall.seconds += tick - current["tick"]
-    return wait_for_tick(client, tick)
+    return wait_for_tick(client, tick, max(6.0, (tick - current["tick"]) * SECONDS_PER_SKIPPED_TICK))
 
 
 def test_localized_loss_opens_one_platform_case_and_appends_observations(tmp_path):

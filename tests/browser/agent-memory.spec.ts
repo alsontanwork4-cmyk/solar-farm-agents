@@ -8,8 +8,8 @@ test('opens the authored profile and records a private correction from chat', as
   const opener = thread.getByRole('button', { name: 'Farm Manager profile' });
   await opener.click();
   const profile = page.getByRole('complementary', { name: 'Farm Manager profile' });
-  await profile.getByRole('button', { name: 'soul.md', exact: true }).click();
-  await expect(profile.getByRole('textbox', { name: 'soul.md', exact: true })).toHaveValue(/You coordinate the investigation/);
+  await profile.getByRole('button', { name: 'SOUL.md', exact: true }).click();
+  await expect(profile.getByRole('textbox', { name: 'SOUL.md', exact: true })).toHaveValue(/You coordinate the investigation/);
   await page.keyboard.press('Escape');
   await expect(opener).toBeFocused();
 
@@ -20,7 +20,7 @@ test('opens the authored profile and records a private correction from chat', as
   await thread.getByRole('button', { name: 'Record correction' }).click();
   await expect(thread.getByText('Memory correction for units. Revision 1 recorded.')).toBeVisible();
   await opener.click();
-  await profile.getByRole('button', { name: 'memory.md', exact: true }).click();
+  await profile.getByRole('button', { name: 'MEMORY.md', exact: true }).click();
   await expect(profile.getByText('Show energy in kWh.')).toBeVisible();
   await profile.getByRole('button', { name: 'Correct units in chat' }).click();
   await expect(thread.getByText('Private preference · units · revision 1')).toBeVisible();
@@ -35,7 +35,7 @@ test('opens the authored profile and records a private correction from chat', as
   await page.goto('/?persona=bob');
   await page.getByRole('button', { name: 'Farm Manager DM', exact: true }).click();
   await opener.click();
-  await profile.getByRole('button', { name: 'memory.md', exact: true }).click();
+  await profile.getByRole('button', { name: 'MEMORY.md', exact: true }).click();
   await expect(profile.getByText('No private preferences recorded.')).toBeVisible();
   await expect(profile.getByText('Show energy in MWh.')).toHaveCount(0);
 });

@@ -34,7 +34,7 @@ The same role can respond in a DM, lead the operations group, or execute a persi
 
 | Component | Planned location or content |
 | --- | --- |
-| soul.md | backend/agents/farm_manager/soul.md |
+| SOUL.md | backend/agents/farm_manager/SOUL.md (agent.json lists its label, sources, tools and skills) |
 | memory.md | data/workspaces/{workspace_id}/agents/farm_manager/memory.md |
 | Agent definition | Python configuration for model, instructions, tools, output schema, and budgets |
 | Current context | The request, case state, affected assets, specialist findings, pending jobs, priorities, and relevant scoped history |
@@ -147,7 +147,7 @@ Platform does not book physical work or declare a whole case closed. It returns 
 
 | Component | Planned location or content |
 | --- | --- |
-| soul.md | backend/agents/platform_engineer/soul.md |
+| SOUL.md | backend/agents/platform_engineer/SOUL.md (agent.json lists its label, sources, tools and skills) |
 | memory.md | data/workspaces/{workspace_id}/agents/platform_engineer/memory.md |
 | Agent definition | Analytical tool set, model, output/verification schemas, and run limits |
 | Current context | Assignment, electrical topology, relevant measurement interval, quality flags, operating limits, prior analysis, and requested outcome |
@@ -251,7 +251,7 @@ It distinguishes a visible deposit from measured energy loss, a hotspot from a u
 
 | Component | Planned location or content |
 | --- | --- |
-| soul.md | backend/agents/field_ops_manager/soul.md |
+| SOUL.md | backend/agents/field_ops_manager/SOUL.md (agent.json lists its label, sources, tools and skills) |
 | memory.md | data/workspaces/{workspace_id}/agents/field_ops_manager/memory.md |
 | Agent definition | Vision-capable model/configuration, evidence tools, assignment-scoped action tools, and output schema |
 | Current context | Diagnostic question, asset mapping, capture conditions, images/tests, previous visits, applicable procedures, and assigned action scope |
@@ -376,7 +376,7 @@ Python runtime context carries trusted dependencies, scope and budget handles; t
 
 Role tables list **capabilities**, not a requirement to expose each read as a separate schema. Proposed target: about 8–10 schemas per role/task. Use typed consolidated reads such as `get_case_snapshot` (case, hypotheses, budgets, jobs), `get_farm_context` (topology, conditions, resource availability), `get_evidence` (bounded telemetry/images/tests), and `search_history` (permitted past cases/messages). Keep numerical analysis, consultation and effectful job submission explicit. A typed operation enum must retain operation-specific permission checks; consolidation cannot broaden access.
 
-The context builder injects a small common data-quality checklist and a relevant authored playbook from `backend/playbooks/`: soiling/clean-test-wait, string/MPPT fault, inverter issue or weather false alarm. Selection uses observed symptoms/task purpose, never hidden fault labels. A short index allows an explicit `get_evidence(kind="playbook", id=...)` read when another procedure is needed. There is no three-level skill loader in v1.
+The context builder injects a small common data-quality checklist and a relevant authored playbook from `backend/agents/platform_engineer/skills/playbooks/`: soiling/clean-test-wait, string/MPPT fault, inverter issue or weather false alarm. Selection uses observed symptoms/task purpose, never hidden fault labels. A short index allows an explicit `get_evidence(kind="playbook", id=...)` read when another procedure is needed. There is no three-level skill loader in v1.
 
 Playbooks state when to use, observations, procedure, blind spots, verification and sources/version. They carry project.md's domain knowledge without loading the whole research document into every call. Agents cannot edit soul/playbook instructions. Progressive loading and learned procedure updates are deferred.
 
@@ -881,8 +881,7 @@ flowchart TB
 ~~~text
 frontend/src/                 Farm map, case timeline, group/DMs, profiles, connectors
 backend/api/                  HTTP commands, demo personas, queries and SSE
-backend/agents/{role}/        Agent definition and soul.md
-backend/playbooks/            Short authored solar procedures injected by context builder
+backend/agents/{role}/        agent.json (label, sources, tools, skills), SOUL.md, MEMORY.md default, skills/*.md
 backend/runtime/              Scoped prompts, SDK loops, consultation and scheduler
 backend/services/             Cases, jobs, numerical gates, memory facts and media binding
 backend/connectors/           Source configuration, credentials, discovery and grants
