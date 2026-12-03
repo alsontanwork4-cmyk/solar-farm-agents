@@ -68,7 +68,7 @@ def test_reprioritization_keeps_attending_charge_and_rejects_concurrent_or_expir
     from tests.test_case_queue import replay_to
     from tests.test_inspection_jobs import demo_request, eventually, workflow_proxy
     from tests.test_platform_diagnosis import settled as diagnostic_done
-    from tests.test_replay import WallClock, command
+    from tests.test_replay import WallClock
 
     scope_proxy(monkeypatch)
     wall = WallClock()
@@ -175,7 +175,7 @@ def test_portfolio_ranks_two_case_decisions_with_original_caps_and_dedupes_telem
         cases = client.get('/api/cases').json()['cases']
         assert len(cases) == 2
         for case in cases:
-            eventually(lambda: client.get(f"/api/cases/{case['id']}").json(), lambda item: bool(item['decisions']))
+            eventually(lambda case=case: client.get(f"/api/cases/{case['id']}").json(), lambda item: bool(item['decisions']))
         view = client.get(PORTFOLIO).json()
         priority = view['priority']
         assert priority['original_replay_cap_usd'] == priority['remaining_replay_usd'] == 100
@@ -297,7 +297,7 @@ def test_sol11_solar_days_commit_once_without_interrupting_skip(tmp_path, monkey
             start = clock(client)
             start_tick = start['tick']
             assert command(client, 'skip', start).status_code == 200
-            reached = until_clock(client, lambda value: value.get('last_skip', {}).get('from_tick') == start_tick)
+            reached = until_clock(client, lambda value, start_tick=start_tick: value.get('last_skip', {}).get('from_tick') == start_tick)
             assert reached['tick'] == expected_tick
             reports = client.get(PORTFOLIO).json()['reports']
             assert len(reports) == report_count
@@ -627,7 +627,7 @@ def test_current_priority_quarantines_expired_restored_authorization(tmp_path, m
             endpoint = f"/api/cases/{case['id']}/inspections"
             request = demo_request(client, detail, 'ground_visual', case['asset_id'], queue_if_busy=True)
             assert client.post(endpoint + '/demo-assignments', json=request).status_code == 202
-            jobs.append(eventually(lambda: client.get(endpoint).json(), lambda view: bool(view['jobs']))['jobs'][0])
+            jobs.append(eventually(lambda endpoint=endpoint: client.get(endpoint).json(), lambda view: bool(view['jobs']))['jobs'][0])
         eventually(lambda: clock(client), lambda view: not view.get('diagnostic_hold_task_id'))
         replay_to(client, wall, 513)
         first, future = jobs

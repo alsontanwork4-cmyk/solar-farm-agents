@@ -708,7 +708,7 @@ def test_correction_fences_platform_followup_using_report_history(tmp_path, monk
         if history_read == "exact":
             for index in range(6):
                 newer = send(client, "alice", thread, f"newer-{index}", f"Newer exchange {index}.").json()
-                eventually(lambda: read_turn(client, thread, newer), lambda turn: turn["task"]["state"] == "done")
+                eventually(lambda newer=newer: read_turn(client, thread, newer), lambda turn: turn["task"]["state"] == "done")
         question = "Look up the original report." if history_read == "exact" else "Review the previous report."
         followup = send(client, "alice", thread, "platform-history-followup", question).json()
         try:

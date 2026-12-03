@@ -347,7 +347,7 @@ def test_upgraded_abafe41_waits_only_redispatch_the_valid_ordinary_timer(tmp_pat
         assert command(client, "resume", now).status_code == 200
         for tick, deadline_count in ((519, 2), (524, 3)):
             replay_to(client, wall, tick)
-            valid = eventually(ordinary, lambda case: len(case["decisions"]) == deadline_count)
+            valid = eventually(ordinary, lambda case, deadline_count=deadline_count: len(case["decisions"]) == deadline_count)
             assert valid["decisions"][-1]["decided_at_farm"] == clock(client)["farm_time"]
             eventually(lambda: clock(client), lambda value: not value.get("diagnostic_hold_task_id"))
             assert failed()["decisions"] == [failed_decision]
@@ -463,11 +463,11 @@ def test_physical_case_spend_survives_reset_and_restart_with_replay_local_worksp
             detail = client.get(original).json()
             request = demo_request(client, detail, target=target, command_id=f"accepted-charge-{index}")
             assert client.post(inspection_path + "/demo-assignments", json=request).status_code == 202
-            eventually(jobs, lambda values: len(values) == index)
+            eventually(jobs, lambda values, index=index: len(values) == index)
             eventually(lambda: clock(client), lambda current: not current.get("diagnostic_hold_task_id"))
             replay_to(client, wall, tick)
             assert sum(item["charged_usd"] for item in jobs()) == 80 * index
-            eventually(lambda: client.get(original).json(), lambda value: sum(
+            eventually(lambda: client.get(original).json(), lambda value, index=index: sum(
                 item["kind"] == "inspection_synthesis" and item["state"] == "done" for item in value["tasks"]
             ) == index)
 

@@ -1,7 +1,7 @@
 import asyncio
 import os
 import json
-from contextlib import asynccontextmanager
+from contextlib import ExitStack, asynccontextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
@@ -75,22 +75,7 @@ async def diagnosis_proxy(request):
     return answer_response(2, assessment(evidence["evidence_id"]))
 
 
-SUPABASE_BROWSER_REF = "solarfixtureproject1"
-SUPABASE_BROWSER_TOKEN = "sbp_browser-fixture-token"
-fake_servers = []
-
-
-def serve_fake_supabase():
-    """A local stand-in for the hosted Supabase MCP server that insists on read-only mode."""
-    from tests.remote_mcp_fixture import remote_app, supabase_tools
-    from tests.test_events import serve
-
-    upstream = remote_app(supabase_tools(), server_name="supabase", token=SUPABASE_BROWSER_TOKEN,
-                          query=[f"project_ref={SUPABASE_BROWSER_REF}", "read_only=true"])
-    running = serve(upstream)
-    fake_servers.append(running)  # The context manager must outlive this call, or collection stops the server.
-    port = running.__enter__()
-    os.environ["SOLAR_SUPABASE_MCP_URL"] = f"http://127.0.0.1:{port}/mcp"
+MCP_SERVER_BROWSER_TOKEN = "warehouse-browser-fixture-token"
 
 
 async def operations_proxy(request):
@@ -130,8 +115,8 @@ async def operations_proxy(request):
         if question.startswith("Read the imported training snapshot "):
             source_id = question.removeprefix("Read the imported training snapshot ").removesuffix(".")
             return tool_response(1, "get_snapshot_evidence", json.dumps({"source_id": source_id, "asset_id": "GRID-01"}))
-        if question == "Total energy from Supabase?":
-            return tool_response(1, "supabase__execute_sql", '{"query":"select sum(kwh) from inverter_logs"}')
+        if question == "Which tables are in the warehouse?":
+            return tool_response(1, "warehouse__list_tables", "{}")
         if question == "Read the synthetic demo meter.":
             return tool_response(1, "get_custom_meter_reading", '{"asset_id":"GRID-01"}')
         return tool_response(1, "get_farm_context")
@@ -183,7 +168,6 @@ if __name__ == "__main__":
                 os.environ["OPENAI_API_KEY"] = "browser-test-proxy-key"
                 os.environ["OPENAI_BASE_URL"] = "http://127.0.0.1:8317/v1"
             transport = held_proxy()
-            serve_fake_supabase()
         fixture = None
         if os.environ.get("SOLAR_E2E_CASES") == "1":
             fixture = ReplayFixture(
@@ -315,4 +299,28 @@ if __name__ == "__main__":
             with_recovery_evidence(app, wall, scenario_end=recovery_scenario_end)
         if os.environ.get("SOLAR_CATALOG_BROWSER_FIXTURE") == "1":
             with_catalog_evaluation(app, path)
-        uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("SOLAR_E2E_PORT", "5187")), log_level="warning", timeout_graceful_shutdown=1)
+        with ExitStack() as stack:
+            if transport is not None:
+                # A local general MCP server for the remote MCP connector browser test, on a free port.
+                from tests.remote_mcp_fixture import remote_app, warehouse_tools
+                from tests.test_events import serve
+
+                mcp_port = stack.enter_context(serve(remote_app(warehouse_tools(), token=MCP_SERVER_BROWSER_TOKEN)))
+                os.environ["SOLAR_REMOTE_MCP_LOOPBACK"] = "1"
+
+                @app.get("/__test__/remote-mcp")
+                def remote_mcp_endpoint():
+                    return {"endpoint": f"http://127.0.0.1:{mcp_port}/mcp"}
+
+                app.router.routes.insert(0, app.router.routes.pop())
+            if os.environ.get("SOLAR_E2E_SUPABASE") == "1":
+                # A local stand-in for Supabase's MCP and OAuth servers. Browser tests never reach supabase.com.
+                from tests.supabase_fake import supabase_app
+                from tests.test_events import serve
+
+                supabase = {"first_token": "e2e-first", "refreshed_token": "e2e-refreshed", "tokens": {"e2e-refreshed"}}
+                fake = stack.enter_context(serve(supabase_app(supabase)))
+                os.environ["SOLAR_SUPABASE_MCP_URL"] = f"http://127.0.0.1:{fake}/mcp"
+                os.environ["SOLAR_SUPABASE_API_URL"] = f"http://127.0.0.1:{fake}"
+            uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("SOLAR_E2E_PORT", "5187")), log_level="warning",
+                        timeout_graceful_shutdown=1)

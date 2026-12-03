@@ -11,7 +11,6 @@ test('Alice previews a snapshot, grants scoped agent evidence, and can disable a
   await registry.getByLabel('Manage Solar Simulator', { exact: true }).click();
   await expect(registry.getByText('Approved simulated maintenance')).toBeVisible();
   await registry.getByRole('button', { name: '+ Add connector', exact: true }).click();
-  await registry.getByRole('button', { name: 'Telemetry or weather snapshot', exact: true }).click();
   await registry.getByLabel('Connector name').fill('Grid training sample');
   await registry.getByRole('combobox', { name: 'Provenance', exact: true }).selectOption('synthetic');
   await registry.getByLabel('Source reference').fill('Training fixture SOL-22');

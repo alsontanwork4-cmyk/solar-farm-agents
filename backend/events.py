@@ -1,6 +1,5 @@
 import json
 import sqlite3
-from pathlib import Path
 
 from .contracts import FarmEvent
 from .demo import FarmReadScope, resolve_inspection_scope

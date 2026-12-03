@@ -138,7 +138,7 @@ class ManagerRuntime(PlatformRuntime):
                     return select(result, shown)
                 except (ModelBehaviorError, ValueError) as exc:
                     if trace.halt:
-                        raise trace.halt
+                        raise trace.halt from exc
                     if correction or not trace.begin_correction():
                         raise DiagnosisHalt("invalid_output", "The decision did not validate after one correction.") from None
                     reason = str(exc) if isinstance(exc, ValueError) else "Use the required structured decision schema."

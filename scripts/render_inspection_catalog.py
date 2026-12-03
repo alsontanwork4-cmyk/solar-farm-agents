@@ -25,7 +25,7 @@ PALETTE = ((19, 16, 41), (44, 24, 79), (106, 40, 115), (174, 61, 96),
 def thermal(level):
     index = max(0, min(6.999, level * 7))
     first, second = PALETTE[int(index):int(index) + 2]
-    return tuple(round(a + (b - a) * (index % 1)) for a, b in zip(first, second))
+    return tuple(round(a + (b - a) * (index % 1)) for a, b in zip(first, second, strict=True))
 
 
 def panel_image(state, row, column, ir, seed):
@@ -61,16 +61,16 @@ def panel_image(state, row, column, ir, seed):
                 if state == "clean":
                     color = tuple(c + max(0, round(4 * math.sin(y / 13 + x / 23))) for c in color)
                 if state == "hotspot_string_uniform":
-                    color = tuple(c + t for c, t in zip(color, (2, 5, 7)))
+                    color = tuple(c + t for c, t in zip(color, (2, 5, 7), strict=True))
                 if row == 0 and column == 6:
                     if state == "hotspot_cell" and 21 < x < 32 and 48 < y < 60:
-                        color = tuple(c + t for c, t in zip(color, (13, 5, 1)))
+                        color = tuple(c + t for c, t in zip(color, (13, 5, 1), strict=True))
                     if state == "hotspot_diode" and 47 < y < 86:
-                        color = tuple(c + t for c, t in zip(color, (4, 7, 10)))
+                        color = tuple(c + t for c, t in zip(color, (4, 7, 10), strict=True))
                 if state in ("soiled_light", "soiled_heavy", "partially_cleaned"):
                     strength = 0.31 if state == "soiled_light" else 0.64
                     film = strength * (0.64 + 0.18 * math.sin(x / 8 + y / 29) + 0.14 * math.cos(y / 36 + column))
-                    color = tuple(round(c * (1 - film) + soil * film) for c, soil in zip(color, (147, 120, 87)))
+                    color = tuple(round(c * (1 - film) + soil * film) for c, soil in zip(color, (147, 120, 87), strict=True))
                 if seam:
                     color = tuple(round(c * 0.56 + 50) for c in color)
                 if edge < 2:
@@ -151,7 +151,7 @@ def apply_optics(panel, state, row, column, ir):
                 weight *= 0.68 + 0.32 * math.sin(along * 1.22 + 0.47)
                 target = (255, 239, 211) if ir else (248, 249, 234)
             pixel = panel.getpixel((x, y))
-            panel.putpixel((x, y), tuple(round(a * (1 - weight) + b * weight) for a, b in zip(pixel, target)))
+            panel.putpixel((x, y), tuple(round(a * (1 - weight) + b * weight) for a, b in zip(pixel, target, strict=True)))
 
 
 def convert_roi(bounds, crop, size):

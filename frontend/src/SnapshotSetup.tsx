@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import type { InspectionImportConnector, MCPConnector, SnapshotConfig, SnapshotConnector, SnapshotEdit, SnapshotGrant, SnapshotPreview } from './connectorApi';
+import type { InspectionImportConnector, MCPConnector, SupabaseConnector, SnapshotConfig, SnapshotConnector, SnapshotEdit, SnapshotGrant, SnapshotPreview } from './connectorApi';
 import { formatSnapshotValue, metricLabels, provenanceLabels } from './SnapshotEvidence';
 
 export const roles: Record<SnapshotGrant['role'], string> = {
@@ -31,12 +31,14 @@ function parseAliases(raw: string) {
   return Object.fromEntries(aliases);
 }
 
-export function SnapshotForm({ connector, save, cancel, busy, chooseCustom, chooseMedia }: {
+export function SnapshotForm({ connector, initialKind, save, cancel, busy, chooseCustom, chooseMedia }: {
   connector?: SnapshotConnector; save: (config: SnapshotConfig, replace: boolean) => void; cancel: () => void; busy: boolean;
   chooseCustom?: () => void;
   chooseMedia?: () => void;
+  initialKind?: SnapshotConfig['kind'];
 }) {
-  const current = connector?.config ?? initial;
+  const current = connector?.config
+    ?? (initialKind ? { ...initial, kind: initialKind, mapping: { ...initial.mapping, metric: metrics[initialKind][0] } } : initial);
   const [kind, setKind] = useState(current.kind);
   const [metric, setMetric] = useState(current.mapping.metric);
   const [error, setError] = useState('');
@@ -106,12 +108,14 @@ export function SnapshotForm({ connector, save, cancel, busy, chooseCustom, choo
 }
 
 export function SnapshotAccess({ connector, save, cancel, busy, agentRole }: {
-  connector: SnapshotConnector | InspectionImportConnector | MCPConnector; save: (edit: SnapshotEdit) => void; cancel: () => void; busy: boolean;
+  connector: SnapshotConnector | InspectionImportConnector | MCPConnector | SupabaseConnector; save: (edit: SnapshotEdit) => void;
+  cancel: () => void; busy: boolean;
   agentRole?: SnapshotGrant['role'];
 }) {
   const [resources, setResources] = useState(connector.resources);
   const [grants, setGrants] = useState(connector.grants);
-  const assets = connector.last_test?.passed ? connector.last_test.discovered_assets ?? [] : [];
+  const assets = !connector.last_test?.passed ? []
+    : connector.kind === 'supabase' ? connector.assets : connector.last_test.discovered_assets ?? [];
   const custom = connector.kind === 'mcp';
   const media = connector.kind === 'inspection_media';
   const sharedSource = !!agentRole && connector.grants.some((grant) => grant.role !== agentRole);
@@ -132,7 +136,9 @@ export function SnapshotAccess({ connector, save, cancel, busy, agentRole }: {
   }}>
     <fieldset disabled={busy}>
       <legend>Agent access</legend>
-      {!assets.length && <p>{custom ? 'Pass the connection test to choose its reviewed capability and asset.' : 'Test a valid snapshot to choose its assets.'}</p>}
+      {!assets.length && <p>{custom ? 'Pass the connection test to choose its reviewed capability and asset.'
+        : connector.kind === 'supabase' ? 'Pass the connection Test to choose which farm assets this project describes.'
+          : 'Test a valid snapshot to choose its assets.'}</p>}
       {sharedSource && <p className="muted">Other agents use this source. Change its shared assets and capabilities from the main Connectors page.</p>}
       {custom && assets.length > 0 && <label className="snapshot-check"><input type="checkbox" checked={meter}
         disabled={sharedSource} onChange={(event) => setMeter(event.target.checked)} /> Read synthetic meter</label>}

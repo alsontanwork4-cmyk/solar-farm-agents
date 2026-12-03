@@ -5,7 +5,7 @@ import json
 import os
 from datetime import timedelta
 from hashlib import sha256
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlsplit
 
 import httpx
 from jsonschema import Draft202012Validator
@@ -32,6 +32,10 @@ def failure(code):
     return ConnectorError(502, code, ISSUES[code])
 
 
+class RemoteTransport(MeterTransport):
+    issues = ISSUES
+
+
 EXCHANGE_SECONDS = 15
 MAX_RESPONSE = 512 * 1024
 MAX_PAGES = 4
@@ -41,21 +45,6 @@ MAX_DESCRIPTION = 1000
 MAX_SCHEMA_BYTES = 8 * 1024
 MAX_ARGUMENT_BYTES = 16 * 1024
 MAX_CONTENT_BYTES = 6 * 1024
-SUPABASE_URL = "https://mcp.supabase.com/mcp"
-# Tools reviewed as reads. The connection also runs in Supabase's server-enforced read-only mode,
-# where execute_sql uses a read-only database role.
-SUPABASE_READS = frozenset({
-    "list_tables", "list_extensions", "list_migrations", "execute_sql", "get_advisors", "get_project_url",
-    "generate_typescript_types", "list_edge_functions", "get_edge_function", "list_branches", "search_docs",
-    "list_storage_buckets", "get_storage_config",
-})
-
-
-def supabase_endpoint(project_ref):
-    base = os.environ.get("SOLAR_SUPABASE_MCP_URL", SUPABASE_URL)
-    return f"{base}?{urlencode({'project_ref': project_ref, 'read_only': 'true'})}"
-
-
 def allowed_endpoint(endpoint, kind):
     """HTTPS anywhere, or HTTP on loopback when the backend operator allows local servers."""
     try:
@@ -70,8 +59,6 @@ def allowed_endpoint(endpoint, kind):
         return True
     if url.scheme != "http" or not port or url.hostname not in LOOPBACK:
         return False
-    if kind == "supabase":
-        return endpoint.startswith(os.environ.get("SOLAR_SUPABASE_MCP_URL", SUPABASE_URL) + "?")
     return os.environ.get("SOLAR_REMOTE_MCP_LOOPBACK") == "1"
 
 
@@ -92,10 +79,6 @@ def review(tool, kind):
         Draft202012Validator.check_schema(tool.inputSchema)
     except SchemaError:
         return declared, False, "The input schema is not valid JSON Schema."
-    if kind == "supabase":
-        if tool.name in SUPABASE_READS:
-            return True, True, "Reviewed Supabase read. The connection runs in Supabase read-only mode."
-        return False, False, "Not in the reviewed Supabase read tools."
     if annotations and annotations.destructiveHint is True:
         return False, False, "The server declares this tool destructive."
     if not declared:
@@ -139,7 +122,7 @@ async def exchange(config, secret, action, *, seconds=EXCHANGE_SECONDS):
         headers["Authorization"] = f"Bearer {secret}"
     elif config.auth == "api_key":
         headers["X-API-Key"] = secret
-    transport = MeterTransport(config.endpoint, max_response=MAX_RESPONSE, max_requests=MAX_REQUESTS)
+    transport = RemoteTransport(config.endpoint, limit=MAX_RESPONSE, max_requests=MAX_REQUESTS)
     marker = _upstream.set(True)
 
     async def check_message(message):

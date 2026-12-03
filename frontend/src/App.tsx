@@ -14,6 +14,7 @@ import { SolarOperations } from './SolarOperations';
 import { loadBootstrap, loadCase, loadCaseQueue, loadRecordings, loadSnapshot } from './api';
 import type { Bootstrap, CaseDetail, CaseQueueData, FarmSnapshot, RecordingSummary, ReplayClock } from './api';
 import { useWorkspaceEvents } from './useWorkspaceEvents';
+import { FarmHero } from './FarmHero';
 import { AgentAvatar } from './AgentAvatar';
 import type { AgentID } from './api';
 
@@ -310,26 +311,27 @@ function Workspace({ persona, asset, caseId, changePersona }: {
         {snapshot && (!snapshotError || snapshot.asset.id === (asset ?? bootstrap?.farm_id)) && (
           <div className="workspace-body">
             <div className="farm-workflow surface-scroll" hidden={view !== 'farm'}>
-            {replay && (
-              <ReplayPanel
-                clock={replay}
-                persona={persona}
-                operator={bootstrap?.selected.role === 'operator'}
-                connection={stream.status}
-                onChange={(clock) => {
-                  if (clock) setConfirmedClock(clock);
-                  retry((version) => version + 1);
-                }}
-                authorization={accessGeneration + revision}
-                civilZone={snapshot.site.timezone === 'Asia/Kuala_Lumpur' ? 'MYT' : replay.farm_time.slice(-6)}
-              />
-            )}
-            <FarmSummary snapshot={snapshot} />
+              <FarmHero snapshot={snapshot} replay={replay} cases={queue?.cases.length ?? 0}
+                persona={bootstrap?.personas.find((option) => option.id === persona)?.label}
+                map={(insets) => <FarmMap snapshot={snapshot} selectedCase={selectedCase} affectedBlocks={affectedBlocks}
+                  variant="hero" insets={insets} />} />
+              <div className="farm-panels">
+                {replay && (
+                  <ReplayPanel
+                    clock={replay}
+                    persona={persona}
+                    operator={bootstrap?.selected.role === 'operator'}
+                    connection={stream.status}
+                    onChange={(clock) => {
+                      if (clock) setConfirmedClock(clock);
+                      retry((version) => version + 1);
+                    }}
+                    authorization={accessGeneration + revision}
+                    civilZone={snapshot.site.timezone === 'Asia/Kuala_Lumpur' ? 'MYT' : replay.farm_time.slice(-6)}
+                  />
+                )}
                 <div className="inspector-grid">
-                  <div className="map-and-asset">
-                    <FarmMap snapshot={snapshot} selectedCase={selectedCase} affectedBlocks={affectedBlocks} />
-                    <AssetDetails snapshot={snapshot} persona={persona} showImports={connected && snapshotScope === importScope} />
-                  </div>
+                  <AssetDetails snapshot={snapshot} persona={persona} showImports={connected && snapshotScope === importScope} />
                   {replay && <CaseQueue key={runId} queue={queue} selected={caseId} persona={persona}
                     operator={bootstrap?.selected.role === 'operator'} clock={replay}
                     connected={connected} error={caseError}
@@ -347,6 +349,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
                   clock={replay ?? undefined} canBrowse={!!canBrowseCatalog}
                   operator={bootstrap?.selected.role === 'operator'} inspectionActivity={caseActivity + reconnects}
                 />
+              </div>
             </div>
             <div className="inspection-workflow surface-scroll" hidden={view !== 'inspection'}>
                 {connected && bootstrapScope === accessGeneration && !canInspectFrames && !canBrowseCatalog &&
@@ -389,21 +392,5 @@ function Workspace({ persona, asset, caseId, changePersona }: {
         </>}
       </main>
     </div>
-  );
-}
-
-function FarmSummary({ snapshot }: { snapshot: FarmSnapshot }) {
-  const { counts, capacity, resources } = snapshot;
-  return (
-    <dl className="farm-summary" aria-label="Farm at a glance">
-      <div><dt>DC nameplate</dt><dd>{capacity.dc_kw / 1000} <small>MWdc</small></dd></div>
-      <div><dt>AC capacity</dt><dd>{capacity.ac_kw / 1000} <small>MWac</small></dd></div>
-      <div><dt>Fixed-tilt blocks</dt><dd>{counts.block}</dd></div>
-      <div><dt>Inverters</dt><dd>{counts.inverter}</dd></div>
-      <div><dt>Modules</dt><dd>{counts.module?.toLocaleString('en-US')}</dd></div>
-      {resources.length > 0 && (
-        <div><dt>Field resources</dt><dd><small>{resources.map(({ kind }) => `1 ${kind}`).join(' · ')}</small></dd></div>
-      )}
-    </dl>
   );
 }

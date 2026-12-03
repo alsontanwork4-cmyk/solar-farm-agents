@@ -7,9 +7,9 @@ from . import connector_store as registry
 from .connector_contracts import ConnectorError, ConnectorFailure
 from .custom_mcp_store import load_secret, valid_secret
 from .remote_mcp_contracts import (
-    MAX_APPROVED, PREFIX, RemoteMCPConfig, RemoteMCPConnector, RemoteMCPSetup, RemoteMCPTest, SupabaseSetup,
+    MAX_APPROVED, PREFIX, RemoteMCPConfig, RemoteMCPConnector, RemoteMCPSetup, RemoteMCPTest,
 )
-from .remote_mcp_protocol import allowed_endpoint, discover, supabase_endpoint
+from .remote_mcp_protocol import allowed_endpoint, discover
 from .seed import FARM_ID
 
 
@@ -32,12 +32,9 @@ def serialize(db, row):
 
 
 def config_for(setup):
-    if isinstance(setup, SupabaseSetup):
-        return RemoteMCPConfig(name=setup.name, kind="supabase", endpoint=supabase_endpoint(setup.project_ref),
-                               auth="bearer", project_ref=setup.project_ref)
     if isinstance(setup, RemoteMCPSetup):
         return RemoteMCPConfig(name=setup.name, kind="remote_mcp", endpoint=setup.endpoint, auth=setup.auth)
-    raise ConnectorError(422, "invalid_source_type", "Use a remote MCP or Supabase configuration for this connector.")
+    raise ConnectorError(422, "invalid_source_type", "Use an MCP server configuration for this connector.")
 
 
 def configure(secrets, setup, current=None, ref=None):
@@ -84,7 +81,7 @@ def edit(db, workspace, source_id, command, secrets):
     grants = command.grants if command.grants is not None else ([] if changed else current.grants)
     if len(set(capabilities)) != len(capabilities) or len(capabilities) > MAX_APPROVED:
         raise ConnectorError(422, "ambiguous_access", "Select each tool once.")
-    grantable = {tool.name for tool in test.tools if tool.grantable} if passed else set()
+    grantable = {tool.name for tool in test.tools if tool.grantable} if test and test.passed else set()
     if not set(capabilities) <= grantable:
         raise ConnectorError(422, "tool_not_grantable", "Approve only tools that a successful Test marked as available.")
     resources = [FARM_ID] if capabilities and grants else []

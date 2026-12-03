@@ -5,7 +5,7 @@ import json
 import httpx
 
 from backend.api import create_app
-from tests.remote_mcp_fixture import NO_INPUT, READ_ONLY, remote_app, supabase_tools, warehouse_tools
+from tests.remote_mcp_fixture import NO_INPUT, READ_ONLY, remote_app, warehouse_tools
 from tests.test_custom_mcp import completed, edit, request_body, run_test
 from tests.test_events import serve
 from tests.test_operations import answer
@@ -13,8 +13,6 @@ from tests.test_persona_dms import dm, send
 from tests.test_platform_diagnosis import result_from, scope_proxy, tool_response
 
 TOKEN = 'warehouse-token-never-published'
-SUPABASE_TOKEN = 'sbp_personal-access-token-never-published'
-REF = 'abcdefghijklmnopqrst'
 ENGINEER = [{'role': 'platform_engineer', 'identities': ['alice']}]
 
 
@@ -158,49 +156,3 @@ def test_agent_calls_only_approved_remote_tools_and_stops_on_change(tmp_path, mo
         edit(client, source, enabled=False)
         ask(client, 'alice', engineer, 'disabled', 'List after disabling.')
         assert not any(name.startswith('warehouse__') for name in offered['List after disabling.'])
-
-
-def test_supabase_connector_uses_read_only_mode_and_reviewed_tools(tmp_path, monkeypatch):
-    scope_proxy(monkeypatch)
-    calls = []
-
-    async def proxy(request):
-        body = json.loads(request.content)
-        question, output = request_body(body)
-        if output:
-            result = result_from(body)
-            return answer(2, json.dumps(result['data']['content']) if result['status'] == 'ok' else result['code'])
-        if question == 'Total energy?':
-            assert 'supabase__apply_migration' not in {tool['name'] for tool in body['tools']}
-            return tool_response(1, 'supabase__execute_sql', '{"query":"select sum(kwh) from inverter_logs"}')
-        return answer(1, 'No query.')
-
-    query = [f'project_ref={REF}', 'read_only=true']
-    upstream = remote_app(supabase_tools(), server_name='supabase', token=SUPABASE_TOKEN, query=query, calls=calls)
-    with serve(upstream) as port, serve(app_for(tmp_path, proxy)) as farm, \
-            httpx.Client(base_url=f'http://127.0.0.1:{farm}') as client:
-        monkeypatch.setenv('SOLAR_SUPABASE_MCP_URL', f'http://127.0.0.1:{port}/mcp')
-        bad_ref = create(client, name='Supabase', kind='supabase', project_ref='Not-A-Ref', secret=SUPABASE_TOKEN)
-        assert bad_ref.status_code == 422 and SUPABASE_TOKEN not in bad_ref.text
-        no_token = create(client, name='Supabase', kind='supabase', project_ref=REF)
-        assert no_token.status_code == 422 and no_token.json()['detail']['code'] == 'credential_required'
-        response = create(client, name='Supabase', kind='supabase', project_ref=REF, secret=SUPABASE_TOKEN)
-        assert response.status_code == 201, response.text
-        source = response.json()
-        assert source['kind'] == 'supabase' and source['config']['project_ref'] == REF
-        assert source['config']['endpoint'] == f'http://127.0.0.1:{port}/mcp?project_ref={REF}&read_only=true'
-        assert source['config']['auth'] == 'bearer' and SUPABASE_TOKEN not in response.text
-
-        probe = run_test(client, source)
-        assert probe['passed'], probe
-        review = {tool['name']: tool['grantable'] for tool in probe['tools']}
-        assert review == {'list_tables': True, 'execute_sql': True, 'apply_migration': False, 'get_project_url': True}
-        source = edit(client, {**source, 'revision': probe['revision']}, capabilities=['list_tables', 'execute_sql'],
-                      grants=ENGINEER)
-        source = edit(client, source, enabled=True)
-        engineer = dm(client, 'alice', 'platform_engineer')
-        turn = ask(client, 'alice', engineer, 'energy', 'Total energy?')
-        tool, = turn['runtime_observed']['tools']
-        assert (tool['operation'], tool['status']) == ('supabase__execute_sql', 'ok'), tool
-        assert calls == [('execute_sql', {'query': 'select sum(kwh) from inverter_logs'})]
-        assert 'B02-I03' in turn['reply']['text']

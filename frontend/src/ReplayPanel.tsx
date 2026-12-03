@@ -53,13 +53,13 @@ type Series = {
 };
 
 const productionSeries: Series[] = [
-  { channel: 'inverter_ac_total', label: 'Inverter AC total', color: '#5a409d' },
-  { channel: 'grid_export', label: 'Grid export', color: '#087c73', dash: '5 3' },
+  { channel: 'inverter_ac_total', label: 'Inverter AC total', color: '#3ddc84' },
+  { channel: 'grid_export', label: 'Grid export', color: '#e8eaee', dash: '5 3' },
 ];
 const weatherSeries: Series[] = [
-  { channel: 'poa_east', label: 'POA East', color: '#a95d13' },
-  { channel: 'poa_west', label: 'POA West', color: '#5a409d', dash: '5 3' },
-  { channel: 'ghi', label: 'Horizontal GHI', color: '#216793', dash: '2 3' },
+  { channel: 'poa_east', label: 'POA East', color: '#f5b13d' },
+  { channel: 'poa_west', label: 'POA West', color: '#3ddc84', dash: '5 3' },
+  { channel: 'ghi', label: 'Horizontal GHI', color: '#7cb4ff', dash: '2 3' },
 ];
 
 function reading(frame: ObservationFrame | undefined, channel: string) {

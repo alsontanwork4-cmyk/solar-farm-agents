@@ -1,5 +1,6 @@
 """Versioned simulated export counterfactuals on a common farm-time axis."""
 
+from itertools import pairwise
 from math import isfinite
 from typing import Literal
 
@@ -126,7 +127,7 @@ def _evaluate(profile, action, horizon, price, rain, effect_index, *, rain_index
     rain_residual = 1.0
     rainfall = iter(sorted(rain, key=lambda event: event.hour) if action.kind == "cleaning" else ())
     event = next(rainfall, None)
-    for start, end in zip(cuts, cuts[1:]):
+    for start, end in pairwise(cuts):
         duration = end - start
         hour = profile[int(start) % len(profile)]
         while event is not None and event.hour <= start:

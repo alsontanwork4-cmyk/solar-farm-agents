@@ -83,6 +83,17 @@ CREATE TABLE IF NOT EXISTS custom_mcp_evidence (
     message_id TEXT NOT NULL REFERENCES conversation_turns(id),
     record TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS supabase_configurations (
+    source_id TEXT PRIMARY KEY REFERENCES snapshot_connectors(id),
+    secret_ref TEXT,
+    runtime_issue TEXT
+);
+CREATE TABLE IF NOT EXISTS supabase_evidence (
+    id TEXT PRIMARY KEY,
+    source_key TEXT NOT NULL,
+    message_id TEXT NOT NULL REFERENCES conversation_turns(id),
+    record TEXT NOT NULL
+);
 """
 
 SIMULATOR = SimulatorConnector(resources=[FARM_ID], grants=[

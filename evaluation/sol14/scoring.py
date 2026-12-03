@@ -329,7 +329,7 @@ def main():
     for run in index["runs"]:
         artifacts = {row["kind"]: row for row in run["artifacts"] if row["kind"] != "image"}
 
-        def read(kind):
+        def read(kind, artifacts=artifacts):
             item = artifacts[kind]
             return read_locked(EVIDENCE / item["path"], item["sha256"])
 

@@ -1,4 +1,4 @@
-"""Public contracts for operator-reviewed remote MCP tools, including the Supabase preset."""
+"""Public contracts for operator-reviewed tools on a remote MCP server."""
 
 from typing import Annotated, Any, Literal
 
@@ -9,7 +9,6 @@ from .connector_contracts import AssetID, ConnectorFailure, ConnectorInput, Labe
 PREFIX = "tool"
 RemoteID = Annotated[str, StringConstraints(pattern=r"^tool-[a-f0-9]{32}$")]
 ToolName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.-]{1,64}$")]
-SupabaseRef = Annotated[str, StringConstraints(pattern=r"^[a-z0-9]{20}$")]
 Endpoint = Annotated[str, StringConstraints(min_length=1, max_length=500)]
 Auth = Literal["none", "bearer", "api_key"]
 MAX_APPROVED = 32
@@ -21,10 +20,9 @@ def secret_field():
 
 class RemoteMCPConfig(ConnectorInput):
     name: Label
-    kind: Literal["remote_mcp", "supabase"]
+    kind: Literal["remote_mcp"]
     endpoint: Endpoint
     auth: Auth = "none"
-    project_ref: SupabaseRef | None = None
 
 
 class RemoteMCPSetup(ConnectorInput):
@@ -33,14 +31,6 @@ class RemoteMCPSetup(ConnectorInput):
     kind: Literal["remote_mcp"]
     endpoint: Endpoint
     auth: Auth = "none"
-    secret: SecretStr | None = secret_field()
-
-
-class SupabaseSetup(ConnectorInput):
-    """The hosted Supabase MCP server for one project, always in its read-only mode."""
-    name: Label = "Supabase"
-    kind: Literal["supabase"]
-    project_ref: SupabaseRef
     secret: SecretStr | None = secret_field()
 
 
@@ -70,7 +60,7 @@ class RemoteMCPTest(ConnectorInput):
 class RemoteMCPConnector(ConnectorInput):
     id: RemoteID
     name: str
-    kind: Literal["remote_mcp", "supabase"]
+    kind: Literal["remote_mcp"]
     revision: int
     configuration_revision: int
     config: RemoteMCPConfig

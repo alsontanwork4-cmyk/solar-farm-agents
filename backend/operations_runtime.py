@@ -31,6 +31,7 @@ from .platform_model import MAX_PARTIAL_CHARS, PlatformResponses, PlatformTrace
 from .platform_runtime import PlatformRuntime, ToolGateway, consume, tool_problem
 from .replay import read_clock, site_for_replay
 from .storage import connect
+from .supabase_reads import run_receipts as supabase_run_receipts
 
 
 class ChatTrace(PlatformTrace):
@@ -289,9 +290,10 @@ class OperationsRuntime(PlatformRuntime):
         with connect(self.path) as db:
             snapshots = selected is None and not portfolio and run_has_snapshots(db, run.scope.root_id, run.scope.agent_id)
             custom = selected is None and not portfolio and bool(meter_run_receipts(db, run.scope.root_id, run.scope.agent_id))
+            supabase = selected is None and not portfolio and bool(supabase_run_receipts(db, run.scope.root_id, run.scope.agent_id))
             external = () if selected is not None or portfolio or run.scope.inspection_frame_ids else tools_for_scope(db, run.scope)
         reads = ChatReads(self.path, run.scope, trace.check_time, portfolio=portfolio, selected=selected,
-                          snapshots=snapshots, custom_mcp=custom, external=external)
+                          snapshots=snapshots, custom_mcp=custom, supabase=supabase, external=external)
         async with httpx.AsyncClient(
             transport=self.transport, timeout=limits.inactivity_seconds, trust_env=False,
             event_hooks={"request": [trace.outgoing], "response": [trace.incoming]},

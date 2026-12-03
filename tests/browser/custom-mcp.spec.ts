@@ -14,7 +14,6 @@ test('Alice reconnects, enables and revokes an independent read-only MCP source'
   await page.getByRole('button', { name: 'Connectors', exact: true }).click();
   const registry = page.getByRole('region', { name: 'Connectors' });
   await registry.getByRole('button', { name: '+ Add connector' }).click();
-  await registry.getByRole('button', { name: 'Demo meter (custom MCP)', exact: true }).click();
   await registry.getByLabel('Connector type').selectOption('mcp');
   await registry.getByLabel('Connector name').fill('Grid demo source');
   await registry.getByLabel('Streamable HTTP endpoint').fill(endpoint! + '?not-reviewed=1');

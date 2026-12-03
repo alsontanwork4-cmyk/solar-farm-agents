@@ -189,9 +189,9 @@ def _matches_geometry(strings, rows) -> bool:
         return False
     if len({row["row_id"] for row in rows[0]}) != 2:
         return False
-    if any(left["row_id"] is None or left["row_id"] != right["row_id"] for left, right in zip(*rows)):
+    if any(left["row_id"] is None or left["row_id"] != right["row_id"] for left, right in zip(*rows, strict=True)):
         return False
-    for string, modules in zip(strings, rows):
+    for string, modules in zip(strings, rows, strict=True):
         if not isclose(string["width"], 5.5) or not isclose(string["height"], 5.25):
             return False
         first = modules[0]

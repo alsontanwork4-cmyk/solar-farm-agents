@@ -72,8 +72,8 @@ class Template(BaseModel):
                 raise ValueError("Incorrect template footprint coverage")
             rgb.geometry(f"rgb_{extent}", tuple(map(str, range(1, 27))))
             x1, y1, x2, y2 = rgb.center_roi
-            l, t, r, b = rgb.target_roi
-            if not (l <= x1 < x2 <= r and t <= y1 < y2 <= b):
+            left, top, right, bottom = rgb.target_roi
+            if not (left <= x1 < x2 <= right and top <= y1 < y2 <= bottom):
                 raise ValueError("The local region must lie within the target")
         return self
 

@@ -1,4 +1,4 @@
-"""Local stand-ins for a general remote MCP server and the Supabase MCP server."""
+"""A local stand-in for a general remote MCP server."""
 
 import hmac
 from contextlib import asynccontextmanager
@@ -29,26 +29,9 @@ def warehouse_tools():
     }
 
 
-def supabase_tools():
-    """The shape of the hosted Supabase server: execute_sql is flagged destructive but runs read-only in read_only mode."""
-    return {
-        "list_tables": Tool(name="list_tables", description="Lists all tables in one or more schemas.", inputSchema={
-            "type": "object", "properties": {"schemas": {"type": "array", "items": {"type": "string"}}},
-            "additionalProperties": False}, annotations=READ_ONLY),
-        "execute_sql": Tool(name="execute_sql", description="Executes raw SQL in the Postgres database.",
-                            inputSchema=SQL_INPUT, annotations=DESTRUCTIVE),
-        "apply_migration": Tool(name="apply_migration", description="Applies a migration to the database.",
-                                inputSchema=SQL_INPUT, annotations=DESTRUCTIVE),
-        "get_project_url": Tool(name="get_project_url", description="Gets the API URL for a project.",
-                                inputSchema=NO_INPUT, annotations=READ_ONLY),
-    }
-
-
 RESULTS = {
     "list_tables": {"tables": ["inverter_logs", "work_orders"]},
     "query": {"rows": [{"inverter": "B02-I03", "kwh": 812.5}]},
-    "execute_sql": {"rows": [{"inverter": "B02-I03", "kwh": 812.5}]},
-    "get_project_url": {"url": "https://example.supabase.co"},
 }
 
 

@@ -1,45 +1,17 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { editConnector, removeConnector, testRemoteMcp } from './connectorApi';
-import type { RemoteMCPConnector, RemoteMCPSetup, SnapshotEdit, SnapshotGrant, SupabaseSetup } from './connectorApi';
+import type { RemoteMCPConnector, RemoteMCPSetup, SnapshotEdit, SnapshotGrant } from './connectorApi';
 import { ConnectorRow } from './ConnectorRow';
 import { grantSummary, identities, roles } from './SnapshotSetup';
 
-type Save = (config: RemoteMCPSetup | SupabaseSetup) => void;
+type Save = (config: RemoteMCPSetup) => void;
 
 function takeSecret(form: HTMLFormElement) {
   const field = form.elements.namedItem('credential') as HTMLInputElement | null;
   const value = field?.value;
   if (field) field.value = '';
   return value ? { secret: value } : {};
-}
-
-export function SupabaseForm({ connector, busy, save, cancel }: {
-  connector?: RemoteMCPConnector; reconnect?: boolean; busy: boolean; save: Save; cancel: () => void;
-}) {
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    save({ kind: 'supabase', name: String(data.get('name')).trim(), project_ref: String(data.get('project_ref')).trim(),
-      ...takeSecret(event.currentTarget) });
-  }
-  return <form className="snapshot-form" onSubmit={submit} autoComplete="off" aria-label={connector ? 'Reconnect Supabase' : 'New Supabase connector'}>
-    <fieldset disabled={busy}>
-      <legend>{connector ? 'Reconnect Supabase' : 'Connect Supabase'}</legend>
-      <div className="snapshot-fields">
-        <label>Connector name<input name="name" defaultValue={connector?.name ?? 'Supabase'} maxLength={80} required /></label>
-        <label>Project ref<input name="project_ref" defaultValue={connector?.config.project_ref ?? ''} required
-          pattern="[a-z0-9]{20}" maxLength={20} placeholder="abcdefghijklmnopqrst" /></label>
-        <label>Personal access token<input name="credential" type="password" autoComplete="new-password" maxLength={512} required /></label>
-      </div>
-      <p className="muted">Find the project ref in your Supabase project URL. Create a token under Account → Access Tokens.
-        The connection always runs in Supabase read-only mode, and agents only get the tools you approve after a test.</p>
-      <div className="snapshot-actions">
-        <button type="submit" className="primary-action">{connector ? 'Save credential' : 'Save disabled'}</button>
-        <button type="button" onClick={cancel}>Cancel</button>
-      </div>
-    </fieldset>
-  </form>;
 }
 
 export function RemoteMcpForm({ connector, reconnect, busy, save, cancel }: {
@@ -131,7 +103,6 @@ export function RemoteMcpCard({ connector, persona, refresh, replace, expanded, 
   const [error, setError] = useState('');
   const test = connector.last_test;
   const issue = connector.runtime_issue ?? test?.issue;
-  const supabase = connector.kind === 'supabase';
   const canEnable = !!test?.passed && connector.capabilities.length > 0 && connector.grants.length > 0;
   let host = connector.config.endpoint;
   try { host = new URL(connector.config.endpoint).host; } catch { /* keep the raw endpoint */ }
@@ -148,16 +119,15 @@ export function RemoteMcpCard({ connector, persona, refresh, replace, expanded, 
   function update(edit: SnapshotEdit) {
     void perform(async () => {
       const result = await editConnector(persona, connector.id, edit);
-      if (result.kind === 'remote_mcp' || result.kind === 'supabase') replace(result);
+      if (result.kind === 'remote_mcp') replace(result);
     });
   }
 
-  const Form = supabase ? SupabaseForm : RemoteMcpForm;
   return <ConnectorRow name={connector.name} id={connector.id} kind={connector.kind} enabled={connector.enabled}
     health={issue ? 'failed' : connector.health} expanded={expanded}
-    subtitle={supabase ? `Supabase · ${connector.config.project_ref} · read-only` : `MCP server · ${host}`}>
+    subtitle={`MCP server · ${host}`}>
     <dl className="connector-meta">
-      <div><dt>{supabase ? 'Project' : 'Server URL'}</dt><dd>{supabase ? connector.config.project_ref : connector.config.endpoint}</dd></div>
+      <div><dt>Server URL</dt><dd>{connector.config.endpoint}</dd></div>
       <div><dt>Last test</dt><dd>{test ? `${test.passed ? 'Passed' : 'Failed'} · ${new Date(test.tested_at).toLocaleString()}` : 'No test yet'}</dd></div>
       {test?.server_name && <div><dt>Server</dt><dd>{test.server_name} {test.server_version} · MCP {test.protocol}</dd></div>}
       <div><dt>Approved tools</dt><dd>{connector.capabilities.join(', ') || 'None approved'}</dd></div>
@@ -177,7 +147,7 @@ export function RemoteMcpCard({ connector, persona, refresh, replace, expanded, 
         onClick={() => update({ revision: connector.revision, grants: connector.grants.filter((grant) => grant.role !== agentRole) })}>Disconnect agent</button>
         : <button type="button" disabled={busy} onClick={() => show('remove')}>Remove</button>}
     </div>
-    {(panel === 'edit' || panel === 'reconnect') && <Form key={panel} connector={connector} reconnect={panel === 'reconnect'}
+    {(panel === 'edit' || panel === 'reconnect') && <RemoteMcpForm key={panel} connector={connector} reconnect={panel === 'reconnect'}
       busy={busy} cancel={() => show()} save={(config) => update({ revision: connector.revision, config })} />}
     {panel === 'access' && <ToolAccess key={connector.revision} connector={connector} busy={busy} save={update}
       cancel={() => show()} agentRole={agentRole} />}

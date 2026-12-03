@@ -80,7 +80,8 @@ export function CustomMcpCard({ connector, persona, refresh, replace, expanded, 
   }
 
   return <ConnectorRow name={connector.name} id={connector.id} kind="mcp" enabled={connector.enabled}
-    health={issue ? 'failed' : connector.health} expanded={expanded} subtitle="Custom MCP · Streamable HTTP">
+    health={issue ? 'failed' : connector.health} expanded={expanded} subtitle="Custom MCP · Streamable HTTP"
+    description="MCP server over Streamable HTTP. A passing Test lists its tools; agents can call only reviewed tools on the resources you grant.">
     <dl className="connector-meta">
       <div><dt>Endpoint</dt><dd>{connector.config.endpoint}</dd></div>
       <div><dt>Configuration</dt><dd>Revision {connector.configuration_revision}</dd></div>

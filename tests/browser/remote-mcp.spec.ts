@@ -1,10 +1,11 @@
 import { expect, test } from '@playwright/test';
 
-const REF = 'solarfixtureproject1';
-const TOKEN = 'sbp_browser-fixture-token';
+const TOKEN = 'warehouse-browser-fixture-token';
 
-test('operator adds a read-only Supabase connector from agent settings and the agent queries it', async ({ page }) => {
+test('operator connects an MCP server from agent settings, approves a read-only tool and the agent uses it', async ({ page }) => {
   test.skip(process.env.SOLAR_LIVE_OPERATIONS === '1', 'Controlled Responses browser fixture');
+  // tests/serve_browser.py serves a local MCP server on a free port and reports its URL here.
+  const { endpoint } = await (await page.request.get('/__test__/remote-mcp')).json();
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   await expect(page.getByRole('status', { name: 'Event connection' })).toHaveText('Connected');
@@ -12,44 +13,45 @@ test('operator adds a read-only Supabase connector from agent settings and the a
   await page.getByRole('button', { name: 'Agent settings', exact: true }).click();
   const settings = page.getByRole('complementary', { name: 'Platform Engineer profile' });
   await settings.getByRole('button', { name: 'Connectors', exact: true }).click();
-  await settings.getByRole('button', { name: '+ Add connector', exact: true }).click();
-  const chooser = settings.getByRole('group', { name: 'Choose a connector type' });
-  await expect(chooser.getByRole('button', { name: 'MCP server', exact: true })).toBeVisible();
-  await chooser.getByRole('button', { name: 'Supabase', exact: true }).click();
+  // The agent panel offers the same one-click gallery as the Connectors page, Supabase included.
+  const gallery = settings.getByRole('region', { name: 'Add a source' });
+  await expect(gallery.getByRole('button', { name: 'Connect Supabase', exact: true })).toBeEnabled();
+  await gallery.getByRole('button', { name: 'Connect MCP server', exact: true }).click();
 
-  const form = settings.getByRole('form', { name: 'New Supabase connector' });
-  await form.getByLabel('Project ref').fill(REF);
-  const token = form.getByLabel('Personal access token');
+  const form = settings.getByRole('form', { name: 'New MCP server connector' });
+  await form.getByLabel('Connector name').fill('Warehouse');
+  await form.getByLabel('Server URL').fill(endpoint);
+  const token = form.getByLabel('Access token');
   await token.fill(TOKEN);
   await form.getByRole('button', { name: 'Save disabled', exact: true }).click();
 
-  const card = settings.getByRole('article', { name: 'Supabase' });
+  const card = settings.getByRole('article', { name: 'Warehouse' });
   let sourceId: string | null = null;
   try {
-    await expect(card.getByText(`Supabase · ${REF} · read-only`)).toBeVisible();
+    await expect(card.getByText('MCP server · 127.0.0.1', { exact: false })).toBeVisible();
     sourceId = await card.getAttribute('data-source-id');
     await expect(card).not.toContainText(TOKEN);
     await expect(card.getByRole('button', { name: 'Enable connector', exact: true })).toBeDisabled();
     await card.getByRole('button', { name: 'Test', exact: true }).click();
     await expect(card.getByText(/^Passed ·/)).toBeVisible();
-    await expect(card.getByText('supabase 2.1.0', { exact: false })).toBeVisible();
 
     await card.getByRole('button', { name: 'Tools and access', exact: true }).click();
     const tools = card.getByRole('group', { name: 'Approved tools' });
-    await expect(tools.getByRole('checkbox', { name: 'apply_migration', exact: true })).toBeDisabled();
+    await expect(tools.getByRole('checkbox', { name: 'drop_table', exact: true })).toBeDisabled();
+    await expect(tools.getByRole('checkbox', { name: 'notes', exact: true })).toBeDisabled();
     await expect(card.getByRole('checkbox', { name: 'Farm Manager · Operator Alice', exact: true })).toHaveCount(0);
-    await tools.getByRole('checkbox', { name: 'execute_sql', exact: true }).check();
+    await tools.getByRole('checkbox', { name: 'list_tables', exact: true }).check();
     await card.getByRole('checkbox', { name: 'Platform Engineer · Operator Alice', exact: true }).check();
     await card.getByRole('button', { name: 'Save access', exact: true }).click();
-    await expect(card.getByText('execute_sql', { exact: true })).toBeVisible();
+    await expect(card.getByText('list_tables', { exact: true })).toBeVisible();
     await card.getByRole('button', { name: 'Enable connector', exact: true }).click();
     await expect(card.getByText('Enabled', { exact: true })).toBeVisible();
 
     const thread = page.getByRole('region', { name: 'Platform Engineer DM', exact: true });
     const message = thread.getByRole('textbox', { name: 'Message', exact: true });
-    await message.fill('Total energy from Supabase?');
+    await message.fill('Which tables are in the warehouse?');
     await message.press('Enter');
-    await expect(thread.getByText('Supabase returned {"rows": [{"inverter": "B02-I03", "kwh": 812.5}]}.')).toBeVisible({ timeout: 20_000 });
+    await expect(thread.getByText('Warehouse returned {"tables": ["inverter_logs", "work_orders"]}.')).toBeVisible({ timeout: 20_000 });
   } finally {
     if (sourceId) {
       const sources = await (await page.request.get('/api/connectors')).json();
