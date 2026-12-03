@@ -29,7 +29,9 @@ test('follow live triage to the affected inverter and request one cloud assessme
   await expect(queue.getByText('Consistent with irradiance')).toBeVisible();
   await investigate.click();
   await expect(queue.getByRole('link', { name: /Production drop assessment.*FARM-01/ })).toHaveCount(1);
-  const operatorRequest = timeline.getByText('Operator Alice requested investigation of this production drop', { exact: true });
+  // The evidence list folds older items as the replay adds evidence; the drop panel always shows the request.
+  const operatorRequest = timeline.getByRole('region', { name: 'Production drop evidence' })
+    .getByText(/Operator request · Operator Alice requested investigation of this production drop ·/);
   await expect(operatorRequest).toBeVisible();
 
   await context.setOffline(true);
