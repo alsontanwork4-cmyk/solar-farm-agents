@@ -45,13 +45,13 @@ export function AgentSettingsEditor({ role, persona, operator, connected, tab, s
         <div hidden={tab !== 'soul'}>
           <h3>Personality & instructions</h3>
           <p>Define how this agent works, communicates and makes decisions.</p>
-          <label className="document-label">soul.md<textarea aria-label="soul.md" spellCheck={false} value={draft.soul} maxLength={16000}
+          <label className="document-label">SOUL.md<textarea aria-label="SOUL.md" spellCheck={false} value={draft.soul} maxLength={16000}
             onChange={(event) => { setDraft({ ...draft, soul: event.target.value }); setNotice(''); }} /></label>
         </div>
         <div hidden={tab !== 'memory'}>
           <h3>Memory notes</h3>
           <p>Shared context for this agent. Verified outcomes and private preferences are shown separately below.</p>
-          <label className="document-label">memory.md<textarea aria-label="memory.md" spellCheck={false} value={draft.memory} maxLength={8000}
+          <label className="document-label">MEMORY.md<textarea aria-label="MEMORY.md" spellCheck={false} value={draft.memory} maxLength={8000}
             placeholder="Site knowledge, team preferences and things this agent should remember…"
             onChange={(event) => { setDraft({ ...draft, memory: event.target.value }); setNotice(''); }} /></label>
         </div>

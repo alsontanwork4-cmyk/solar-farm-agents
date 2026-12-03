@@ -1,6 +1,6 @@
 import asyncio
 import json
-from pathlib import Path
+from .agent_definitions import skill
 from .agent_settings import role_instructions
 from time import monotonic
 
@@ -24,7 +24,6 @@ from .recovery_platform import GET_RECOVERY_INPUTS, REGISTER_RECOVERY
 from .seed import WORKSPACE_ID
 from .storage import connect
 
-POLICY = Path(__file__).parent / 'agents'
 
 
 class InspectionTrace(PlatformTrace):
@@ -182,9 +181,8 @@ class InspectionRuntime(PlatformRuntime):
         ) as http, self.solar.connect_inspection(tools, limits.inactivity_seconds) as mcp:
             client = AsyncOpenAI(base_url=self.proxy.base_url, api_key=self.proxy.key, http_client=http, max_retries=0)
             gateway = InspectionGateway(trace, mcp, tools.operations, expected)
-            role_policy = POLICY / scope.agent_id
             instructions = '\n\n'.join((scope.kind.upper().replace('_', ' '), role_instructions(self.path, scope.workspace_id, scope.agent_id),
-                                        (role_policy / 'inspection.md').read_text()))
+                                        skill(scope.agent_id, 'inspection')))
             if GET_RECOVERY_INPUTS in tools.operations and run.job and run.job.quote.inspection_type == 'sensor_check':
                 instructions += (
                     '\nCheck instrument independence, alignment, cleanliness and qualified minutes. '

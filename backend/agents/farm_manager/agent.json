@@ -1,0 +1,24 @@
+{
+  "id": "farm_manager",
+  "label": "Farm Manager",
+  "sources": [
+    "operations-group",
+    "farm-topology",
+    "synthetic-telemetry"
+  ],
+  "tools": [
+    "search_history",
+    "get_farm_context",
+    "get_case_evidence",
+    "get_private_evidence",
+    "get_snapshot_evidence",
+    "get_custom_meter_reading",
+    "get_custom_meter_evidence",
+    "query_supabase",
+    "read_portfolio_record",
+    "consult_peer",
+    "compare_action_options",
+    "get_inspection_catalog"
+  ],
+  "skills": []
+}

@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "lint": "oxlint --deny-warnings . && uv run --locked ruff check . && node scripts/lint-assets.mjs",
+    "lint": "oxlint --deny-warnings . && uv run --locked ruff check . && node scripts/lint-assets.mjs && node scripts/lint-progress.mjs",
     "typecheck": "tsc --noEmit && uv run --locked basedpyright && npm run api:check",
     "api:generate": "node scripts/generate-api.mjs",
     "api:check": "node scripts/generate-api.mjs --check",

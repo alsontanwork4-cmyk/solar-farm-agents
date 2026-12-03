@@ -21,18 +21,18 @@ test('operator edits one agent and reconnects its sources without changing anoth
     await page.getByRole('button', { name: 'Platform Engineer DM', exact: true }).click();
     await page.getByRole('button', { name: 'Agent settings', exact: true }).click();
     const settings = page.getByRole('dialog', { name: 'Platform Engineer profile' });
-    await settings.getByRole('textbox', { name: 'soul.md', exact: true }).fill('You are the thoughtful Platform Engineer. Explain the evidence.');
-    await settings.getByRole('button', { name: 'memory.md', exact: true }).click();
-    await settings.getByRole('textbox', { name: 'memory.md', exact: true }).fill('Use the east weather station as a cross-check.');
+    await settings.getByRole('textbox', { name: 'SOUL.md', exact: true }).fill('You are the thoughtful Platform Engineer. Explain the evidence.');
+    await settings.getByRole('button', { name: 'MEMORY.md', exact: true }).click();
+    await settings.getByRole('textbox', { name: 'MEMORY.md', exact: true }).fill('Use the east weather station as a cross-check.');
     await settings.getByRole('button', { name: 'Tools', exact: true }).click();
     await settings.getByRole('checkbox', { name: 'search_history', exact: true }).uncheck();
     await settings.getByRole('button', { name: 'Save settings', exact: true }).click();
     await expect(settings.getByRole('status', { name: 'Settings save' })).toContainText('Saved.');
     await page.reload();
     await page.getByRole('button', { name: 'Agent settings', exact: true }).click();
-    await expect(settings.getByRole('textbox', { name: 'soul.md', exact: true })).toHaveValue('You are the thoughtful Platform Engineer. Explain the evidence.');
-    await settings.getByRole('button', { name: 'memory.md', exact: true }).click();
-    await expect(settings.getByRole('textbox', { name: 'memory.md', exact: true })).toHaveValue('Use the east weather station as a cross-check.');
+    await expect(settings.getByRole('textbox', { name: 'SOUL.md', exact: true })).toHaveValue('You are the thoughtful Platform Engineer. Explain the evidence.');
+    await settings.getByRole('button', { name: 'MEMORY.md', exact: true }).click();
+    await expect(settings.getByRole('textbox', { name: 'MEMORY.md', exact: true })).toHaveValue('Use the east weather station as a cross-check.');
     await settings.getByRole('button', { name: 'Tools', exact: true }).click();
     await expect(settings.getByRole('checkbox', { name: 'search_history', exact: true })).not.toBeChecked();
     await settings.getByRole('button', { name: 'Connectors', exact: true }).click();
@@ -72,8 +72,8 @@ test('an open agent settings dialog keeps its section and unsaved draft across a
   await page.getByRole('button', { name: 'Platform Engineer DM', exact: true }).click();
   await page.getByRole('button', { name: 'Agent settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Platform Engineer profile' });
-  await settings.getByRole('button', { name: 'memory.md', exact: true }).click();
-  await settings.getByRole('textbox', { name: 'memory.md', exact: true }).fill('Unsaved note kept across reconnect.');
+  await settings.getByRole('button', { name: 'MEMORY.md', exact: true }).click();
+  await settings.getByRole('textbox', { name: 'MEMORY.md', exact: true }).fill('Unsaved note kept across reconnect.');
   const tools = settings.getByRole('button', { name: 'Tools', exact: true });
   await tools.click();
 
@@ -83,6 +83,6 @@ test('an open agent settings dialog keeps its section and unsaved draft across a
   await expect(connection).toHaveText('Connected');
 
   await expect(tools).toHaveAttribute('aria-pressed', 'true');
-  await settings.getByRole('button', { name: 'memory.md', exact: true }).click();
-  await expect(settings.getByRole('textbox', { name: 'memory.md', exact: true })).toHaveValue('Unsaved note kept across reconnect.');
+  await settings.getByRole('button', { name: 'MEMORY.md', exact: true }).click();
+  await expect(settings.getByRole('textbox', { name: 'MEMORY.md', exact: true })).toHaveValue('Unsaved note kept across reconnect.');
 });

@@ -22,7 +22,8 @@ from .inspection_jobs import WORK_KINDS, assignment_job, validated
 from .manager_tools import OPERATIONS as MANAGER_TOOLS
 from .operations_access import conversation_humans, permitted_sources_sql
 from .operations_store import CHAT_SOURCE, ChatError, require_conversation
-from .operations_tasks import ROLE_SOURCES, SOULS, ChatScope, conversation_sources
+from .agent_definitions import skill
+from .operations_tasks import ROLE_SOURCES, ChatScope, conversation_sources
 from .operations_tools import ChatReads
 from .peer_contracts import AgentID
 from .peer_runtime import CHILD_SECONDS, CHILD_TURNS, MAX_CONSULTATIONS, MAX_DEPTH
@@ -200,7 +201,7 @@ def profile(db, path, clock, caller, role_id, conversation_id, case_id, asset_id
     chat_tools = chat_capabilities(path, scope, bool(portfolio), snapshots, meters, databases)
     playbooks = [document(name, playbook_text(name)) for name in PLAYBOOKS]
     if role_id != "farm_manager":
-        playbooks.append(document("inspection", (SOULS / role_id / "inspection.md").read_text(encoding="utf-8")))
+        playbooks.append(document("inspection", skill(role_id, "inspection")))
     current = None
     if task:
         if task["kind"] == "group_chat":
