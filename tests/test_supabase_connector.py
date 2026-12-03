@@ -14,6 +14,7 @@ from tests.test_events import serve
 from tests.test_operations import answer
 from tests.test_persona_dms import dm
 from tests.test_platform_diagnosis import result_from, scope_proxy, tool_response
+from tests.storage_scan import stored_bytes
 
 READ = "query_supabase"
 SECRETS = ("oauth-first-never-published", "oauth-refreshed-never-published", "refresh-never-published",
@@ -196,7 +197,7 @@ def test_sign_in_with_supabase_grants_a_read_only_agent_query(tmp_path, monkeypa
         everything = json.dumps([client.get("/api/connectors").json(), turn, probe, seen])
         assert all(secret not in everything for secret in SECRETS)
         assert all(secret not in caplog.text for secret in SECRETS)
-        assert all(secret.encode() not in file.read_bytes() for file in tmp_path.glob("farm.sqlite*") for secret in SECRETS)
+        assert all(secret.encode() not in data for data in stored_bytes(tmp_path / "farm.sqlite") for secret in SECRETS)
 
         source = current(client, source_id)
         assert client.delete(f"/api/connectors/{source_id}", params={"revision": source["revision"]}).status_code == 204
