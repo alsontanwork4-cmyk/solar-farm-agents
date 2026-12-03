@@ -40,6 +40,15 @@
   --danger-ink: #ff9494;
   --danger-line: rgb(255 107 107 / 0.45);
   --danger-wash: rgb(255 107 107 / 0.12);
+  /* App-style source tiles */
+  --tile-simulator: linear-gradient(150deg, #ffd27a, #f29a1f);
+  --tile-mcp: linear-gradient(150deg, #a8b1ff, #5b5bea);
+  --tile-supabase: linear-gradient(150deg, #2a2a2a, #161616);
+  --brand-supabase: #3ecf8e;
+  --tile-telemetry: linear-gradient(150deg, #7af0b0, #1fa463);
+  --tile-weather: linear-gradient(150deg, #9fd0ff, #3d7be0);
+  --tile-media: linear-gradient(150deg, #ffab9b, #e5534b);
+  --tile-ink-dark: #10241a;
   --action-bg: #f2f3f5;
   --action-ink: #0b0c0e;
   --border: var(--line);

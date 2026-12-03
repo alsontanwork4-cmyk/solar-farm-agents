@@ -1,7 +1,7 @@
 import asyncio
 import os
 import json
-from contextlib import asynccontextmanager
+from contextlib import ExitStack, asynccontextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
@@ -292,4 +292,15 @@ if __name__ == "__main__":
             with_recovery_evidence(app, wall, scenario_end=recovery_scenario_end)
         if os.environ.get("SOLAR_CATALOG_BROWSER_FIXTURE") == "1":
             with_catalog_evaluation(app, path)
-        uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("SOLAR_E2E_PORT", "5187")), log_level="warning", timeout_graceful_shutdown=1)
+        with ExitStack() as stack:
+            if os.environ.get("SOLAR_E2E_SUPABASE") == "1":
+                # A local stand-in for Supabase's MCP and OAuth servers. Browser tests never reach supabase.com.
+                from tests.supabase_fake import supabase_app
+                from tests.test_events import serve
+
+                supabase = {"first_token": "e2e-first", "refreshed_token": "e2e-refreshed", "tokens": {"e2e-refreshed"}}
+                fake = stack.enter_context(serve(supabase_app(supabase)))
+                os.environ["SOLAR_SUPABASE_MCP_URL"] = f"http://127.0.0.1:{fake}/mcp"
+                os.environ["SOLAR_SUPABASE_API_URL"] = f"http://127.0.0.1:{fake}"
+            uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("SOLAR_E2E_PORT", "5187")), log_level="warning",
+                        timeout_graceful_shutdown=1)

@@ -446,13 +446,9 @@
 .agent-profile::backdrop { background: rgb(0 0 0 / 0.55); backdrop-filter: blur(3px); }
 .agent-profile.agent-settings-panel, .agent-settings-save { background: var(--surface-1); }
 .document-label textarea { background: var(--surface-0); color: var(--ink-2); border-color: var(--line-strong); }
+.agent-profile .agent-settings-tabs button { background: transparent; box-shadow: none; border-radius: 0; }
 .agent-settings-tabs button[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--accent); }
 .agent-tool input { accent-color: var(--accent); }
-.connector-list { background: var(--surface-1); border-color: var(--glass-edge); border-radius: var(--radius-card); }
-.connector-disclosure > summary:hover { background: rgb(255 255 255 / 0.03); }
-.connector-detail { background: var(--surface-0); }
-.connector-icon { background: var(--surface-2); border-color: var(--line-strong); color: var(--ink-2); }
-.snapshot-form { background: var(--surface-2); }
 .navigation-scrim { background: rgb(0 0 0 / 0.6); }
 
 /* ---------- Responsive ---------- */

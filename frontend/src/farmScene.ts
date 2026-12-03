@@ -164,6 +164,13 @@ function rectEdges(rect: Rect, height: number, pad = 0) {
  * A physically lit, oblique view of the farm. The camera frames the current
  * extent; DOM overlays receive projected footprints so links stay accessible.
  */
+/** Probe without three.js, so a refused software context does not log an error. */
+function acceleratedWebgl() {
+  const gl = document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat: true });
+  gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  return !!gl;
+}
+
 export class FarmScene {
   readonly webgl: boolean;
   onProject: (projections: Map<string, Projection>) => void = () => undefined;
@@ -189,6 +196,7 @@ export class FarmScene {
 
   constructor(private host: HTMLElement, private reducedMotion: boolean) {
     try {
+      if (!acceleratedWebgl()) throw new Error('No accelerated WebGL');
       // A software renderer would stall the whole workspace for seconds per frame. Refuse it and
       // let the accessible flat map stand in.
       const renderer = new WebGLRenderer({

@@ -9,6 +9,7 @@ export default defineConfig({
   webServer: [{
     command: 'uv run --locked python -m tests.serve_browser',
     url: baseURL,
+    env: { SOLAR_E2E_SUPABASE: '1' },
     reuseExistingServer: false,
     gracefulShutdown: { signal: 'SIGTERM', timeout: 2_000 },
   }, {
