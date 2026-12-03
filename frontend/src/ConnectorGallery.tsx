@@ -1,4 +1,5 @@
 import { Search } from 'lucide-react';
+import { useId } from 'react';
 import { ConnectorIcon, type ConnectorCategory, type ConnectorKind } from './ConnectorRow';
 
 export type SetupKind = Exclude<ConnectorKind, 'simulator'>;
@@ -7,8 +8,10 @@ export type SetupKind = Exclude<ConnectorKind, 'simulator'>;
 export const catalog: { kind: SetupKind; name: string; description: string; detail: string }[] = [
   { kind: 'supabase', name: 'Supabase', description: 'Sign in, pick a project, and agents can query its database read only',
     detail: 'Sign in with your Supabase account. Agents get read-only table listing and SELECT queries on one project.' },
-  { kind: 'mcp', name: 'MCP server', description: 'Streamable HTTP server with reviewed tools',
-    detail: 'Test discovers the tools; grant each agent only the reads it needs.' },
+  { kind: 'remote_mcp', name: 'MCP server', description: 'Any HTTPS MCP server; approve its read-only tools',
+    detail: 'Paste the server URL and token. Test lists its tools; approve only the read-only ones each agent needs.' },
+  { kind: 'mcp', name: 'Demo meter (MCP)', description: 'The reviewed synthetic meter listener for this demo',
+    detail: 'Test discovers the meter read; grant each agent only the reads it needs.' },
   { kind: 'telemetry', name: 'Telemetry file', description: 'CSV or JSON readings mapped to farm assets',
     detail: 'Power, energy, voltage and current snapshots from your SCADA export.' },
   { kind: 'weather', name: 'Weather file', description: 'Irradiance, temperature, wind and rain',
@@ -45,9 +48,10 @@ export function ConnectorToolbar({ query, setQuery, category, setCategory }: {
 export function ConnectorGallery({ entries, connect, disabled }: {
   entries: typeof catalog; connect: (kind: SetupKind) => void; disabled: boolean;
 }) {
-  return <section className="connector-section" aria-labelledby="connector-gallery-title">
+  const title = useId();
+  return <section className="connector-section" aria-labelledby={title}>
     <div className="connector-section-head">
-      <h3 id="connector-gallery-title">Add a source</h3>
+      <h3 id={title}>Add a source</h3>
       <span>Every source starts disabled until it passes a test and you grant agent access.</span>
     </div>
     <ul className="connector-gallery">

@@ -40,7 +40,7 @@ export function InspectionImportForm({ connector, save, cancel, busy, chooseSnap
     <fieldset disabled={busy}>
       <legend>{connector ? 'Inspection media setup' : 'Add inspection media'}</legend>
       <div className="snapshot-fields">
-        {chooseSnapshot && <label>Connector type<select value="inspection_media" onChange={chooseSnapshot}>
+        {chooseSnapshot && <label>Connector type<select value="inspection_media" onChange={(event) => { if (event.target.value !== 'inspection_media') chooseSnapshot(); }}>
           <option value="inspection_media">Inspection media</option>
           <option value="snapshot">Telemetry, weather or custom MCP</option>
         </select></label>}

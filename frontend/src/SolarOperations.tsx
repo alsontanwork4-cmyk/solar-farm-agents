@@ -53,6 +53,8 @@ type Props = {
   portfolio?: ReactNode;
   openCase: (id: string, assetId: string) => void;
   openReplay: () => void;
+  settingsOpen: boolean;
+  setSettingsOpen: (open: boolean) => void;
 };
 
 function clientMessageId() {
@@ -69,6 +71,7 @@ type ToolActivity = NonNullable<ChatTurn['runtime_observed']>['tools'][number];
 export function SolarOperations({
   group, persona, epoch, farmTime, factRevision, caseProgressRevision, roles, subscribeConversation, reconnects,
   scopeChanges, connected, epochConfirmed, selectedCase, replay, assetId, canStartCase, canSelectInspection, operator, openCase, openReplay, portfolio,
+  settingsOpen, setSettingsOpen,
 }: Props) {
   const [turns, setTurns] = useState<CachedTurn[]>([]);
   const loadedTurns = useRef(new Map<string, CachedTurn>());
@@ -98,7 +101,8 @@ export function SolarOperations({
   const [follow, setFollow] = useState(true);
   const [announcement, setAnnouncement] = useState('');
   const [profileRole, setProfileRole] = useState<AgentID>();
-  const [profileTab, setProfileTab] = useState<SettingsTab>('activity');
+  const [profileTab, setProfileTab] = useState<SettingsTab>('soul');
+  const [profileRequest, setProfileRequest] = useState(0);
   const profileOpener = useRef<HTMLButtonElement | null>(null);
   const [memoryCorrection, setMemoryCorrection] = useState<CorrectionSelection>();
   const memoryInput = useRef<HTMLTextAreaElement>(null);
@@ -165,13 +169,20 @@ export function SolarOperations({
     setAnnouncement('');
   }, [generation]);
 
+  function openProfile(opener: HTMLButtonElement, role: AgentID, tab: SettingsTab) {
+    profileOpener.current = opener;
+    setProfileTab(tab);
+    setProfileRole(role);
+    setProfileRequest((request) => request + 1);
+    setSettingsOpen(true);
+  }
+
   function closeProfile() {
-    setProfileRole(undefined);
+    setSettingsOpen(false);
     requestAnimationFrame(() => profileOpener.current?.focus());
   }
 
   function selectMemory(selection: CorrectionSelection) {
-    setProfileRole(undefined);
     setMemoryCorrection(selection);
     setFollow(true);
     requestAnimationFrame(() => memoryInput.current?.focus());
@@ -357,35 +368,27 @@ export function SolarOperations({
     }
   }
 
+  const panelRole = profileRole ?? agentId as AgentID | undefined;
   return (
+    <div className="operations-layout">
     <section className="operations card" aria-labelledby={`${group.id}-title`}>
       <header className="operations-header">
         <div className="thread-heading"><AgentAvatar role={agentId as AgentID} size={40} />
           <div><h2 id={`${group.id}-title`}>{group.label}</h2><p>{agentDescription}</p></div>
-          <button type="button" className="agent-settings-opener" onClick={(event) => {
-            profileOpener.current = event.currentTarget; setProfileTab('soul'); setProfileRole(agentId as AgentID);
-          }}><Settings2 size={15} /> Agent settings</button>
+          <button type="button" className="agent-settings-opener" onClick={(event) =>
+            openProfile(event.currentTarget, agentId as AgentID, 'soul')}><Settings2 size={15} /> Agent settings</button>
         </div>
         <details className="operations-members" open>
           <summary>Members</summary>
           <ul aria-label={`${group.label} members`}>
             {group.members.map((member) => <li key={member.id}>
               {member.kind === 'agent' ? <button type="button" className="operations-inline"
-                aria-label={`${member.label} profile`} onClick={(event) => {
-                  profileOpener.current = event.currentTarget;
-                  setProfileTab('activity');
-                  setProfileRole(member.id as AgentID);
-                }}>{member.label}</button> : member.label}
+                aria-label={`${member.label} profile`} onClick={(event) =>
+                  openProfile(event.currentTarget, member.id as AgentID, 'activity')}>{member.label}</button> : member.label}
             </li>)}
           </ul>
         </details>
       </header>
-      {profileRole && <AgentProfilePanel key={`${profileRole}:${persona}:${selectedCase?.id ?? ''}:${assetId}`}
-        role={profileRole} label={labels[profileRole] ?? profileRole} persona={persona} conversationId={group.id}
-        initialTab={profileTab} selectRole={setProfileRole} agents={group.members.filter((member) => member.kind === 'agent').map((member) => ({ id: member.id as AgentID, label: member.label }))}
-        caseId={selectedCase?.id} assetId={assetId} connected={connected} accessGeneration={generation} epoch={epoch} operator={operator} close={closeProfile}
-        caseRevision={selectedCase?.revision} caseProgressRevision={caseProgressRevision} subscribeConversation={subscribeConversation}
-        correct={selectMemory} openCase={openCase} />}
       {portfolio && <details className="conversation-actions"><summary><SlidersHorizontal size={13} /> Farm reports & priorities</summary>{portfolio}</details>}
       <div className="operations-thread" ref={scroll} aria-label="Conversation messages" tabIndex={0}
         onScroll={({ currentTarget: list }) => setFollow(list.scrollHeight - list.clientHeight - list.scrollTop < 24)}>
@@ -503,7 +506,12 @@ export function SolarOperations({
             })}
           </div>}
           <textarea ref={composer} aria-label="Message" placeholder={purpose === 'investigate' ? 'What should the case investigate?' : `Message ${group.label.replace(/ DM$/, '')}…`}
-            value={text} maxLength={16000} rows={2} onChange={(event) => setText(event.target.value)} required />
+            value={text} maxLength={16000} rows={2} onChange={(event) => setText(event.target.value)} required
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              event.currentTarget.form?.requestSubmit();
+            }} />
           {staleFrames && <p role="status">The inspection selection is no longer current.{' '}
             <button type="button" onClick={() => setFrameSelection(undefined)}>Clear selected frames</button></p>}
           {canAttachFrames && <InspectionFrameChoices captures={captures} selected={selectedFrames}
@@ -573,6 +581,13 @@ export function SolarOperations({
       </form>
       <p className="composer-caption">{isDM ? 'Private to your demo persona' : 'Farm Manager coordinates · @mention a specialist for a direct reply'}</p>
     </section>
+      {settingsOpen && panelRole && <AgentProfilePanel key={`${panelRole}:${profileRequest}:${persona}:${selectedCase?.id ?? ''}:${assetId}`}
+        role={panelRole} label={labels[panelRole] ?? panelRole} persona={persona} conversationId={group.id}
+        initialTab={profileTab} selectRole={setProfileRole} agents={group.members.filter((member) => member.kind === 'agent').map((member) => ({ id: member.id as AgentID, label: member.label }))}
+        caseId={selectedCase?.id} assetId={assetId} connected={connected} accessGeneration={generation} epoch={epoch} operator={operator} close={closeProfile}
+        caseRevision={selectedCase?.revision} caseProgressRevision={caseProgressRevision} subscribeConversation={subscribeConversation}
+        correct={selectMemory} openCase={openCase} />}
+    </div>
   );
 }
 

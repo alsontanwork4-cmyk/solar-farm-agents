@@ -49,7 +49,7 @@ test('soiling passes through the map, attributed field work and verified outcome
     if (!live) {
       await page.getByRole('button', { name: 'Conversation', exact: true }).click();
       await page.getByRole('button', { name: 'Farm Manager profile', exact: true }).click();
-      const profile = page.getByRole('dialog', { name: 'Farm Manager profile' });
+      const profile = page.getByRole('complementary', { name: 'Farm Manager profile' });
       await profile.getByRole('button', { name: 'MEMORY.md', exact: true }).click();
       await profile.getByText('B02 · cleaning block · recovered · verified', { exact: true }).click();
       await expect(profile).toContainText('cause inconclusive');

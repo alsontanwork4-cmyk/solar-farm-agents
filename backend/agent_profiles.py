@@ -31,6 +31,7 @@ from .platform_ledger import balances, case_caps, configured_case_caps
 from .platform_reads import PlaybookArguments, diagnostic_operations, playbook_text
 from .portfolio_scope import SHARED_SOURCES
 from .recovery_store import in_scope
+from .remote_mcp_reads import external_tools
 from .role_memory import MemoryUsage, RoleMemory, facts, private_preferences, private_usage, usage
 from .seed import FARM_ID
 
@@ -99,6 +100,7 @@ class AgentProfile(BaseModel):
     source_ids: list[str]
     snapshot_grants: list[ProfileSnapshotGrant]
     meter_grants: list[ProfileSnapshotGrant]
+    tool_grants: list[ProfileSnapshotGrant] = []
     inspection_grants: list[ProfileSnapshotGrant]
     tools: list[str]
     limits: ProfileLimits
@@ -196,6 +198,7 @@ def profile(db, path, clock, caller, role_id, conversation_id, case_id, asset_id
     connector_grants = [] if portfolio else connector_profile_grants(db, scope, task)
     snapshots = [grant for grant in connector_grants if grant.source_id.startswith("snapshot-")]
     meters = [grant for grant in connector_grants if grant.source_id.startswith("mcp-")]
+    remote_tools = [grant for grant in connector_grants if grant.source_id.startswith("tool-")]
     databases = [grant for grant in connector_grants if grant.source_id.startswith("supabase-")]
     inspection_grants = [grant for grant in connector_grants if grant.source_id.startswith(MEDIA_PREFIX)]
     chat_tools = chat_capabilities(path, scope, bool(portfolio), snapshots, meters, databases)
@@ -209,8 +212,10 @@ def profile(db, path, clock, caller, role_id, conversation_id, case_id, asset_id
             current_sources = (SHARED_SOURCES if portfolio else set(frozen)) & sources
             selected_frames = tuple(loads(task["inspection_frames"] or "[]"))
             task_scope = replace(scope, source_ids=frozenset(current_sources), inspection_frame_ids=selected_frames)
+            external = external_tools(db, workspace_id, task["id"], role_id,
+                                      conversation_humans(db, workspace_id, conversation.id))
             current_tools = [] if selected_frames and not inspection_grants else chat_capabilities(
-                path, task_scope, bool(portfolio), snapshots, meters,
+                path, task_scope, bool(portfolio), snapshots, meters, databases, external,
             )
         else:
             current_tools, current_sources = case_capabilities(db, task, clock, checkpoint, audience_sources)
@@ -225,6 +230,7 @@ def profile(db, path, clock, caller, role_id, conversation_id, case_id, asset_id
         soul=document("soul", documents(db, workspace_id, role_id)["soul"]),
         playbooks=playbooks, source_ids=sorted(sources),
         tools=[tool for tool in chat_tools if tool not in disabled_tools(db, workspace_id, role_id)], snapshot_grants=snapshots, meter_grants=meters,
+        tool_grants=remote_tools,
         inspection_grants=inspection_grants,
         limits=ProfileLimits(
             config_revision=limits.config_stamp, root_turns=limits.root_turns, root_tools=limits.root_tools,
@@ -282,9 +288,9 @@ def task_profile(task, sources, tools=()):
                        tools=list(tools), source_ids=sorted(sources))
 
 
-def chat_capabilities(path, scope, portfolio, snapshots, meters, databases=()):
+def chat_capabilities(path, scope, portfolio, snapshots, meters, databases=(), external=()):
     reads = ChatReads(path, scope, lambda: None, portfolio=portfolio, snapshots=bool(snapshots), custom_mcp=bool(meters),
-                      supabase=bool(databases))
+                      supabase=bool(databases), external=() if portfolio or scope.inspection_frame_ids else external)
     return [*reads.operations, *([] if portfolio or scope.inspection_frame_ids else ["consult_peer"])]
 
 
@@ -301,7 +307,7 @@ def connector_profile_grants(db, scope, task):
         return [ProfileSnapshotGrant(source_id=row["source_id"], asset_id=row["asset_id"],
                                      configuration_revision=row["configuration_revision"])
                 for row in receipts if receipt_is_current(db, scope.workspace_id, row)
-                and (not row["source_id"].startswith(("mcp-", "supabase-")) or identities == loads(row["authorities"]).keys())
+                and (not row["source_id"].startswith(("mcp-", "supabase-", "tool-")) or identities == loads(row["authorities"]).keys())
                 and (not row["source_id"].startswith(MEDIA_PREFIX) or media_allowed)]
     asset_id = (task["asset_id"] or scope.asset_id) if task and task["kind"] == "group_chat" else scope.asset_id
     return [ProfileSnapshotGrant(source_id=source, asset_id=asset, configuration_revision=revision)

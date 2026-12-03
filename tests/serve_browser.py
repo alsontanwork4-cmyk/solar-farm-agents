@@ -75,6 +75,9 @@ async def diagnosis_proxy(request):
     return answer_response(2, assessment(evidence["evidence_id"]))
 
 
+MCP_SERVER_BROWSER_TOKEN = "warehouse-browser-fixture-token"
+
+
 async def operations_proxy(request):
     from tests.test_operations import answer, decode_prompt
     from tests.test_peer_consultation import consult, finding
@@ -112,10 +115,14 @@ async def operations_proxy(request):
         if question.startswith("Read the imported training snapshot "):
             source_id = question.removeprefix("Read the imported training snapshot ").removesuffix(".")
             return tool_response(1, "get_snapshot_evidence", json.dumps({"source_id": source_id, "asset_id": "GRID-01"}))
+        if question == "Which tables are in the warehouse?":
+            return tool_response(1, "warehouse__list_tables", "{}")
         if question == "Read the synthetic demo meter.":
             return tool_response(1, "get_custom_meter_reading", '{"asset_id":"GRID-01"}')
         return tool_response(1, "get_farm_context")
     data = result_from(body)["data"]
+    if data.get("provenance") == "external_mcp":
+        return answer(2, f"{data['connector']} returned {json.dumps(data['content'])}.")
     if (os.environ.get("SOLAR_BOUNDED_FAILURE_BROWSER") == "1"
             and decode_prompt(body)["Current attributed request and protected context"]["request"]["text"]
             == "Explain the incomplete farm reading."):
@@ -293,6 +300,19 @@ if __name__ == "__main__":
         if os.environ.get("SOLAR_CATALOG_BROWSER_FIXTURE") == "1":
             with_catalog_evaluation(app, path)
         with ExitStack() as stack:
+            if transport is not None:
+                # A local general MCP server for the remote MCP connector browser test, on a free port.
+                from tests.remote_mcp_fixture import remote_app, warehouse_tools
+                from tests.test_events import serve
+
+                mcp_port = stack.enter_context(serve(remote_app(warehouse_tools(), token=MCP_SERVER_BROWSER_TOKEN)))
+                os.environ["SOLAR_REMOTE_MCP_LOOPBACK"] = "1"
+
+                @app.get("/__test__/remote-mcp")
+                def remote_mcp_endpoint():
+                    return {"endpoint": f"http://127.0.0.1:{mcp_port}/mcp"}
+
+                app.router.routes.insert(0, app.router.routes.pop())
             if os.environ.get("SOLAR_E2E_SUPABASE") == "1":
                 # A local stand-in for Supabase's MCP and OAuth servers. Browser tests never reach supabase.com.
                 from tests.supabase_fake import supabase_app

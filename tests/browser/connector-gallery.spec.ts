@@ -10,9 +10,13 @@ test('the connector gallery opens the matching setup and filters sources', async
   await expect(registry.getByText(/^\d+ connected$/)).toBeVisible();
 
   await registry.getByRole('button', { name: 'Connect MCP server', exact: true }).click();
+  await expect(registry.getByRole('form', { name: 'New MCP server connector' }).getByLabel('Server URL')).toBeVisible();
+  await expect(registry.getByRole('button', { name: 'Connect Weather file', exact: true })).toBeDisabled();
+  await registry.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+  await registry.getByRole('button', { name: 'Connect Demo meter (MCP)', exact: true }).click();
   await expect(registry.getByLabel('Connector type')).toHaveValue('mcp');
   await expect(registry.getByLabel('Streamable HTTP endpoint')).toBeVisible();
-  await expect(registry.getByRole('button', { name: 'Connect Weather file', exact: true })).toBeDisabled();
   await registry.getByRole('button', { name: 'Cancel', exact: true }).click();
 
   await registry.getByRole('button', { name: 'Connect Weather file', exact: true }).click();
@@ -22,7 +26,7 @@ test('the connector gallery opens the matching setup and filters sources', async
   const gallery = registry.getByRole('region', { name: 'Add a source' });
   await registry.getByRole('button', { name: 'MCP servers', exact: true }).click();
   await expect(registry.getByRole('article', { name: 'Solar Simulator' })).toHaveCount(0);
-  await expect(gallery.getByRole('listitem')).toHaveCount(2); // Supabase and a custom MCP server.
+  await expect(gallery.getByRole('listitem')).toHaveCount(3); // Supabase, any MCP server and the demo meter.
   await registry.getByRole('button', { name: 'All', exact: true }).click();
 
   await registry.getByLabel('Search connectors').fill('simulator');

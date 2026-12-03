@@ -44,7 +44,7 @@ def member_sources_sql(message, workspace, conversation):
 def permitted_run_sources_sql(message):
     return f"""NOT EXISTS (
         SELECT 1 FROM conversation_source_uses used JOIN json_each(used.sources) source
-        WHERE used.message_id = {message} AND (source.value GLOB 'snapshot-*' OR source.value GLOB 'mcp-*' OR source.value GLOB 'supabase-*' OR source.value GLOB 'media-*') AND NOT EXISTS (
+        WHERE used.message_id = {message} AND (source.value GLOB 'snapshot-*' OR source.value GLOB 'mcp-*' OR source.value GLOB 'supabase-*' OR source.value GLOB 'tool-*' OR source.value GLOB 'media-*') AND NOT EXISTS (
             SELECT 1 FROM snapshot_run_receipts receipt WHERE receipt.root_id = ? AND receipt.source_key = source.value
         )
     )"""
@@ -54,7 +54,7 @@ def current_frozen_sources_sql(message, workspace):
     return f"""NOT EXISTS (
         SELECT 1 FROM conversation_source_uses used JOIN json_each(used.sources) source
         JOIN conversation_turns source_turn ON source_turn.id = used.message_id
-        WHERE used.message_id = {message} AND (source.value GLOB 'mcp-*' OR source.value GLOB 'supabase-*' OR source.value GLOB 'media-*') AND NOT EXISTS (
+        WHERE used.message_id = {message} AND (source.value GLOB 'mcp-*' OR source.value GLOB 'supabase-*' OR source.value GLOB 'tool-*' OR source.value GLOB 'media-*') AND NOT EXISTS (
             SELECT 1 FROM snapshot_run_receipts receipt JOIN snapshot_connectors connector ON connector.id = receipt.source_id
             WHERE receipt.root_id = source_turn.task_id AND receipt.source_key = source.value
               AND connector.workspace_id = {workspace} AND connector.enabled = 1 AND connector.removed = 0
@@ -145,7 +145,7 @@ def inherit_peer_origins(db, message_id, previous_ids):
         INSERT OR IGNORE INTO conversation_source_origins
         SELECT ?, prior.message_id FROM conversation_source_uses prior
         WHERE prior.message_id = ? AND prior.message_id <> ?
-          AND EXISTS (SELECT 1 FROM json_each(prior.sources) source WHERE source.value GLOB 'mcp-*' OR source.value GLOB 'supabase-*' OR source.value GLOB 'media-*')
+          AND EXISTS (SELECT 1 FROM json_each(prior.sources) source WHERE source.value GLOB 'mcp-*' OR source.value GLOB 'supabase-*' OR source.value GLOB 'tool-*' OR source.value GLOB 'media-*')
     """, ((message_id, prior, message_id) for prior in previous_ids))
 
 
@@ -254,7 +254,7 @@ def group_access_stamp(db, scope):
         JOIN snapshot_connectors connector ON connector.id = current.source_id
         WHERE connector.workspace_id = ? AND connector.enabled = 1 AND connector.removed = 0
             AND current.identity IN ('alice', 'bob')
-            AND (connector.id GLOB 'mcp-*' OR connector.id GLOB 'supabase-*' OR EXISTS (
+            AND (connector.id GLOB 'mcp-*' OR connector.id GLOB 'supabase-*' OR connector.id GLOB 'tool-*' OR EXISTS (
                 SELECT 1 FROM snapshot_ingestions ingestion WHERE ingestion.source_id = connector.id
                   AND ingestion.configuration_revision = connector.configuration_revision
             ))

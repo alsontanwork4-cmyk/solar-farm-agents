@@ -114,6 +114,8 @@ class SolarMCP:
                     return await to_thread.run_sync(chat.call_frames, arguments, abandon_on_cancel=True)
                 if name == READ_CUSTOM:
                     return await chat.call_mcp(arguments)
+                if name in chat.external:
+                    return await chat.call_external(name, arguments)
                 if name == READ_SUPABASE:
                     return await chat.call_supabase(arguments)
                 return await to_thread.run_sync(chat.call, name, arguments, abandon_on_cancel=True)
