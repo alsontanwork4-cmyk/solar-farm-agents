@@ -6050,16 +6050,6 @@
                 }
             }
         ],
-        "./tests/test_replay.py": [
-            {
-                "code": "reportPossiblyUnboundVariable",
-                "range": {
-                    "startColumn": 71,
-                    "endColumn": 78,
-                    "lineCount": 1
-                }
-            }
-        ],
         "./tests/test_sensor_comms.py": [
             {
                 "code": "reportOptionalSubscript",
