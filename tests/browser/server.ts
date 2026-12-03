@@ -43,7 +43,8 @@ export async function startServer(env: ServerEnv = {}) {
   const deadline = Date.now() + READY_MS;
   for (;;) {
     if (child.exitCode !== null) throw new Error(`The browser test server exited with ${child.exitCode} before it was ready.`);
-    const status = await fetch(`${url}/api/bootstrap`).then((response) => response.status, () => undefined);
+    const status = await fetch(`${url}/api/bootstrap`, { signal: AbortSignal.timeout(2_000) })
+      .then((response) => response.status, () => undefined);
     if (status === 200) return { url, stop };
     if (Date.now() > deadline) {
       await stop();
@@ -55,7 +56,7 @@ export async function startServer(env: ServerEnv = {}) {
 
 /** Every test gets a fresh server, so no test can observe another test's farm state. */
 export const test = base.extend<{ serverEnv: ServerEnv; server: string }>({
-  serverEnv: [{}, { option: true }],
+  serverEnv: [{ SOLAR_E2E_SUPABASE: '1' }, { option: true }],
   server: async ({ serverEnv }, use) => {
     const { url, stop } = await startServer(serverEnv);
     try {

@@ -94,11 +94,30 @@ test('inspection Resume sends the current Bob Stop generation', async ({ page })
   const select = panel.getByLabel('Controlled demo assignment');
   const resume = panel.getByRole('button', { name: 'Resume case work' });
   const stop = panel.getByRole('button', { name: 'Stop case inspections' });
+  const respond = async (action: () => Promise<void>, path: RegExp) => (await Promise.all([
+    page.waitForResponse((item) => item.request().method() === 'POST' && path.test(new URL(item.url()).pathname)),
+    action(),
+  ]))[0];
+  // The replay keeps running, so the page can send a case revision that just went stale; it then
+  // shows the conflict and refreshes, and the operator authorizes again.
+  const authorizeAssignment = async () => {
+    for (let attempt = 1; ; attempt += 1) {
+      const response = await respond(() => authorize.click(), /\/inspections\/demo-assignments$/);
+      if (response.ok()) return;
+      if (response.status() !== 409) throw new Error(`Authorize failed: ${response.status()} ${await response.text()}`);
+      await expect(panel.getByText('Refresh the replay and case revision.')).toBeVisible();
+      expect(attempt, 'stale-revision retries').toBeLessThan(3);
+    }
+  };
+  const stopInspections = async () => {
+    const response = await respond(() => stop.click(), /\/inspections\/[^/]+\/stop$/);
+    if (response.status() !== 204) throw new Error(`Stop failed: ${response.status()} ${await response.text()}`);
+  };
   await select.selectOption('string_current_clamp|B02-I03-M04');
   await expect(authorize).toBeEnabled({ timeout: 12_000 });
-  await authorize.click();
+  await authorizeAssignment();
   await persona.selectOption('bob');
-  await stop.click();
+  await stopInspections();
   await expect(page.getByText(/Inspection workflow stopped by user/)).toBeVisible();
   await expect(resume).toHaveCount(0);
   await persona.selectOption('alice');
@@ -121,9 +140,9 @@ test('inspection Resume sends the current Bob Stop generation', async ({ page })
   await expect(resume).toHaveCount(0);
 
   await select.selectOption('ground_visual|B02-I03');
-  await authorize.click();
+  await authorizeAssignment();
   await persona.selectOption('bob');
-  await stop.click();
+  await stopInspections();
   const next = await readHold();
   expect(next?.stop_generation).toBeTruthy();
   expect(next?.stop_generation).not.toBe(generation);

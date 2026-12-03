@@ -42,6 +42,7 @@ def tool_catalog(role):
     # Reuse the runtime catalog; the settings only subtract from task permissions.
     from .custom_mcp_contracts import READ_CUSTOM
     from .custom_mcp_reads import READ_PINNED_CUSTOM
+    from .supabase_contracts import READ_SUPABASE
     from .inspection_import_store import FRAME_TOOL
     from .inspection_job_tools import ORDER_OPERATIONS, RESULT_OPERATIONS
     from .manager_tools import OPERATIONS as MANAGER_TOOLS
@@ -56,6 +57,7 @@ def tool_catalog(role):
         "get_snapshot_evidence": "Read a granted telemetry or weather snapshot.",
         READ_CUSTOM: "Read an observation from a granted custom MCP meter.",
         READ_PINNED_CUSTOM: "Read a meter observation pinned to a specialist consultation.",
+        READ_SUPABASE: "List tables or run a read-only SQL query on a granted Supabase project.",
         "read_portfolio_record": "Read a frozen farm report and its evidence.",
         "consult_peer": "Delegate a scoped question to another specialist.",
     }

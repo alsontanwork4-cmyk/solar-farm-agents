@@ -634,6 +634,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/connectors/{source_id}/sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Supabase Sign In
+         * @description Start Sign in with Supabase. The browser completes it at Supabase, never here.
+         */
+        post: operations["supabase_sign_in_api_connectors__source_id__sign_in_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/connectors/{source_id}/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Supabase Projects
+         * @description The signed-in account's Supabase projects, to choose the one agents may read.
+         */
+        get: operations["supabase_projects_api_connectors__source_id__projects_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/farm/observations": {
         parameters: {
             query?: never;
@@ -1878,7 +1918,7 @@ export interface components {
             /** Revision */
             revision: number;
             /** Config */
-            config?: components["schemas"]["SnapshotConfig"] | components["schemas"]["InspectionImportConfig"] | components["schemas"]["MCPSetup"] | null;
+            config?: components["schemas"]["SnapshotConfig"] | components["schemas"]["InspectionImportConfig"] | components["schemas"]["MCPSetup"] | components["schemas"]["SupabaseSetup"] | null;
             /**
              * Replace Snapshot
              * @default false
@@ -6007,6 +6047,137 @@ export interface components {
              */
             direction: "clean" | "wait" | "clarify";
         };
+        /** SupabaseConfig */
+        SupabaseConfig: {
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "supabase";
+            /**
+             * Project Ref
+             * @description Chosen after sign-in from the account's projects.
+             */
+            project_ref?: string | null;
+            /**
+             * Auth
+             * @default oauth
+             * @enum {string}
+             */
+            auth: "oauth" | "token";
+        };
+        /** SupabaseConnector */
+        SupabaseConnector: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @default supabase
+             * @constant
+             */
+            kind: "supabase";
+            /** Revision */
+            revision: number;
+            /** Configuration Revision */
+            configuration_revision: number;
+            config: components["schemas"]["SupabaseConfig"];
+            /** Endpoint */
+            endpoint: string;
+            /** Signed In */
+            signed_in: boolean;
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Health
+             * @enum {string}
+             */
+            health: "untested" | "healthy" | "failed";
+            /** Resources */
+            resources: string[];
+            /**
+             * Assets
+             * @description The farm and its top-level assets that a grant can name.
+             */
+            assets: string[];
+            /** Grants */
+            grants: components["schemas"]["SnapshotGrant"][];
+            last_test: components["schemas"]["SupabaseTest"] | null;
+            runtime_issue?: components["schemas"]["ConnectorFailure"] | null;
+        };
+        /**
+         * SupabaseProject
+         * @description One project the signed-in account can see, offered when choosing what to connect.
+         */
+        SupabaseProject: {
+            /** Ref */
+            ref: string;
+            /** Name */
+            name: string;
+            /** Region */
+            region?: string | null;
+            /** Status */
+            status?: string | null;
+        };
+        /**
+         * SupabaseSetup
+         * @description Setup input. A personal access token is write-only and never serialized back.
+         */
+        SupabaseSetup: {
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "supabase";
+            /**
+             * Project Ref
+             * @description Chosen after sign-in from the account's projects.
+             */
+            project_ref?: string | null;
+            /**
+             * Auth
+             * @default oauth
+             * @enum {string}
+             */
+            auth: "oauth" | "token";
+            /** Token */
+            token?: string | null;
+        };
+        /** SupabaseSignIn */
+        SupabaseSignIn: {
+            /** Authorization Url */
+            authorization_url: string;
+        };
+        /** SupabaseTest */
+        SupabaseTest: {
+            /** Revision */
+            revision: number;
+            /** Configuration Revision */
+            configuration_revision: number;
+            /**
+             * Tested At
+             * Format: date-time
+             */
+            tested_at: string;
+            /** Passed */
+            passed: boolean;
+            /** Server Name */
+            server_name?: string | null;
+            /** Server Version */
+            server_version?: string | null;
+            /** Protocol */
+            protocol?: string | null;
+            /** Capabilities */
+            capabilities?: components["schemas"]["MCPCapability"][];
+            /** Tables */
+            tables?: string[];
+            issue?: components["schemas"]["ConnectorFailure"] | null;
+        };
         /** SurveyCapture */
         SurveyCapture: {
             /** Capture Id */
@@ -8380,7 +8551,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": (components["schemas"]["SnapshotConnector"] | components["schemas"]["InspectionImportConnector"] | components["schemas"]["MCPConnector"] | components["schemas"]["SimulatorConnector"])[];
+                    "application/json": (components["schemas"]["SnapshotConnector"] | components["schemas"]["InspectionImportConnector"] | components["schemas"]["MCPConnector"] | components["schemas"]["SupabaseConnector"] | components["schemas"]["SimulatorConnector"])[];
                 };
             };
             /** @description Forbidden */
@@ -8450,7 +8621,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SnapshotConfig"] | components["schemas"]["InspectionImportConfig"] | components["schemas"]["MCPSetup"];
+                "application/json": components["schemas"]["SnapshotConfig"] | components["schemas"]["InspectionImportConfig"] | components["schemas"]["MCPSetup"] | components["schemas"]["SupabaseSetup"];
             };
         };
         responses: {
@@ -8460,7 +8631,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SnapshotConnector"] | components["schemas"]["InspectionImportConnector"] | components["schemas"]["MCPConnector"];
+                    "application/json": components["schemas"]["SnapshotConnector"] | components["schemas"]["InspectionImportConnector"] | components["schemas"]["MCPConnector"] | components["schemas"]["SupabaseConnector"];
                 };
             };
             /** @description Forbidden */
@@ -8619,7 +8790,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SnapshotConnector"] | components["schemas"]["InspectionImportConnector"] | components["schemas"]["MCPConnector"];
+                    "application/json": components["schemas"]["SnapshotConnector"] | components["schemas"]["InspectionImportConnector"] | components["schemas"]["MCPConnector"] | components["schemas"]["SupabaseConnector"];
                 };
             };
             /** @description Forbidden */
@@ -8702,7 +8873,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SnapshotPreview"] | components["schemas"]["InspectionImportPreview"] | components["schemas"]["MCPTest"];
+                    "application/json": components["schemas"]["SnapshotPreview"] | components["schemas"]["InspectionImportPreview"] | components["schemas"]["MCPTest"] | components["schemas"]["SupabaseTest"];
                 };
             };
             /** @description Forbidden */
@@ -8783,6 +8954,162 @@ export interface operations {
                 };
                 content: {
                     "image/jpeg": string;
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Request Timeout */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+        };
+    };
+    supabase_sign_in_api_connectors__source_id__sign_in_post: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupabaseSignIn"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Request Timeout */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+        };
+    };
+    supabase_projects_api_connectors__source_id__projects_get: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupabaseProject"][];
                 };
             };
             /** @description Forbidden */

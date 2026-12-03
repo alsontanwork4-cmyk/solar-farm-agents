@@ -12,6 +12,8 @@ from .connector_reads import exact as exact_snapshot_evidence
 from .contracts import ApiError
 from .custom_mcp_contracts import MCPEvidence
 from .custom_mcp_reads import EVIDENCE_PREFIX, exact as exact_mcp_evidence
+from .supabase_contracts import EVIDENCE_PREFIX as SUPABASE_EVIDENCE
+from .supabase_reads import exact as exact_supabase_evidence
 from .demo import FarmReadScope
 from .inspection_import_store import exact as exact_import_artifact
 from .operations_contracts import ChatPage, ChatTask, Identifier, MessageAccepted, MessageCommand
@@ -109,6 +111,10 @@ def operations_router(replay, persona_scope, link_case, runtime):
                 observation = exact_snapshot_evidence(db, scope, artifact_id)
                 if observation:
                     return JSONResponse(observation.model_dump(mode="json"), headers=headers)
+            if artifact_id.startswith(SUPABASE_EVIDENCE):
+                record = exact_supabase_evidence(db, scope.workspace_id, scope.persona.id, artifact_id)
+                if record:
+                    return JSONResponse(record, headers=headers)
             if artifact_id.startswith(EVIDENCE_PREFIX):
                 observation = exact_mcp_evidence(db, scope.workspace_id, scope.persona.id, artifact_id)
                 if observation:

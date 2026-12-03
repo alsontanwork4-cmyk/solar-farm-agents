@@ -15,6 +15,9 @@ export type ImportedSelection = { snapshot: Omit<ImportedCapture, 'originals' | 
 export type SnapshotPreview = components['schemas']['SnapshotPreview'];
 export type MCPConnector = components['schemas']['MCPConnector'];
 export type MCPSetup = components['schemas']['MCPSetup'];
+export type SupabaseConnector = components['schemas']['SupabaseConnector'];
+export type SupabaseSetup = components['schemas']['SupabaseSetup'];
+export type SupabaseProject = components['schemas']['SupabaseProject'];
 
 const api = createClient<paths>();
 
@@ -38,7 +41,7 @@ export async function loadConnectors(persona: string, signal: AbortSignal) {
   return data ?? fail(error, 'Could not load connectors.');
 }
 
-export async function saveConnector(persona: string, body: SnapshotConfig | InspectionImportConfig | MCPSetup) {
+export async function saveConnector(persona: string, body: SnapshotConfig | InspectionImportConfig | MCPSetup | SupabaseSetup) {
   const { data, error } = await api.POST('/api/connectors', { params: { query: { demo_persona_id: persona } }, body });
   return data ?? fail(error, 'Could not save this connector.');
 }
@@ -70,7 +73,33 @@ export async function testCustomMcp(persona: string, connector: MCPConnector) {
   return fail(error, 'Could not test this Streamable HTTP connection.');
 }
 
-export async function removeConnector(persona: string, connector: SnapshotConnector | InspectionImportConnector | MCPConnector) {
+export async function testSupabase(persona: string, connector: SupabaseConnector) {
+  const { data, error } = await api.POST('/api/connectors/{source_id}/test', {
+    params: { path: { source_id: connector.id },
+      query: { demo_persona_id: persona, config_revision: connector.configuration_revision } },
+  });
+  if (data && 'tables' in data) return data;
+  return fail(error, 'Could not test this Supabase project.');
+}
+
+/** Ask the backend for this source's Supabase sign-in page. The browser signs in there, not here. */
+export async function startSupabaseSignIn(persona: string, connector: SupabaseConnector) {
+  const { data, error } = await api.POST('/api/connectors/{source_id}/sign-in', {
+    params: { path: { source_id: connector.id }, query: { demo_persona_id: persona } },
+  });
+  return data?.authorization_url ?? fail(error, 'Could not start Sign in with Supabase.');
+}
+
+/** The signed-in account's projects. The backend reads them with the stored sign-in. */
+export async function listSupabaseProjects(persona: string, source_id: string, signal?: AbortSignal) {
+  const { data, error } = await api.GET('/api/connectors/{source_id}/projects', {
+    params: { path: { source_id }, query: { demo_persona_id: persona } }, signal, cache: 'no-store',
+  });
+  return data ?? fail(error, 'Could not list your Supabase projects.');
+}
+
+export async function removeConnector(persona: string,
+  connector: SnapshotConnector | InspectionImportConnector | MCPConnector | SupabaseConnector) {
   const { response, error } = await api.DELETE('/api/connectors/{source_id}', {
     params: { path: { source_id: connector.id }, query: { demo_persona_id: persona, revision: connector.revision } },
   });

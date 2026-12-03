@@ -1,31 +1,67 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { editConnector, loadConnectors, removeConnector, saveConnector, setupPreviewUrl, snapshotEvidenceUrl, testConnector, testInspectionMedia } from './connectorApi';
-import type { InspectionImportConfig, InspectionImportConnector, MCPConnector, MCPSetup, SimulatorConnector, SnapshotConfig, SnapshotConnector, SnapshotEdit } from './connectorApi';
+import type { InspectionImportConfig, InspectionImportConnector, MCPConnector, MCPSetup, SimulatorConnector, SnapshotConfig, SnapshotConnector, SnapshotEdit, SupabaseConnector } from './connectorApi';
 import { CustomMcpCard, CustomMcpForm } from './CustomMcpSetup';
+import { SupabaseCard } from './SupabaseSetup';
+import { SupabaseConnect, type ConnectStart, type ConnectStep } from './SupabaseConnect';
+import { openSignInWindow, signInReturn } from './supabaseSignIn';
 import { provenanceLabels } from './SnapshotEvidence';
 import { grantSummary, Preview, roles, SnapshotAccess, SnapshotForm } from './SnapshotSetup';
 import { InspectionImportForm, InspectionUpload } from './InspectionImportSetup';
 import { InspectionSnapshot } from './ImportedInspection';
-import { ConnectorRow } from './ConnectorRow';
+import { ConnectorRow, kindCategory, type ConnectorCategory, type ConnectorKind } from './ConnectorRow';
+import { catalog, ConnectedStack, ConnectorGallery, ConnectorToolbar, type SetupKind } from './ConnectorGallery';
 import type { AgentID } from './api';
 import './connectors.css';
 
 type ImportedConnector = SnapshotConnector | InspectionImportConnector;
+type AnyConnector = SimulatorConnector | ImportedConnector | MCPConnector | SupabaseConnector;
+
+const kindLabels: Record<ConnectorKind, string> = {
+  simulator: 'Built in simulator', supabase: 'Supabase database MCP server', mcp: 'MCP server', telemetry: 'Telemetry file', weather: 'Weather file', inspection_media: 'Inspection media',
+};
+
+function matches(item: { name: string; kind: ConnectorKind }, query: string, category: 'all' | ConnectorCategory) {
+  if (category !== 'all' && kindCategory[item.kind] !== category) return false;
+  const needle = query.trim().toLowerCase();
+  return !needle || `${item.name} ${kindLabels[item.kind]}`.toLowerCase().includes(needle);
+}
 
 export function Connectors({ persona, operator, scopeChanges, connected, refreshFarm, agentRole }: {
   persona: string; operator: boolean; scopeChanges: number; connected: boolean; refreshFarm: () => void;
   agentRole?: AgentID;
 }) {
-  const [items, setItems] = useState<(SimulatorConnector | ImportedConnector | MCPConnector)[]>();
+  const [items, setItems] = useState<AnyConnector[]>();
   const [verifiedScope, setVerifiedScope] = useState<number>();
-  const [adding, setAdding] = useState<'snapshot' | 'mcp' | 'inspection_media'>();
+  const [adding, setAdding] = useState<Exclude<SetupKind, 'supabase'>>();
+  const [query, setQuery] = useState('');
+  const [category, setCategory] = useState<'all' | ConnectorCategory>('all');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [loadError, setLoadError] = useState('');
   const [reload, setReload] = useState(0);
   const [createdId, setCreatedId] = useState<string>();
   const [showAvailable, setShowAvailable] = useState(false);
+  const [connecting, setConnecting] = useState<ConnectStart>();
+  // A sign-in that came back to this whole page (its window was blocked) resumes the connect dialog.
+  const [returned, setReturned] = useState(() => agentRole ? undefined : signInReturn());
+
+  useEffect(() => {
+    if (!returned || !items) return;
+    const source = items.find((item): item is SupabaseConnector => item.id === returned.source && item.kind === 'supabase');
+    if (source) {
+      setCreatedId(source.id);
+      setConnecting(returned.outcome === 'signed_in' ? { source, step: 'project' }
+        : { source, step: 'signing-in', error: 'Sign-in didn’t finish. It was turned down, failed or took too long.' });
+    }
+    setReturned(undefined);
+    // Drop the one-time sign-in result so a reload or shared link does not repeat it.
+    const url = new URL(window.location.href);
+    url.searchParams.delete('supabase');
+    url.hash = '';
+    window.history.replaceState(window.history.state, '', url);
+  }, [returned, items]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -46,6 +82,33 @@ export function Connectors({ persona, operator, scopeChanges, connected, refresh
     refreshFarm();
   }
 
+  const connectorChanged = useCallback((next?: SupabaseConnector) => {
+    if (next) setItems((current) => current?.map((entry) => entry.id === next.id ? next : entry));
+    setReload((value) => value + 1);
+  }, []);
+
+  /** Connect Supabase like an app: no form, straight to Supabase sign-in in its own window. */
+  function connectSupabase() {
+    const popup = openSignInWindow();
+    setError(''); setBusy(true);
+    saveConnector(persona, { kind: 'supabase', name: 'Supabase', auth: 'oauth' }).then((connector) => {
+      if (connector.kind !== 'supabase') return;
+      setItems((current) => current && [...current, connector]);
+      setCreatedId(connector.id);
+      setConnecting({ source: connector, step: 'signing-in', fresh: true, popup });
+    }).catch((reason: Error) => {
+      popup?.close(); setError(reason.message);
+    }).finally(() => setBusy(false));
+  }
+
+  function signInAgain(source: SupabaseConnector) {
+    setConnecting({ source, step: 'signing-in', popup: openSignInWindow() });
+  }
+
+  function setUpSupabase(source: SupabaseConnector, step: ConnectStep) {
+    setConnecting({ source, step });
+  }
+
   async function save(config: SnapshotConfig | InspectionImportConfig | MCPSetup) {
     setError(''); setBusy(true);
     try {
@@ -62,34 +125,53 @@ export function Connectors({ persona, operator, scopeChanges, connected, refresh
 
   function cancel() { setAdding(undefined); setError(''); }
 
-  function replace(id: string, next?: ImportedConnector | MCPConnector) {
+  function replace(id: string, next?: ImportedConnector | MCPConnector | SupabaseConnector) {
     setItems((current) => current?.flatMap((entry) => entry.id === id ? next ? [next] : [] : [entry]));
   }
 
-  const visibleItems = items?.filter((item) => !agentRole || showAvailable || item.id === createdId
+  const assigned = items?.filter((item) => !agentRole || showAvailable || item.id === createdId
     || item.grants.some((grant) => grant.role === agentRole));
+  const visibleItems = agentRole ? assigned : assigned?.filter((item) => matches(item, query, category));
+  const gallery = catalog.filter((entry) => matches(entry, query, category));
+  const connectedKinds = (items ?? []).filter((item) => item.enabled).map((item) => item.kind);
   const headingId = agentRole ? `connectors-${agentRole}` : 'connectors-title';
-  return <section className="connectors" id={agentRole ? undefined : 'connectors'} aria-labelledby={headingId}>
+  const selected = catalog.find((entry) => entry.kind === adding);
+  return <section className="connectors" id={agentRole ? undefined : 'connectors'} aria-labelledby={headingId} data-mode={agentRole ? 'agent' : 'page'}>
     <div className="connector-page-heading">
       <div><h2 id={headingId}>{agentRole ? 'Agent connectors' : 'Connectors'}</h2>
-        <p>{agentRole ? `Sources available to ${roles[agentRole]}.` : 'Connect your farm data and give your agents access.'}</p></div>
-      {operator && <button type="button" className="primary-action" onClick={() => setAdding('snapshot')} disabled={!!adding}>+ Add connector</button>}
+        <p>{agentRole ? `Sources available to ${roles[agentRole]}.` : 'Connect MCP servers, data files and inspection media, then choose what each agent can read.'}</p></div>
+      <div className="connector-heading-actions">
+        {!agentRole && <ConnectedStack kinds={connectedKinds} />}
+        {operator && <button type="button" className="primary-action" onClick={() => setAdding('telemetry')} disabled={!!adding}>+ Add connector</button>}
+      </div>
     </div>
+    {!agentRole && <ConnectorToolbar query={query} setQuery={setQuery} category={category} setCategory={setCategory} />}
     {agentRole && operator && <label className="connector-available"><input type="checkbox" checked={showAvailable}
       onChange={(event) => setShowAvailable(event.target.checked)} /> Show other workspace connectors to assign</label>}
+    {adding && <div className="connector-sheet">
+      {selected && <p className="connector-sheet-hint">{selected.detail}</p>}
+      {adding === 'mcp' ? <CustomMcpForm busy={busy} cancel={cancel} chooseSnapshot={() => setAdding('telemetry')} save={save} />
+        : adding === 'inspection_media'
+          ? <InspectionImportForm busy={busy} cancel={cancel} chooseSnapshot={() => setAdding('telemetry')} save={save} />
+          : <SnapshotForm key={adding} initialKind={adding} busy={busy} cancel={cancel} chooseCustom={() => setAdding('mcp')}
+              chooseMedia={() => setAdding('inspection_media')} save={save} />}
+      {error && <p role="alert">{error}</p>}
+    </div>}
+    {error && !adding && <p role="alert" className="connector-notice" data-outcome="failed">{error}
+      <button type="button" onClick={() => setError('')}>Dismiss</button></p>}
+    {connecting && <SupabaseConnect key={`${connecting.source.id}:${connecting.step}`} start={connecting} persona={persona}
+      changed={connectorChanged} close={() => { setConnecting(undefined); refresh(); }} />}
+    {!agentRole && <div className="connector-section-head"><h3>Connected</h3>{visibleItems && <span>{visibleItems.length}</span>}</div>}
     <div className="connector-list">
       {loadError && <p role="alert">{loadError} <button type="button" onClick={refresh}>Retry</button></p>}
       {!items && !loadError && <p role="status">Loading connectors…</p>}
-      {adding && <>
-        {adding === 'mcp' ? <CustomMcpForm busy={busy} cancel={cancel} chooseSnapshot={() => setAdding('snapshot')} save={save} />
-          : adding === 'inspection_media'
-            ? <InspectionImportForm busy={busy} cancel={cancel} chooseSnapshot={() => setAdding('snapshot')} save={save} />
-            : <SnapshotForm busy={busy} cancel={cancel} chooseCustom={() => setAdding('mcp')}
-                chooseMedia={() => setAdding('inspection_media')} save={save} />}
-        {error && <p role="alert">{error}</p>}
-      </>}
+      {items && !visibleItems?.length && <p className="connector-empty">{agentRole ? 'No sources assigned to this agent yet.' : 'No connected sources match.'}</p>}
       {visibleItems?.map((item) => item.kind === 'simulator'
         ? <Simulator key={item.id} connector={item} agentRole={agentRole} />
+        : item.kind === 'supabase'
+          ? <SupabaseCard key={item.id} connector={item} persona={persona} refresh={refresh} expanded={item.id === createdId}
+              agentRole={agentRole} replace={(next) => replace(item.id, next)}
+              signIn={operator && !agentRole ? signInAgain : undefined} setUp={operator && !agentRole ? setUpSupabase : undefined} />
         : item.kind === 'mcp'
           ? <CustomMcpCard key={item.id} connector={item} persona={persona} refresh={refresh} expanded={item.id === createdId}
               agentRole={agentRole} replace={(next) => replace(item.id, next)} />
@@ -97,11 +179,16 @@ export function Connectors({ persona, operator, scopeChanges, connected, refresh
               expanded={item.id === createdId} agentRole={agentRole}
               refresh={refresh} replace={(next) => replace(item.id, next)} />)}
     </div>
+    {!agentRole && operator && !!gallery.length && <ConnectorGallery entries={gallery} disabled={!!adding || busy || !!connecting} connect={(kind) => {
+      if (kind === 'supabase') { connectSupabase(); return; }
+      setError(''); setAdding(kind);
+    }} />}
   </section>;
 }
 
 function Simulator({ connector, agentRole }: { connector: SimulatorConnector; agentRole?: AgentID }) {
-  return <ConnectorRow name={connector.name} kind="simulator" enabled subtitle="Farm telemetry, weather and simulated operations">
+  return <ConnectorRow name={connector.name} kind="simulator" enabled subtitle="Farm telemetry, weather and simulated operations"
+    description="Built-in source for the simulated farm. Agents read its telemetry and weather; Field Ops runs only the simulated actions assigned below.">
     <dl className="connector-meta"><div><dt>Resources</dt><dd>{connector.resources.join(', ')}</dd></div></dl>
       <h4>Agent access</h4>
       <dl className="simulator-grants">{connector.grants.filter((grant) => !agentRole || grant.role === agentRole).map((grant) => <div key={grant.role}>
@@ -147,7 +234,7 @@ function SnapshotCard({ connector, persona, operator, previewCurrent, refresh, r
   function update(edit: SnapshotEdit) {
     void perform(async () => {
       const result = await editConnector(persona, connector.id, edit);
-      if (result.kind !== 'mcp') replace(result);
+      if (result.kind !== 'mcp' && result.kind !== 'supabase') replace(result);
     });
   }
 
@@ -177,7 +264,10 @@ function SnapshotCard({ connector, persona, operator, previewCurrent, refresh, r
     && connector.grants.some((grant) => grant.role === 'field_ops_manager' && grant.identities.some((identity) => identity === persona))
   ));
   return <ConnectorRow name={connector.name} id={connector.id} kind={connector.kind} enabled={connector.enabled}
-    expanded={expanded} health={connector.health} subtitle={media ? `Inspection snapshot · ${connector.config.format.toUpperCase()}` :
+    expanded={expanded} health={connector.health}
+    description={media ? 'Imported inspection frames. Field Ops can describe and cite the frames you select once the source is enabled and granted.'
+      : 'Imported file snapshot. Agents read its committed observations as evidence, with provenance and freshness kept on every reading.'}
+    subtitle={media ? `Inspection snapshot · ${connector.config.format.toUpperCase()}` :
       `${connector.kind === 'weather' ? 'Weather' : 'Telemetry'} snapshot · ${provenanceLabels[connector.config.provenance]}`}>
     <dl className="connector-meta">
       <div><dt>Configuration</dt><dd>Revision {connector.configuration_revision}</dd></div>
