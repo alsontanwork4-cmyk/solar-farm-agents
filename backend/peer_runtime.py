@@ -469,7 +469,7 @@ class ConsultationGateway(ToolGateway):
         if self.allowance.repeat_halt:
             halt = self.allowance.repeat_halt
             raise self.trace.fail(halt.code, str(halt))
-        if attempt.operation == READ_CUSTOM and result.get("code") == "source_revoked":
+        if (attempt.operation == READ_CUSTOM or attempt.operation in self.reads.external) and result.get("code") == "source_revoked":
             raise self.trace.fail("source_revoked", result["detail"])
         if result.get("code") == "pending_peer":
             raise self.trace.fail("pending_peer", f"Consultation {data['task_id']} is pending in another conversation turn.")

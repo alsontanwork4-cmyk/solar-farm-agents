@@ -15,6 +15,10 @@ export type ImportedSelection = { snapshot: Omit<ImportedCapture, 'originals' | 
 export type SnapshotPreview = components['schemas']['SnapshotPreview'];
 export type MCPConnector = components['schemas']['MCPConnector'];
 export type MCPSetup = components['schemas']['MCPSetup'];
+export type RemoteMCPConnector = components['schemas']['RemoteMCPConnector'];
+export type RemoteMCPSetup = components['schemas']['RemoteMCPSetup'];
+export type SupabaseSetup = components['schemas']['SupabaseSetup'];
+export type RemoteTool = components['schemas']['RemoteTool'];
 
 const api = createClient<paths>();
 
@@ -38,7 +42,8 @@ export async function loadConnectors(persona: string, signal: AbortSignal) {
   return data ?? fail(error, 'Could not load connectors.');
 }
 
-export async function saveConnector(persona: string, body: SnapshotConfig | InspectionImportConfig | MCPSetup) {
+export async function saveConnector(persona: string,
+  body: SnapshotConfig | InspectionImportConfig | MCPSetup | RemoteMCPSetup | SupabaseSetup) {
   const { data, error } = await api.POST('/api/connectors', { params: { query: { demo_persona_id: persona } }, body });
   return data ?? fail(error, 'Could not save this connector.');
 }
@@ -70,7 +75,17 @@ export async function testCustomMcp(persona: string, connector: MCPConnector) {
   return fail(error, 'Could not test this Streamable HTTP connection.');
 }
 
-export async function removeConnector(persona: string, connector: SnapshotConnector | InspectionImportConnector | MCPConnector) {
+export async function testRemoteMcp(persona: string, connector: RemoteMCPConnector) {
+  const { data, error } = await api.POST('/api/connectors/{source_id}/test', {
+    params: { path: { source_id: connector.id },
+      query: { demo_persona_id: persona, config_revision: connector.configuration_revision } },
+  });
+  if (data && 'tools' in data) return data;
+  return fail(error, 'Could not test this MCP server.');
+}
+
+export async function removeConnector(persona: string,
+  connector: SnapshotConnector | InspectionImportConnector | MCPConnector | RemoteMCPConnector) {
   const { response, error } = await api.DELETE('/api/connectors/{source_id}', {
     params: { path: { source_id: connector.id }, query: { demo_persona_id: persona, revision: connector.revision } },
   });

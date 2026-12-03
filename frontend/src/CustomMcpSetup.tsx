@@ -28,7 +28,7 @@ export function CustomMcpForm({ connector, reconnect, busy, save, cancel, choose
     <fieldset disabled={busy}>
       <legend>{reconnect ? 'Reconnect custom MCP' : connector ? 'Streamable HTTP setup' : 'Add custom MCP connector'}</legend>
       <div className="snapshot-fields">
-        {chooseSnapshot && <label>Connector type<select value="mcp" onChange={chooseSnapshot}>
+        {chooseSnapshot && <label>Connector type<select value="mcp" onChange={(event) => { if (event.target.value !== 'mcp') chooseSnapshot(); }}>
           <option value="snapshot">Telemetry or weather snapshot</option><option value="mcp">Custom MCP (Streamable HTTP)</option>
         </select></label>}
         <label>Connector name<input name="name" defaultValue={connector?.name} maxLength={80} required /></label>

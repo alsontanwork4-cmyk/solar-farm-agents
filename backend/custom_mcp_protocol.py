@@ -87,10 +87,11 @@ class BoundedBody(httpx.AsyncByteStream):
 
 
 class MeterTransport(httpx.AsyncHTTPTransport):
-    def __init__(self, endpoint):
+    def __init__(self, endpoint, *, max_response=MAX_RESPONSE, max_requests=MAX_REQUESTS):
         super().__init__(trust_env=False, retries=0)
         self.endpoint = httpx.URL(endpoint)
-        self.remaining = MAX_RESPONSE
+        self.remaining = max_response
+        self.max_requests = max_requests
         self.requests = 0
         self.problem = None
 
@@ -106,7 +107,7 @@ class MeterTransport(httpx.AsyncHTTPTransport):
         if self.problem:
             self.reject(self.problem)
         self.requests += 1
-        if self.requests > MAX_REQUESTS:
+        if self.requests > self.max_requests:
             self.reject("source_limit")
         if request.url != self.endpoint:
             self.reject("source_protocol")

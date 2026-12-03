@@ -52,7 +52,8 @@ class PinnedEvidenceArguments(NoArguments):
 
 
 class ChatReads:
-    def __init__(self, path, scope, check_time, *, portfolio=False, selected=None, snapshots=False, custom_mcp=False):
+    def __init__(self, path, scope, check_time, *, portfolio=False, selected=None, snapshots=False, custom_mcp=False,
+                 external=()):
         self.path = path
         self.scope = scope
         self.check_time = check_time
@@ -60,6 +61,7 @@ class ChatReads:
         self.selected = selected
         self.operations = {}
         self.schemas = {}
+        self.external = {}
         if scope.inspection_frame_ids:
             self.add(FRAME_TOOL, NoArguments, "Read the exact RGB or colorized IR snapshot frames selected by the operator for this task.")
             return
@@ -98,15 +100,35 @@ class ChatReads:
             self.add(READ_CUSTOM, MCPRead,
                      "Read one synthetic meter observation from the reviewed custom MCP source for the assigned asset. "
                      "Provide asset_id and the source_id if multiple meter sources are granted. Cite the returned observation ID.")
+        for tool in external:
+            # The reviewed schema is enforced here before any upstream call, so the SDK's
+            # client-side required-field check cannot end the run on a bad call.
+            self.add(tool.name, {key: value for key, value in tool.schema.items() if key != "required"}, tool.description)
+            self.external[tool.name] = tool
 
     def add(self, name, schema, description):
         self.operations[name] = description
         self.schemas[name] = schema
 
     def list(self):
-        return [Tool(name=name, description=description, inputSchema=self.schemas[name].model_json_schema(),
-                     annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False))
+        return [Tool(name=name, description=description,
+                     inputSchema=schema if isinstance(schema := self.schemas[name], dict) else schema.model_json_schema(),
+                     annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
+                                                 openWorldHint=name in self.external))
                 for name, description in self.operations.items()]
+
+    async def call_external(self, name, raw):
+        tool = self.external.get(name)
+        if tool is None:
+            return tool_result(status="refused", code="out_of_scope", detail="This task has no grant for that external tool.")
+        from .remote_mcp_reads import invoke
+
+        try:
+            return tool_result(status="ok", data=await invoke(self.path, self.scope, tool, raw, self.check_time))
+        except DiagnosisHalt as exc:
+            return tool_result(status="refused", code=exc.code, detail=str(exc))
+        except ConnectorError as exc:
+            return tool_result(status="failed", code=exc.code, detail=str(exc))
 
     async def call_mcp(self, raw):
         if READ_CUSTOM not in self.operations:

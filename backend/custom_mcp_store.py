@@ -140,6 +140,8 @@ def edit(db, workspace, source_id, command, secrets):
     grants = command.grants if command.grants is not None else ([] if changed else current.grants)
     if enabled and (not passed or (not current.enabled and current.runtime_issue)):
         raise ConnectorError(409, "test_required", "Pass the bounded connection Test before enabling this configuration.")
+    if any(capability != READ_METER for capability in capabilities):
+        raise ConnectorError(422, "unsupported_capability", "This connector supports only the reviewed meter read.")
     if capabilities and not passed:
         raise ConnectorError(422, "unsupported_capability", "Select only a capability reviewed by a successful Test.")
     registry.validate_access(resources, grants, passed, test.discovered_assets if test else [])

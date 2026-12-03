@@ -75,6 +75,24 @@ async def diagnosis_proxy(request):
     return answer_response(2, assessment(evidence["evidence_id"]))
 
 
+SUPABASE_BROWSER_REF = "solarfixtureproject1"
+SUPABASE_BROWSER_TOKEN = "sbp_browser-fixture-token"
+fake_servers = []
+
+
+def serve_fake_supabase():
+    """A local stand-in for the hosted Supabase MCP server that insists on read-only mode."""
+    from tests.remote_mcp_fixture import remote_app, supabase_tools
+    from tests.test_events import serve
+
+    upstream = remote_app(supabase_tools(), server_name="supabase", token=SUPABASE_BROWSER_TOKEN,
+                          query=[f"project_ref={SUPABASE_BROWSER_REF}", "read_only=true"])
+    running = serve(upstream)
+    fake_servers.append(running)  # The context manager must outlive this call, or collection stops the server.
+    port = running.__enter__()
+    os.environ["SOLAR_SUPABASE_MCP_URL"] = f"http://127.0.0.1:{port}/mcp"
+
+
 async def operations_proxy(request):
     from tests.test_operations import answer, decode_prompt
     from tests.test_peer_consultation import consult, finding
@@ -112,10 +130,14 @@ async def operations_proxy(request):
         if question.startswith("Read the imported training snapshot "):
             source_id = question.removeprefix("Read the imported training snapshot ").removesuffix(".")
             return tool_response(1, "get_snapshot_evidence", json.dumps({"source_id": source_id, "asset_id": "GRID-01"}))
+        if question == "Total energy from Supabase?":
+            return tool_response(1, "supabase__execute_sql", '{"query":"select sum(kwh) from inverter_logs"}')
         if question == "Read the synthetic demo meter.":
             return tool_response(1, "get_custom_meter_reading", '{"asset_id":"GRID-01"}')
         return tool_response(1, "get_farm_context")
     data = result_from(body)["data"]
+    if data.get("provenance") == "external_mcp":
+        return answer(2, f"{data['connector']} returned {json.dumps(data['content'])}.")
     if (os.environ.get("SOLAR_BOUNDED_FAILURE_BROWSER") == "1"
             and decode_prompt(body)["Current attributed request and protected context"]["request"]["text"]
             == "Explain the incomplete farm reading."):
@@ -161,6 +183,7 @@ if __name__ == "__main__":
                 os.environ["OPENAI_API_KEY"] = "browser-test-proxy-key"
                 os.environ["OPENAI_BASE_URL"] = "http://127.0.0.1:8317/v1"
             transport = held_proxy()
+            serve_fake_supabase()
         fixture = None
         if os.environ.get("SOLAR_E2E_CASES") == "1":
             fixture = ReplayFixture(

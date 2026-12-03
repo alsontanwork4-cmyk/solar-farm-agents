@@ -71,6 +71,12 @@ CREATE TABLE IF NOT EXISTS custom_mcp_configurations (
     capabilities TEXT NOT NULL DEFAULT '[]',
     runtime_issue TEXT
 );
+CREATE TABLE IF NOT EXISTS remote_mcp_configurations (
+    source_id TEXT PRIMARY KEY REFERENCES snapshot_connectors(id),
+    secret_ref TEXT,
+    capabilities TEXT NOT NULL DEFAULT '[]',
+    runtime_issue TEXT
+);
 CREATE TABLE IF NOT EXISTS custom_mcp_evidence (
     id TEXT PRIMARY KEY,
     source_key TEXT NOT NULL,

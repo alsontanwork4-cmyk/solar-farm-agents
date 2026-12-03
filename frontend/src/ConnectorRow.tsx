@@ -1,11 +1,11 @@
-import { Cable, Camera, ChevronDown, CloudSun, Database, Sun } from 'lucide-react';
+import { Cable, Camera, ChevronDown, CloudSun, Database, DatabaseZap, Sun } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 export function ConnectorRow({ name, id, kind, subtitle, enabled, health, expanded, children }: {
   name: string; id?: string; kind: string; subtitle: string; enabled: boolean;
   health?: string; expanded?: boolean; children: ReactNode;
 }) {
-  const Icon = kind === 'simulator' ? Sun : kind === 'mcp' ? Cable : kind === 'inspection_media' ? Camera : kind === 'weather' ? CloudSun : Database;
+  const Icon = kind === 'simulator' ? Sun : kind === 'supabase' ? DatabaseZap : kind === 'mcp' || kind === 'remote_mcp' ? Cable : kind === 'inspection_media' ? Camera : kind === 'weather' ? CloudSun : Database;
   return <article className="connector-card" aria-label={name} data-source-id={id}>
     <details className="connector-disclosure" open={expanded}>
       <summary aria-label={`Manage ${name}`}>

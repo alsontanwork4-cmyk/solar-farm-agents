@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { editConnector, loadConnectors, removeConnector, saveConnector, setupPreviewUrl, snapshotEvidenceUrl, testConnector, testInspectionMedia } from './connectorApi';
-import type { InspectionImportConfig, InspectionImportConnector, MCPConnector, MCPSetup, SimulatorConnector, SnapshotConfig, SnapshotConnector, SnapshotEdit } from './connectorApi';
+import type { InspectionImportConfig, InspectionImportConnector, MCPConnector, MCPSetup, RemoteMCPConnector, RemoteMCPSetup, SimulatorConnector,
+  SnapshotConfig, SnapshotConnector, SnapshotEdit, SupabaseSetup } from './connectorApi';
 import { CustomMcpCard, CustomMcpForm } from './CustomMcpSetup';
+import { RemoteMcpCard, RemoteMcpForm, SupabaseForm } from './RemoteMcpSetup';
 import { provenanceLabels } from './SnapshotEvidence';
 import { grantSummary, Preview, roles, SnapshotAccess, SnapshotForm } from './SnapshotSetup';
 import { InspectionImportForm, InspectionUpload } from './InspectionImportSetup';
@@ -13,13 +15,17 @@ import './connectors.css';
 
 type ImportedConnector = SnapshotConnector | InspectionImportConnector;
 
+function isRemote(item: { kind: string }): item is RemoteMCPConnector {
+  return item.kind === 'remote_mcp' || item.kind === 'supabase';
+}
+
 export function Connectors({ persona, operator, scopeChanges, connected, refreshFarm, agentRole }: {
   persona: string; operator: boolean; scopeChanges: number; connected: boolean; refreshFarm: () => void;
   agentRole?: AgentID;
 }) {
-  const [items, setItems] = useState<(SimulatorConnector | ImportedConnector | MCPConnector)[]>();
+  const [items, setItems] = useState<(SimulatorConnector | ImportedConnector | MCPConnector | RemoteMCPConnector)[]>();
   const [verifiedScope, setVerifiedScope] = useState<number>();
-  const [adding, setAdding] = useState<'snapshot' | 'mcp' | 'inspection_media'>();
+  const [adding, setAdding] = useState<'choose' | 'supabase' | 'remote_mcp' | 'snapshot' | 'mcp' | 'inspection_media'>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [loadError, setLoadError] = useState('');
@@ -46,7 +52,7 @@ export function Connectors({ persona, operator, scopeChanges, connected, refresh
     refreshFarm();
   }
 
-  async function save(config: SnapshotConfig | InspectionImportConfig | MCPSetup) {
+  async function save(config: SnapshotConfig | InspectionImportConfig | MCPSetup | RemoteMCPSetup | SupabaseSetup) {
     setError(''); setBusy(true);
     try {
       const connector = await saveConnector(persona, config);
@@ -62,7 +68,7 @@ export function Connectors({ persona, operator, scopeChanges, connected, refresh
 
   function cancel() { setAdding(undefined); setError(''); }
 
-  function replace(id: string, next?: ImportedConnector | MCPConnector) {
+  function replace(id: string, next?: ImportedConnector | MCPConnector | RemoteMCPConnector) {
     setItems((current) => current?.flatMap((entry) => entry.id === id ? next ? [next] : [] : [entry]));
   }
 
@@ -73,7 +79,7 @@ export function Connectors({ persona, operator, scopeChanges, connected, refresh
     <div className="connector-page-heading">
       <div><h2 id={headingId}>{agentRole ? 'Agent connectors' : 'Connectors'}</h2>
         <p>{agentRole ? `Sources available to ${roles[agentRole]}.` : 'Connect your farm data and give your agents access.'}</p></div>
-      {operator && <button type="button" className="primary-action" onClick={() => setAdding('snapshot')} disabled={!!adding}>+ Add connector</button>}
+      {operator && <button type="button" className="primary-action" onClick={() => setAdding('choose')} disabled={!!adding}>+ Add connector</button>}
     </div>
     {agentRole && operator && <label className="connector-available"><input type="checkbox" checked={showAvailable}
       onChange={(event) => setShowAvailable(event.target.checked)} /> Show other workspace connectors to assign</label>}
@@ -81,7 +87,10 @@ export function Connectors({ persona, operator, scopeChanges, connected, refresh
       {loadError && <p role="alert">{loadError} <button type="button" onClick={refresh}>Retry</button></p>}
       {!items && !loadError && <p role="status">Loading connectors…</p>}
       {adding && <>
-        {adding === 'mcp' ? <CustomMcpForm busy={busy} cancel={cancel} chooseSnapshot={() => setAdding('snapshot')} save={save} />
+        {adding === 'choose' ? <ConnectorChooser choose={setAdding} cancel={cancel} />
+        : adding === 'supabase' ? <SupabaseForm busy={busy} cancel={cancel} save={save} />
+        : adding === 'remote_mcp' ? <RemoteMcpForm busy={busy} cancel={cancel} save={save} />
+        : adding === 'mcp' ? <CustomMcpForm busy={busy} cancel={cancel} chooseSnapshot={() => setAdding('snapshot')} save={save} />
           : adding === 'inspection_media'
             ? <InspectionImportForm busy={busy} cancel={cancel} chooseSnapshot={() => setAdding('snapshot')} save={save} />
             : <SnapshotForm busy={busy} cancel={cancel} chooseCustom={() => setAdding('mcp')}
@@ -90,6 +99,9 @@ export function Connectors({ persona, operator, scopeChanges, connected, refresh
       </>}
       {visibleItems?.map((item) => item.kind === 'simulator'
         ? <Simulator key={item.id} connector={item} agentRole={agentRole} />
+        : isRemote(item)
+          ? <RemoteMcpCard key={item.id} connector={item} persona={persona} refresh={refresh} expanded={item.id === createdId}
+              agentRole={agentRole} replace={(next) => replace(item.id, next)} />
         : item.kind === 'mcp'
           ? <CustomMcpCard key={item.id} connector={item} persona={persona} refresh={refresh} expanded={item.id === createdId}
               agentRole={agentRole} replace={(next) => replace(item.id, next)} />
@@ -98,6 +110,25 @@ export function Connectors({ persona, operator, scopeChanges, connected, refresh
               refresh={refresh} replace={(next) => replace(item.id, next)} />)}
     </div>
   </section>;
+}
+
+const choices = [
+  { id: 'supabase', title: 'Supabase', detail: 'Let agents query a Supabase project in read-only mode.' },
+  { id: 'remote_mcp', title: 'MCP server', detail: 'Connect any Streamable HTTP MCP server and approve its read-only tools.' },
+  { id: 'snapshot', title: 'Telemetry or weather snapshot', detail: 'Import a CSV or JSON file of farm readings.' },
+  { id: 'inspection_media', title: 'Inspection media', detail: 'Import JPEG frames or RGB video for a solar string.' },
+  { id: 'mcp', title: 'Demo meter (custom MCP)', detail: 'The reviewed synthetic meter listener for this demo.' },
+] as const;
+
+function ConnectorChooser({ choose, cancel }: { choose: (id: typeof choices[number]['id']) => void; cancel: () => void }) {
+  return <div className="snapshot-form connector-chooser" role="group" aria-label="Choose a connector type">
+    <h3>Add a connector</h3>
+    <div className="connector-choices">{choices.map((choice) => <button type="button" key={choice.id} onClick={() => choose(choice.id)}
+      aria-label={choice.title} aria-describedby={`connector-choice-${choice.id}`}>
+      <strong>{choice.title}</strong><span id={`connector-choice-${choice.id}`}>{choice.detail}</span>
+    </button>)}</div>
+    <div className="snapshot-actions"><button type="button" onClick={cancel}>Cancel</button></div>
+  </div>;
 }
 
 function Simulator({ connector, agentRole }: { connector: SimulatorConnector; agentRole?: AgentID }) {
@@ -147,7 +178,7 @@ function SnapshotCard({ connector, persona, operator, previewCurrent, refresh, r
   function update(edit: SnapshotEdit) {
     void perform(async () => {
       const result = await editConnector(persona, connector.id, edit);
-      if (result.kind !== 'mcp') replace(result);
+      if (!isRemote(result) && result.kind !== 'mcp') replace(result);
     });
   }
 

@@ -14,6 +14,7 @@ test('a mapped import previews and analyzes the selected image, then disappears 
   const registry = page.getByRole('region', { name: 'Connectors' });
   await navigate(page, 'Connectors');
   await registry.getByRole('button', { name: '+ Add connector' }).click();
+  await registry.getByRole('button', { name: 'Inspection media', exact: true }).click();
   await registry.getByLabel('Connector type').selectOption('inspection_media');
   await registry.getByLabel('Connector name').fill('Inspection sample');
   await registry.getByLabel('String asset ID').fill(asset);
@@ -96,6 +97,7 @@ test('video setup previews only the selected source offsets and retains the orig
   const registry = page.getByRole('region', { name: 'Connectors' });
   await navigate(page, 'Connectors');
   await registry.getByRole('button', { name: '+ Add connector' }).click();
+  await registry.getByRole('button', { name: 'Inspection media', exact: true }).click();
   await registry.getByLabel('Connector type').selectOption('inspection_media');
   await registry.getByLabel('Connector name').fill('Three-frame video');
   await registry.getByLabel('Media format').selectOption('y4m');
