@@ -106,6 +106,7 @@ export function SolarOperations({
   const profileOpener = useRef<HTMLButtonElement | null>(null);
   const [memoryCorrection, setMemoryCorrection] = useState<CorrectionSelection>();
   const memoryInput = useRef<HTMLTextAreaElement>(null);
+  const memoryIdInput = useRef<HTMLInputElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const olderHeight = useRef<number | undefined>(undefined);
@@ -185,7 +186,12 @@ export function SolarOperations({
   function selectMemory(selection: CorrectionSelection) {
     setMemoryCorrection(selection);
     setFollow(true);
-    requestAnimationFrame(() => memoryInput.current?.focus());
+    // Focus moves a frame later, once the form exists. Leave it alone if the user has already clicked into a field.
+    const opener = document.activeElement;
+    requestAnimationFrame(() => {
+      if (document.activeElement !== opener && document.activeElement !== document.body) return;
+      (selection.revision === 0 ? memoryIdInput.current : memoryInput.current)?.focus();
+    });
   }
 
   useEffect(() => {
@@ -479,7 +485,7 @@ export function SolarOperations({
             {memoryCorrection.revision > 0 && <> · {memoryCorrection.id} · revision {memoryCorrection.revision}</>}
           </p>
           {memoryCorrection.revision === 0 && <label>Preference ID
-            <input aria-label="Preference ID" required pattern={'[a-zA-Z0-9:_\\-]+'} maxLength={128}
+            <input ref={memoryIdInput} aria-label="Preference ID" required pattern={'[a-zA-Z0-9:_\\-]+'} maxLength={128}
               value={memoryCorrection.id} onChange={(event) =>
                 setMemoryCorrection({ ...memoryCorrection, id: event.target.value })} />
           </label>}

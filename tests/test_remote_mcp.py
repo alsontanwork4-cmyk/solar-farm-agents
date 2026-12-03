@@ -11,6 +11,7 @@ from tests.test_events import serve
 from tests.test_operations import answer
 from tests.test_persona_dms import dm, send
 from tests.test_platform_diagnosis import result_from, scope_proxy, tool_response
+from tests.storage_scan import stored_bytes
 
 TOKEN = 'warehouse-token-never-published'
 ENGINEER = [{'role': 'platform_engineer', 'identities': ['alice']}]
@@ -79,7 +80,7 @@ def test_remote_mcp_setup_reviews_tools_before_any_grant(tmp_path, monkeypatch):
         listed = client.get('/api/connectors').json()
         assert any(item['id'] == source['id'] for item in listed)
         assert TOKEN not in json.dumps(listed)
-        assert all(TOKEN.encode() not in file.read_bytes() for file in tmp_path.glob('farm.sqlite*'))
+        assert all(TOKEN.encode() not in data for data in stored_bytes(tmp_path / "farm.sqlite"))
 
         moved = {'name': 'Warehouse', 'kind': 'remote_mcp', 'endpoint': endpoint + '?v=2', 'auth': 'bearer'}
         assert client.patch(f"/api/connectors/{source['id']}", json={'revision': source['revision'], 'config': moved}

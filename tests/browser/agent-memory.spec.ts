@@ -103,3 +103,22 @@ test.describe('with the Platform scenario', () => {
     await expect(profile.getByRole('button', { name: 'Close profile' })).toBeVisible();
   });
 });
+
+test('typing into a new preference is not moved to another field by the delayed focus', async ({ page }) => {
+  // Slow machines run animation frames late; delay them so the form's focus move lands mid-typing.
+  await page.addInitScript(() => {
+    window.requestAnimationFrame = (callback) => window.setTimeout(() => callback(performance.now()), 400);
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Farm Manager DM', exact: true }).click();
+  const thread = page.getByRole('region', { name: 'Farm Manager DM' });
+  await thread.getByText('Options', { exact: true }).click();
+  await thread.getByRole('button', { name: 'Private preference', exact: true }).click();
+  const id = thread.getByRole('textbox', { name: 'Preference ID' });
+  await id.click();
+  await page.keyboard.type('un');
+  await page.waitForTimeout(600);
+  await page.keyboard.type('its');
+  await expect(id).toHaveValue('units');
+  await expect(thread.getByRole('textbox', { name: 'Preference', exact: true })).toHaveValue('');
+});

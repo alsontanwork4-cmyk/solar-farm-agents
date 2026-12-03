@@ -23,6 +23,7 @@ from tests.test_peer_consultation import consult, finding
 from tests.test_persona_dms import dm, path, send
 from tests.test_platform_diagnosis import result_from, scope_proxy, tool_response
 from tests.test_replay import clock, command
+from tests.storage_scan import stored_bytes
 
 READ = 'get_custom_meter_reading'
 ACCESS = {'resources': ['GRID-01'], 'capabilities': ['read_demo_meter'],
@@ -237,7 +238,7 @@ def test_native_read_is_attributed_and_auth_metadata_stays_private(tmp_path, mon
         assert all(farm_after[key] == farm_before[key] for key in ('observations', 'resources', 'imported_observations'))
         assert all(secret not in json.dumps([before, turn, client.get('/api/connectors').json()]) for secret in (good, bad))
         assert all(secret not in caplog.text for secret in (good, bad))
-        assert all(good.encode() not in file.read_bytes() and bad.encode() not in file.read_bytes() for file in tmp_path.glob('farm.sqlite*'))
+        assert all(good.encode() not in data and bad.encode() not in data for data in stored_bytes(tmp_path / "farm.sqlite"))
         assert calls[-4:] == [('initialize', None, None), ('notifications/initialized', None, None),
                               ('tools/list', None, None), ('tools/call', 'read_demo_meter', {'asset_id': 'GRID-01'})]
         assert client.delete(f"/api/connectors/{source_id}", params={'revision': source['revision']}).status_code == 204
