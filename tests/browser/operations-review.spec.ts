@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './server';
 import type { ChatTurn } from '../../frontend/src/api';
 import { navigate } from './navigation';
 

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './server';
 
 test('select the two visible Field Ops fixtures and respect demo persona scope', async ({ page }) => {
   await page.goto('/');

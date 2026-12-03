@@ -1,35 +1,12 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './server';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { spawn, type ChildProcess } from 'node:child_process';
-import { createServer } from 'node:net';
-import { once } from 'node:events';
 import type { ChatTurn, FarmEvent } from '../../frontend/src/api';
 import { navigate } from './navigation';
 
-let server: ChildProcess | undefined;
+test.use({ serverEnv: { SOLAR_LIVE_VISION: '0', SOLAR_PORTFOLIO_ACCESS_FIXTURE: '1' } });
+
 let base: string;
-
-test.beforeAll(async () => {
-  const listener = createServer().listen(0, '127.0.0.1');
-  await once(listener, 'listening');
-  const address = listener.address();
-  if (typeof address !== 'object' || !address) throw new Error('Could not allocate the portfolio browser port.');
-  await new Promise<void>((resolve) => listener.close(() => resolve()));
-  base = `http://127.0.0.1:${address.port}`;
-  server = spawn('uv', ['run', '--locked', 'python', '-m', 'tests.serve_browser'], {
-    stdio: 'inherit',
-    env: { ...process.env, SOLAR_E2E_PORT: String(address.port), SOLAR_LIVE_VISION: '0', SOLAR_PORTFOLIO_ACCESS_FIXTURE: '1' },
-  });
-  await expect.poll(async () => (await fetch(`${base}/api/bootstrap`).catch(() => undefined))?.status,
-    { timeout: 15_000 }).toBe(200);
-});
-
-test.afterAll(async () => {
-  if (server?.exitCode !== null) return;
-  const exited = once(server, 'exit');
-  server.kill('SIGTERM');
-  await exited;
-});
+test.beforeEach(({ baseURL }) => { base = baseURL!; });
 
 test('publishes a bounded, attributed farm report from the operations pane', async ({ page }) => {
   const live = process.env.SOLAR_LIVE_OPERATIONS === '1';

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './server';
 
 test('opens an agent workspace and preserves a DM draft while moving between farm and sources', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });

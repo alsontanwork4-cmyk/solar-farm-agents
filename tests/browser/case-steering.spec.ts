@@ -1,8 +1,9 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './server';
 import type { CaseDetail } from '../../frontend/src/api';
 import { navigate } from './navigation';
 
-test.use({ baseURL: `http://127.0.0.1:${Number(process.env.SOLAR_E2E_PORT ?? '5187') + 11}` });
+test.use({ serverEnv: { SOLAR_LIVE_VISION: '0' } });
+
 
 async function direction(page: Page, name: string, option: 'clean' | 'wait', words: string) {
   const thread = page.getByRole('region', { name, exact: true });

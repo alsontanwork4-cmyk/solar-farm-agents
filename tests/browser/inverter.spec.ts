@@ -1,7 +1,9 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, MANAGER } from './server';
 import type { CaseQueueData } from '../../frontend/src/api';
 
-const url = 'http://127.0.0.1:' + (Number(process.env.SOLAR_E2E_PORT ?? '5187') + 9);
+test.use({ serverEnv: { ...MANAGER, SOLAR_E2E_INVERTER: '1' } });
+let url: string;
+test.beforeEach(({ baseURL }) => { url = baseURL!; });
 const inverter = 'B02-I01';
 
 test.skip(process.env.SOLAR_TEST_INVERTER !== '1', 'Requires the isolated inverter trip fixture');

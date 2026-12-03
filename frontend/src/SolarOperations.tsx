@@ -380,10 +380,10 @@ export function SolarOperations({
           </ul>
         </details>
       </header>
-      {profileRole && <AgentProfilePanel key={`${profileRole}:${persona}:${generation}:${connected}:${selectedCase?.id ?? ''}:${assetId}`}
+      {profileRole && <AgentProfilePanel key={`${profileRole}:${persona}:${selectedCase?.id ?? ''}:${assetId}`}
         role={profileRole} label={labels[profileRole] ?? profileRole} persona={persona} conversationId={group.id}
         initialTab={profileTab} selectRole={setProfileRole} agents={group.members.filter((member) => member.kind === 'agent').map((member) => ({ id: member.id as AgentID, label: member.label }))}
-        caseId={selectedCase?.id} assetId={assetId} connected={connected} epoch={epoch} operator={operator} close={closeProfile}
+        caseId={selectedCase?.id} assetId={assetId} connected={connected} accessGeneration={generation} epoch={epoch} operator={operator} close={closeProfile}
         caseRevision={selectedCase?.revision} caseProgressRevision={caseProgressRevision} subscribeConversation={subscribeConversation}
         correct={selectMemory} openCase={openCase} />}
       {portfolio && <details className="conversation-actions"><summary><SlidersHorizontal size={13} /> Farm reports & priorities</summary>{portfolio}</details>}

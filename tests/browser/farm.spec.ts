@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './server';
 import { navigate } from './navigation';
 
 test('inspect a physical module and follow its electrical parents', async ({ page }) => {
@@ -189,7 +189,8 @@ test('skip stops at an observable event and reconnect restores the skipped range
   await context.setOffline(true);
   try {
     await expect(skip).toBeDisabled();
-    await expect.poll(async () => (await read()).last_skip.reasons).toEqual(['sunrise']);
+    // Skipping to sunrise simulates the rest of the day: about 3 s alone and up to 7 s across parallel workers.
+    await expect.poll(async () => (await read()).last_skip.reasons, { timeout: 20_000 }).toEqual(['sunrise']);
   } finally {
     await context.setOffline(false);
   }

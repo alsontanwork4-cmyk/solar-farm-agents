@@ -33,6 +33,7 @@ type Props = {
   correct: (selection: CorrectionSelection) => void;
   openCase: (caseId: string, assetId: string) => void;
   initialTab?: SettingsTab;
+  accessGeneration: number;
   agents?: { id: AgentID; label: string }[];
   selectRole?: (role: AgentID) => void;
 };
@@ -41,12 +42,12 @@ function display(value: string) {
   return value.replaceAll('_', ' ');
 }
 
-export function AgentProfilePanel({ role, label, persona, conversationId, caseId, assetId, connected, epoch, operator, close, correct,
+export function AgentProfilePanel({ role, label, persona, conversationId, caseId, assetId, connected, accessGeneration, epoch, operator, close, correct,
   openCase, caseProgressRevision, caseRevision, subscribeConversation, initialTab = 'activity', agents, selectRole }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [taskRevision, advanceTaskRevision] = useState(0);
   const [tab, setTab] = useState<SettingsTab>(initialTab);
-  const requestRevision = `${taskRevision}:${caseProgressRevision}:${caseRevision ?? ''}`;
+  const requestRevision = `${taskRevision}:${caseProgressRevision}:${caseRevision ?? ''}:${accessGeneration}`;
   const [result, setResult] = useState<{ revision: string; profile?: AgentProfile; error?: string }>();
   const current = result?.revision === requestRevision;
   const profile = result?.profile;

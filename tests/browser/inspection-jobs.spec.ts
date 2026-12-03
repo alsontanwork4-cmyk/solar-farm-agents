@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { expect, test } from '@playwright/test';
+import { expect, test, PLATFORM } from './server';
 import type { CaseDetail, CaseQueueData, InspectionCase } from '../../frontend/src/api';
 
-const url = `http://127.0.0.1:${Number(process.env.SOLAR_E2E_PORT ?? '5187') + 3}`;
+test.use({ serverEnv: { ...PLATFORM, SOLAR_E2E_INSPECTIONS: '1' } });
+let url: string;
+test.beforeEach(({ baseURL }) => { url = baseURL!; });
 
 test('an operator queues a drone survey and a clamp test and reads the attributed evidence', async ({ page }) => {
   const live = process.env.SOLAR_LIVE_PLATFORM === '1';
