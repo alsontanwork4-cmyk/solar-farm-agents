@@ -39,7 +39,7 @@ test('shows the tested circuit, separate image uncertainty and scoped verificati
   await expect(page.getByText('Returned to service', { exact: true }).first()).toBeVisible();
 
   await page.getByRole('button', { name: 'Platform Engineer profile' }).click();
-  const profile = page.getByRole('dialog', { name: 'Platform Engineer profile' });
+  const profile = page.getByRole('complementary', { name: 'Platform Engineer profile' });
   await profile.getByText(`${input} · connector repair · recovered · verified`, { exact: true }).click();
   await expect(profile).toContainText(`Service target · ${circuit}`);
   await expect(profile).toContainText('cause inconclusive');

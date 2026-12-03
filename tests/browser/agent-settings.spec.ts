@@ -20,7 +20,7 @@ test('operator edits one agent and reconnects its sources without changing anoth
     await page.goto('/');
     await page.getByRole('button', { name: 'Platform Engineer DM', exact: true }).click();
     await page.getByRole('button', { name: 'Agent settings', exact: true }).click();
-    const settings = page.getByRole('dialog', { name: 'Platform Engineer profile' });
+    const settings = page.getByRole('complementary', { name: 'Platform Engineer profile' });
     await settings.getByRole('textbox', { name: 'soul.md', exact: true }).fill('You are the thoughtful Platform Engineer. Explain the evidence.');
     await settings.getByRole('button', { name: 'memory.md', exact: true }).click();
     await settings.getByRole('textbox', { name: 'memory.md', exact: true }).fill('Use the east weather station as a cross-check.');
@@ -54,6 +54,8 @@ test('operator edits one agent and reconnects its sources without changing anoth
     await settings.getByRole('checkbox', { name: 'Show other workspace connectors to assign' }).uncheck();
     await expect(connector).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
+    await expect(settings).toBeHidden();
+    await page.getByRole('button', { name: 'Agent settings', exact: true }).click();
     await expect(settings.getByRole('button', { name: 'Close profile' })).toBeInViewport();
     expect(await settings.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBeTruthy();
   } finally {

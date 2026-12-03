@@ -7,7 +7,7 @@ test('opens the authored profile and records a private correction from chat', as
   const thread = page.getByRole('region', { name: 'Farm Manager DM' });
   const opener = thread.getByRole('button', { name: 'Farm Manager profile' });
   await opener.click();
-  const profile = page.getByRole('dialog', { name: 'Farm Manager profile' });
+  const profile = page.getByRole('complementary', { name: 'Farm Manager profile' });
   await profile.getByRole('button', { name: 'soul.md', exact: true }).click();
   await expect(profile.getByRole('textbox', { name: 'soul.md', exact: true })).toHaveValue(/You coordinate the investigation/);
   await page.keyboard.press('Escape');
@@ -68,7 +68,7 @@ test('keeps an open profile current through scoped task and case activity', asyn
   await act('pause');
   const opener = page.getByRole('button', { name: 'Farm Manager profile' });
   await opener.click();
-  const profile = page.getByRole('dialog', { name: 'Farm Manager profile' });
+  const profile = page.getByRole('complementary', { name: 'Farm Manager profile' });
   await expect(profile.getByText('No active assignment in this view.')).toBeVisible();
   const receipt = await send('profile-open-live', question);
   await expect(profile.getByText(new RegExp('group chat · ready · ' + receipt.task_id))).toBeVisible();

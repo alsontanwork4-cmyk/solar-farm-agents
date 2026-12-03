@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { loadAgentProfile } from './api';
 import type { AgentID, AgentProfile } from './api';
 import { assetHref } from './FarmMap';
@@ -43,7 +43,7 @@ function display(value: string) {
 
 export function AgentProfilePanel({ role, label, persona, conversationId, caseId, assetId, connected, epoch, operator, close, correct,
   openCase, caseProgressRevision, caseRevision, subscribeConversation, initialTab = 'activity', agents, selectRole }: Props) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const panel = useRef<HTMLElement>(null);
   const [taskRevision, advanceTaskRevision] = useState(0);
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const requestRevision = `${taskRevision}:${caseProgressRevision}:${caseRevision ?? ''}`;
@@ -51,9 +51,18 @@ export function AgentProfilePanel({ role, label, persona, conversationId, caseId
   const current = result?.revision === requestRevision;
   const profile = result?.profile;
 
-  useLayoutEffect(() => {
-    dialog.current?.showModal();
-  }, []);
+  useEffect(() => {
+    function dismiss(event: KeyboardEvent) {
+      const element = panel.current;
+      if (event.key !== 'Escape' || event.defaultPrevented || !element?.checkVisibility()) return;
+      const active = document.activeElement;
+      if (active && active !== document.body && !element.contains(active)) return;
+      event.preventDefault();
+      close();
+    }
+    document.addEventListener('keydown', dismiss);
+    return () => document.removeEventListener('keydown', dismiss);
+  }, [close]);
 
   useEffect(() => subscribeConversation((activity) => {
     if (activity.conversation_id !== conversationId || activity.context_epoch !== epoch) return;
@@ -76,10 +85,10 @@ export function AgentProfilePanel({ role, label, persona, conversationId, caseId
     return () => controller.abort();
   }, [persona, role, conversationId, caseId, assetId, connected, epoch, requestRevision]);
 
-  return <dialog ref={dialog} className="agent-profile agent-settings-panel" aria-label={`${label} profile`} onClose={close}>
+  return <aside ref={panel} className="agent-profile agent-settings-panel" aria-label={`${label} profile`}>
     <header>
       <div className="settings-agent-identity"><AgentAvatar role={role} size={44} /><div><span>Agent settings</span><h2>{label}</h2></div></div>
-      <button type="button" onClick={() => dialog.current?.close()}>Close profile</button>
+      <button type="button" onClick={close}>Close profile</button>
     </header>
     {agents && agents.length > 1 && <label className="settings-agent-picker">Agent
       <select aria-label="Agent to configure" value={role} onChange={(event) => selectRole?.(event.target.value as AgentID)}>
@@ -170,7 +179,6 @@ export function AgentProfilePanel({ role, label, persona, conversationId, caseId
           {fact.run_id === profile.run_id ? <a href={assetHref(fact.asset_id, fact.case_id)} onClick={(event) => {
             if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
             event.preventDefault();
-            close();
             openCase(fact.case_id, fact.asset_id);
           }}>Source case · {fact.case_id}</a> : <p>Historical source case · <code>{fact.case_id}</code></p>}
           <details>
@@ -205,5 +213,5 @@ export function AgentProfilePanel({ role, label, persona, conversationId, caseId
         </div>)}
       </section>}
     </div>}
-  </dialog>;
+  </aside>;
 }

@@ -80,6 +80,10 @@ button:focus-visible, a:focus-visible, select:focus-visible, summary:focus-visib
 .view-empty p { font-size: 13px; line-height: 1.7; }
 .operations-column { position: static; flex: 1; min-width: 0; min-height: 0; }
 .operations-column > div { height: 100%; }
+.operations-layout { display: flex; height: 100%; min-height: 0; }
+.operations-layout > .operations { flex: 1; min-width: 0; }
+.operations-layout > .agent-profile.agent-settings-panel { position: static; flex: 0 0 380px; width: 380px; height: 100%; max-height: none;
+  padding: 0 24px 24px; box-shadow: none; border-left: 1px solid var(--line); }
 .operations { display: flex; flex-direction: column; height: 100%; min-height: 0; border: 0; border-radius: 0; background: #fbfbfc; --chat-action: #6e78d5; --chat-border: #e5e5eb; --chat-secondary: #82828b; }
 .operations-header { flex: none; padding: 23px 32px 15px; border-bottom: 0; background: transparent; }
 .thread-heading { display: flex; gap: 11px; align-items: center; }
@@ -136,33 +140,6 @@ button:focus-visible, a:focus-visible, select:focus-visible, summary:focus-visib
 .composer-options > summary { display: flex; gap: 5px; align-items: center; list-style: none; padding: 6px 4px; }
 .composer-options > div { position: absolute; bottom: calc(100% + 8px); left: 0; display: flex; flex-direction: column; align-items: start; gap: 14px; padding: 17px; min-width: 200px; background: #fff; border: 1px solid #e1e1e8; border-radius: 9px; box-shadow: 0 8px 30px #27273912; }
 .composer-options button { width: 100%; }
-.farm-context { display: flex; flex-direction: column; width: 282px; flex: 0 0 282px; border-left: 1px solid var(--line); padding: 23px; overflow-y: auto; scrollbar-width: thin; background: #f8f8fa; }
-.context-heading { display: flex; align-items: center; justify-content: space-between; font-size: 10px; color: #8f8f9a; }
-.context-badge { font-size: 7px; letter-spacing: .07em; padding: 4px 5px; border: 1px solid #dedee6; border-radius: 4px; color: #a2a2ad; }
-.context-site { padding-top: 31px; }
-.context-site-icon { display: flex; align-items: center; justify-content: center; width: 43px; height: 43px; color: #919d7b; background: #eef0e9; border: 1px solid #e3e6db; border-radius: 11px; margin-bottom: 16px; }
-.context-site h2 { font-size: 14px; font-weight: 500; }
-.context-site p { display: flex; gap: 4px; align-items: center; font-size: 10px; margin-top: 7px; color: #9a9aa4; }
-.context-metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 24px 12px; padding: 28px 0 21px; }
-.context-metrics dt { font-size: 11px; color: #73737e; margin-bottom: 7px; }
-.context-metrics dd { font-size: 18px; font-weight: 450; letter-spacing: -.025em; color: #555560; }
-.context-metrics small { font-size: 8px; color: #9e9eaa; letter-spacing: 0; }
-.context-link { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border: 0; color: #858591; background: transparent; font-size: 10px; text-align: left; width: 100%; }
-.context-link:hover { color: #5f68b7; }
-.context-link > span { display: flex; gap: 10px; align-items: center; }
-.context-section { border-top: 1px solid #e6e6ec; margin-top: 18px; padding-top: 22px; }
-.context-section h3 { display: flex; justify-content: space-between; font-size: 10px; font-weight: 500; color: #868691; margin-bottom: 17px; }
-.context-asset { display: flex; gap: 7px; align-items: center; font-size: 11px; color: #626271; }
-.context-id { display: block; font-size: 9px; margin-top: 6px; color: #a2a2ad; padding-left: 21px; }
-.context-case { display: flex; flex-direction: column; gap: 9px; width: 100%; margin: 18px 0 8px; padding: 13px; border: 1px solid #e3e3ed; border-radius: 7px; background: #f2f2f8; text-align: left; font-size: 10px; color: #9393a3; }
-.context-case strong { font-size: 11px; color: #68687c; font-weight: 500; }
-.context-case > span:last-child { text-transform: capitalize; }
-.context-case-caption { display: flex; justify-content: space-between; width: 100%; font-size: 9px; }
-.context-note { color: #73737e; font-size: 11px; line-height: 1.7; margin: 14px 0 6px; }
-.context-state { text-transform: capitalize; color: #aa9370; }
-.context-time { font-size: 23px; letter-spacing: -.03em; color: #686875; font-weight: 400; }
-.context-time > span { display: block; color: #a1a1ad; font-size: 9px; letter-spacing: 0; margin-top: 5px; }
-.context-footnote { margin-top: auto; padding-top: 27px; color: #b2b2bc; font-size: 9px; line-height: 1.7; }
 .agent-profile { width: min(400px, 100vw); background: #f9f9fa; padding: 0 25px 24px; box-shadow: -8px 0 40px #20202b0a; }
 .agent-profile::backdrop { background: #2424300c; }
 .agent-profile header { padding: 22px 0; }
@@ -174,23 +151,23 @@ button:focus-visible, a:focus-visible, select:focus-visible, summary:focus-visib
 .agent-profile section summary { font-size: 12px; font-weight: 450; }
 @media (min-width: 1700px) {
   .app-shell { grid-template-columns: 250px minmax(0, 1fr); }
-  .farm-context { width: 310px; flex-basis: 310px; padding: 26px; }
   .operations-header { padding-left: 40px; }
   .conversation-actions { padding-left: 40px; }
   .operations-composer { width: min(820px, calc(100% - 90px)); align-self: center; }
 }
 @media (max-width: 1150px) {
+  .operations-layout > .agent-profile.agent-settings-panel { flex-basis: 320px; width: 320px; padding-inline: 18px; }
   .app-shell { grid-template-columns: 204px minmax(0, 1fr); }
   .sidebar { padding-inline: 8px; }
   .brand { padding-inline: 6px; font-size: 12px; }
   .nav-shortcut { display: none; }
-  .farm-context { width: 238px; flex-basis: 238px; padding: 19px; }
   .workspace-name, .workspace-separator { display: none; }
   .operations-header { padding-inline: 24px; }
   .conversation-actions { padding-inline: 24px; }
 }
 @media (max-width: 900px) {
-  .farm-context { display: none; }
+  .operations-layout > .agent-profile.agent-settings-panel { position: fixed; inset: 0 0 0 auto; z-index: 30; width: min(620px, 100vw);
+    height: 100dvh; box-shadow: -12px 0 30px #17171f20; }
   .context-toggle { display: none; }
   .inspector-grid { grid-template-columns: minmax(0, 1fr); }
   .workspace-actions { gap: 8px; }
