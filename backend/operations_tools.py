@@ -14,7 +14,8 @@ from .connector_contracts import SnapshotToolRead
 from .connector_reads import run_evidence, used_snapshots_current
 from .connector_store import ConnectorError
 from .custom_mcp_contracts import MCPRead
-from .custom_mcp_reads import READ_CUSTOM, READ_PINNED_CUSTOM, retrieve
+from .custom_mcp_contracts import READ_CUSTOM
+from .custom_mcp_reads import READ_PINNED_CUSTOM, retrieve
 from .supabase_contracts import MAX_SQL, READ_SUPABASE, SupabaseQuery
 from .supabase_reads import retrieve as retrieve_supabase
 from .demo import INSPECTION_TASK, FarmReadScope

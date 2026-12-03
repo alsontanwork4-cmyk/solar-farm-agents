@@ -65,8 +65,10 @@ async def retrieve(path, scope, args, check_time):
     async def read():
         config, token = await bearer(path, scope.workspace_id, source_id)
         operation = "execute_sql" if args.sql else "list_tables"
+        if config.project_ref is None:
+            raise ConnectorError(409, "project_required", "Choose a Supabase project for this connector.")
         _, _, _, text, truncated = await exchange(config.project_ref, token, operation, args.sql)
-        return config, operation, text, truncated
+        return config.project_ref, operation, text, truncated
 
     async def watchdog():
         while True:
@@ -77,13 +79,14 @@ async def retrieve(path, scope, args, check_time):
 
     exchange_task = asyncio.create_task(read())
     monitor = asyncio.create_task(watchdog())
+    result = None
     try:
         done, _ = await asyncio.wait((monitor, exchange_task), return_when=asyncio.FIRST_COMPLETED)
         if monitor in done:
             monitor.result()
         issue = None
         try:
-            config, operation, text, truncated = exchange_task.result()
+            result = exchange_task.result()
         except ConnectorError as exc:
             issue = exc
         with connect(path) as db, db:
@@ -103,8 +106,11 @@ async def retrieve(path, scope, args, check_time):
             exchange_task.cancel()
         await asyncio.gather(monitor, exchange_task, return_exceptions=True)
 
+    if result is None:
+        raise ConnectorError(502, "source_protocol", "The Supabase read ended without a result.")
+    project_ref, operation, text, truncated = result
     return SupabaseEvidence(
-        id=EVIDENCE_PREFIX + uuid4().hex, source_id=source_id, asset_id=args.asset_id, project_ref=config.project_ref,
+        id=EVIDENCE_PREFIX + uuid4().hex, source_id=source_id, asset_id=args.asset_id, project_ref=project_ref,
         configuration_revision=receipt["configuration_revision"], operation=operation,
         sql=args.sql if operation == "execute_sql" else None, result=text, truncated=truncated,
         retrieved_at=datetime.now(UTC),

@@ -86,7 +86,7 @@ def configure(secrets, setup, current=None, ref=None):
     same_auth = current is not None and config.auth == current.auth
     if config.auth == "token" and token is None and not (same_auth and ref):
         raise ConnectorError(422, "credential_required", "Paste a scoped Supabase access token with Database read access.")
-    changed = not same_auth or token is not None or config.project_ref != current.project_ref
+    changed = current is None or config.auth != current.auth or token is not None or config.project_ref != current.project_ref
     if not same_auth or token is not None:
         # The sign-in belongs to the account, so choosing another project keeps it. A new
         # sign-in method or token retires the old credential; OAuth then waits for sign-in.
@@ -179,8 +179,8 @@ async def bearer(path, workspace, source_id):
     credential = load_credential(path, ref, config.auth)
     if credential is None:
         return config, None
-    if config.auth == "token":
-        return config, credential
+    if isinstance(credential, str):
+        return config, credential if config.auth == "token" else None
     if not needs_refresh(credential):
         return config, credential["access_token"]
     fresh = await refresh(credential)

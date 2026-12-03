@@ -61,7 +61,7 @@ def test_saved_settings_reach_real_sdk_prompt_and_subtract_tools_only_for_that_a
         for role in ("farm_manager", "platform_engineer"):
             thread = dm(client, "alice", role)
             receipt = send(client, "alice", thread, f"settings-{role}", "Describe your role.").json()
-            eventually(lambda: read_turn(client, thread, receipt), lambda turn: turn["task"]["state"] == "done")
+            eventually(lambda thread=thread, receipt=receipt: read_turn(client, thread, receipt), lambda turn: turn["task"]["state"] == "done")
         assert "You are Sunny." in requests[0]["instructions"]
         assert "east gate" in requests[0]["instructions"]
         assert "read-only conversation response" in requests[0]["instructions"]

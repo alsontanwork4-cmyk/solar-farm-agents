@@ -73,7 +73,7 @@ def run_to_endpoint(client):
             sleep(.15)
             continue
         result.raise_for_status()
-        until_clock(client, lambda row: row.get("last_skip", {}).get("from_tick") == state["tick"], timeout=40)
+        until_clock(client, lambda row, state=state: row.get("last_skip", {}).get("from_tick") == state["tick"], timeout=40)
     raise TimeoutError("Controlled capture reached its observation deadline.")
 
 

@@ -70,7 +70,7 @@ def fit_expected_ac(rating: Rating, archive: list[PowerObservation]) -> ArchiveF
             accepted.append((power / (rating.dc_kw * poa / 1000), poa))
     if len(accepted) < 8:
         return None
-    ratios, irradiance = zip(*accepted)
+    ratios, irradiance = zip(*accepted, strict=True)
     low, _, high = quantiles(ratios, n=4, method="inclusive")
     return ArchiveFit(median(ratios), low, high, min(irradiance), max(irradiance), len(accepted))
 

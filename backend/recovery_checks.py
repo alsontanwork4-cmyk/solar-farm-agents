@@ -1,7 +1,7 @@
 """Resolve a check receipt to committed, scoped observations before using it."""
 
 from datetime import timedelta
-from functools import lru_cache
+from functools import lru_cache, cache
 from math import isclose
 
 from .detector import ElectricalTarget, number, usable
@@ -122,7 +122,7 @@ def resolve_window_evidence(db, clock, contract, window_start, post, receipts, s
 
         return replay_model(db, site_for_replay(db))
 
-    @lru_cache(maxsize=None)
+    @cache
     def committed_minute(farm_time):
         minutes = (clock.farm_time - farm_time) / timedelta(minutes=1)
         if minutes < 0 or not minutes.is_integer():

@@ -85,13 +85,15 @@ async def discover(http, resource):
     if status != 200 or not metadata or metadata.get("issuer", "").rstrip("/") != issuer:
         raise oauth_error("oauth_metadata", "The Supabase authorization server metadata did not match its issuer.")
     endpoints = [metadata.get(key) for key in ("authorization_endpoint", "token_endpoint", "registration_endpoint")]
-    if not all(isinstance(value, str) and secure(value) for value in endpoints):
+    checked = [value for value in endpoints if isinstance(value, str) and secure(value)]
+    if len(checked) != len(endpoints):
         raise oauth_error("oauth_metadata", "Supabase did not advertise dynamic client registration over HTTPS.")
     if "S256" not in (metadata.get("code_challenge_methods_supported") or []):
         raise oauth_error("oauth_metadata", "Supabase did not advertise PKCE with S256.")
-    supported = metadata.get("scopes_supported") or protected.get("scopes_supported") or []
+    supported = metadata.get("scopes_supported") or (protected or {}).get("scopes_supported") or []
     scope = " ".join(item for item in SCOPES if item in supported)
-    return AuthServer(issuer, *endpoints, scope=scope or None)
+    authorize, token, registration = checked
+    return AuthServer(issuer, authorize, token, registration, scope=scope or None)
 
 
 async def register(http, server, redirect_uri):

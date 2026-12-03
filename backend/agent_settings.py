@@ -40,7 +40,8 @@ class AgentSettings(SettingsEdit):
 
 def tool_catalog(role):
     # Reuse the runtime catalog; the settings only subtract from task permissions.
-    from .custom_mcp_reads import READ_CUSTOM, READ_PINNED_CUSTOM
+    from .custom_mcp_contracts import READ_CUSTOM
+    from .custom_mcp_reads import READ_PINNED_CUSTOM
     from .supabase_contracts import READ_SUPABASE
     from .inspection_import_store import FRAME_TOOL
     from .inspection_job_tools import ORDER_OPERATIONS, RESULT_OPERATIONS
