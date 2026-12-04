@@ -17,7 +17,6 @@ from anyio import create_task_group
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.sse import EventSourceResponse, ServerSentEvent
-from fastapi.staticfiles import StaticFiles
 
 from .connector_api import connector_router
 from .connector_store import initialize as initialize_connectors
@@ -130,9 +129,6 @@ def create_app(
                 announced = True
             await sleep(0.5)
 
-    frontend = Path(__file__).resolve().parents[1] / "frontend" / "dist"
-    if (frontend / "index.html").is_file():
-        app.mount("/", StaticFiles(directory=frontend, html=True), name="frontend")
 
     return app
 

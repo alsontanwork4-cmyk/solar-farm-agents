@@ -54,9 +54,9 @@ SIMULATOR_IDENTIFIERS = re.compile(r"\bFARM-01\b|\bGRID-01\b|\bWX-01\b|\bB0[1-4]
 def test_no_simulator_identifiers():
     found = [
         f"{path}:{number}"
-        for root in (Path("backend"), Path("frontend/src"))
+        for root in (Path("backend"), Path("helio/src"))
         for path in sorted(root.rglob("*"))
-        if path.is_file() and path.suffix in {".py", ".ts", ".tsx", ".json", ".md", ".css"}
+        if path.is_file() and path.suffix in {".py", ".js", ".json", ".md", ".css"}
         for number, line in enumerate(path.read_text(errors="ignore").splitlines(), 1)
         if SIMULATOR_IDENTIFIERS.search(line)
     ]

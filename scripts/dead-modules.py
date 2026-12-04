@@ -1,6 +1,6 @@
 """List backend modules the running app can never import, and the tests that still import them.
 
-Roots are the production entry points: `backend.api` (uvicorn), `backend.export_openapi` (API types)
+Roots are the production entry point `backend.api` (uvicorn)
 and every module of `backend.vsf`. The closure follows static imports, including relative ones;
 the backend has no dynamic imports. `--check` exits 1 while any dead module remains.
 """
@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BACKEND = ROOT / "backend"
-ROOTS = ("backend.api", "backend.export_openapi")
+ROOTS = ("backend.api",)
 
 
 def module_name(path: Path) -> str:

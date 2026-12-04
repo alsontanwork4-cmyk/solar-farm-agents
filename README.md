@@ -2,7 +2,13 @@
 
 Three AI agents run a utility-scale solar farm on the Virtual Solar Farm platform: Farm Manager coordinates decisions and approvals, Platform Engineer diagnoses and verifies, and Field Ops Manager runs field tasks.
 
-The farm is the [Solar-Farm platform](https://github.com/khkam/Solar-Farm), a separate service pinned by SHA in `scripts/vsf-platform.json`. It owns the farm data, detection, incidents, tasks, approvals and the simulated clock. This repo owns the agents, the operator UI, chat and DMs, and the read-only evidence connectors. It is a React/TypeScript web app and a Python/FastAPI backend using the OpenAI Agents SDK. Model calls are real and go through the local CLI Proxy.
+The farm is the [Solar-Farm platform](https://github.com/khkam/Solar-Farm), a separate service pinned by SHA in `scripts/vsf-platform.json`. It owns the farm data, detection, incidents, tasks, approvals and the simulated clock. This repo owns the agents, the operator UI, chat and DMs, and the read-only evidence connectors. Model calls are real and go through the local CLI Proxy.
+
+| Folder | What it is | Runs on |
+| --- | --- | --- |
+| `backend/` | The agents: a Python/FastAPI app using the OpenAI Agents SDK (chat, DMs, the agent feed, settings, connectors) | :8000 |
+| `helio/` | Helio, the operator UI, including the Agents tab. Plain JavaScript bundled by esbuild into one `out/index.html` | served by the gateway |
+| `command-centre/` | The same-origin gateway (keeps every token on the server) and the Command Centre dashboards | :8080 |
 
 ## Project documents
 
@@ -22,7 +28,7 @@ Install [uv](https://docs.astral.sh/uv/getting-started/installation/), Node.js 2
 ```sh
 uv sync --locked
 npm ci
-npm run build
+npm ci --prefix helio && npm ci --prefix command-centre
 npm run vsf:setup    # clone the pinned platform SHA into .vendor/solar-farm and build its venv (no-op when current)
 ```
 
@@ -70,7 +76,15 @@ curl -fsS http://127.0.0.1:8000/api/vsf/status
 
 Run one worker: the agent runtimes and the clock hold live in the app process.
 
-Open [Solar Operations](http://127.0.0.1:8000). FastAPI serves the built UI, the [API docs](http://127.0.0.1:8000/docs) and the same-origin platform gateway (`/api/vsf/*`). The browser never holds a platform token. As Operator Alice you can decide approvals that need the operator, and pause, resume, speed up or step the clock. The persona switch is a demo convenience, not authentication: anyone who can open the UI can act as the operator.
+### Start the gateway and open Helio
+
+```sh
+cd command-centre
+npm run helio && npm run build      # build Helio into the Command Centre
+VSF_CREDENTIALS="$PWD/../.vendor/solar-farm/virtual-solar-farm/backend/var/credentials.json" npm run gateway
+```
+
+Open [Helio](http://127.0.0.1:8080/helio.html). The gateway serves the UI and forwards `/api/v1/*` to the platform and `/agent/*` to the agents backend on :8000; the [API docs](http://127.0.0.1:8000/docs) stay on the backend. The browser never holds a platform token, and the gateway refuses cross-site writes. As Operator Alice you can decide approvals that need the operator, and pause, resume, speed up or step the clock. The persona switch is a demo convenience, not authentication: anyone who can open the UI can act as the operator.
 
 If the platform goes down, the UI shows "Platform unavailable — agents paused". No agent run starts, and the agents resume from their stored event cursor when it is back.
 
@@ -78,21 +92,20 @@ To rehearse a scenario and save a joint checkpoint of the platform and the app, 
 
 ### Agent settings and connectors
 
-Open an agent chat and select **Agent settings** to edit its instructions (`soul.md`), shared memory notes (`memory.md`), tool permissions and connector access. Select Operator Alice to save shared settings. Settings persist per agent in the workspace database and apply to new runs. See [agent settings and connector behavior](docs/design.md#agent-settings-and-connectors).
+In Helio's Agents tab, open an agent and its **Settings** to edit its instructions (Soul, `SOUL.md`), shared memory notes (Memory, `MEMORY.md`), tool permissions (Tools) and its sources (Connectors). The gateway acts as Operator Alice. Settings persist per agent in the workspace database and apply to new runs. See [agent settings and connector behavior](docs/design.md#agent-settings-and-connectors).
 
-Connectors add read-only evidence for chat: remote MCP servers, a [Supabase source](docs/supabase-connector.md) and [imported inspection snapshots](docs/inspection-snapshots.md).
+Connectors add read-only evidence for chat: remote MCP servers, a [Supabase source](docs/supabase-connector.md) and [imported inspection snapshots](docs/inspection-snapshots.md). Helio adds and approves MCP servers today; Supabase sign-in and inspection-media upload come next (the old React UI that had them was removed and is in git history before this change).
 
 ## Development and verification
 
-For frontend development, run the API on port 8000 and `npm run dev` in a second terminal. Vite proxies `/api` from [the dev server](http://localhost:5173). Set `SOLAR_API_TARGET` in the Vite process environment if the API runs on another local address.
+For Helio work, edit `helio/src`, run `npm run build` in `helio/`, then `npm run helio && npm run build` in `command-centre/`. The running gateway serves the new build from disk without a restart.
 
 ```sh
-npx playwright install chromium --only-shell
+npx --prefix helio playwright install chromium --only-shell
 npm test
 npm run typecheck
-npm run build
 ```
 
-`npm test` runs the Python tests and the Chromium browser tests, each against an isolated SQLite database, then lint. Each browser test starts its own server on a free port with a fresh database (`tests/browser/server.ts`); import `test` from there rather than from `@playwright/test`. After changing the FastAPI contracts, run `npm run api:generate`. The typecheck detects stale generated contracts.
+`npm test` runs the Python tests, then Helio's unit and browser tests (against a stand-in gateway) and the Command Centre's tests, then lint. `npm run test:apps` runs only the two apps' suites.
 
 Platform tests start their own paused platform on a free loopback port from a small fixture bundle (`tests/vsf_backend.py`) and drive its clock. They need `npm run vsf:setup` first. They skip locally when `.vendor/solar-farm` is missing and fail in CI.

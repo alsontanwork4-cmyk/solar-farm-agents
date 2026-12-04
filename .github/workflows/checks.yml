@@ -43,30 +43,6 @@ jobs:
       - run: npm run vsf:setup
       - run: npm run test:api
 
-  browser:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - uses: astral-sh/setup-uv@v6
-      - run: npm ci
-      - run: uv sync --locked
-      - uses: actions/cache@v4
-        with:
-          path: .vendor
-          key: vsf-${{ runner.os }}-${{ hashFiles('scripts/vsf-platform.json') }}
-      - run: npm run vsf:setup
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e
-      - if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-results
-          path: test-results/
-
   apps:
     runs-on: ubuntu-latest
     steps:

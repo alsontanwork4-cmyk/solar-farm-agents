@@ -1,28 +1,7 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "ignorePatterns": [
-    "frontend/legacy-ui/**",
     "command-centre/**",
     "helio/out/**"
-  ],
-  "overrides": [
-    {
-      "files": [
-        "tests/browser/*.spec.ts"
-      ],
-      "rules": {
-        "no-restricted-imports": [
-          "error",
-          {
-            "paths": [
-              {
-                "name": "@playwright/test",
-                "message": "Import test and expect from './server' so each test gets its own server and database."
-              }
-            ]
-          }
-        ]
-      }
-    }
   ]
 }
