@@ -67,8 +67,12 @@ If the app stops in the middle of a run, the clock can stay paused. Resume it yo
 
 ## 4. Rehearse
 
-You are the operator and you drive the clock. Until the UI has clock controls, post to the platform with the
-`human` token. The token is read from the file and never echoed.
+You are the operator and you drive the clock. Use the clock panel in this app, or the Helio Command Centre's
+clock buttons (its gateway on http://127.0.0.1:8080 adds the `human` token server-side). `speed` is a multiplier:
+4 means four simulated seconds per real second. Helio's 3D farm is at http://127.0.0.1:8080/helio.html and its
+dashboard at http://127.0.0.1:8080/dashboard.html.
+
+From a shell, post to the platform with the `human` token. The token is read from the file and never echoed.
 
 ```sh
 clock() { curl -fsS -X POST http://127.0.0.1:8001/admin/clock -H 'Content-Type: application/json' \
