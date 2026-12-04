@@ -4,9 +4,8 @@ import { bus } from '../shared/bus.js';
 import { clock, hhmm, dayLabel, dateKey, isoLocal, dayStartMs, tsHHMM, localParts } from '../shared/clock.js';
 import { connectEvents, sseState } from '../shared/sse.js';
 import { clay } from '../shared/avatar.js';
-import { createWeatherFx, fxFromWeather } from '../shared/weatherfx.js';
 import { store, startStore, refreshers, invState, stringRatio, STATE_LABEL, fmt, money, AGENT_META, agentKey, N_INV, N_STR, AUX } from '../shared/store.js';
-import { init as init3d } from './dash3d.js';
+import { MAP_SRC } from '../shared/mapLink.js';
 import { profileHTML } from './agentCard.js';
 import { hotspotList, hotspotCount } from './droneResult.js';
 
@@ -26,7 +25,7 @@ function back() {
   if (window.parent && window.parent !== window) window.parent.postMessage({ type: 'vsf:dashboard-close' }, location.origin);
   else location.href = 'index.html';
 }
-addEventListener('message', (e) => { if (e.origin === location.origin && e.data && e.data.type === 'vsf:dashboard-open') { dashOpen = true; refreshAllViews(); if (map3d) map3d.resume(); } });
+addEventListener('message', (e) => { if (e.origin === location.origin && e.data && e.data.type === 'vsf:dashboard-open') { dashOpen = true; refreshAllViews(); } });
 $('srcBtn').addEventListener('click', () => { const on = document.body.classList.toggle('showsrc'); $('srcBtn').setAttribute('aria-pressed', String(on)); });
 function setOffline() { $('offline').hidden = !(clock.error && !clock.ready) && !(Object.keys(store.errors).length > 6); }
 bus.on('clock:error', setOffline); bus.on('store:telemetry', setOffline);
@@ -145,23 +144,6 @@ function addTrace(agent, e) {
 function addFeed(agent, text, time, kind) {
   const k = agentKey(agent) || 'sys';
   FEED.unshift({ k, text, time, kind }); if (FEED.length > 40) FEED.pop();
-  renderFeed();
-}
-function renderFeed() {
-  $('gfeed').innerHTML = FEED.length ? FEED.map((f) => {
-    const m = AGENT_META[f.k];
-    return `<li><span class="dot${m ? ' clay' : ''}" style="--c:${m ? m.color : '#3a4556'}">${m ? clay(f.k) : "•"}</span><div><span class="who">${m ? esc(m.name) : 'Platform'}</span><time>${esc(f.time || '')}</time><p>${esc(f.text)}</p></div></li>`;
-  }).join('') : '<li><span></span><p class="empty">Waiting for the agents. Steps appear here as they happen.</p></li>';
-}
-function renderCrew() {
-  const list = store.agents && store.agents.length ? store.agents : Object.keys(AGENT_META).map((k) => ({ agent_id: k, status: 'idle', current_task: '' }));
-  $('crew').innerHTML = list.map((a) => {
-    const k = agentKey(a.agent_id || a.name) || a.agent_id, m = AGENT_META[k] || { name: a.name, role: a.role, color: '#8a94a3' };
-    const busy = ['thinking', 'working', 'walking', 'busy'].includes(a.status);
-    return `<button type="button" data-agent="${esc(k)}" style="--c:${m.color}"><span class="face clay" ${busy ? 'data-busy' : ''}>${clay(k)}</span><b>${esc(m.name)}</b><small>${esc(a.status || 'idle')}${a.current_task ? ' · ' + esc(a.current_task) : ''}</small></button>`;
-  }).join('');
-  const mgr = list.find((a) => agentKey(a.agent_id) === 'mgr');
-  $('mgrState').textContent = mgr ? `● ${mgr.status || 'online'}` : '● online';
 }
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-agent]'); if (b) { e.preventDefault(); openAgentCard(b.dataset.agent); } });
 let openAgent = null;
@@ -245,35 +227,34 @@ for (const [type, fmtFn] of Object.entries({
   'isolation.updated': (d) => `Isolation ${d.target || ''}: ${d.status}`,
 })) bus.on('ev:' + type, (ev) => addFeed(type.startsWith('approval') ? 'mgr' : type.startsWith('task') || type.startsWith('field') || type.startsWith('isolation') ? 'ops' : null, fmtFn(ev.data), ev.time ? tsHHMM(ev.time) : '', type));
 
-/* ---------------- 3D plant map ---------------- */
-let map3d = null;
-const D = { ratios: Array.from({ length: 12 }, () => Array(18).fill(1)), invp: Array(12).fill(0), invst: Array(12).fill(512), inv: Array.from({ length: 12 }, () => ({ t: 40 })), grid: [0], ess: { p: 0, soc: 50 }, droneTargets: [], droneLabel: '' };
-function fillD() {
-  for (let i = 1; i <= N_INV; i++) {
-    const id = invId(i), list = store.strings[id] || [], d = store.inverters[id] || {}, st = invState(d);
-    D.ratios[i - 1] = Array.from({ length: N_STR }, (_, j) => { const s = list.find((x) => x.string_id === strId(i, j + 1)); return !s || s.status === 'no_data' ? null : stringRatio(s); });
-    D.invp[i - 1] = d.ac_power_kw || 0;
-    D.invst[i - 1] = { grid_connected: 512, limited: 513, derating: 514, comm_lost: 45056, no_irradiance: 40960, fault: 768 }[st] || 512;
-    D.inv[i - 1] = { t: d.internal_temp_c || 40 };
-  }
-  D.grid = [store.meter && store.meter.active_power_kw != null ? store.meter.active_power_kw : 0];
-  const e = store.ess || {};
-  D.ess = { p: e.power_kw || 0, soc: e.soc != null ? e.soc * (e.soc <= 1 ? 100 : 1) : 0 };
+/* ---------------- 3D plant map: the realistic farm page in dashboard mode ---------------- */
+// The farm page (index.html?view=dash) draws the plant with the chips; clicks there come back as vsf:map-select
+// and open this page's details panel. src/shared/mapLink.js is the contract.
+let map3d = null, mapMode = 'panel';
+function ensureMap() {
+  if (map3d) return;
+  const f = document.createElement('iframe'); f.id = 'mapFrame'; f.title = 'Live 3D plant'; f.src = MAP_SRC;
+  $('map').prepend(f);
+  const post = (m) => { try { f.contentWindow.postMessage({ type: 'vsf:map', ...m }, location.origin); } catch (e) { /* not loaded yet */ } };
+  map3d = {
+    frame: f, post,
+    setMode: (m) => { mapMode = m; post({ mode: m }); },
+    focus: (x) => post({ focus: x }),
+    selectString: (b, j) => post({ select: { type: 'string', b, j } }),
+    pickType: (t) => post({ select: { type: t } }),
+    clear: () => { post({ clear: true }); onSelect(null); },
+  };
+}
+addEventListener('message', (e) => {
+  if (e.origin !== location.origin || !map3d || e.source !== map3d.frame.contentWindow || !e.data) return;
+  if (e.data.type === 'vsf:map-ready') map3d.post({ mode: mapMode });
+  if (e.data.type === 'vsf:map-select') onSelect(e.data.info || null);
+});
+function paintMap() {
+  ensureMap();
   const busy = (store.assets || []).find((a) => a.type === 'drone' && a.status === 'busy');
-  const t = busy && busy.task_id ? store.tasks[busy.task_id] : null;
-  D.droneTargets = t && t.targets ? t.targets.map(normId).map(parseStr).filter(Boolean).filter((p) => !p.m).map((p) => (p.inv - 1) * 18 + p.pv - 1) : [];
-  D.droneLabel = busy ? `Drone ${busy.asset_id} · ${t ? t.task_id : 'flying'}` : '';
-  const em = store.emi || {}; D.emi = { irr: em.irradiance_w_m2, ws: em.wind_speed_m_s, wd: em.wind_direction_deg };
   $('legendDrone').textContent = busy ? `Drone ${busy.asset_id} in the air` : '';
 }
-function ensureMap() {
-  if (map3d || !Object.keys(store.strings).length) return;
-  fillD();
-  try {
-    map3d = init3d($('map'), D, { tip: $('mtip'), onSelect: onSelect });
-  } catch (e) { $('map').insertAdjacentHTML('beforeend', `<p class="empty" style="padding:20px">3D view unavailable: ${esc(e.message)}</p>`); }
-}
-function paintMap() { ensureMap(); if (!map3d) return; fillD(); map3d.refresh(true); }
 document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => {
   document.querySelectorAll('[data-mode]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
   if (map3d) map3d.setMode(b.dataset.mode);
@@ -292,7 +273,8 @@ $('iClose').addEventListener('click', () => { if (map3d) map3d.clear(); else onS
 $('iAsk').addEventListener('click', () => {
   const s = selected; if (!s) return;
   const what = s.type === 'string' ? strId(s.b + 1, s.j + 1) : s.type === 'inverter' ? invId(s.b + 1) : s.type === 'ess' ? 'the battery' : s.type === 'meter' ? 'the grid meter' : s.type === 'emi' ? 'the weather station' : 'the drone';
-  $('q').value = `What's going on with ${what}?`; $('q').focus();
+  // chat with the agents is Helio's Agents tab: hand it the question
+  if (window.parent !== window) window.parent.postMessage({ type: 'vsf:ask-agent', agent: 'mgr', text: `What's going on with ${what}?` }, location.origin);
 });
 async function renderInfo() {
   const s = selected; if (!s) return;
@@ -345,7 +327,7 @@ async function renderInfo() {
       <div class="kvl"><div>Today<b>${fmt(e.irradiation_today_kwh_m2, 2)} kWh/m²</b></div><div>Module temp<b>${fmt(e.module_temp_c, 1)} °C</b></div><div>Ambient<b>${fmt(e.ambient_temp_c, 1)} °C</b></div><div>Humidity<b>${w.humidity_pct == null ? '—' : w.humidity_pct + '%'}</b></div><div>Wind<b>${fmt(e.wind_speed_m_s, 1)} m/s${dirTxt}</b></div><div>Cloud · rain<b>${w.cloud_pct == null ? '—' : w.cloud_pct + '%'} · ${fmt(w.rain_mm, 1)} mm</b></div></div>
       <p class="smp">Every string and inverter is judged against this station's sunlight. Data ${esc(tsHHMM(e.as_of))}.</p>`;
   } else {
-    $('iKind').textContent = 'Drone'; $('iName').textContent = D.droneLabel || 'Drone'; pill('In the air', '#4cc3dd'); $('iBody').innerHTML = '<p class="smp">See the Drone &amp; thermal card for the result.</p>';
+    $('iKind').textContent = 'Drone'; $('iName').textContent = 'Drone'; pill('In the air', '#4cc3dd'); $('iBody').innerHTML = '<p class="smp">See the Drone &amp; thermal card for the result.</p>';
   }
 }
 
@@ -618,29 +600,9 @@ function paintCases() {
   }).join('') : '<li class="empty">No past cases.</li>';
 }
 
-/* ---------------- chat with the Farm Manager ---------------- */
-const msgs = $('msgs');
-function bubble(text, me) { const d = document.createElement('div'); d.className = 'm ' + (me ? 'me' : 'them'); d.textContent = text; msgs.appendChild(d); msgs.scrollTop = msgs.scrollHeight; return d; }
-let typing = null;
-async function send(text) {
-  text = text.trim(); if (!text) return;
-  bubble(text, true); $('q').value = '';
-  typing = document.createElement('div'); typing.className = 'm them typing'; typing.innerHTML = '<i></i><i></i><i></i>'; msgs.appendChild(typing); msgs.scrollTop = msgs.scrollHeight;
-  try { await api.chat('mgr', text); }
-  catch (e) { if (typing) typing.remove(); typing = null; bubble(`Message not delivered: ${e.message}`, false).style.opacity = 0.7; }
-  setTimeout(() => { if (typing) { typing.remove(); typing = null; } }, 45000);
-}
-$('send').addEventListener('submit', (e) => { e.preventDefault(); send($('q').value); });
-$('quick').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => send(b.textContent)));
-bus.on('ev:chat.message', (ev) => {
-  const d = ev.data; if (agentKey(d.agent || d.from) && agentKey(d.agent || d.from) !== 'mgr') return;
-  if (typing) { typing.remove(); typing = null; }
-  bubble(d.text || '', false);
-});
-bubble('Chat with the Farm Manager agent from solar-agents. It answers from the live platform.', false);
 
 /* ---------------- wiring ---------------- */
-function refreshAllViews() { paintPower(); paintBattery(); paintSky(); paintForecast(); paintEvents(); paintTickets(); paintApprovals(); renderCrew(); headerStatus(); paintMap(); drawChart(); if (bView === 'day') drawBatteryDay(); }
+function refreshAllViews() { paintPower(); paintBattery(); paintSky(); paintForecast(); paintEvents(); paintTickets(); paintApprovals(); headerStatus(); paintMap(); drawChart(); if (bView === 'day') drawBatteryDay(); }
 bus.on('store:realtime', () => { paintPower(); headerStatus(); });
 bus.on('store:telemetry', () => { paintBattery(); paintSky(); paintMap(); fillDays(); if (selected) renderInfo(); });
 bus.on('store:forecast', paintForecast);
@@ -648,7 +610,7 @@ bus.on('store:alarms', () => { paintEvents(); headerStatus(); });
 bus.on('store:incidents', () => { paintEvents(); headerStatus(); paintCases(); loadTimelines(); collectDroneTasks(); });
 bus.on('store:tickets', paintTickets);
 bus.on('store:approvals', paintApprovals);
-bus.on('store:agents', () => { renderCrew(); if (openAgent) renderAgentCard(); });
+bus.on('store:agents', () => { if (openAgent) renderAgentCard(); });
 bus.on('store:assets', () => { paintMap(); collectDroneTasks(); });
 bus.on('store:plant', (p) => { if (p && p.capacity_kwp) $('plantSub').textContent = `${fmt(p.capacity_kwp / 1000, 2)} MWp · 12 × 185 kW inverters · 216 strings · 1 MWh ESS${p.address ? ' · ' + p.address : ''}`; });
 // re-draw curves after a tick (new point) or after an action rewrote data
@@ -658,22 +620,14 @@ bus.on('tick', redrawSoon); bus.on('data:rewritten', redrawSoon);
 bus.on('sse:state', headerClock);
 addEventListener('resize', redrawSoon);
 
-renderFeed(); renderCrew(); drawGauge(0); paintCanvas(null);
+drawGauge(0); paintCanvas(null);
 clock.start();
 connectEvents();
 startStore();
 loadCases();
 const waitClock = setInterval(() => { if (clock.ready) { clearInterval(waitClock); fillDays(); drawChart(); } }, 300);
 window.__dash = { store, get map() { return map3d; } };
-// chat header avatar
-{ const h = document.getElementById('mgrHead'); if (h) h.innerHTML = clay('mgr'); }
 
-// weather over the live 3D plant: rain, storm light, lightning and thunder
-{
-  const fx = createWeatherFx($('map'), { z: 3, isActive: () => dashOpen && !document.hidden });
-  const upd = () => fx.set(fxFromWeather(store.weather));
-  bus.on('store:weather', upd); upd();
-}
 
 // "EMI-01" in the Sky & site card selects the weather station on the 3D map
-$('emiBtn').addEventListener('click', () => { if (!map3d) return; map3d.pickType('emi'); $('map').scrollIntoView({ behavior: 'smooth', block: 'center' }); });
+$('emiBtn').addEventListener('click', () => { ensureMap(); map3d.pickType('emi'); $('map').scrollIntoView({ behavior: 'smooth', block: 'center' }); });

@@ -29,7 +29,8 @@ function frame() {
   const tiltWant = cardAgent || cardInfo ? 0.7 : 1.7;
   tiltH.uniforms.amount.value += (tiltWant - tiltH.uniforms.amount.value) * 0.05;
   tiltV.uniforms.amount.value = tiltH.uniforms.amount.value;
-  if (!document.hidden && !window.__vsfPaused) {
+  // a hidden frame (Helio's other tab, a closed dashboard card) has no size: skip the render
+  if (!document.hidden && !window.__vsfPaused && window.innerWidth > 0) {
     if (window.__raw) renderer.render(scene, camera); else composer.render(rdt);
   }
   adaptQuality(rdt);
@@ -38,6 +39,7 @@ function frame() {
   declutter();
   for (const s of siteLabels) place(s.el, s.p);
   for (const L of invLabels) if (!L.el.hidden) place(L.el, L.p);
+  for (const c of dashChips) place(c.el, c.p);
   if (!zoneEl.hidden) place(zoneEl, zoneAnchor);
   if (!hotEl.hidden) place(hotEl, tmp.copy(hotspot.position).add(new V3(0, 1.4, 0)));
   if (!crewEl.hidden && tech.anchor) place(crewEl, tech.anchor);

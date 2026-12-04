@@ -272,7 +272,8 @@ function paintStrings() {
       const L = STR_LOOK[s.string_id]; if (!L) continue;
       const r = stringRatio(s);
       const was = L.status;
-      if (s.status === 'no_data') L.want.copy(NODATA);
+      if (DASH && mapMode === 'heat') L.want.copy(heatColor(s.status === 'no_data' ? null : r));
+      else if (s.status === 'no_data') L.want.copy(NODATA);
       else if (s.status === 'zero') L.want.copy(ZERO);
       else if (s.status === 'low') {
         const k = Math.max(0.25, Math.min(1, (1 - (r == null ? 0.8 : r)) / 0.3));

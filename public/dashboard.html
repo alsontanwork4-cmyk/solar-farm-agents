@@ -492,6 +492,8 @@ body{overflow:auto}
 .row2{flex:none!important}
 .row2>.card{min-height:330px}
 .fig{min-height:190px}
+#mapFrame{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
+.map .hint3d{z-index:2;pointer-events:none}
 </style>
 </head>
 <body>
@@ -560,12 +562,6 @@ body{overflow:auto}
    <div class="bday" id="bDayV" hidden><div class="fig bfig"><svg id="bsvg" aria-label="Battery charge and grid export over the day"></svg><div class="ctip" id="btip"></div></div>
    <div class="clegend"><span><i style="background:#7be0a6"></i>Battery %</span><span><i style="background:rgba(123,224,166,.6)"></i>Charge / <i style="background:rgba(240,162,58,.7)"></i>discharge</span><span><i style="background:#1aa3c4"></i>Grid export</span></div></div>
    <div class="src"><b>GET /devices/ESS-01/realtime</b> · <b>/devices/METER-01/realtime</b> · <b>/devices/ACD-01/realtime</b> · <b>GET /history?ids=ESS-01,METER-01</b></div>
-  </div>
-  <div class="card agents">
-   <h2>Agents group<span class="r">tap a face</span></h2>
-   <div class="crew" id="crew"></div>
-   <ul class="gfeed" id="gfeed"></ul>
-   <div class="src"><b>GET /agents</b> · <b>GET /events</b> (SSE) agent.status, incident.step, handoff, task.*, approval.*</div>
   </div>
  </div>
 
@@ -636,13 +632,6 @@ body{overflow:auto}
    <h2>Past cases<span class="r">weekly review</span></h2>
    <ul class="cl" id="cases"></ul>
    <div class="src"><b>GET /incidents?source=historical</b></div>
-  </div>
-  <div class="card chat">
-   <div class="head"><button class="avbtn" type="button" data-agent="mgr" aria-label="Open the Farm Manager's card"><div class="av sm" style="--c:var(--mgr);width:42px;height:42px" id="mgrHead"></div></button><div><b>Farm Manager · AI agent</b><span id="mgrState">● online</span></div></div>
-   <div class="msgs" id="msgs" aria-live="polite"></div>
-   <div class="quick" id="quick"><button type="button">Why is a string low?</button><button type="button">What's it costing us?</button><button type="button">How's the battery?</button></div>
-   <form class="send" id="send"><input id="q" autocomplete="off" placeholder="Message the Farm Manager…" aria-label="Message the Farm Manager"><button type="submit" aria-label="Send"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 9l14-7-5 14-2-6z" fill="#fff"/></svg></button></form>
-   <div class="src"><b>POST /chat/messages</b> · reply via SSE <b>chat.message</b></div>
   </div>
  </div>
 

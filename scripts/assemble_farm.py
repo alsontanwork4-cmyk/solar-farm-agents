@@ -28,7 +28,8 @@ head = head.replace("const $ = (id) => document.getElementById(id);",
                     "import { connectEvents, sseState } from '../shared/sse.js';\n"
                     "import { store, startStore, invState, stringRatio, STATE_LABEL, fmt, agentKey } from '../shared/store.js';\n"
                     "import { clay } from '../shared/avatar.js';\n"
-                    "import { createWeatherFx, fxFromWeather, sound } from '../shared/weatherfx.js';")
+                    "import { createWeatherFx, fxFromWeather, sound } from '../shared/weatherfx.js';\n"
+                    "import { chipText, pickToInfo, infoToPick } from '../shared/mapLink.js';")
 mid = sec(L['buildings'], L['sim clock'] - 1)
 mid = mid.replace("""  if (!window.__XBOT_B64) return;
   try {
@@ -94,6 +95,6 @@ perframe = perframe[:cut]
 perframe = perframe.replace('const T = simT;', 'const T = realT;').replace("simT > a.bubble.until", "realT > a.bubble.until")
 assert 'simT' not in perframe
 
-out = '\n'.join([head, frag('arrays'), mid, frag('director'), frag('emi'), frag('picking'), cam, post, perframe, frag('frame')])
+out = '\n'.join([head, frag('arrays'), mid, frag('director'), frag('emi'), frag('dashmode'), frag('picking'), cam, post, perframe, frag('frame')])
 open(os.path.join(F, 'main.js'), 'w').write(out)
 print('farm main.js', len(out))

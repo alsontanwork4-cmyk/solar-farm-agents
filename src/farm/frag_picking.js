@@ -22,6 +22,7 @@ canvas.addEventListener('pointerup', (e) => {
   const moved = Math.hypot(e.clientX - down[0], e.clientY - down[1]); down = null;
   if (moved > 6) return;
   const p = pick(e);
+  if (DASH && !(p && p.agent)) return dashPick(p);
   if (!p) closeCard();
   else if (p.agent) openCard(p.agent);
   else if (p.emi) openInfo({ kind: 'emi', id: 'EMI-01' });
