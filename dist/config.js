@@ -13,8 +13,8 @@ window.VSF_CONFIG = {
   clockSyncMs: 10000,
   // Safety-net refresh if no tick event arrives (ms of real time). 0 = off.
   fallbackRefreshMs: 60000,
-  // Speed buttons on the HUD. `speed` = simulated seconds per real second, as GET /sim/state reports it.
-  speedPresets: [{ label: '1×', speed: 60 }, { label: '2×', speed: 120 }, { label: '4×', speed: 240 }],
+  // Speed buttons on the HUD. `speed` = simulated seconds per real second (1 = real time), as GET /health playback reports it.
+  speedPresets: [{ label: '1×', speed: 1 }, { label: '2×', speed: 2 }, { label: '4×', speed: 4 }],
   // Show the operator panel (branch switch, reset) only with ?op=1 in the URL.
   operatorParam: 'op',
 };

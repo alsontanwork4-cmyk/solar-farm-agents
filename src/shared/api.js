@@ -8,7 +8,7 @@ export const CFG = Object.assign({
   clockSyncMs: 10000, fallbackRefreshMs: 60000, operatorParam: 'op',
   // chat goes to the agents' backend through the gateway (/agent/chat/<role>/messages)
   chatBase: '/agent/chat', chatPollMs: 1500, chatTimeoutMs: 180000,
-  speedPresets: [{ label: '1×', speed: 60 }, { label: '2×', speed: 120 }, { label: '4×', speed: 240 }],
+  speedPresets: [{ label: '1×', speed: 1 }, { label: '2×', speed: 2 }, { label: '4×', speed: 4 }],
 }, window.VSF_CONFIG || {});
 
 export class ApiError extends Error {
