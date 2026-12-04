@@ -22,7 +22,8 @@
 //
 // Agents: /agent/chat/<pe|ops|mgr>/messages goes to the agents' backend as the operator's direct message to
 // that agent (GET reads, POST sends); GET /agent/profile/<pe|ops|mgr> reads that agent's profile (soul, skills, tools,
-// memory) and GET /agent/runs/<pe|ops|mgr>?limit=<n> its run history. Nothing else reaches the agents' backend, and the platform token is not sent there.
+// memory) and GET /agent/runs/<pe|ops|mgr>?limit=<n> its run history; /agent/chat/group/messages is the Solar Operations
+// group chat (GET reads, POST sends) and GET /agent/feed?limit=&before= what the agents tell each other. Nothing else reaches the agents' backend, and the platform token is not sent there.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -49,8 +50,25 @@ const proxied = (p) => p.startsWith('/api/v1/') || p === '/health' || p === '/ad
 // solar-agents' agent ids by platform role; chat is the operator Alice's direct-message thread with the agent.
 const AGENT_ID = { pe: 'platform_engineer', ops: 'field_ops_manager', mgr: 'farm_manager' };
 const CHAT_PATH = /^\/agent\/chat\/([a-z]+)\/messages$/, READ_PATH = /^\/agent\/(profile|runs)\/([a-z]+)$/;
+// only these query values pass on to the agents' backend: whole numbers
+const numericOnly = (u, names) => {
+  const q = new URLSearchParams();
+  for (const n of names) { const v = u.searchParams.get(n); if (v === null) continue; if (!/^\d{1,9}$/.test(v)) return null; q.set(n, v); }
+  return q;
+};
 function agentTarget(method, reqUrl) {
   const u = new URL(reqUrl, 'http://x');
+  if (u.pathname === '/agent/feed') {
+    const q = method === 'GET' && numericOnly(u, ['limit', 'before']);
+    if (!q) return null;
+    q.set('demo_persona_id', 'alice');
+    return `/api/agents/feed?${q}`;
+  }
+  if (u.pathname === '/agent/chat/group/messages') {
+    if (method !== 'GET' && method !== 'POST') return null;
+    u.searchParams.set('demo_persona_id', 'alice');
+    return `/api/conversations/solar-operations/messages?${u.searchParams}`;
+  }
   const chat = CHAT_PATH.exec(u.pathname), read = READ_PATH.exec(u.pathname);
   const key = chat ? chat[1] : read && read[2];
   const role = key && Object.hasOwn(AGENT_ID, key) && AGENT_ID[key];

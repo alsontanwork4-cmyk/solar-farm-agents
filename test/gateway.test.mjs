@@ -100,6 +100,34 @@ test("an agent's run history goes to the agents backend, read-only, with only th
   assert.equal(seen.agents.length, 0);
 });
 
+test('the Solar Operations group chat reads and sends as operator Alice, body unchanged', async () => {
+  reset();
+  await fetch(`${base}/agent/chat/group/messages?message_ids=m1&demo_persona_id=bob`);
+  assert.equal(seen.agents[0].url, '/api/conversations/solar-operations/messages?message_ids=m1&demo_persona_id=alice');
+  reset();
+  const body = JSON.stringify({ client_message_id: 'c1', context_epoch: 1, text: 'Status?', mentions: ['platform_engineer'] });
+  await fetch(`${base}/agent/chat/group/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+  assert.equal(seen.agents[0].method, 'POST');
+  assert.equal(seen.agents[0].url, '/api/conversations/solar-operations/messages?demo_persona_id=alice');
+  assert.equal(seen.agents[0].body, body);
+  assert.equal(seen.agents[0].auth, undefined);
+});
+
+test('the agents feed is read-only and passes on only a numeric limit and before', async () => {
+  reset();
+  await fetch(`${base}/agent/feed?limit=50&before=1234&role_id=x`);
+  assert.equal(seen.agents[0].method, 'GET');
+  assert.equal(seen.agents[0].url, '/api/agents/feed?limit=50&before=1234&demo_persona_id=alice');
+  reset();
+  await fetch(`${base}/agent/feed`);
+  assert.equal(seen.agents[0].url, '/api/agents/feed?demo_persona_id=alice');
+  reset();
+  for (const [p, m] of [['/agent/feed', 'POST'], ['/agent/feed?limit=x', 'GET'], ['/agent/feed?before=-1', 'GET'], ['/agent/chat/group/messages', 'DELETE']]) {
+    assert.equal((await fetch(`${base}${p}`, { method: m, body: m === 'POST' ? '{}' : undefined })).status, 404, `${m} ${p}`);
+  }
+  assert.equal(seen.agents.length, 0);
+});
+
 test('profiles are read-only', async () => {
   reset();
   const r = await fetch(`${base}/agent/profile/mgr`, { method: 'POST', body: '{}' });
