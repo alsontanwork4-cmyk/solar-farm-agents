@@ -60,7 +60,9 @@ def _item(db: sqlite3.Connection, seq: int, kind: str, time: str, incident_id: s
     if kind == "incident.step":
         step = STEP_KINDS.get(str(data.get("kind")))
         text = str(data.get("text") or "").strip()
-        return FeedItem(**base, kind=step, agent=data.get("agent"), text=text) if step and text else None
+        # A step with no agent is the operator's own lookup through the gateway, not something an agent said.
+        agent = data.get("agent")
+        return FeedItem(**base, kind=step, agent=agent, text=text) if step and text and agent else None
     if kind == "handoff":
         return FeedItem(**base, kind="handoff", agent=data.get("from"), to=data.get("to"),
                         text=str(data.get("summary") or ""), ref=data.get("type"))
