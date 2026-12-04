@@ -26,6 +26,7 @@ from ..seed import WORKSPACE_ID
 from ..storage import connect
 from .client import VsfClient, VsfError
 from .clock_hold import ClockHold
+from .farm_clock import FarmClock
 from .config import AGENT_ROLES, Role, VsfSettings
 from .gateway import VsfGateway
 from .inbox import InboxItem, Wakeup, claim_key, finish
@@ -281,6 +282,7 @@ class VsfService:
         self.limits = limits or PlatformLimits.configured()
         self.provider = provider if provider is not None else default_provider(self.limits)
         self.clock_hold = ClockHold(settings)
+        self.farm_clock = FarmClock()
 
     async def run(self) -> None:
         from .events import EventPump
@@ -313,6 +315,7 @@ class VsfService:
                 health = await client.health()
             platform = health.get("status", "unavailable")
             playback = health.get("playback")
+            self.farm_clock.observe(playback)
         except VsfError:
             platform, playback = "unavailable", None
         return {"platform": platform, "plant_id": self.settings.plant_id, "playback": playback,

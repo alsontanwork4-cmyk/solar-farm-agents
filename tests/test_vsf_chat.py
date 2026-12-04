@@ -1,6 +1,7 @@
 """Group chat and DMs read the platform through the speaking role's read-only tools."""
 
 import json
+from datetime import datetime
 import sqlite3
 
 import httpx
@@ -178,6 +179,8 @@ def test_chat_halts_when_the_platform_is_unreachable(tmp_path, monkeypatch):
 def test_chat_answers_after_restart_over_a_paused_legacy_replay_clock(tmp_path, monkeypatch, vsf_backend):
     """Live regression: a restarted backend whose old replay clock recovered as paused left every turn 'ready'."""
     platform_chat(monkeypatch, vsf_backend)
+    vsf_backend.clock(paused=True)
+    farm = datetime.fromisoformat(httpx.get(f"{vsf_backend.url}/health", timeout=10).json()["playback"]["time"])
     database = tmp_path / "farm.sqlite3"
     with sqlite3.connect(database) as db:
         # The removed simulator's clock table, as a workspace written before the switch-over left it.
@@ -202,9 +205,9 @@ def test_chat_answers_after_restart_over_a_paused_legacy_replay_clock(tmp_path, 
     for turn in (first, second):
         assert turn["task"]["state"] == "done", turn["task"]
         assert turn["reply"]["text"] == "The Farm Manager is answering."
-        # Turn times are wall-clock UTC now, never the paused replay's 2 December farm time.
+        # Turn times are the platform's farm clock, never the removed replay's paused 2 December farm time.
         assert not turn["request"]["farm_time"].startswith("2026-12-02T09:00"), turn["request"]
-        assert turn["request"]["farm_time"][:16] == turn["request"]["wall_time"][:16]
+        assert datetime.fromisoformat(turn["request"]["farm_time"]) == farm
 # Live, the Farm Manager's demo question blocked with context_limit on its fourth request: twenty
 # read-tool schemas plus a few large history reads passed a 40,000-token budget that
 # counted one token per byte, against a model window of about a million tokens.

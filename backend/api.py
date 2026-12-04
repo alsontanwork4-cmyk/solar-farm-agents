@@ -34,7 +34,7 @@ from .seed import WORKSPACE_ID
 from .solar_mcp import SolarMCP
 from .storage import connect, initialize
 from .vsf.gateway_api import vsf_router
-from .workspace_context import transaction
+from .workspace_context import transaction, use_farm_clock
 
 
 def create_app(
@@ -62,14 +62,23 @@ def create_app(
         await run_in_threadpool(initialize_inspection_imports, db_path)
         # Replies running when the backend stopped are reported as interrupted, never resumed silently.
         await run_in_threadpool(transaction, db_path, WORKSPACE_ID, recover_replies)
-        async with solar_mcp.lifespan(), create_task_group() as tasks:
+        # On the platform, chat is stamped with its farm clock: read once now, then followed while the app runs.
+        restore_clock = use_farm_clock(vsf.farm_clock.now) if vsf else None
+        try:
             if vsf:
-                tasks.start_soon(vsf.run)
-            tasks.start_soon(operations.run)
-            try:
-                yield
-            finally:
-                tasks.cancel_scope.cancel()
+                await vsf.farm_clock.refresh(vsf.settings)
+            async with solar_mcp.lifespan(), create_task_group() as tasks:
+                if vsf:
+                    tasks.start_soon(vsf.run)
+                    tasks.start_soon(vsf.farm_clock.follow, vsf.settings)
+                tasks.start_soon(operations.run)
+                try:
+                    yield
+                finally:
+                    tasks.cancel_scope.cancel()
+        finally:
+            if restore_clock:
+                restore_clock()
 
     app = FastAPI(title="Solar Operations API", version="0.1.0", lifespan=lifespan)
 

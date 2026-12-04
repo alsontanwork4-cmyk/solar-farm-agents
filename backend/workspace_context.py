@@ -6,6 +6,7 @@ wall-clock UTC; a reply quotes platform times from its tool results.
 """
 
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -38,9 +39,24 @@ def ensure(db: sqlite3.Connection, workspace_id: str) -> None:
     db.execute("INSERT INTO workspace_context VALUES (?, ?, ?)", (workspace_id, run_id, epoch))
 
 
+# The farm clock chat is stamped with: the platform's (vsf/farm_clock.py) while the app runs against it, else wall time.
+_farm_now: Callable[[], datetime | None] = lambda: None
+
+
+def use_farm_clock(source: Callable[[], datetime | None]) -> Callable[[], None]:
+    """Stamp chat with `source` (None means no reading yet: wall time). Returns the call that undoes it."""
+    global _farm_now
+    previous, _farm_now = _farm_now, source
+
+    def restore() -> None:
+        global _farm_now
+        _farm_now = previous
+    return restore
+
+
 def read_clock(db: sqlite3.Connection, workspace_id: str) -> ChatClock:
     row = db.execute("SELECT run_id, context_epoch FROM workspace_context WHERE workspace_id = ?", (workspace_id,)).fetchone()
-    return ChatClock(row["run_id"], row["context_epoch"])
+    return ChatClock(row["run_id"], row["context_epoch"], _farm_now() or datetime.now(UTC))
 
 
 def transaction(path: Path, workspace_id: str, operation):
