@@ -137,3 +137,28 @@ test("the dashboard's Ask about this opens the agent with the question in the bo
   assert.equal(await page.locator('#agList button[aria-current=true] b').innerText(), 'Platform Engineer');
   await page.close();
 });
+
+test('the list, chat and profile sit side by side, left to right, in the window', async () => {
+  // Live 2026-12-04: Helio's own nav rules pinned the agent list to the bottom right and pushed the chat off screen.
+  runsRoute = true;
+  const page = await openAgents();
+  await page.click('#sbtog'); // hide the sidebar, as when the tab is in use
+  await page.waitForFunction(() => document.getElementById('agList').getBoundingClientRect().x === 0);
+  const box = async (sel) => page.locator(sel).boundingBox();
+  const [list, chat, side] = [await box('#agList'), await box('.ag-chat'), await box('#agSide')];
+  assert.equal(list.x, 0); assert.equal(list.y, 0); assert.equal(list.height, 900);
+  assert.equal(chat.x, list.x + list.width); assert.ok(chat.width >= 560, `chat is ${chat.width}px wide`);
+  assert.equal(side.x, chat.x + chat.width); assert.equal(Math.round(side.x + side.width), 1440);
+  await page.close();
+});
+
+test('with the sidebar open the agent list moves aside instead of hiding under it', async () => {
+  runsRoute = true;
+  const page = await openAgents(); // sidebar still open
+  await page.waitForTimeout(400);
+  const list = await page.locator('#agList').boundingBox();
+  assert.equal(list.x, 280);
+  await page.click('#agList button[data-agent=ops]');
+  assert.equal(await page.locator('#agList button[aria-current=true] b').innerText(), 'Field Ops Manager');
+  await page.close();
+});

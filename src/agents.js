@@ -16,7 +16,7 @@ export const AGENTS = [
 const POLL_MS = 1500, REPLY_TIMEOUT_MS = 180000, REFRESH_MS = 15000;
 const REASONS = {'routine.hourly': 'Hourly check', 'routine.startup': 'Startup review', 'routine.daily': 'Daily review',
   'anomaly.detected': 'New anomaly', 'approval.requested': 'Approval requested', 'task.completed': 'Task completed',
-  'incident.updated': 'Incident updated', 'handoff': 'Handoff'};
+  'incident.updated': 'Incident updated', 'incident.stale': 'Stale incident check', 'handoff': 'Handoff'};
 const STOPS = {MaxTurnsExceeded: 'ran out of turns', repeat_limit: 'repeat guard', UserError: 'stopped by a guard',
   workspace_limit: 'spend cap', timeout: 'time limit', tool_limit: 'tool budget'};
 
@@ -207,7 +207,7 @@ export function mountAgents() {
     S.mounted = true;
     const css = document.createElement('style'); css.textContent = CSS; document.head.append(css);
     document.body.insertAdjacentHTML('beforeend', `<section id="agents" aria-label="Agents">
-      <nav id="agList" aria-label="Agents"></nav>
+      <div id="agList" role="navigation" aria-label="Agents"></div>
       <main class="ag-chat"><header class="ag-top"><span id="agHead" class="ag-pillhead"></span></header>
         <div id="agLog" class="ag-log" aria-live="polite"></div>
         <div id="agAsks" class="ag-asks"></div>
