@@ -63,6 +63,9 @@ const row = (ic, label, value = '', sub = null) => {
 const group = (title, rows) => `${title ? `<h3>${esc(title)}</h3>` : ''}<div class="ag-group">${rows.filter(Boolean).join('')}</div>`;
 const playbookName = (id) => { const t = String(id).replace(/^scenario:/, '').replace(/-/g, ' '); return t.charAt(0).toUpperCase() + t.slice(1); };
 
+// The agents cite what they read as evidence ids (chat_<hex>:read:<n>): shown as a small source chip.
+const EVIDENCE = /^[a-z]+_[0-9a-f]{8,}:[a-z_]+:\d+$/;
+const EVIDENCE_ANY = /\b[a-z]+_[0-9a-f]{8,}:[a-z_]+:(\d+)\b/g;
 // escaped text → paragraphs, bullet lists, **bold** and record-ID chips
 export function rich(text) {
   const blocks = [];
@@ -75,7 +78,10 @@ export function rich(text) {
     if (line.trim()) blocks.push({p: line});
   }
   if (list) blocks.push({list});
-  const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(ID, (id) => `<span class="ag-id">${id}</span>`);
+  const inline = (s) => esc(s)
+    .replace(/`([^`]+)`/g, (m, code) => EVIDENCE.test(code) ? code : `<code>${code}</code>`)
+    .replace(EVIDENCE_ANY, (id, n) => `<span class="ag-src" title="${id}">source ${n}</span>`)
+    .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(ID, (id) => `<span class="ag-id">${id}</span>`);
   return blocks.map((b) => b.list ? `<ul>${b.list.map((i) => `<li>${inline(i)}</li>`).join('')}</ul>` : `<p>${inline(b.p)}</p>`).join('');
 }
 

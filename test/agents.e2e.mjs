@@ -259,3 +259,17 @@ test('without the feed route the group still chats and says the agent feed is co
   feedRoute = true;
   await page.close();
 });
+
+test('evidence ids in a reply become a small source chip, and backticks become code', async () => {
+  // live 2026-12-04: a reply showed `chat_1a77633797a7445fa346d93d975c4efe:read:1` as raw text
+  runsRoute = true;
+  chats.ops = [turn('msg_e', 'hi', 'Output was within 1% (evidence `chat_1a77633797a7445fa346d93d975c4efe:read:1`). Call `get_plant_status` again.')];
+  const page = await openAgents('ops');
+  const card = page.locator('#agLog .ag-card').last();
+  await card.waitFor();
+  assert.doesNotMatch(await card.innerText(), /chat_1a77|`/);
+  assert.equal(await card.locator('.ag-src').innerText(), 'source 1');
+  assert.equal(await card.locator('.ag-src').getAttribute('title'), 'chat_1a77633797a7445fa346d93d975c4efe:read:1');
+  assert.equal(await card.locator('code').innerText(), 'get_plant_status');
+  await page.close();
+});
