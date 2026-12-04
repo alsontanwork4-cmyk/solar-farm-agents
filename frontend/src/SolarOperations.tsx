@@ -25,7 +25,8 @@ const toolLabels: Record<string, string> = {
   get_private_evidence: 'Read private evidence',
   get_snapshot_evidence: 'Read snapshot evidence',
   get_selected_frames: 'Read selected inspection frames',
-  search_history: 'Search conversation history',
+  search_history: 'Search history',
+  search_chat_history: 'Search conversation history',
 };
 
 type Props = {

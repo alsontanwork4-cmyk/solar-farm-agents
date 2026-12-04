@@ -98,7 +98,7 @@ def create_app(
         manager_enabled = platform_enabled and os.environ.get("SOLAR_MANAGER_AUTODISPATCH") != "0"
     manager = ManagerRuntime(replay, solar_mcp, platform_transport, limits, manager_policy) if manager_enabled else None
     replay.manager_enabled = manager is not None
-    operations = OperationsRuntime(replay, solar_mcp, operations_transport, limits)
+    operations = OperationsRuntime(replay, solar_mcp, operations_transport, limits, vsf=vsf.settings if vsf else None)
     replay.operations_enabled = True
     replay.portfolio_update = on_replay_commit
 

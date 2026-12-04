@@ -1,0 +1,174 @@
+"""Group chat and DMs read the platform through the speaking role's read-only tools."""
+
+import json
+
+import httpx
+from fastapi.testclient import TestClient
+
+from backend.api import create_app
+from backend.vsf.runtime import VsfService
+from backend.vsf.tools import PLATFORM_ROLE_TOOLS, READ_TOOLS, WRITE_TOOLS
+from tests.test_inspection_jobs import eventually
+from tests.test_operations import answer
+from tests.test_persona_dms import dm, read_turn, send
+from tests.test_platform_diagnosis import answer_response, result_from, scope_proxy, tool_response
+from tests.test_vsf_runtime import rest, settings_for
+from tests.vsf_backend import start_vsf_backend
+
+CONSULTATION = "Read-only specialist consultation."
+
+
+def platform_chat(monkeypatch, platform):
+    """Point the app at a platform; the event-driven case runtime is not under test here."""
+    scope_proxy(monkeypatch)
+    monkeypatch.setenv("SOLAR_VSF_URL", platform.url)
+    monkeypatch.setenv("SOLAR_VSF_CREDENTIALS_FILE", str(platform.credentials_file))
+    monkeypatch.delenv("SOLAR_LEGACY_SIMULATOR", raising=False)
+
+    async def idle(_self):
+        return None
+    monkeypatch.setattr(VsfService, "run", idle)
+
+
+def app_for(tmp_path, proxy):
+    return create_app(tmp_path / "farm.sqlite3", platform_enabled=False, operations_transport=httpx.MockTransport(proxy))
+
+
+def settle(client, thread, receipt):
+    return eventually(lambda: read_turn(client, thread, receipt),
+                      lambda turn: turn["task"]["state"] in ("done", "blocked", "cancelled"), seconds=20)
+
+
+def names(body):
+    return {tool["name"] for tool in body["tools"]}
+
+
+def has_output(body):
+    return any(item.get("type") == "function_call_output" for item in body["input"])
+
+
+def test_dm_platform_engineer_reads_strings(tmp_path, monkeypatch, vsf_backend):
+    platform_chat(monkeypatch, vsf_backend)
+    requests, results = [], []
+
+    async def proxy(request):
+        body = json.loads(request.content)
+        requests.append(body)
+        if not has_output(body):
+            return tool_response(1, "get_inverter_strings", json.dumps({"inverter_id": "INV-09"}))
+        result = result_from(body)
+        results.append(result)
+        item = result["data"]["data"]["items"][0]
+        return answer(2, f"INV-09 {item['string_id']} baseline_ratio is {item['baseline_ratio']}.")
+
+    with TestClient(app_for(tmp_path, proxy)) as client:
+        thread = dm(client, "alice", "platform_engineer")
+        receipt = send(client, "alice", thread, "inv-09", "How is INV-09?").json()
+        turn = settle(client, thread, receipt)
+    assert turn["task"]["state"] == "done", turn["task"]
+    assert "baseline_ratio" in turn["reply"]["text"]
+    assert "In conversation your platform tools are read-only." in requests[0]["instructions"]
+    advertised = names(requests[0])
+    assert advertised & WRITE_TOOLS == set()
+    assert PLATFORM_ROLE_TOOLS["pe"] & READ_TOOLS <= advertised
+    assert {"get_farm_context", "get_case_evidence", "get_private_evidence", "get_snapshot_evidence"} & advertised == set()
+    result, = results
+    assert result["status"] == "ok" and result["data"]["as_of"]
+    assert {"string_id", "baseline_ratio"} <= set(result["data"]["data"]["items"][0])
+    tool, = turn["runtime_observed"]["tools"]
+    assert (tool["operation"], tool["status"]) == ("get_inverter_strings", "ok")
+
+
+def test_chat_cannot_write(tmp_path, monkeypatch):
+    platform = start_vsf_backend(tmp_path / "vsf")
+    try:
+        platform.clock(advance_minutes=45)
+        settings = settings_for(platform)
+        incident = rest(settings, "human", "/api/v1/incidents")["items"][0]
+        before = rest(settings, "human", f"/api/v1/incidents/{incident['incident_id']}")
+        platform_chat(monkeypatch, platform)
+        requests = []
+
+        async def proxy(request):
+            body = json.loads(request.content)
+            requests.append(body)
+            return tool_response(1, "handoff", json.dumps({
+                "incident_id": incident["incident_id"], "to": "mgr", "type": "approval_request",
+                "summary": "Approve cleaning.", "payload": {"targets": None, "task_ids": None, "note": None},
+                "idempotency_key": None}))
+
+        with TestClient(app_for(tmp_path, proxy)) as client:
+            thread = dm(client, "alice", "platform_engineer")
+            receipt = send(client, "alice", thread, "hand-off", "Hand the incident to the manager.").json()
+            turn = settle(client, thread, receipt)
+        assert "handoff" not in names(requests[0])
+        assert turn["task"]["code"] == "out_of_scope" and turn["reply"] is None
+        tool, = turn["runtime_observed"]["tools"]
+        assert (tool["operation"], tool["status"]) == ("handoff", "refused")
+        assert "no grant" in tool["detail"]
+        after = rest(settings, "human", f"/api/v1/incidents/{incident['incident_id']}")
+        assert after["assignee"] == before["assignee"]
+        added = after["timeline"][len(before["timeline"]):]
+        assert after["timeline"][:len(before["timeline"])] == before["timeline"]
+        assert [entry["agent"] for entry in added if entry["agent"] != "human"] == []
+        assert "handoff" not in json.dumps(added)
+    finally:
+        platform.stop()
+
+
+def test_peer_consult_uses_peer_role(tmp_path, monkeypatch, vsf_backend):
+    platform_chat(monkeypatch, vsf_backend)
+    child_tools, parent_tools = [], []
+
+    async def proxy(request):
+        body = json.loads(request.content)
+        if CONSULTATION in body["instructions"]:
+            child_tools.append(names(body))
+            if not has_output(body):
+                return tool_response(2, "get_plant_status", json.dumps({"plant_id": "plant-a"}))
+            result = result_from(body)
+            assert result["status"] == "ok" and result["data"]["as_of"]
+            return answer_response(3, {
+                "summary": "Field ops read the plant status.",
+                "claims": [{"statement": "The plant status was read.", "evidence_ids": [result["evidence_id"]]}],
+                "uncertainty": "A status read is not an inspection.",
+                "suggested_next_step": "Inspect the weak strings if the anomaly persists.",
+            })
+        parent_tools.append(names(body))
+        if not has_output(body):
+            return tool_response(1, "consult_peer", json.dumps({
+                "recipient_id": "field_ops_manager", "purpose": "field_evidence", "brief": "Is a crew needed at INV-09?",
+                "evidence_ids": ["platform"], "result_contract": "specialist_finding_v1"}))
+        outcome = result_from(body)
+        assert outcome["data"]["assignee_account"]["validation"] == "validated", outcome
+        return answer(4, "Field ops checked the plant.")
+
+    with TestClient(app_for(tmp_path, proxy)) as client:
+        thread = dm(client, "alice", "platform_engineer")
+        receipt = send(client, "alice", thread, "consult-ops", "Ask field ops about INV-09.").json()
+        turn = settle(client, thread, receipt)
+    assert turn["task"]["state"] == "done", turn["task"]
+    assert parent_tools[0] - {"consult_peer", "search_chat_history"} == PLATFORM_ROLE_TOOLS["pe"] & READ_TOOLS
+    assert child_tools[0] - {"consult_peer"} == PLATFORM_ROLE_TOOLS["ops"] & READ_TOOLS
+    child, = turn["consultations"]
+    assert (child["task"]["requester_id"], child["task"]["recipient_id"]) == ("platform_engineer", "field_ops_manager")
+    tool, = child["runtime_observed"]["tools"]
+    assert (tool["operation"], tool["status"]) == ("get_plant_status", "ok")
+
+
+def test_chat_halts_when_the_platform_is_unreachable(tmp_path, monkeypatch):
+    platform = start_vsf_backend(tmp_path / "vsf")
+    platform.stop()
+    platform_chat(monkeypatch, platform)
+    requests = []
+
+    async def proxy(request):
+        requests.append(request)
+        return answer(1, "Guessing without data.")
+
+    with TestClient(app_for(tmp_path, proxy)) as client:
+        thread = dm(client, "alice", "platform_engineer")
+        receipt = send(client, "alice", thread, "offline", "How is INV-09?").json()
+        turn = settle(client, thread, receipt)
+    assert turn["task"]["code"] == "provider_unavailable" and turn["reply"] is None
+    assert requests == []
