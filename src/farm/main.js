@@ -1828,7 +1828,8 @@ function frame() {
   const tiltWant = cardAgent || cardInfo ? 0.7 : 1.7;
   tiltH.uniforms.amount.value += (tiltWant - tiltH.uniforms.amount.value) * 0.05;
   tiltV.uniforms.amount.value = tiltH.uniforms.amount.value;
-  if (!document.hidden && !window.__vsfPaused) {
+  // a hidden frame (Helio's other tab, a closed dashboard card) has no size: skip the render
+  if (!document.hidden && !window.__vsfPaused && window.innerWidth > 0) {
     if (window.__raw) renderer.render(scene, camera); else composer.render(rdt);
   }
   adaptQuality(rdt);
