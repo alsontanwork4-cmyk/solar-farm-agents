@@ -53,6 +53,11 @@
     "schedule_recheck"
   ],
   "skills": [
-    "inspection"
+    "inspection",
+    "scenarios/soiling",
+    "scenarios/soiling-partial",
+    "scenarios/module-repair",
+    "scenarios/rain",
+    "scenarios/shading"
   ]
 }

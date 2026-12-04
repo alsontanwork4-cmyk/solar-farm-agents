@@ -64,6 +64,14 @@
     "playbooks/inverter",
     "playbooks/soiling",
     "playbooks/string-mppt",
-    "playbooks/weather"
+    "playbooks/weather",
+    "scenarios/cloudy-day",
+    "scenarios/soiling",
+    "scenarios/soiling-partial",
+    "scenarios/module-repair",
+    "scenarios/rain",
+    "scenarios/shading",
+    "scenarios/comm-loss",
+    "scenarios/ess-charging"
   ]
 }
