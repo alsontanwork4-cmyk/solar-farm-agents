@@ -36,6 +36,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/agents/{role_id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Runs */
+        get: operations["get_runs_api_agents__role_id__runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/conversations/{conversation_id}/messages": {
         parameters: {
             query?: never;
@@ -699,6 +716,32 @@ export interface components {
             consultations: components["schemas"]["ProfileTask"][];
             /** Learning Outcome */
             learning_outcome?: ("learned" | "full" | "ineligible") | null;
+        };
+        /** AgentRun */
+        AgentRun: {
+            /** Run Id */
+            run_id: string;
+            /** Reason */
+            reason: string;
+            /** Incident Id */
+            incident_id: string | null;
+            /** Started At */
+            started_at: string;
+            /** Finished At */
+            finished_at: string | null;
+            /** Status */
+            status: string;
+            /** Error */
+            error: string | null;
+            /** Tool Calls */
+            tool_calls: number;
+            /** Cost Usd */
+            cost_usd: number;
+        };
+        /** AgentRunPage */
+        AgentRunPage: {
+            /** Runs */
+            runs: components["schemas"]["AgentRun"][];
         };
         /** AgentSettings */
         AgentSettings: {
@@ -3485,6 +3528,67 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentProfile"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_runs_api_agents__role_id__runs_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                role_id: "farm_manager" | "platform_engineer" | "field_ops_manager";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRunPage"];
                 };
             };
             /** @description Forbidden */

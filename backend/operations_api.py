@@ -20,6 +20,8 @@ from .connector_contracts import AssetID
 from .peer_contracts import AgentID
 from .seed import PLANT_SCOPE
 from .storage import connect
+from .vsf.config import AGENT_ROLES
+from .vsf.run_history import AgentRunPage, recent_runs
 from .workspace_context import read_clock, transaction
 
 
@@ -60,6 +62,13 @@ def operations_router(path, persona_scope, runtime):
                                conversation_id, asset_id, runtime.limits, platform=runtime.vsf is not None)
         except ChatError as exc:
             raise HTTPException(exc.status, str(exc)) from None
+
+    @router.get("/agents/{role_id}/runs")
+    def get_runs(role_id: AgentID, response: Response, scope: Annotated[FarmReadScope, Depends(persona_scope)],
+                 limit: Annotated[int, Query(ge=1, le=50)] = 20) -> AgentRunPage:
+        response.headers["Cache-Control"] = "no-store"
+        with connect(path) as db:
+            return recent_runs(db, AGENT_ROLES[role_id], limit)
 
     @router.get("/conversations/{conversation_id}/messages")
     def get_messages(
