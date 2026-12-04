@@ -21,6 +21,7 @@ from .peer_contracts import AgentID
 from .seed import PLANT_SCOPE
 from .storage import connect
 from .vsf.config import AGENT_ROLES
+from .vsf.agent_feed import FeedPage, agent_feed
 from .vsf.run_history import AgentRunPage, recent_runs
 from .workspace_context import read_clock, transaction
 
@@ -69,6 +70,15 @@ def operations_router(path, persona_scope, runtime):
         response.headers["Cache-Control"] = "no-store"
         with connect(path) as db:
             return recent_runs(db, AGENT_ROLES[role_id], limit)
+
+    @router.get("/agents/feed")
+    def get_feed(response: Response, scope: Annotated[FarmReadScope, Depends(persona_scope)],
+                 limit: Annotated[int, Query(ge=1, le=200)] = 100,
+                 before: Annotated[int | None, Query(ge=1)] = None) -> FeedPage:
+        """What the agents tell each other while they work (Helio's Solar Operations group)."""
+        response.headers["Cache-Control"] = "no-store"
+        with connect(path) as db:
+            return agent_feed(db, limit, before)
 
     @router.get("/conversations/{conversation_id}/messages")
     def get_messages(

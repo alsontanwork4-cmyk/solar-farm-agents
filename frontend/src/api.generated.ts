@@ -53,6 +53,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/agents/feed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Feed
+         * @description What the agents tell each other while they work (Helio's Solar Operations group).
+         */
+        get: operations["get_feed_api_agents_feed_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/conversations/{conversation_id}/messages": {
         parameters: {
             query?: never;
@@ -1059,6 +1079,37 @@ export interface components {
              */
             wall_time: string;
             payload: components["schemas"]["ChatEvent"];
+        };
+        /** FeedItem */
+        FeedItem: {
+            /** Id */
+            id: string;
+            /** Seq */
+            seq: number;
+            /** Time */
+            time: string;
+            /** Incident Id */
+            incident_id: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "note" | "decision" | "action" | "result" | "handoff" | "approval_requested" | "approval_decided" | "task_completed" | "ticket_opened" | "incident_opened";
+            /** Agent */
+            agent: string | null;
+            /** To */
+            to?: string | null;
+            /** Text */
+            text: string;
+            /** Ref */
+            ref?: string | null;
+        };
+        /** FeedPage */
+        FeedPage: {
+            /** Items */
+            items: components["schemas"]["FeedItem"][];
+            /** Next Before */
+            next_before: number | null;
         };
         /**
          * FootprintBounds
@@ -3589,6 +3640,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentRunPage"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_feed_api_agents_feed_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                before?: number | null;
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedPage"];
                 };
             };
             /** @description Forbidden */
