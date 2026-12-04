@@ -16,7 +16,7 @@ from mcp.shared.exceptions import McpError
 from mcp.types import PaginatedRequestParams
 
 from .connector_contracts import ConnectorError
-from .custom_mcp_protocol import LOOPBACK, TOOL_NAME, MeterTransport, _upstream
+from .mcp_wire import LOOPBACK, TOOL_NAME, BoundedTransport, _upstream
 from .remote_mcp_contracts import RemoteTool
 
 ISSUES = {
@@ -32,7 +32,7 @@ def failure(code):
     return ConnectorError(502, code, ISSUES[code])
 
 
-class RemoteTransport(MeterTransport):
+class RemoteTransport(BoundedTransport):
     issues = ISSUES
 
 

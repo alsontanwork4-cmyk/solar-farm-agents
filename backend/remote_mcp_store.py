@@ -5,12 +5,12 @@ from datetime import UTC, datetime
 
 from . import connector_store as registry
 from .connector_contracts import ConnectorError, ConnectorFailure
-from .custom_mcp_store import load_secret, valid_secret
+from .connector_secrets import load_secret, valid_secret
 from .remote_mcp_contracts import (
     MAX_APPROVED, PREFIX, RemoteMCPConfig, RemoteMCPConnector, RemoteMCPSetup, RemoteMCPTest,
 )
 from .remote_mcp_protocol import allowed_endpoint, discover
-from .seed import FARM_ID
+from .seed import PLANT_SCOPE
 
 
 def source_details(db, source_id):
@@ -84,10 +84,10 @@ def edit(db, workspace, source_id, command, secrets):
     grantable = {tool.name for tool in test.tools if tool.grantable} if test and test.passed else set()
     if not set(capabilities) <= grantable:
         raise ConnectorError(422, "tool_not_grantable", "Approve only tools that a successful Test marked as available.")
-    resources = [FARM_ID] if capabilities and grants else []
-    if command.resources is not None and command.resources not in ([], [FARM_ID]):
-        raise ConnectorError(422, "invalid_resources", "Remote MCP tools are granted for the whole farm.")
-    registry.validate_access(resources, grants, passed, [FARM_ID])
+    resources = [PLANT_SCOPE] if capabilities and grants else []
+    if command.resources is not None and command.resources not in ([], [PLANT_SCOPE]):
+        raise ConnectorError(422, "invalid_resources", "Remote MCP tools are granted for the whole plant.")
+    registry.validate_access(resources, grants, passed, [PLANT_SCOPE])
     enabled = command.enabled if command.enabled is not None else current.enabled and not changed
     if enabled and not passed:
         raise ConnectorError(409, "test_required", "Pass the connection Test before enabling this configuration.")
@@ -123,7 +123,7 @@ async def probe(path, row, ref):
     issue = None if tools else ConnectorFailure(code="unsupported_capability", detail="The server advertised no tools.")
     return result.model_copy(update={
         "passed": bool(tools), "protocol": protocol, "server_name": name, "server_version": version, "tools": tools,
-        "discovered_assets": [FARM_ID] if tools else [], "issue": issue,
+        "discovered_assets": [PLANT_SCOPE] if tools else [], "issue": issue,
     })
 
 

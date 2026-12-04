@@ -29,9 +29,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          # Evaluation tests verify sealed evidence against the commits that produced it.
-          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -39,9 +36,14 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: npm ci
       - run: uv sync --locked
+      - uses: actions/cache@v4
+        with:
+          path: .vendor
+          key: vsf-${{ runner.os }}-${{ hashFiles('scripts/vsf-platform.json') }}
+      - run: npm run vsf:setup
       - run: npm run test:api
 
-  browser:
+  apps:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -52,10 +54,6 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: npm ci
       - run: uv sync --locked
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e
-      - if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-results
-          path: test-results/
+      - run: npm ci --prefix helio && npm ci --prefix command-centre
+      - run: npx --prefix helio playwright install --with-deps chromium
+      - run: npm run test:apps

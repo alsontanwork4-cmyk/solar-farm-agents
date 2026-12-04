@@ -1,9 +1,8 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
-from .field_ops_contracts import ImageReceipt
 
 ShortText = Annotated[str, Field(min_length=1, max_length=420)]
 EvidenceIDs = Annotated[
@@ -18,30 +17,11 @@ DiagnosisCode = Literal[
 ]
 
 
-class CandidateHypothesis(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    cause: ShortText
-    state: Literal["proposed", "supported", "refuted", "inconclusive"]
-    evidence_for: EvidenceIDs
-    evidence_against: EvidenceIDs
-    uncertainty: ShortText
-    next_discriminating_test: ShortText
-
-
-class PlatformAssessment(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    disposition: Literal["assessed", "inconclusive"]
-    findings: Annotated[str, Field(min_length=1, max_length=1400)]
-    hypotheses: Annotated[list[CandidateHypothesis], Field(min_length=2, max_length=4)]
-
-
-class DiagnosisStop(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    run_id: str
-    task_id: str
+class ImageReceipt(BaseModel):
+    evidence_id: str
+    media_type: Literal["image/jpeg", "image/png"]
+    sha256: str
+    byte_count: int
 
 
 class PlatformUsage(BaseModel):

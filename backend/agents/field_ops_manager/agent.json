@@ -3,28 +3,44 @@
   "label": "Field Ops Manager",
   "sources": [
     "operations-group",
-    "synthetic-telemetry"
+    "vsf-platform"
   ],
   "tools": [
+    "complete_module_replacement",
+    "create_incident",
+    "create_task",
+    "create_vendor_ticket",
+    "get_device_realtime",
+    "get_incident",
+    "get_isolation",
+    "get_optimizer_findings",
+    "get_optimizers",
+    "get_plant_status",
+    "get_task",
+    "get_vendor_ticket",
+    "get_weather_forecast",
+    "handoff",
+    "list_alarms",
+    "list_anomalies",
+    "list_assets",
+    "list_devices",
+    "list_reports",
+    "log_step",
+    "rank_optimizers",
+    "request_isolation",
     "search_history",
-    "get_farm_context",
-    "get_case_evidence",
-    "get_private_evidence",
-    "get_snapshot_evidence",
-    "get_custom_meter_reading",
-    "get_custom_meter_evidence",
-    "query_supabase",
-    "read_portfolio_record",
+    "update_incident",
     "consult_peer",
-    "get_field_method",
-    "get_selected_frames",
-    "request_inspection",
-    "get_job",
-    "read_inspection_evidence",
-    "get_recovery_inputs",
-    "register_recovery_contract"
+    "query_supabase",
+    "schedule_recheck",
+    "search_chat_history",
+    "get_selected_frames"
   ],
   "skills": [
-    "inspection"
+    "scenarios/soiling",
+    "scenarios/soiling-partial",
+    "scenarios/module-repair",
+    "scenarios/rain",
+    "scenarios/shading"
   ]
 }

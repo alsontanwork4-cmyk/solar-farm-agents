@@ -2,20 +2,16 @@ import asyncio
 import json
 from contextlib import aclosing
 from dataclasses import replace
-from datetime import UTC, datetime
 from time import monotonic
 
 import httpx
 from agents import OpenAIResponsesModel
 
 from .ai_spend import accounted_usage, reservation_charge
-from .case_store import publish_case_event
 from .memory_context import FACT_PREFIX
 from .platform_config import DiagnosisHalt
 from .platform_contracts import PlatformRequest, PlatformUsage
 from .platform_ledger import CaseReservationRefusal, check_next_tool, reserve_request, update_request
-from .platform_store import require_active
-from .replay import read_clock, site_for_replay
 from .storage import connect
 
 OPTIONAL_PREFIX = "Optional older case observations\n"
@@ -27,7 +23,12 @@ TIMEOUT_DETAIL = "Platform diagnosis exceeded its useful-activity, request or ro
 
 
 def input_ceiling(value) -> tuple[int, int]:
-    """Conservatively count UTF-8 serialized text and maximum per-image overhead."""
+    """Bound input tokens from above: two UTF-8 bytes per token plus the maximum per-image overhead.
+
+    Tokenizers average three to four bytes per token on English and JSON, and never fewer than
+    one byte. Half a token per byte keeps the count above the provider's, so a request is never
+    billed above its reservation, without spending the window on bytes no model reads.
+    """
     images = 0
 
     def strip_images(item):
@@ -42,7 +43,7 @@ def input_ceiling(value) -> tuple[int, int]:
         return {key: strip_images(child) for key, child in item.items()}
 
     text = json.dumps(strip_images(value), ensure_ascii=False, separators=(",", ":"))
-    return len(text.encode("utf-8")) + images * IMAGE_TOKEN_CEILING, images
+    return -(-len(text.encode("utf-8")) // 2) + images * IMAGE_TOKEN_CEILING, images
 
 
 def optional_item(item):
@@ -75,7 +76,8 @@ class TrimOptional(Exception):
 
 
 class PlatformTrace:
-    event_kind = 'case.diagnostic_activity'
+    """One model run's requests, deadlines and streamed output. A subclass binds it to its task ledger."""
+
     def __init__(self, path, assignment, limits):
         self.path = path
         self.scope = assignment.scope
@@ -95,7 +97,7 @@ class PlatformTrace:
         self.last_input = []
 
     def require_active(self, db):
-        return require_active(db, self.scope)
+        raise NotImplementedError
 
     def input_cost(self, body):
         return input_ceiling(body)
@@ -104,8 +106,7 @@ class PlatformTrace:
         return {}
 
     def publish_tools(self, db, owner, attempts):
-        clock = read_clock(db, site_for_replay(db))
-        publish_case_event(db, self.event_kind, owner, clock.farm_time, datetime.now(UTC))
+        raise NotImplementedError
 
     def fail(self, code, detail):
         if self.halt is None:
@@ -287,19 +288,7 @@ class PlatformTrace:
         self.persist_partial(output=output)
 
     def persist_partial(self, *, force=False, output=None):
-        self.check_time()
-        output = self.output if output is None else output
-        now = monotonic()
-        if output and (force or now - self.published >= 0.4):
-            with connect(self.path) as db, db:
-                db.execute("BEGIN IMMEDIATE")
-                case = self.require_active(db)
-                self.check_time()
-                db.execute("UPDATE platform_roots SET partial_output = ? WHERE id = ?", (output, self.scope.root_id))
-                clock = read_clock(db, site_for_replay(db))
-                publish_case_event(db, self.event_kind, case, clock.farm_time, datetime.now(UTC))
-            self.published = now
-        self.output = output
+        raise NotImplementedError
 
 
 class PlatformResponses(OpenAIResponsesModel):

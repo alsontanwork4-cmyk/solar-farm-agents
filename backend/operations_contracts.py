@@ -3,17 +3,22 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, model_validator
 
-from .case_contracts import CaseStage, TaskState
+from .inspection_import_contracts import MAX_FRAMES, ImageID
 from .memory_corrections import MemoryAudit, MemoryCorrection
-from .platform_contracts import PlatformObserved, PlatformToolActivity
-from .steering_contracts import HumanInstruction, SteeringInput
-
+from .connector_contracts import AssetID
 from .peer_contracts import AgentID, AssigneeAccount, ConversationAudience, Identifier, PeerResult, PeerTask
-
-from .inspection_contracts import ImageID
-from .inspection_import_contracts import MAX_FRAMES
+from .platform_contracts import PlatformObserved, PlatformToolActivity
 
 ChatState = Literal["ready", "running", "blocked", "done", "cancelled"]
+# Retired with the built-in simulator's cases. The fields that carried them stay in the API so existing clients
+# keep parsing it: requests that set them are refused, and responses always leave them empty.
+RETIRED_FEATURE = "Cases, investigations, steering, crew reports and case attachments were removed with the built-in simulator."
+CaseStage = Literal[
+    "triage", "investigating", "decision_ready", "awaiting_work", "work_in_progress",
+    "awaiting_verification", "resolved", "closed_unresolved",
+]
+TaskState = Literal["ready", "running", "waiting", "blocked", "done", "cancelled"]
+Direction = Literal["clean", "wait", "clarify"]
 
 
 class GroupMember(BaseModel):
@@ -36,6 +41,28 @@ class CrewReport(BaseModel):
     expected_revision: int | None = Field(default=None, ge=1, strict=True)
 
 
+class SteeringInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: Identifier
+    replay_version: int = Field(ge=1, strict=True)
+    case_revision: int = Field(ge=1, strict=True)
+    steering_revision: int = Field(ge=0, strict=True)
+    direction: Direction
+
+
+class HumanInstruction(BaseModel):
+    id: str
+    actor_id: str
+    asset_id: str
+    direction: Direction
+    state: Literal["pending", "applied", "acknowledged", "rejected", "superseded"]
+    detail: str
+    submitted_at: datetime
+    submitted_against: int
+    assignment_revision: int | None = None
+
+
 class OperationalFact(BaseModel):
     id: str
     run_id: str
@@ -53,10 +80,6 @@ class OperationalFact(BaseModel):
     supersedes_id: str | None = None
 
 
-class OperationalFactEvent(BaseModel):
-    fact: OperationalFact
-
-
 class MessageCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -66,7 +89,7 @@ class MessageCommand(BaseModel):
     mentions: list[AgentID] = Field(default_factory=list, max_length=3)
     intent: Literal["question", "investigate"] = "question"
     case_id: Identifier | None = None
-    asset_id: Identifier | None = None
+    asset_id: AssetID | None = None
     correction: bool = False
     resolves: list[Identifier] = Field(default_factory=list, max_length=12)
     attachment: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=800)] | None = None
@@ -77,33 +100,21 @@ class MessageCommand(BaseModel):
 
     @model_validator(mode="after")
     def validate_command(self):
+        if (self.intent != "question" or self.case_id or self.steering or self.crew_report
+                or self.attachment is not None):
+            raise ValueError(RETIRED_FEATURE)
         if self.inspection_frame_ids and (
             len(set(self.inspection_frame_ids)) != len(self.inspection_frame_ids)
-            or not (self.case_id or self.asset_id) or self.intent != "question"
-            or self.steering or self.memory_correction or self.crew_report or self.attachment or self.correction or self.resolves
+            or not self.asset_id or self.memory_correction or self.correction or self.resolves
         ):
-            raise ValueError("Select distinct inspection frames for a standalone Field Ops question on an asset or case.")
-        if self.steering and (
-            not (self.case_id or self.asset_id) or self.intent != "question" or self.mentions
-            or self.correction or self.resolves or self.attachment is not None or self.crew_report or self.memory_correction
-        ):
-            raise ValueError("Send a standalone steering instruction for an existing case or asset.")
+            raise ValueError("Select distinct inspection frames for a standalone Field Ops question on an asset.")
         if self.memory_correction:
-            if (self.text is not None or self.crew_report or self.intent != "question" or self.case_id
-                    or self.asset_id or self.correction or self.resolves or self.attachment is not None):
+            if self.text is not None or self.asset_id or self.correction or self.resolves:
                 raise ValueError("A memory correction is a separate structured chat command.")
-        elif self.crew_report:
-            if (self.text is not None or self.mentions or self.intent != "question" or self.case_id or self.asset_id
-                    or self.correction or self.resolves or self.attachment is not None):
-                raise ValueError("A confirmed crew report is a separate structured message.")
         elif self.text is None:
-            raise ValueError("Enter a message or submit a structured crew report.")
+            raise ValueError("Enter a message.")
         if len(set(self.mentions)) != len(self.mentions) or len(set(self.resolves)) != len(self.resolves):
             raise ValueError("Mention and correction IDs must be unique.")
-        if self.intent == "investigate" and (not (self.case_id or self.asset_id) or self.correction or self.resolves):
-            raise ValueError("An investigation requires a case or asset. Send corrections as a separate message.")
-        if self.intent == "investigate" and self.mentions:
-            raise ValueError("Use Question to address an agent. Investigate submits a case command.")
         return self
 
 

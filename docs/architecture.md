@@ -1,6 +1,6 @@
 # Solar Agents — Three-Agent Anatomy and Architecture
 
-Status: agreed product direction with the approved independent-review **Hackathon v1 Build Cut**. Sections 1–3 and A–F specify v1 unless explicitly deferred; H separates the build from post-hackathon hardening. Numerical defaults are **proposed**, not measured site characteristics or industry standards. Implementation and acceptance checks remain **untested**. Updated: 2 December 2026.
+Status: agreed product direction with the approved independent-review **Hackathon v1 Build Cut**. Sections 1–3 and A–F specify v1 unless explicitly deferred; H separates the build from post-hackathon hardening. Numerical defaults are **proposed**, not measured site characteristics or industry standards. Implementation and acceptance checks remain **untested**. Updated: 2 December 2026. Section J (4 December 2026) describes the current build on the Virtual Solar Farm platform and supersedes the simulated farm, detection, case and inspection layer in D, E and H. The connectors in D.6–D.8 remain.
 
 The system has three agents: **Farm Manager, Platform Engineer, and Field Ops Manager**. This document defines each agent's anatomy first, followed by the shared runtime that makes them work together.
 
@@ -354,7 +354,7 @@ The sections below define the common execution contract. Each agent uses these m
 
 Application SQLite stores complete attributed conversations, cases/hypotheses, tasks, jobs/actions, evidence references, budgets and checkpoints. Artifacts hold large data/images. Each agent's authored soul.md defines policy; its memory.md projects bounded reusable facts. The checkpoint is a deterministic projection of operational records, never their replacement.
 
-**V1 uses no SQLiteSession, separate SDK-session database, native compaction or summarizer.** For every case step, group reply, DM reply and consultation, build a fresh prompt from the relevant records. Within that bounded run, the SDK retains its current model/tool exchange. Older chat is retrieved explicitly when needed; the UI can show more history than the model sees.
+**V1 uses no SQLiteSession, separate SDK-session database, native Responses compaction or model summarizer.** For every case step, group reply, DM reply and consultation, build a fresh prompt from the relevant records. Within that bounded run, the SDK retains its current model/tool exchange, and model-free compaction (A.6) shortens its older tool results when the run nears its input budget. Older chat is retrieved explicitly when needed; the UI can show more history than the model sees.
 
 #### A.2 Prompt construction and window limit
 
@@ -398,9 +398,11 @@ Key transcript selection by workspace, conversation, persona audience, agent and
 
 DM filtering is enforced by the backend for the selected demo persona (F.5); this demonstrates audience separation, not production authentication. Shared operational facts use C.4's promotion path. Late results from an old run cannot change the new farm.
 
-#### A.6 Deferred context hardening
+#### A.6 Context window and compaction
 
-Five-stage tool-result pruning / summarization / deterministic fallback, native compaction and provider-specific continuation strategies are **post-hackathon work**. V1 succeeds without them through bounded prompt selection and checkpoints. If introduced later, define one context owner, preserve original records and pending actions, and retain a model-free fallback.
+Every role runs on gpt-6.2-sol: a 1,050,000-token window that takes at most 922,000 input tokens and 128,000 output tokens. The CLI Proxy, measured on 2026-12-04, accepted 899,891 input tokens and refused 939,931 with `context_too_large`. The input budget is 922,000 tokens, counted from above at two UTF-8 bytes per token. A request whose input passes 272,000 tokens is billed at twice the input rate and 1.5 times the output rate, and reservations and receipts price it that way.
+
+**Model-free compaction is in v1** (moved from H.2 on 2026-12-04). One owner, `backend/compaction.py`, runs before every model request of a chat or case run. Once counted input passes 80% of the budget, it replaces the oldest tool results, one at a time, with a stub until input is under 60%. A stub holds the summary, status, code and IDs. It keeps every ID a closure, approval or recovery step cites (incident, task, approval, anomaly, vendor-ticket and evidence/artifact IDs) and at most 24 others, with the count left out. The two newest tool results and every non-tool message stay whole. Original records stay in SQLite and the platform, and the agent calls a tool again when it needs a full result back. The log records the run, the number pruned and the counted tokens before and after, nothing else. Model summaries, native Responses compaction and provider continuation strategies remain post-hackathon work.
 
 ### B. Execution loops and limits — v1
 
@@ -418,7 +420,7 @@ Reads can run concurrently; mutations use atomic services. Keep network/model wa
 
 #### B.2 Demo timeouts
 
-**Proposed v1 defaults:** 60 seconds without useful stream/response activity per API, vision or MCP request; 120 seconds total per tool/model request, configurable up to 180; **300 seconds hard elapsed time per root case/chat step including descendants**. Local SQLite reads should finish in seconds. A child deadline is `min(parent deadline, child start + 180 seconds)`; it never extends the parent's time.
+**Proposed v1 defaults:** 60 seconds without useful stream/response activity per API, vision or MCP request; 120 seconds total per tool/model request, configurable up to 180; **900 seconds hard elapsed time per root case step including descendants** (raised from 300 with the 50-turn limit on 2026-12-04; chat keeps 12 turns). Local SQLite reads should finish in seconds. A child deadline is `min(parent deadline, child start + 180 seconds)`; it never extends the parent's time.
 
 Stream activity resets only the 60-second inactivity timer, not total call/root ceilings. Heartbeats cannot extend the total deadline. Cancel on timeout, retain a partial/unvalidated result and release the inference barrier; late responses must pass the active-run/version check before committing anything. One permitted retry or schema repair must fit the original remaining deadline.
 
@@ -430,12 +432,12 @@ All values are proposed demo defaults and operator-configurable before execution
 
 | Scope | Limit |
 | --- | --- |
-| Root loop | 12 model turns, including resumed attempts for that step |
+| Root loop | 50 model turns for a case or platform run, including resumed attempts for that step (the user raised it from 12 on 2026-12-04); chat keeps 12 |
 | Consultation | 6 turns per child; depth at most two edges; 6 consultations per root; 2 executing leaves |
-| Root tools | 24 attempts across root/children, including refused/retried calls |
-| Case lifetime | 12 root-step starts; 72 model requests; 180 tool attempts; USD 5 real AI usage |
+| Root tools | 100 attempts across root/children, including refused/retried calls; chat keeps 24 |
+| Case lifetime | 12 root-step starts; 300 model requests; 750 tool attempts; no dollar cap unless `SOLAR_PLATFORM_CASE_MICROUSD` sets one |
 | Failure breaker | 2 consecutive failed/timed-out case steps block automatic dispatch |
-| Workspace AI | USD 25 per wall-clock day, including resets |
+| Workspace AI | No daily dollar cap unless `SOLAR_PLATFORM_WORKSPACE_MICROUSD` sets one (the user removed the USD 5 / USD 25 caps on 2026-12-04); spend is still reserved, accounted and shown |
 | Simulated physical work | USD 2,000 per case; USD 10,000 per replay |
 | Retry/repair | 1 permitted transient-read retry; 1 structured-output correction |
 
@@ -445,7 +447,7 @@ New observations, child runs, prompt rebuilds and resets do not renew case/works
 
 #### B.4 Simple loop guard and event waits
 
-**V1:** within the current root tree, track tool name, canonical arguments and normalized result/evidence version. Stop after three identical call/results or identical errors without useful new evidence. Ignore volatile transport timestamps for equality. Persist the resulting stop reason, but not cross-restart fingerprint history; multi-call cycle detection is deferred.
+**V1:** within the current root tree, track tool name, canonical arguments and normalized result/evidence version. Stop after three identical call/results or identical errors without useful new evidence. A platform case run first answers the third with a `repeated_result` error asking the agent to finish, and stops on the fourth (2026-12-04: the Farm Manager re-read plant status after its decision and lost the run). Ignore volatile transport timestamps for equality. Persist the resulting stop reason, but not cross-restart fingerprint history; multi-call cycle detection is deferred.
 
 A just-created job's same-run status query returns `waiting_for_event`. After two unchanged status reads, the gateway yields the task rather than allowing polling. Job state, completion event and dependent readiness are committed together; the scheduler wakes the appropriate role. If notification cannot be registered, return a visible error rather than promise a result.
 
@@ -1020,6 +1022,8 @@ The OpenAI Agents SDK supplies model/tool execution primitives. Solar roles, per
 
 ### H. Hackathon v1 Build Cut and deferred hardening
 
+> **Superseded in part by [J. Platform integration](#j-platform-integration).** H records the v1 build. Its farm and data layer (simulator, replay, detection, cases, inspections, recovery verification and portfolio) is replaced by the platform and removed from this repo. H.2 still lists deferred hardening.
+
 This section is the authoritative implementation scope. **Agreed:** three web-based agents, group/DM interaction, real model/vision calls, autonomous simulated work and four core scenarios. **Proposed:** numeric farm/catalog/time/budget thresholds and UI defaults. **Untested:** every integration, diagnostic score and claimed outcome until measured. Source patterns in G are research context, not a requirement to implement every upstream mechanism.
 
 #### H.1 Hackathon v1 Build Cut
@@ -1048,7 +1052,7 @@ These are documented future directions, **not v1 completion gates**:
 | Separate four-iteration LLM learning pass and regex/threat quarantine | H; verified structured outcome templates, no child/operational memory writes |
 | 14/30-day ageing, consolidation and memory-approval UI/API | Parts of 9; bounded memory, provenance/eligibility and historical FTS5 search |
 | Durable cross-root wait-for graph | L; inline ancestor/depth checks and yielding pending duplicates |
-| Five-stage compaction, model summaries and native Responses compaction | M; one bounded-message/checkpoint prompt system, no SQLiteSession |
+| Five-stage compaction, model summaries and native Responses compaction | M; bounded-message/checkpoint prompts plus v1 model-free tool-result compaction (A.6), no SQLiteSession |
 | Full Kanban states/comment-tail rehydration and progressive skill loader | Parts of 8/10; simple task queue and injected static playbooks |
 | Suspension-aware watchdog and long coding-agent stall thresholds | A/12; 60-second inactivity, 120–180-second request ceiling, 300-second root cap |
 | Production identity, account/RBAC/CSRF/tenant isolation | Demo persona switcher only; real tool/effect permissions still enforced |
@@ -1099,7 +1103,7 @@ The independent review supersedes the earlier “apply everything to v1” scope
 | 10 | V1 minimal queue/dependencies; full task board later | E.2 |
 | 11 | V1 code gates before interpretation/closure | D.4 |
 | 12 | Adapted: short demo timeouts and retained unvalidated output | B.2, B.5 |
-| 13 | V1: no SDK sessions or compaction; bounded SQLite messages/checkpoints | A.1–A.2 |
+| 13 | V1: no SDK sessions; bounded SQLite messages/checkpoints; model-free tool-result compaction | A.1–A.2, A.6 |
 | 14 | V1: foundation → one loop/UI → evaluation → expansion | H.1 |
 | 15 | V1 code routes triage/completion/verification | 1.3, 3.5, E.2, F.4 |
 | 16 | V1 proposed interactive 2D map and case timeline | F.1–F.2 |
@@ -1115,7 +1119,113 @@ The independent review supersedes the earlier “apply everything to v1” scope
 | J | V1 typed retry/refusal guidance | B.5 |
 | K | V1 action uniqueness and atomic quotes/effects | E.3 |
 | L | V1 dedupe/ancestor checks; cross-root graph deferred | C.2–C.3 |
-| M | Deferred compaction; v1 never needs a summarizer | A.6 |
+| M | V1 model-free compaction; model summaries deferred | A.6 |
 | N | V1 child memory/write prohibition | A.4, C.3 |
 
 The new review's five operational links are covered in D.1–D.4/D.9; its four consistency fixes are reflected across the role anatomy, A, C and F. G preserves the source-verified corrections while distinguishing future patterns from the v1 cut. project.md and architecture.backup-2026-12-02.md remain unchanged reference inputs.
+
+### J. Platform integration
+
+This section describes the current build. The agents run against the Virtual Solar Farm platform ([khkam/Solar-Farm](https://github.com/khkam/Solar-Farm)), pinned by SHA in `scripts/vsf-platform.json`. The platform owns farm data, physics, detection, incidents, tasks, approvals, vendor tickets, isolations, reports, the simulated clock and scenario branches. This repo owns the three agents (souls, memory, skills, model calls, event-driven scheduling), the operator UI, chat and DMs, and the read-only evidence connectors. The built-in simulator, replay, detector, case store, inspection jobs, recovery verification and portfolio are removed.
+
+The design is [backend-integration/README.md](backend-integration/README.md) and the task plan is [backend-integration/plan.md](backend-integration/plan.md). Where they differ from this section, this section records what was built. Operating steps are in the [platform demo runbook](vsf-demo.md). The code is in `backend/vsf/`.
+
+#### J.1 Roles and tokens
+
+| Agent | Platform role | Case run | Chat and DMs |
+| --- | --- | --- | --- |
+| Platform Engineer | `pe` | all `pe` tools | `pe` read tools |
+| Field Ops Manager | `ops` | all `ops` tools | `ops` read tools |
+| Farm Manager | `mgr` | all `mgr` tools | `mgr` read tools |
+| Operator (Alice) | `human` | — | UI only, through the gateway (J.7) |
+
+The role tool lists are a copy of the platform's `roles.json` at the pinned SHA (`backend/vsf/tools.py`). `test_contract_pin` compares them with the running platform, so the pin and the copy are bumped together.
+
+The platform token decides the role. `SOLAR_VSF_CREDENTIALS_FILE` points at the platform's `credentials.json` (`{role: token}` for `pe`, `ops`, `mgr` and `human`). The app refuses a file with a missing role or a token shared by two roles. Tokens are held as `SecretStr`. They never appear in logs, API responses, the browser, prompts or SQLite. Each agent run gets only its own role's token. The `human` token stays on the server. The UI gateway, the event pump, the clock hold, the runtime guards' reads and the status check use it. The file lives in the git-ignored vendor tree or another ignored location and is never committed.
+
+Without `SOLAR_VSF_CREDENTIALS_FILE` the platform runtime does not start, `/api/vsf/status` reports `disabled`, and every other `/api/vsf/*` route answers 503.
+
+#### J.2 Event pump and durable inbox
+
+One `EventPump` follows the platform's SSE stream (`/api/v1/events?plant_id=…&since=<seq>`) with the `human` token. For each event it runs the router, then stores the event, its wakeups and the new cursor in one SQLite transaction (`vsf_events`, `vsf_inbox`, `vsf_cursor`). If routing fails, nothing is stored and the cursor does not move. A dropped stream reconnects from the stored cursor with exponential backoff up to 30 seconds. `UNIQUE(seq, role, incident_id)` makes a replayed event a no-op, so each `seq` produces its wakeups once. Local state (the incident, task, vendor-ticket and isolation index and the reminders) is folded in the same transaction, and only when the event row is new.
+
+#### J.3 Routing
+
+`backend/vsf/routing.py` is a pure map from an event to `(role, incident)` wakeups. It follows the design's routing table (manual §5, 剧本 §9) with these built rules:
+
+- `anomaly.detected`, `anomaly.recovery_progress` and `incident.updated` with `status == "recovery_observed"` wake `pe`. Other `incident.updated` events wake nobody.
+- `alarm.raised` wakes `pe` when major and `pe` and `mgr` when critical. Minor alarms wake nobody.
+- `task.waiting`, `task.completed` and `task.failed` wake the task's `created_by` agent, or `ops` when the event names none.
+- `approval.requested` wakes `mgr` when `approver_role` is `mgr`. Any other approver goes to the operator queue in the UI.
+- `handoff` wakes `data.to`. `isolation.requested` and `incident.stale` wake `mgr`. `isolation.*` and `vendor_ticket.*` wake `ops` and the incident owner. `module.replacement_completed` wakes `pe`. `routine.*` wakes `data.agent`.
+- `optimizer.daily_review` wakes `pe` for its findings, each attached to the open incident that covers the finding's device when there is one.
+- `alarm.cleared` and `approval.decided` wake the incident owner. An owner of `human` goes to the operator queue.
+- `incident.step`, `agent.status`, `report.submitted`, `telemetry.tick` and unknown types wake nobody. They reach the UI only.
+
+Self-echo: an event never wakes its author. The platform's events do not name the calling role, so the author is taken from `data.from` (handoff) or `data.agent` (`incident.step`, `agent.status`). An echo whose event carries neither field, such as `task.created`, can wake its author once.
+
+#### J.4 Role runtimes, limits and spend
+
+`VsfService` starts with the app. It runs the pump and one `RoleRuntime` per role. At startup it releases any wakeup that was claimed before a restart, so that wakeup runs again.
+
+A runtime waits until the platform's `/health` reports `ready` and a model is configured. It then claims the oldest ready wakeup for its role together with every other ready wakeup for the same incident, so a burst of events for one incident becomes one run. Runs within a role are sequential; the three roles run in parallel.
+
+A run publishes `thinking` and then `idle` to `/api/v1/agents/<role>/status`. It reads the incident and builds its instructions from SOUL, MEMORY, the platform rules (MYT times, null is unknown, IDs from results, `ok:false` is an answer) and at most one scenario skill (J.6). It then runs the OpenAI Agents SDK through the local CLI Proxy. `PlatformLimits` bounds each run: 300 seconds, 12 turns and 24 tool calls by default. Every model request reserves workspace AI spend before it is sent and settles from the reported usage, under the daily workspace allowance. Each run is recorded in `vsf_runs` with its status, error, tool-call count and cost.
+
+#### J.5 Role tool gateway and runtime guards
+
+`VsfGateway` opens one MCP session per run to `/mcp/<role>/` with the role's token. It exposes the role's tools to the SDK with the platform's own schemas. The platform validates arguments and answers invalid ones with an `ok:false` envelope.
+
+- **Case mode** (event-driven runs) offers every tool of the role, plus one local tool, `schedule_recheck`.
+- **Chat mode** (chat, DMs and peer consultations) offers only the role's read tools. A chat model that asks for a write tool gets the chat refusal. A read result larger than 24 KiB is refused with `read_result_limit`. Chat reads are not gated by persona source grants, because the persona switch is not authentication.
+
+A result is judged by its `ok` field, so a transport success with `ok:false` is a failure. A refused, failed or out-of-mode call goes back to the model as a normal `{ok:false, error:{code, message, hint}}` result, so the model can see why. The tool budget and the three-identical-outcomes guard end the run instead.
+
+The guards in `backend/vsf/guards.py` run in code before a write is forwarded. A refusal has the code `runtime_guard`.
+
+| Write | Refused when |
+| --- | --- |
+| `create_incident` | A target is already covered by an open incident in the local index. Coverage is by ID prefix, so an incident on `INV-07.PV02` covers `INV-07.PV02.M03`. Resolved and closed incidents never block. |
+| `create_task` | A task with the same type and target set is still `pending_approval`, `queued` or `in_progress`. A retry with the same idempotency key as that task passes. |
+| `request_isolation` | No linked vendor ticket on the string has live status `technician_arrived` (剧本 §4.4). |
+| `complete_module_replacement` | The isolation is not active, fewer than 60 simulated minutes have passed since it started, or it has expired. |
+
+The guards read "now" from the platform's simulated clock (`/health` playback time), never wall time.
+
+**Simulated-time reminders.** The platform has no wait tool. `schedule_recheck(incident_id, after_minutes, reason)` accepts 5 to 1,440 simulated minutes and stores a reminder in `vsf_reminders`. The runtime also schedules a `pe` recheck 35 simulated minutes after a `robot_cleaning` task completes, and 10 minutes after `module.replacement_completed`. Each `telemetry.tick` fires the due reminders exactly once, recording the `seq` that fired them, and the reminder becomes a wakeup.
+
+**Idempotency keys.** Write tools that take an `idempotency_key` get one filled in when the model leaves it out: `vsf:{inbox_id}:{seq}:{tool}:{digest}`. The digest is a SHA-256 prefix of the call's identity fields (incident, recipient, type, targets, isolation, module, date, decision). The key is derived from the claimed wakeup, not the run, so a wakeup re-run after a restart repeats the same keys and the platform returns the existing object instead of a duplicate. Two genuinely different writes with the same identity inside one wakeup collapse into one.
+
+#### J.6 Scenario skills
+
+The v1 playbooks are replaced by scenario skills written from the platform's call flow (剧本 §2–§8): `cloudy-day`, `soiling`, `soiling-partial`, `module-repair`, `rain`, `shading`, `comm-loss`, `ess-charging` and `daily-report`. Each lives in `backend/agents/<agent>/skills/scenarios/` and is listed in that agent's `agent.json`. Platform Engineer holds all except `daily-report`. Farm Manager holds `soiling`, `soiling-partial`, `rain`, `shading`, `module-repair` and `daily-report`. Field Ops Manager holds `soiling`, `soiling-partial`, `rain`, `shading` and `module-repair`.
+
+`skill_for` picks at most one skill per run, in this order: the wake reason (`routine.daily`, or a module-repair event), then a partial recovery with remaining targets on an open incident, then keywords in the incident's root cause, first hypothesis or title, then the incident's trigger kind, then a plant-wide hourly routine. A skill outside the agent's list is never chosen. A test checks that every tool a skill names belongs to that role.
+
+#### J.7 Same-origin UI gateway
+
+The browser talks only to this app. `/api/vsf/*` is an allow-listed proxy that calls the platform with the server-held `human` token. No browser header is forwarded and no upstream header is returned. Every route needs a known demo persona.
+
+- **Reads:** plants, devices and realtime values, strings, optimizers, history, energy, forecast, alarms, anomalies, assets, incidents, tasks, commands, approvals, vendor tickets, isolations, reports and `/health`. The allow-list is matched against the decoded path.
+- **Writes:** approval decisions, isolation decisions, task cancel and the clock. Only the operator persona (Alice) may call them; others get 403. The clock accepts only `paused`, `speed` (0–100) and `advance_minutes` (0–1,440). It never rewinds or jumps to a set time.
+- **Events:** `/api/vsf/events?since=` relays the platform's SSE stream unchanged and resumes from `Last-Event-ID` when `since` is absent.
+- **Status:** `/api/vsf/status` reports `ready`, `unavailable` or `disabled`, the playback position and whether a model is configured.
+
+In the UI the operator can approve or reject approvals routed to the operator, and pause, resume, set the speed (1×, 4×, 10×) and step the clock forward by five minutes. The UI has no buttons for isolation decisions or task cancel. Those stay with the agents or a direct gateway call. The persona switch is still not authentication (H.2): anyone who can open the UI can act as the operator.
+
+#### J.8 Clock hold and joint checkpoints
+
+With `SOLAR_VSF_HOLD_CLOCK=1`, one `ClockHold` shared by the three runtimes pauses the platform clock when the first run starts and resumes it when the last run ends, including failed and cancelled runs. This keeps a 120-minute approval from expiring while a model is thinking at a high replay speed. The hold yields to the operator. If the clock was already paused, it stays paused. If the operator resumes, steps or re-speeds the clock during the hold, the hold leaves it alone. If the pause call fails, the run goes ahead unheld with a warning. If the resume call fails, the clock stays paused. If the app stops mid-run, the clock can stay paused and the operator resumes it.
+
+Chat messages and replies are stamped with the platform's farm clock, so the operator's chat and the platform events the agents act on share one timeline (Helio's Solar Operations group interleaves them). The app reads `/health` playback at startup and every 5 seconds, and carries the reading forward at the platform's speed while it plays (`backend/vsf/farm_clock.py`). Without a reading, and without the platform, chat uses wall time.
+
+The platform's checkpoint covers only its own database, but our inbox, cursor and runs must match it. `scripts/vsf-checkpoint.mjs` saves and restores both together while the app and the platform are stopped. `save <name>` copies `SOLAR_DB_PATH` with the SQLite backup API and runs the platform's checkpoint with a `runtime.json` companion that records the platform SHA, our commit and our copy's digest. It never overwrites an existing name. `restore <name> --yes` refuses on a different platform SHA, a failed digest or an app that still answers. Otherwise it restores the platform first, then our database. The script reads no credentials.
+
+#### J.9 When the platform is down
+
+- Runtimes check `/health` before each claim. While the platform is unreachable or not `ready`, no agent run starts and wakeups wait in the inbox.
+- The pump reconnects from its stored cursor, so no event is lost or routed twice.
+- A run that loses the platform mid-call gets `upstream_unavailable` results and ends within its limits.
+- Gateway routes answer 503 `upstream_unavailable`. The UI shows "Platform unavailable — agents paused", keeps its last confirmed readings and marks agents paused.
+- A chat turn that starts while the platform is unreachable fails with `provider_unavailable` and makes no model call.
+- The pump and the runtimes resume by themselves when the platform is back.

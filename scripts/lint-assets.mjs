@@ -5,7 +5,9 @@ import { fileURLToPath } from 'node:url';
 // Include new files before they are staged and skip local build and worktree directories.
 const files = execFileSync('git', [
   'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '*.css', '*.html', '*.sh',
-], { encoding: 'utf8' }).split('\0').filter(path => path && existsSync(path));
+], { encoding: 'utf8' }).split('\0')
+  // Command Centre joins root lint after the gateway moves here (after the 12/5 demo).
+  .filter(path => path && existsSync(path) && !path.startsWith('command-centre/') && !path.startsWith('helio/out/'));
 
 function lint(command, args, inputs) {
   if (!inputs.length) return;

@@ -9,13 +9,13 @@ from pydantic import ValidationError
 
 from . import connector_store
 from .connector_contracts import ConnectorError, PreviewIssue
-from .connector_reads import persona_has_topology, receipt_is_current, snapshot_scope_grants
+from .connector_reads import persona_exists, receipt_is_current, scope_params, snapshot_scope_grants, within
 from .demo import read_inspection_scope
-from .inspection_contracts import INSPECTION_SOURCE, FootprintBounds, FrameGeometry
 from .inspection_import_contracts import (
-    ImportArtifact, ImportedCapture, ImportedFrame, InspectionImportConfig, InspectionImportConnector,
-    InspectionImportPreview, WORKSPACE_MEDIA_BYTES,
+    INSPECTION_SOURCE, FrameGeometry, ImportArtifact, ImportedCapture, ImportedFrame, InspectionImportConfig,
+    InspectionImportConnector, InspectionImportPreview, WORKSPACE_MEDIA_BYTES,
 )
+from .seed import PLANT_SCOPE
 from .inspection_import_decode import decode
 from .storage import connect
 
@@ -23,10 +23,14 @@ ROLE = "field_ops_manager"
 FRAME_TOOL = "get_selected_frames"
 PREFIX = "media-"
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS inspection_pixels (
+    sha256 TEXT PRIMARY KEY,
+    pixels BLOB NOT NULL
+);
 CREATE TABLE IF NOT EXISTS inspection_imports (
     source_id TEXT NOT NULL REFERENCES snapshot_connectors(id),
     configuration_revision INTEGER NOT NULL,
-    asset_id TEXT NOT NULL REFERENCES assets(id),
+    asset_id TEXT NOT NULL,
     committed INTEGER NOT NULL DEFAULT 0,
     record TEXT NOT NULL,
     PRIMARY KEY (source_id, configuration_revision)
@@ -65,7 +69,9 @@ HUMAN_AUTHORITY = """
 
 def initialize(path):
     with connect(path) as db:
-        db.executescript(SCHEMA)
+        with db:
+            db.executescript(SCHEMA)
+        connector_store.drop_asset_reference(db, "inspection_imports")
 
 
 def serialize(db, row):
@@ -84,18 +90,17 @@ def assert_persona(scope):
         raise ConnectorError(403, "out_of_scope", "This persona has no inspection-media grant.")
 
 
-def footprint(db, config):
-    string = db.execute("SELECT x, y, width, height FROM assets WHERE kind = 'string' AND id = ?",
-                        (config.asset_id,)).fetchone()
-    if string is None:
-        raise ConnectorError(422, "invalid_asset", "Select an existing string ID for the inspection footprint.")
-    modules = {row[0] for row in db.execute("SELECT id FROM assets WHERE kind = 'module' AND parent_id = ?",
-                                           (config.asset_id,))}
+def footprint(config):
+    """Check the operator's mapping against platform device IDs: modules sit below the string (INV-09.PV07.M03).
+
+    The platform owns the topology, so the string itself is operator-declared and unverified here.
+    """
+    if config.asset_id == PLANT_SCOPE or "." not in config.asset_id:
+        raise ConnectorError(422, "invalid_asset", "Use a platform string ID such as INV-09.PV07 for the inspection footprint.")
     for frame in config.frames:
-        selected = set(frame.target_module_ids)
-        if not selected <= modules or (frame.view.endswith("_detail") and selected == modules):
-            raise ConnectorError(422, "invalid_geometry", "Map each view to modules within the string and use a smaller footprint for detail.")
-    return FootprintBounds(**dict(string))
+        if any(not module.startswith(config.asset_id + ".") for module in frame.target_module_ids):
+            raise ConnectorError(422, "invalid_geometry", "Map each view to module IDs within the string, such as INV-09.PV07.M03.")
+    return None
 
 
 def describe(data, media_type):
@@ -178,12 +183,14 @@ def discard_staged(db, source_id):
         WHERE i.source_id = ? AND i.committed = 0
     """, (source_id,)).fetchall()
     db.execute("DELETE FROM inspection_imports WHERE source_id = ? AND committed = 0", (source_id,))
+    # An older workspace's simulator captures share this pixel store; keep the pixels they still name.
+    legacy_frames = " AND NOT EXISTS (SELECT 1 FROM inspection_frames WHERE sha256 = ?)" if db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'inspection_frames'").fetchone() else ""
     for (digest,) in hashes:
         db.execute("""
             DELETE FROM inspection_pixels WHERE sha256 = ?
             AND NOT EXISTS (SELECT 1 FROM inspection_import_artifacts WHERE sha256 = ?)
-            AND NOT EXISTS (SELECT 1 FROM inspection_frames WHERE sha256 = ?)
-        """, (digest, digest, digest))
+        """ + legacy_frames, (digest, digest, *([digest] if legacy_frames else [])))
 
 
 def commit(db, current, test):
@@ -224,15 +231,11 @@ def listing(db, scope, asset_id):
     if not scope.allows(scope.workspace_id, INSPECTION_SOURCE):
         return []
     return [ImportedCapture.model_validate_json(row["record"]) for row in db.execute("""
-        WITH RECURSIVE scoped(id) AS (
-            SELECT id FROM assets WHERE id = ?
-            UNION ALL SELECT assets.id FROM assets JOIN scoped ON assets.parent_id = scoped.id
-        )
         SELECT i.record FROM inspection_imports i JOIN snapshot_connectors c ON c.id = i.source_id
             AND c.configuration_revision = i.configuration_revision
         WHERE c.workspace_id = ? AND c.enabled = 1 AND c.removed = 0
-          AND i.committed = 1 AND i.asset_id IN (SELECT id FROM scoped) AND """ + HUMAN_AUTHORITY + " ORDER BY i.rowid DESC LIMIT 8",
-        (asset_id, scope.workspace_id, ROLE, scope.persona.id),
+          AND i.committed = 1 AND """ + within("i.asset_id") + " AND " + HUMAN_AUTHORITY + " ORDER BY i.rowid DESC LIMIT 8",
+        (scope.workspace_id, *scope_params(asset_id), ROLE, scope.persona.id),
     )]
 
 
@@ -240,7 +243,7 @@ def people_can_read(db, workspace, identities):
     return bool(identities) and all(
         (scope := read_inspection_scope(db, identity))
         and scope.allows(workspace, INSPECTION_SOURCE)
-        and persona_has_topology(db, workspace, identity)
+        and persona_exists(db, workspace, identity)
         for identity in identities
     )
 

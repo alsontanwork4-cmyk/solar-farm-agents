@@ -6,11 +6,11 @@ import httpx
 
 from backend.api import create_app
 from tests.remote_mcp_fixture import NO_INPUT, READ_ONLY, remote_app, warehouse_tools
-from tests.test_custom_mcp import completed, edit, request_body, run_test
-from tests.test_events import serve
+from tests.connector_chat import completed, edit, request_body, run_test
+from tests.sse import serve
 from tests.test_operations import answer
 from tests.test_persona_dms import dm, send
-from tests.test_platform_diagnosis import result_from, scope_proxy, tool_response
+from tests.model_proxy_fakes import result_from, scope_proxy, tool_response
 from tests.storage_scan import stored_bytes
 
 TOKEN = 'warehouse-token-never-published'
@@ -18,7 +18,7 @@ ENGINEER = [{'role': 'platform_engineer', 'identities': ['alice']}]
 
 
 def app_for(tmp_path, proxy=None):
-    return create_app(tmp_path / 'farm.sqlite', platform_enabled=False,
+    return create_app(tmp_path / 'farm.sqlite',
                       operations_transport=httpx.MockTransport(proxy) if proxy else None)
 
 
@@ -74,7 +74,7 @@ def test_remote_mcp_setup_reviews_tools_before_any_grant(tmp_path, monkeypatch):
         assert early.status_code == 409 and early.json()['detail']['code'] == 'access_required'
 
         source = edit(client, source, capabilities=['list_tables', 'query'], grants=ENGINEER)
-        assert source['resources'] == ['FARM-01'] and not source['enabled']
+        assert source['resources'] == ['PLANT'] and not source['enabled']
         source = edit(client, source, enabled=True)
         assert source['enabled'] and source['capabilities'] == ['list_tables', 'query']
         listed = client.get('/api/connectors').json()
@@ -121,7 +121,7 @@ def test_agent_calls_only_approved_remote_tools_and_stops_on_change(tmp_path, mo
         source = edit(client, source, enabled=True)
         engineer = dm(client, 'alice', 'platform_engineer')
         profile = client.get('/api/agents/platform_engineer/profile', params={
-            'conversation_id': engineer['id'], 'asset_id': 'FARM-01'}).json()
+            'conversation_id': engineer['id'], 'asset_id': 'PLANT'}).json()
         assert [grant['source_id'] for grant in profile['tool_grants']] == [source['id']]
 
         turn = ask(client, 'alice', engineer, 'list', 'List warehouse tables.')

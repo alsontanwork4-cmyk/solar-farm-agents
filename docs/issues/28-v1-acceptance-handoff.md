@@ -4,7 +4,7 @@
 
 **GitHub:** https://github.com/alsontanwork4-cmyk/solar-farm-agents/issues/28
 
-**Status:** open
+**Status:** closed — superseded by [the platform integration](../backend-integration/README.md) (2026-12-04); the v1 simulator demo it validates is being replaced. Tag `v1-simulator-final` keeps it recoverable.
 
 **Blocking issue numbers:** 13, 14, 15, 16, 21, 23, 26, 27
 
@@ -56,4 +56,4 @@ Section H is authoritative for hackathon v1. Numerical values remain proposed de
 
 The accepted application at `f3f6cce20fd924e91c48307b390be0f161ffcac4` passed the focused shared-host, macOS, HTTP/SSE, controlled SDK/MCP and recorded-playback checks. The browser-only assertion fix is `49a22e4232f16222b206023c63e3b58ff510e0c6`. The evaluator retained the original unsuccessful or incomplete captures and verified the recorded outputs byte for byte. [Acceptance matrix](../evidence/sol28/README.md) · [Exact commands and results](../evidence/sol28/commands.md)
 
-**Open requirement** — An actual Windows browser must verify the same committed case and SSE event against the same running server as a macOS browser. The worker-only Mac result cannot satisfy this requirement. The coordinator can start the accepted app from the durable checkout, generate the shared marker, and run the checklist with a teammate on Windows. Keep the issue and milestone open until that cross-platform proof is recorded. [Shared-demo runbook](../shared-demo.md#windows-and-macos-acceptance)
+**Open requirement** — An actual Windows browser must verify the same committed case and SSE event against the same running server as a macOS browser. The worker-only Mac result cannot satisfy this requirement. The coordinator can start the accepted app from the durable checkout, generate the shared marker, and run the checklist with a teammate on Windows. Keep the issue and milestone open until that cross-platform proof is recorded. Shared-demo runbook (removed with the built-in simulator; `docs/shared-demo.md` at commit e924677)

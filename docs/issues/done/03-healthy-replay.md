@@ -28,7 +28,7 @@ Start, pause, resume and reset a seeded farm day while the browser plots credibl
 
 Replay a fixed seed twice and compare observations/energy; check night zero, clipping, curtailment, missing samples and independently biased references. Verify lifecycle actions in the UI.
 
-HTTP coverage replays the same seed twice and checks interval values, night zero, clipping, curtailment, restart, stale versions, sensor bias and missing samples. Playwright verifies lifecycle and browser closure against the running backend. See the [browser evidence](../../evidence/sol03/README.md) and [model assumptions](../../healthy-replay.md).
+HTTP coverage replays the same seed twice and checks interval values, night zero, clipping, curtailment, restart, stale versions, sensor bias and missing samples. Playwright verifies lifecycle and browser closure against the running backend. See the [browser evidence](../../evidence/sol03/README.md) and model assumptions (removed with the built-in simulator; `docs/healthy-replay.md` at commit e924677).
 
 ## Blocked by
 

@@ -1,63 +1,13 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
-from .connector_contracts import ImportedObservation
-from .field_ops_contracts import InspectionRun
-from .operations_contracts import ChatEvent, OperationalFactEvent, OperationsGroup
-from .observation_contracts import Observation
-from .replay_contracts import ReplayClock
-from .portfolio_event import PortfolioEvent
+from .operations_contracts import ChatEvent, OperationsGroup
 
-PanelKind = Literal["block", "inverter", "mppt", "string", "module"]
-AssetKind = Literal[
-    "farm", "block", "inverter", "mppt", "string", "module",
-    "weather_station", "grid_meter", "plant_controller",
-]
-
-
-class Position(BaseModel):
-    x: float
-    y: float
-    width: float
-    height: float
-    row_id: str | None
-
-
-class Asset(BaseModel):
-    id: str
-    parent_id: str | None
-    kind: AssetKind
-    label: str
-    position: Position
-    dc_kw: float | None
-    ac_kw: float | None
-
-
-class Capacity(BaseModel):
-    dc_kw: float
-    ac_kw: float
-    mount: Literal["fixed_tilt"]
-
-
-class Site(BaseModel):
-    latitude_deg: float
-    longitude_deg: float
-    tilt_deg: float
-    azimuth_deg: float
-    timezone: str
-
-
-class Resource(BaseModel):
-    id: str
-    kind: Literal["drone", "crew"]
-    label: str
-
-
-SourceID = Literal[
-    "farm-topology", "synthetic-telemetry", "field-resources", "field-ops-fixtures", "inspection-media", "operations-group",
-]
+# operations-group: the team conversation and DMs. inspection-media: operator-imported inspection snapshots.
+# vsf-platform: the Solar-Farm platform, which owns every farm reading.
+SourceID = Literal["operations-group", "inspection-media", "vsf-platform"]
 
 
 class Workspace(BaseModel):
@@ -89,44 +39,17 @@ class Bootstrap(BaseModel):
     roles: list[Role]
     conversations: list[OperationsGroup]
     scope: Scope
-    execution: Literal["inactive"]
-    farm_id: str
+    context_epoch: int
     revision: int
     event_cursor: int
 
 
-class EventPayload(BaseModel):
-    farm_id: str
-    replay: ReplayClock | None = None
-    run_id: str | None = None
-    case_id: str | None = None
-    causation_id: str | None = None
-    asset_id: str | None = None
-    inspection_transition: Literal['assigned', 'scheduled', 'rescheduled', 'attending', 'completed', 'returned', 'cancelled', 'failed', 'reasoning', 'stopped', 'resumed'] | None = None
-    inspection_job_id: str | None = None
-    inspection_assignment_id: str | None = None
-    manager_task_id: str | None = None
-    manager_decision_id: str | None = None
-    steering_revision: int | None = None
-    assignment_revision: int | None = None
-
-
-class RecoveryEventPayload(EventPayload):
-    recovery_contract_id: str
-    recovery_verdict_id: str | None = None
-
-
 class FarmEvent(BaseModel):
+    """A workspace event on /api/events. Farm events come from the platform on /api/vsf/events."""
+
     id: int
     workspace_id: str
-    kind: Literal[
-        "farm.seeded", "resources.seeded", "scenario.state_changed", "scenario.skipped", "farm.observed",
-        "field_ops.run", "case.opened", "case.evidence_added", "case.diagnostic_activity", "case.inspection_changed",
-        "case.manager_decision", "case.steering_changed", "case.operator_request", "conversation.activity",
-        "farm.operational_fact", "portfolio.changed",
-        "case.verification_registered", "case.verification_started", "case.verification_evidence",
-        "case.verification_window_ready", "case.verification_window_expired", "case.verification_window_scenario_ended",
-    ]
+    kind: Literal["conversation.activity"]
     audience: Literal["workspace", "operator", "alice", "bob"]
     source_id: SourceID
     entity_id: str
@@ -134,37 +57,8 @@ class FarmEvent(BaseModel):
     workspace_revision: int
     farm_time: datetime
     wall_time: datetime
-    payload: EventPayload | RecoveryEventPayload | InspectionRun | ChatEvent | OperationalFactEvent | PortfolioEvent
+    payload: ChatEvent
 
 
 class ApiError(BaseModel):
     detail: str
-
-
-class FarmSnapshot(BaseModel):
-    revision: int
-    asset: Asset
-    ancestry: list[Asset]
-    children: list[Asset]
-    map_peers: list[Asset]
-    capacity: Capacity
-    site: Site
-    counts: dict[PanelKind, int]
-    export_meter_id: str
-    resources: list[Resource]
-    observations: list[Observation]
-    imported_observations: list[ImportedObservation] = Field(default_factory=list)
-    replay: ReplayClock | None = None
-
-
-class ObservationFrame(BaseModel):
-    tick: int
-    farm_time: datetime
-    solar_time: str
-    observations: list[Observation]
-
-
-class ReplayHistory(BaseModel):
-    dataset: Literal["run", "calibration"]
-    dataset_id: str
-    frames: list[ObservationFrame]

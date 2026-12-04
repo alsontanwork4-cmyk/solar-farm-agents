@@ -2,14 +2,11 @@
 
 import json
 from datetime import UTC, datetime
+from typing import Any
 from uuid import uuid4
 
-from .connector_contracts import (
-    MAX_CONNECTORS, MAX_PREVIEW, ConnectorError, ImportedObservation, PreviewIssue, SimulatorConnector, SimulatorGrant,
-    SnapshotConfig, SnapshotConnector, SnapshotIngestion, SnapshotPreview,
-)
-from .seed import FARM_ID
-from .snapshot_import import preview
+from .connector_contracts import MAX_CONNECTORS, ConnectorError, SnapshotIngestion
+from .seed import PLANT_SCOPE
 from .storage import connect
 
 SCHEMA = """
@@ -31,20 +28,9 @@ CREATE TABLE IF NOT EXISTS snapshot_ingestions (
     record TEXT NOT NULL,
     PRIMARY KEY (source_id, configuration_revision)
 );
-CREATE TABLE IF NOT EXISTS snapshot_observations (
-    id TEXT PRIMARY KEY,
-    source_id TEXT NOT NULL REFERENCES snapshot_connectors(id),
-    configuration_revision INTEGER NOT NULL,
-    asset_id TEXT NOT NULL REFERENCES assets(id),
-    measured_at TEXT NOT NULL,
-    committed INTEGER NOT NULL DEFAULT 0,
-    record TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS snapshot_observations_by_asset
-ON snapshot_observations(asset_id, committed, measured_at DESC, id);
 CREATE TABLE IF NOT EXISTS snapshot_authorities (
     source_id TEXT NOT NULL REFERENCES snapshot_connectors(id),
-    asset_id TEXT NOT NULL REFERENCES assets(id),
+    asset_id TEXT NOT NULL,
     role TEXT NOT NULL,
     identity TEXT NOT NULL,
     generation TEXT NOT NULL,
@@ -65,23 +51,11 @@ CREATE VIEW IF NOT EXISTS snapshot_human_source_grants AS
 SELECT c.workspace_id, a.identity, a.source_id || ':' || a.asset_id || ':' || a.role AS source_key
 FROM snapshot_authorities a JOIN snapshot_connectors c ON c.id = a.source_id
 WHERE c.enabled = 1 AND c.removed = 0 AND a.identity IN ('alice', 'bob');
-CREATE TABLE IF NOT EXISTS custom_mcp_configurations (
-    source_id TEXT PRIMARY KEY REFERENCES snapshot_connectors(id),
-    secret_ref TEXT,
-    capabilities TEXT NOT NULL DEFAULT '[]',
-    runtime_issue TEXT
-);
 CREATE TABLE IF NOT EXISTS remote_mcp_configurations (
     source_id TEXT PRIMARY KEY REFERENCES snapshot_connectors(id),
     secret_ref TEXT,
     capabilities TEXT NOT NULL DEFAULT '[]',
     runtime_issue TEXT
-);
-CREATE TABLE IF NOT EXISTS custom_mcp_evidence (
-    id TEXT PRIMARY KEY,
-    source_key TEXT NOT NULL,
-    message_id TEXT NOT NULL REFERENCES conversation_turns(id),
-    record TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS supabase_configurations (
     source_id TEXT PRIMARY KEY REFERENCES snapshot_connectors(id),
@@ -96,19 +70,66 @@ CREATE TABLE IF NOT EXISTS supabase_evidence (
 );
 """
 
-SIMULATOR = SimulatorConnector(resources=[FARM_ID], grants=[
-    SimulatorGrant(role="farm_manager", reads=["Farm and case context", "Economics, budgets and job status"],
-                   assigned_actions=[]),
-    SimulatorGrant(role="platform_engineer", reads=["Telemetry, topology, weather and test evidence"],
-                   assigned_actions=[]),
-    SimulatorGrant(role="field_ops_manager", reads=["Scoped case evidence, procedures and inspection results"],
-                   assigned_actions=["Simulated inspection", "Approved simulated maintenance"]),
-])
-
-
 def initialize(path):
-    with connect(path) as db, db:
-        db.executescript(SCHEMA)
+    with connect(path) as db:
+        with db:
+            db.executescript(SCHEMA)
+        drop_asset_reference(db, "snapshot_authorities")
+        adopt_plant_scope(db)
+
+
+def adopt_plant_scope(db):
+    """Re-key grants on the removed simulator's farm root to the whole plant, once.
+
+    Grants on the simulator's blocks, strings and modules stay as they were. No platform ID matches them, so they
+    grant nothing until the operator edits the connector.
+    """
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'assets'").fetchone() is None:
+        return
+    roots = [row[0] for row in db.execute("SELECT id FROM assets WHERE parent_id IS NULL")]
+    if not roots:
+        return
+    marks = ", ".join("?" for _ in roots)
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute(f"UPDATE snapshot_authorities SET asset_id = ? WHERE asset_id IN ({marks})", (PLANT_SCOPE, *roots))
+        for row in db.execute("SELECT id, resources FROM snapshot_connectors WHERE resources IS NOT NULL").fetchall():
+            resources = json.loads(row["resources"])
+            adopted = [PLANT_SCOPE if item in roots else item for item in resources]
+            if adopted != resources:
+                db.execute("UPDATE snapshot_connectors SET resources = ? WHERE id = ?", (json.dumps(adopted), row["id"]))
+
+
+def drop_asset_reference(db, table):
+    """Rebuild a table whose asset_id had to name a row of the removed simulator topology.
+
+    Grants and imports now name platform device IDs, which an older workspace's topology does not hold.
+    """
+    if not any(key["table"] == "assets" for key in db.execute(f"PRAGMA foreign_key_list({table})")):
+        return
+    sql = db.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone()[0]
+    rebuilt = sql.replace(f"CREATE TABLE {table}", f"CREATE TABLE {table}_upgrade", 1).replace(" REFERENCES assets(id)", "")
+    indexes = [row[0] for row in db.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL", (table,))]
+    # SQLite refuses the rename while a view still reads the dropped table, so views go and come back
+    # around the rebuild (https://www.sqlite.org/lang_altertable.html#otheralter).
+    views = db.execute("SELECT name, sql FROM sqlite_master WHERE type = 'view'").fetchall()
+    db.execute("PRAGMA foreign_keys = OFF")
+    try:
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            for name, _ in views:
+                db.execute(f'DROP VIEW "{name}"')
+            db.execute(rebuilt)
+            db.execute(f"INSERT INTO {table}_upgrade SELECT * FROM {table} ORDER BY rowid")
+            db.execute(f"DROP TABLE {table}")
+            db.execute(f"ALTER TABLE {table}_upgrade RENAME TO {table}")
+            for index in indexes:
+                db.execute(index)
+            for _, sql in views:
+                db.execute(sql)
+    finally:
+        db.execute("PRAGMA foreign_keys = ON")
 
 
 def source_row(db, workspace, source_id):
@@ -140,32 +161,17 @@ def source_fields(db, row):
     }
 
 
-def serialize(db, row):
-    test = SnapshotPreview.model_validate_json(row["test_result"]) if row["test_result"] else None
-    config = SnapshotConfig.model_validate_json(row["config"])
-    health = "untested" if test is None else "healthy" if test.passed else "failed"
-    return SnapshotConnector(
-        id=row["id"], revision=row["revision"], configuration_revision=row["configuration_revision"],
-        name=config.name, kind=config.kind, config=config, enabled=bool(row["enabled"]), health=health,
-        last_test=test, **source_fields(db, row),
-    )
-
-
-def registry(db, workspace, serializers, *, exclude=()):
+def registry(db, workspace, serializers):
+    """The workspace's connectors. An older workspace's telemetry or weather snapshots are no longer served."""
     rows = db.execute("""
         SELECT * FROM snapshot_connectors WHERE workspace_id = ? AND removed = 0 ORDER BY rowid
     """, (workspace,))
-    registered = [SIMULATOR]
+    registered: list[Any] = []
     for row in rows:
         kind = row["id"].partition("-")[0]
-        if kind not in exclude:
-            registered.append(serializers.get(kind, serialize)(db, row))
+        if kind in serializers:
+            registered.append(serializers[kind](db, row))
     return registered
-
-
-def create(db, workspace, config):
-    source_id = create_row(db, workspace, config, "snapshot")
-    return serialize(db, require_source(db, workspace, source_id))
 
 
 def create_row(db, workspace, config, prefix):
@@ -204,11 +210,7 @@ def grants_for(db, source_id, resources, grants, enabled):
                    [(source_id, *authority, uuid4().hex) for authority in sorted(desired - current)])
 
 
-def discard_staged(db, source_id):
-    db.execute("DELETE FROM snapshot_observations WHERE source_id = ? AND committed = 0", (source_id,))
-
-
-def edit(db, workspace, source_id, command, *, serializer=serialize, commit=None, discard=discard_staged):
+def edit(db, workspace, source_id, command, *, serializer, commit, discard):
     row = require_source(db, workspace, source_id)
     expect_revision(row, command.revision)
     current = serializer(db, row)
@@ -225,7 +227,7 @@ def edit(db, workspace, source_id, command, *, serializer=serialize, commit=None
         if not current.enabled and (not resources or not grants):
             raise ConnectorError(409, "access_required", "Select at least one previewed asset and one agent identity.")
         if current.ingestion is None or current.ingestion.configuration_revision != current.configuration_revision:
-            (commit or commit_ingestion)(db, current, test)
+            commit(db, current, test)
     if changed:
         discard(db, source_id)
     db.execute("""
@@ -237,15 +239,6 @@ def edit(db, workspace, source_id, command, *, serializer=serialize, commit=None
     return serializer(db, require_source(db, workspace, source_id))
 
 
-def commit_ingestion(db, current, test):
-    result = db.execute("""
-        UPDATE snapshot_observations SET committed = 1 WHERE source_id = ? AND configuration_revision = ?
-    """, (current.id, current.configuration_revision))
-    if result.rowcount != test.row_count:
-        raise ConnectorError(409, "test_required", "Preview the snapshot again. Its staged observations are unavailable.")
-    save_ingestion(db, current, test.row_count)
-
-
 def save_ingestion(db, current, row_count):
     receipt = SnapshotIngestion(configuration_revision=current.configuration_revision,
                                 committed_at=datetime.now(UTC), row_count=row_count)
@@ -253,66 +246,11 @@ def save_ingestion(db, current, row_count):
                (current.id, current.configuration_revision, receipt.model_dump_json()))
 
 
-def test_snapshot(db, workspace, source_id, revision, payload, *, failure=None):
-    row = require_source(db, workspace, source_id)
-    expect_revision(row, revision)
-    config_revision = row["configuration_revision"]
-    current = serialize(db, row)
-    now = datetime.now(UTC)
-    ingested = current.ingestion and current.ingestion.configuration_revision == config_revision
-    if ingested:
-        if payload or failure:
-            raise ConnectorError(409, "snapshot_committed", "Use Edit to start a new snapshot revision before uploading.")
-        result = check_committed(db, row, current, now)
-    else:
-        if failure:
-            result = SnapshotPreview(revision=row["revision"] + 1, configuration_revision=config_revision,
-                                     tested_at=now, passed=False, row_count=0, issue_count=1, issues=[failure],
-                                     observations=[], discovered_assets=[])
-            observations = []
-        else:
-            assets = dict(db.execute("SELECT id, kind FROM assets").fetchall())
-            result, observations = preview(payload, row, current.config, assets, now)
-        db.execute("DELETE FROM snapshot_observations WHERE source_id = ? AND committed = 0", (source_id,))
-        db.executemany("INSERT INTO snapshot_observations VALUES (?, ?, ?, ?, ?, 0, ?)", [
-            (item.id, source_id, config_revision, item.asset_id, item.measured_at.isoformat(timespec="microseconds"),
-             item.model_dump_json()) for item in observations
-        ])
-    db.execute("UPDATE snapshot_connectors SET revision = ?, test_result = ? WHERE id = ?",
-               (result.revision, result.model_dump_json(), source_id))
-    return result
-
-
-def check_committed(db, row, current, now):
-    records = db.execute("""
-        SELECT record FROM snapshot_observations WHERE source_id = ? AND configuration_revision = ? AND committed = 1
-        ORDER BY rowid LIMIT ?
-    """, (row["id"], row["configuration_revision"], MAX_PREVIEW)).fetchall()
-    available = db.execute("""
-        SELECT count(*) FROM snapshot_observations WHERE source_id = ? AND configuration_revision = ? AND committed = 1
-    """, (row["id"], row["configuration_revision"])).fetchone()[0]
-    passed = available == current.ingestion.row_count
-    issues = [] if passed else [PreviewIssue(code="source_unavailable", detail="Use Edit to upload a replacement snapshot.")]
-    if not passed:
-        db.execute("UPDATE snapshot_connectors SET enabled = 0 WHERE id = ?", (row["id"],))
-        grants_for(db, row["id"], [], [], False)
-    return current.last_test.model_copy(update={
-        "revision": row["revision"] + 1, "tested_at": now, "passed": passed, "row_count": available,
-        "observations": [observation(record["record"], now) for record in records],
-        "issues": issues, "issue_count": len(issues),
-    })
-
-
-def remove(db, workspace, source_id, revision, *, discard=discard_staged):
+def remove(db, workspace, source_id, revision, *, discard=None):
+    """Tombstone a connector. Imported media passes `discard` to drop its staged uploads."""
     row = require_source(db, workspace, source_id)
     expect_revision(row, revision)
     grants_for(db, source_id, [], [], False)
-    discard(db, source_id)
+    if discard:
+        discard(db, source_id)
     db.execute("UPDATE snapshot_connectors SET enabled = 0, removed = 1, test_result = NULL WHERE id = ?", (source_id,))
-
-
-def observation(record, now):
-    item = ImportedObservation.model_validate_json(record)
-    if item.quality == "good" and now >= item.fresh_until:
-        return item.model_copy(update={"quality": "stale"})
-    return item

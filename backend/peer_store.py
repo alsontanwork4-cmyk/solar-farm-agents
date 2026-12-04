@@ -4,8 +4,7 @@ import json
 
 from .peer_contracts import AssigneeAccount, PeerResult, PeerTask
 from .platform_config import DiagnosisHalt
-from .platform_ledger import observed
-from .platform_store import terminate_root
+from .platform_ledger import observed, terminate_root
 
 PEER_KIND = "peer_consultation"
 PEER_SCHEMA = """
@@ -49,12 +48,6 @@ def require_peer_active(db, task):
         "SELECT 1 FROM case_tasks WHERE id = ? AND state = 'running'", (task.parent_task_id,),
     ).fetchone():
         raise DiagnosisHalt("superseded", "The specialist's parent task has ended.")
-    if task.case_id:
-        case = db.execute(
-            "SELECT json_extract(record, '$.revision') FROM operational_cases WHERE id = ?", (task.case_id,),
-        ).fetchone()
-        if not case or case[0] != task.evidence_scope.case_revision:
-            raise DiagnosisHalt("superseded", "The specialist's pinned case evidence has changed.")
     return row
 
 

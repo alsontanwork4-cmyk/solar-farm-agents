@@ -1,5 +1,8 @@
+"""The chat runtime: claims ready conversation replies and runs each role on its platform reads and local tools."""
+
 import asyncio
 import json
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import replace
 from time import monotonic
 
@@ -12,26 +15,34 @@ from openai.types.shared import Reasoning
 
 from .inspection_import_store import FRAME_TOOL
 from .inspection_transport import as_sdk_images, verified_input, verify_mcp_images
-from .connector_reads import meter_run_receipts, run_has_snapshots
+from .model_proxy import ProxySettings
 from .remote_mcp_reads import tools_for_scope
 from .operations_access import record_sources
 from .operations_context import inputs
 from .operations_store import publish
-from .operations_tasks import (
-    MAX_EXECUTING_LEAVES, ROLES, SELECT_TURN, UNSTOPPED_CASE, claim, finish, require_active, write_reply,
-)
-from .case_control import settle_at_boundary
-from .case_steering import acknowledge_idle
+from .operations_tasks import MAX_EXECUTING_LEAVES, ROLES, SELECT_TURN, claim, finish, require_active, write_reply
 from .operations_tools import ChatReads
-from .portfolio_scope import SHARED_SOURCES
-from .portfolio_store import task_record as portfolio_task_record
 from .peer_runtime import ConsultationGateway, PeerConsultations
-from .platform_config import DiagnosisHalt
+from .platform_config import DiagnosisHalt, PlatformLimits
 from .platform_model import MAX_PARTIAL_CHARS, PlatformResponses, PlatformTrace
-from .platform_runtime import PlatformRuntime, ToolGateway, consume, tool_problem
-from .replay import read_clock, site_for_replay
+from .seed import WORKSPACE_ID
 from .storage import connect
 from .supabase_reads import run_receipts as supabase_run_receipts
+from .tool_gateway import ToolGateway, consume, tool_problem
+from .vsf.client import VsfError
+from .vsf.config import AGENT_ROLES, VsfSettings
+from .vsf.gateway import VsfGateway
+from .vsf.prompts import PLATFORM_RULES
+from .vsf.tools import WRITE_TOOLS
+from .workspace_context import read_clock, transaction
+
+# Chat holds only read tools, so the platform rules that tell a role to write are left out.
+CHAT_PLATFORM_RULES = "\n".join(
+    line for line in PLATFORM_RULES.splitlines() if not any(tool in line for tool in WRITE_TOOLS)
+) + ("\n- In conversation your platform tools are read-only. You cannot log steps, hand off, create tasks, decide "
+     "approvals or submit reports; say what the role's platform run or the operator should do instead."
+     "\n- In conversation a platform result arrives as status and data; a refused or failed status carries the "
+     "platform's error code and message as code and detail.")
 
 
 class ChatTrace(PlatformTrace):
@@ -40,6 +51,10 @@ class ChatTrace(PlatformTrace):
 
     image_exchange = None
     image_extras = None
+
+    def record(self, name, arguments, result):
+        # VsfGateway's hook; chat records every attempt in the tool ledger through ToolGateway.complete.
+        pass
 
     def input_cost(self, body):
         count, images, self.image_extras = verified_input(body, self.image_exchange, FRAME_TOOL, self.fail, deny_unselected=True)
@@ -53,7 +68,7 @@ class ChatTrace(PlatformTrace):
         self.output = ""
 
     def publish_tools(self, db, row, attempts):
-        clock = read_clock(db, site_for_replay(db))
+        clock = read_clock(db, self.scope.workspace_id)
         publish(db, clock, row["id"], self.scope.agent_id, consultation=self.scope.peer, tools=attempts)
 
     def persist_partial(self, *, force=False, output=None):
@@ -79,7 +94,7 @@ class ChatTrace(PlatformTrace):
                 db.execute("BEGIN IMMEDIATE")
                 row = require_active(db, self.scope)
                 self.check_time()
-                clock = read_clock(db, site_for_replay(db))
+                clock = read_clock(db, self.scope.workspace_id)
                 reply = write_reply(db, clock, row, output)
                 if not row["reply"] or reply.model_dump_json() != row["reply"]:
                     db.execute("UPDATE platform_roots SET partial_output = ? WHERE id = ?", (output, self.scope.root_id))
@@ -127,12 +142,23 @@ class ImportedInspectionGateway(ToolGateway):
         return as_sdk_images(text, frames)
 
 
-class OperationsRuntime(PlatformRuntime):
-    def __init__(self, replay, solar, transport=None, limits=None):
-        super().__init__(replay, solar, transport, limits)
-        self.limits = replace(self.limits, root_tools=min(self.limits.root_tools, 24),
-                              root_turns=min(self.limits.root_turns, 12))
+class OperationsRuntime:
+    """Runs up to two conversation replies at once. Without platform settings a role answers from its local tools."""
+
+    def __init__(self, path, solar, transport=None, limits=None, *, vsf: VsfSettings | None = None):
+        self.path = path
+        self.solar = solar
+        self.transport = transport
+        self.proxy = ProxySettings.load()
+        self.vsf = vsf
+        limits = limits or PlatformLimits.configured()
+        # Chat keeps its 12-turn, 24-tool, 300-second root step; the 50-turn limit is for platform case runs.
+        self.limits = replace(limits, root_tools=min(limits.root_tools, 24), root_turns=min(limits.root_turns, 12),
+                              root_seconds=min(limits.root_seconds, 300))
         self.running = {}
+
+    def transaction(self, operation):
+        return transaction(self.path, WORKSPACE_ID, operation)
 
     async def run(self):
         try:
@@ -167,20 +193,16 @@ class OperationsRuntime(PlatformRuntime):
 
     def claim_ready(self):
         with connect(self.path) as db:
-            ready = db.execute(f"""
+            ready = db.execute("""
                 SELECT 1 FROM conversation_turns c JOIN case_tasks t ON c.task_id = t.id
-                JOIN replay_clock r ON c.workspace_id = r.workspace_id
-                WHERE t.kind = 'group_chat' AND t.state = 'ready'
-                    AND (r.state <> 'paused' OR r.run_id <> c.run_id)
-                    AND {UNSTOPPED_CASE}
-                LIMIT 1
+                WHERE t.kind = 'group_chat' AND t.state = 'ready' LIMIT 1
             """).fetchone()
-        return self.replay.case_transaction(lambda db, clock: claim(db, clock, self.limits)) if ready else None
+        return self.transaction(lambda db, clock: claim(db, clock, self.limits)) if ready else None
 
     def is_active(self, run):
         with connect(self.path) as db:
             try:
-                require_active(db, run.scope, check_steering=False)
+                require_active(db, run.scope)
                 return True
             except DiagnosisHalt:
                 return False
@@ -195,18 +217,10 @@ class OperationsRuntime(PlatformRuntime):
                 return
             if clock.run_id != run.scope.run_id or clock.context_epoch != run.scope.context_epoch:
                 return
-            if clock.version != run.scope.replay_version:
-                finish(db, clock, row, 'paused' if clock.state == 'paused' else 'superseded',
-                       'The replay state changed during this response.')
-                return
             try:
-                require_active(db, run.scope, check_steering=False)
+                require_active(db, run.scope)
             except DiagnosisHalt as exc:
                 finish(db, clock, row, exc.code, str(exc))
-                if run.scope.case_id:
-                    acknowledge_idle(db, clock, run.scope.case_id)
-                return
-            if settle_at_boundary(db, clock, run.scope):
                 return
             if code == "validated" and monotonic() >= run.deadline:
                 code_at_commit, detail_at_commit = "timeout", "The reply exceeded the original deadline."
@@ -218,7 +232,7 @@ class OperationsRuntime(PlatformRuntime):
             finish(db, clock, row, code_at_commit, detail_at_commit,
                    text=text if code_at_commit == "validated" else None)
 
-        self.replay.case_transaction(commit)
+        self.transaction(commit)
 
     async def execute(self, run, trace):
         code, detail, reply = "interrupted", "The conversation task was interrupted.", None
@@ -252,21 +266,9 @@ class OperationsRuntime(PlatformRuntime):
         with connect(self.path) as db, db:
             db.execute("BEGIN IMMEDIATE")
             row = require_active(db, run.scope)
-            portfolio = db.execute("SELECT 1 FROM portfolio_records WHERE task_id = ?", (run.scope.task_id,)).fetchone()
-            if portfolio and not portfolio_task_record(db, run.scope):
-                raise DiagnosisHalt("out_of_scope", "The portfolio record is outside the role's shared grants.")
-            if portfolio:
-                messages, sources = "Read the committed portfolio record and explain its outcome.", SHARED_SOURCES
-            else:
-                messages, sources = inputs(db, row, run.scope, limits.input_budget)
+            messages, sources = inputs(db, row, run.scope, limits.input_budget)
             record_sources(db, row["id"], sources)
         instructions = run.instructions
-        if portfolio:
-            instructions += (
-                "\nThis is a bounded portfolio explanation. First call read_portfolio_record exactly once. "
-                "Summarize the audited result and its limits. Quote only values and IDs from this tool. "
-                "Never calculate totals, turn estimates into measured export, or request work."
-            )
         if run.scope.inspection_frame_ids:
             instructions += (
                 "\nCall get_selected_frames once. Describe directly visible features in the returned images and cite their exact frame IDs. "
@@ -275,34 +277,36 @@ class OperationsRuntime(PlatformRuntime):
                 "Respond with a short observation only after viewing the pixels. Include every selected frame ID verbatim. "
                 "Describe only visible features and limitations. Do not claim physical work took place."
             )
-        reply, gateway = await self.run_chat(run, trace, messages, portfolio=bool(portfolio), instructions=instructions)
+        reply, _gateway = await self.run_chat(run, trace, messages, instructions=instructions)
         if run.scope.inspection_frame_ids and not any(
             request.inspection_images and request.response_status == "completed" for request in trace.requests
         ):
             raise DiagnosisHalt("missing_input", "An observation requires a completed model request with its selected pixels.")
-        if portfolio and len(gateway.evidence) != 1:
-            raise DiagnosisHalt("invalid_output", "The explanation needs one completed portfolio read.")
         return reply
 
-    async def run_chat(self, run, trace, messages, *, portfolio=False, instructions=None, selected=None,
-                       output_type=None, parent_gateway=None):
+    async def run_chat(self, run, trace, messages, *, instructions=None, output_type=None, parent_gateway=None):
         limits = trace.limits
+        # Imported frames are local evidence; every other chat run reads the farm from the platform when it is configured.
+        platform = self.vsf if not run.scope.inspection_frame_ids else None
         with connect(self.path) as db:
-            snapshots = selected is None and not portfolio and run_has_snapshots(db, run.scope.root_id, run.scope.agent_id)
-            custom = selected is None and not portfolio and bool(meter_run_receipts(db, run.scope.root_id, run.scope.agent_id))
-            supabase = selected is None and not portfolio and bool(supabase_run_receipts(db, run.scope.root_id, run.scope.agent_id))
-            external = () if selected is not None or portfolio or run.scope.inspection_frame_ids else tools_for_scope(db, run.scope)
-        reads = ChatReads(self.path, run.scope, trace.check_time, portfolio=portfolio, selected=selected,
-                          snapshots=snapshots, custom_mcp=custom, supabase=supabase, external=external)
-        async with httpx.AsyncClient(
-            transport=self.transport, timeout=limits.inactivity_seconds, trust_env=False,
-            event_hooks={"request": [trace.outgoing], "response": [trace.incoming]},
-        ) as http, self.solar.connect_chat(reads, limits.inactivity_seconds) as mcp:
+            supabase = bool(supabase_run_receipts(db, run.scope.root_id, run.scope.agent_id))
+            external = () if run.scope.inspection_frame_ids else tools_for_scope(db, run.scope)
+        reads = ChatReads(self.path, run.scope, trace.check_time, supabase=supabase, external=external)
+        instructions = instructions or run.instructions
+        if platform is not None:
+            instructions += "\n\n" + CHAT_PLATFORM_RULES
+        async with AsyncExitStack() as stack:
+            http = await stack.enter_async_context(httpx.AsyncClient(
+                transport=self.transport, timeout=limits.inactivity_seconds, trust_env=False,
+                event_hooks={"request": [trace.outgoing], "response": [trace.incoming]},
+            ))
+            mcp = await stack.enter_async_context(self.solar.connect_chat(reads, limits.inactivity_seconds))
+            farm = await stack.enter_async_context(platform_reads(trace, platform, run.scope.agent_id)) if platform else None
             client = AsyncOpenAI(base_url=self.proxy.base_url, api_key=self.proxy.key, http_client=http, max_retries=0)
             gateway = (ImportedInspectionGateway(trace, mcp, reads.operations) if run.scope.inspection_frame_ids
-                       else ConsultationGateway(trace, mcp, reads, PeerConsultations(self), run, parent_gateway))
+                       else ConsultationGateway(trace, mcp, reads, PeerConsultations(self), run, parent_gateway, platform=farm))
             agent = Agent(
-                name=ROLES[run.scope.agent_id], instructions=instructions or run.instructions, output_type=output_type,
+                name=ROLES[run.scope.agent_id], instructions=instructions, output_type=output_type,
                 tools=await gateway.sdk_tools(), model=PlatformResponses(client, trace, gateway),
                 model_settings=ModelSettings(
                     parallel_tool_calls=False, max_tokens=limits.response_reserve, store=False,
@@ -310,6 +314,21 @@ class OperationsRuntime(PlatformRuntime):
                     reasoning=Reasoning(effort=limits.effort), extra_body={"service_tier": limits.tier},
                 ),
             )
-            turns = min(2, limits.root_turns) if portfolio or run.scope.inspection_frame_ids else limits.root_turns
+            turns = min(2, limits.root_turns) if run.scope.inspection_frame_ids else limits.root_turns
             reply = await consume(agent, messages, run.scope, turns, trace)
             return reply, gateway
+
+
+@asynccontextmanager
+async def platform_reads(trace, settings, agent_id):
+    """The speaking role's read-only platform session; an unreachable platform ends the turn instead of guessing."""
+    gateway = VsfGateway(trace, settings, AGENT_ROLES[agent_id], mode="chat")
+    try:
+        await gateway.__aenter__()
+    except VsfError as exc:
+        raise DiagnosisHalt("provider_unavailable",
+                            f"The Solar-Farm platform is unavailable, so the role cannot read the farm ({exc.code}).") from None
+    try:
+        yield gateway
+    finally:
+        await gateway.__aexit__(None, None, None)

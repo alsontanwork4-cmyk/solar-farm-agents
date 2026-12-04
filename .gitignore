@@ -14,3 +14,7 @@ dist/
 .connector-secrets/
 /test-results/
 /playwright-report/
+/.vendor/
+
+# Command Centre serves its built dist/ from disk, so it is tracked
+!/command-centre/dist/

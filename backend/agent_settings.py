@@ -4,7 +4,7 @@ import json
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .agent_definitions import memory, soul
+from .agent_definitions import definitions, memory, soul
 from .peer_contracts import AgentID
 
 SCHEMA = """
@@ -38,40 +38,23 @@ class AgentSettings(SettingsEdit):
     tools: list[SettingsTool]
 
 
-def tool_catalog(role):
-    # Reuse the runtime catalog; the settings only subtract from task permissions.
-    from .custom_mcp_contracts import READ_CUSTOM
-    from .custom_mcp_reads import READ_PINNED_CUSTOM
-    from .supabase_contracts import READ_SUPABASE
-    from .inspection_import_store import FRAME_TOOL
-    from .inspection_job_tools import ORDER_OPERATIONS, RESULT_OPERATIONS
-    from .manager_tools import OPERATIONS as MANAGER_TOOLS
-    from .platform_reads import OPERATIONS as PLATFORM_TOOLS
-    from .recovery_platform import RECOVERY_OPERATIONS
+# Tools a role's run serves locally, next to the platform tools it reads and writes the farm with.
+LOCAL_TOOLS = {
+    "consult_peer": "Delegate a scoped question to another specialist.",
+    "query_supabase": "List tables or run a read-only SQL query on a granted Supabase project.",
+    "schedule_recheck": "Ask the platform to wake this role again later about the same incident.",
+    "search_chat_history": "Search this conversation and the role's verified outcome facts.",
+    "get_selected_frames": "Read the inspection frames the operator selected for this task.",
+}
 
-    tools = {
-        "search_history": "Search this conversation and permitted historical evidence.",
-        "get_farm_context": "Read the selected farm asset and its observations.",
-        "get_case_evidence": "Read the linked case and its committed evidence.",
-        "get_private_evidence": "Read evidence available in the current private conversation.",
-        "get_snapshot_evidence": "Read a granted telemetry or weather snapshot.",
-        READ_CUSTOM: "Read an observation from a granted custom MCP meter.",
-        READ_PINNED_CUSTOM: "Read a meter observation pinned to a specialist consultation.",
-        READ_SUPABASE: "List tables or run a read-only SQL query on a granted Supabase project.",
-        "read_portfolio_record": "Read a frozen farm report and its evidence.",
-        "consult_peer": "Delegate a scoped question to another specialist.",
-    }
-    if role == "farm_manager":
-        tools.update(MANAGER_TOOLS)
-    elif role == "platform_engineer":
-        tools.update(PLATFORM_TOOLS)
-        tools.update(RECOVERY_OPERATIONS)
-    else:
-        tools.update({"get_field_method": "Read a field inspection method and its limitations.",
-                      FRAME_TOOL: "Read the inspection frames selected for this task."})
-        tools.update({name: value[1] for name, value in {**ORDER_OPERATIONS, **RESULT_OPERATIONS}.items()})
-        tools.update(RECOVERY_OPERATIONS)
-    return tools
+
+def tool_catalog(role):
+    """The role's tools from agent.json, each with a short description. Settings only subtract from it."""
+    from .vsf.tools import READ_TOOLS
+
+    return {name: LOCAL_TOOLS.get(name) or ("Read the Solar-Farm platform." if name in READ_TOOLS
+                                            else "Act on the Solar-Farm platform.")
+            for name in definitions()[role].tools}
 
 
 def documents(db, workspace, role):

@@ -37,7 +37,7 @@ class EvidenceScope(BaseModel):
     asset_id: str
     run_id: str
     context_epoch: int
-    tick: int
+    tick: int | None = None
     case_revision: int | None = None
     evidence_ids: list[str]
     version: str

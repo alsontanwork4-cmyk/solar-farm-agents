@@ -7,14 +7,17 @@ from uuid import uuid4
 
 from .connector_contracts import ConnectorError
 from .connector_reads import receipt_is_current
-from .custom_mcp_reads import audience_matches
-from .operations_access import origin_caller_sql, record_sources
+from .operations_access import conversation_humans, origin_caller_sql, record_sources
 from .operations_tasks import require_active
 from .platform_config import DiagnosisHalt
 from .storage import connect
 from .supabase_contracts import EVIDENCE_PREFIX, SupabaseEvidence
 from .supabase_protocol import exchange
 from .supabase_store import bearer, save_runtime_issue
+
+
+def audience_matches(db, workspace, conversation, receipt):
+    return conversation_humans(db, workspace, conversation) == json.loads(receipt["authorities"]).keys()
 
 # Upstream failures that describe the source rather than the agent's query.
 SOURCE_FAILURES = {"source_auth", "source_unavailable", "source_timeout", "source_protocol", "source_limit",
@@ -131,7 +134,7 @@ def exact(db, workspace, persona, evidence_id):
         FROM supabase_evidence e JOIN conversation_turns origin ON origin.id = e.message_id
         JOIN snapshot_run_receipts receipt ON receipt.root_id = origin.task_id
           AND receipt.source_key = e.source_key AND receipt.role = origin.recipient_id
-        JOIN replay_clock clock ON clock.workspace_id = origin.workspace_id
+        JOIN workspace_context clock ON clock.workspace_id = origin.workspace_id
           AND clock.run_id = origin.run_id AND clock.context_epoch = origin.context_epoch
         JOIN conversation_members member ON member.workspace_id = origin.workspace_id
           AND member.conversation_id = origin.conversation_id AND member.kind = 'human'

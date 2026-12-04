@@ -1,11 +1,18 @@
 """Verify the same selected pixels in Solar MCP and the serialized SDK request."""
 
 import base64
+from hashlib import sha256
 
 from agents import ToolOutputImage, ToolOutputText
 
-from .field_ops_model import IMAGE_TOKEN_RESERVE, image_receipt
+from .platform_contracts import ImageReceipt
 from .platform_model import IMAGE_TOKEN_CEILING, input_ceiling
+
+IMAGE_TOKEN_RESERVE = 2_000
+
+
+def image_receipt(evidence_id, media_type, data):
+    return ImageReceipt(evidence_id=evidence_id, media_type=media_type, sha256=sha256(data).hexdigest(), byte_count=len(data))
 
 
 def match_image(expected, media_type, data):

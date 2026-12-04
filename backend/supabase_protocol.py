@@ -18,9 +18,8 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.exceptions import McpError
 from mcp.types import TextContent
 
-from .connector_contracts import ConnectorError
-from .custom_mcp_contracts import MCPCapability
-from .custom_mcp_protocol import LOOPBACK, TOOL_NAME, MeterTransport, _upstream
+from .connector_contracts import ConnectorError, MCPCapability
+from .mcp_wire import LOOPBACK, TOOL_NAME, BoundedTransport, _upstream
 from .supabase_contracts import REVIEWED_TOOLS
 
 DEFAULT_URL = "https://mcp.supabase.com/mcp"
@@ -53,7 +52,7 @@ def failure(code):
     return ConnectorError(502, code, ISSUES[code])
 
 
-class SupabaseTransport(MeterTransport):
+class SupabaseTransport(BoundedTransport):
     issues = ISSUES
 
 
