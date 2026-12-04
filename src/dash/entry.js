@@ -579,7 +579,7 @@ function paintTickets() {
 }
 function paintApprovals() {
   const list = store.approvals || [];
-  $('appr').innerHTML = list.map((a) => `<div class="appr"><b>${esc(a.approval_id)}</b> · ${esc(a.summary || '')}${a.cost != null ? ` · cost ${money(a.cost)}` : ''}${a.payback_days ? ` · payback ~${a.payback_days} days` : ''}<div class="smp" style="color:var(--mute);font-size:11.5px;margin-top:4px">Waiting for Aisyah. You can decide as the owner.</div><div class="ab"><button type="button" data-ap="${esc(a.approval_id)}" data-d="approve">Approve</button><button type="button" data-ap="${esc(a.approval_id)}" data-d="reject">Reject</button></div></div>`).join('');
+  $('appr').innerHTML = list.map((a) => `<div class="appr"><b>${esc(a.approval_id)}</b> · ${esc(a.summary || '')}${a.cost != null ? ` · cost ${money(a.cost)}` : ''}${a.payback_days ? ` · payback ~${a.payback_days} days` : ''}<div class="smp" style="color:var(--mute);font-size:11.5px;margin-top:4px">Waiting for the Farm Manager. You can decide as the operator.</div><div class="ab"><button type="button" data-ap="${esc(a.approval_id)}" data-d="approve">Approve</button><button type="button" data-ap="${esc(a.approval_id)}" data-d="reject">Reject</button></div></div>`).join('');
   $('appr').querySelectorAll('[data-ap]').forEach((b) => b.addEventListener('click', async () => {
     b.disabled = true;
     try { await api.decideApproval(b.dataset.ap, b.dataset.d, 'Decided by the owner in the Command Centre'); refreshers.approvals(); }
@@ -607,7 +607,7 @@ function paintCases() {
   }).join('') : '<li class="empty">No past cases.</li>';
 }
 
-/* ---------------- chat with Aisyah ---------------- */
+/* ---------------- chat with the Farm Manager ---------------- */
 const msgs = $('msgs');
 function bubble(text, me) { const d = document.createElement('div'); d.className = 'm ' + (me ? 'me' : 'them'); d.textContent = text; msgs.appendChild(d); msgs.scrollTop = msgs.scrollHeight; return d; }
 let typing = null;
@@ -626,7 +626,7 @@ bus.on('ev:chat.message', (ev) => {
   if (typing) { typing.remove(); typing = null; }
   bubble(d.text || '', false);
 });
-bubble('Hi, I’m Aisyah. Ask me about the plant, losses or the battery. I answer with the same tools the agents use.', false);
+bubble('Hi, I’m the Farm Manager. Ask me about the plant, losses or the battery. I answer with the same tools the agents use.', false);
 
 /* ---------------- wiring ---------------- */
 function refreshAllViews() { paintPower(); paintBattery(); paintSky(); paintForecast(); paintEvents(); paintTickets(); paintApprovals(); renderCrew(); headerStatus(); paintMap(); drawChart(); if (bView === 'day') drawBatteryDay(); }

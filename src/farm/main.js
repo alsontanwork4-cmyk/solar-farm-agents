@@ -733,7 +733,7 @@ function makeCharacter(cfg) {
 /* ---------------- agents ---------------- */
 const AGENTS = {
   mgr: {
-    id: 'mgr', name: 'Aisyah', role: 'Farm Manager', color: '#7c5ce0',
+    id: 'mgr', name: 'Farm Manager', role: 'AI agent', color: '#7c5ce0',
     blurb: 'Owns the plant numbers. Approves anything that costs money, weighing it against lost yield.',
     tools: ['list_approvals', 'decide_approval', 'get_incident', 'estimate_loss', 'get_energy_report', 'get_vendor_ticket', '+10 more'],
     home: new V3(-37, 0, 30.5), yaw: 0.35,
@@ -741,7 +741,7 @@ const AGENTS = {
     holdL: [-0.25, 0.12, -1.55], holdR: null,
   },
   pe: {
-    id: 'pe', name: 'Wei Jie', role: 'Platform Engineer', color: '#1aa3c4',
+    id: 'pe', name: 'Platform Engineer', role: 'AI agent', color: '#1aa3c4',
     blurb: 'Watches the telemetry, finds the root cause, and asks for help when the data cannot settle it.',
     tools: ['get_inverter_strings', 'rank_strings', 'query_history', 'estimate_loss', 'get_optimizers', 'rank_optimizers', 'handoff', '+11 more'],
     home: new V3(-27, 0, 30.5), yaw: -0.25,
@@ -749,7 +749,7 @@ const AGENTS = {
     holdL: [-0.32, 0.2, -1.3], holdR: [-0.32, -0.2, -1.3],
   },
   ops: {
-    id: 'ops', name: 'Ravi', role: 'Field Ops Coordinator', color: '#f08a24',
+    id: 'ops', name: 'Field Ops Manager', role: 'AI agent', color: '#f08a24',
     blurb: 'Runs the field: sends drones to look, then decides whether a cleaning robot or a crew is worth sending.',
     tools: ['list_assets', 'get_weather_current', 'get_weather_forecast', 'create_task', 'create_vendor_ticket', 'handoff', '+7 more'],
     home: new V3(35, 0, 27), yaw: -0.5,

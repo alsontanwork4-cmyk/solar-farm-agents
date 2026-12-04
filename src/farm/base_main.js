@@ -670,7 +670,7 @@ function makeCharacter(cfg) {
 /* ---------------- agents ---------------- */
 const AGENTS = {
   mgr: {
-    id: 'mgr', name: 'Aisyah', role: 'Farm Manager', color: '#7c5ce0',
+    id: 'mgr', name: 'Farm Manager', role: 'AI agent', color: '#7c5ce0',
     blurb: 'Owns the plant numbers. Approves anything that costs money, weighing it against lost yield.',
     tools: ['list_approvals', 'decide_approval', 'get_incident', 'estimate_loss', 'get_energy_report', '+11 more'],
     home: new V3(-37, 0, 30.5), yaw: 0.35,
@@ -678,7 +678,7 @@ const AGENTS = {
     holdL: [-0.25, 0.12, -1.55], holdR: null,
   },
   pe: {
-    id: 'pe', name: 'Wei Jie', role: 'Platform Engineer', color: '#1aa3c4',
+    id: 'pe', name: 'Platform Engineer', role: 'AI agent', color: '#1aa3c4',
     blurb: 'Watches the telemetry, finds the root cause, and asks for help when the data cannot settle it.',
     tools: ['get_inverter_strings', 'rank_strings', 'query_history', 'estimate_loss', 'get_optimizers', 'handoff', '+12 more'],
     home: new V3(-27, 0, 30.5), yaw: -0.25,
@@ -686,7 +686,7 @@ const AGENTS = {
     holdL: [-0.32, 0.2, -1.3], holdR: [-0.32, -0.2, -1.3],
   },
   ops: {
-    id: 'ops', name: 'Ravi', role: 'Field Ops Coordinator', color: '#f08a24',
+    id: 'ops', name: 'Field Ops Manager', role: 'AI agent', color: '#f08a24',
     blurb: 'Runs the field: sends drones to look, then decides whether a cleaning robot or a crew is worth sending.',
     tools: ['list_assets', 'get_weather_forecast', 'create_task', 'get_task', 'handoff', '+8 more'],
     home: new V3(35, 0, 27), yaw: -0.5,
@@ -933,7 +933,7 @@ async function scenario() {
     await walkTo(pe, [[-27, 15], [29, 15], [30.2, 25.6]]);
     face(pe, ops); face(ops, pe);
     setStatus(pe, 'talk', 'Handing over an inspection request');
-    setStatus(ops, 'talk', 'Receiving a request from Wei Jie');
+    setStatus(ops, 'talk', 'Receiving a request from the Platform Engineer');
     log(['pe', 'ops'], 'HANDOFF', 'Inspection request for INV-09 / PV7–12.', 'handoff(INC-0142, to: "ops",\n  type: "inspection_request",\n  summary: "PV7-12 at 0.80 of baseline, sliding\n   for 4 days. Soiling or shading? Need a look.")', 'pe', 'ops');
     say(pe, 'PV7–12 on INV-09 keep sliding. Soiling or shading, can you take a look?', 3.4);
     await wait(3.4);
@@ -969,8 +969,8 @@ async function scenario() {
     log(['ops'], 'THOUGHT', 'Soiling confirmed. Will rain wash it off? Forecast stays dry for 6 hours and the dry spell is not over, so waiting only adds loss. Is R-09 free?');
     await wait(1.4);
     log(['ops'], 'ACTION', 'Check the robot, then book the cleaning.', 'list_assets(type: "cleaning_robot")\n→ R-09 available 90% · assigned INV-09\ncreate_task(type: "robot_cleaning",\n  targets: INV-09.PV07..PV12, asset_id: "R-09")\n→ T-0232 pending_approval · APR-0031 · cost RM300');
-    log(['ops'], 'DECISION', 'Clean now rather than wait for rain. Cleaning costs money, so it needs Aisyah\'s approval.');
-    setStatus(ops, 'walk', 'Taking the cleaning request to Aisyah');
+    log(['ops'], 'DECISION', 'Clean now rather than wait for rain. Cleaning costs money, so it needs the Farm Manager\'s approval.');
+    setStatus(ops, 'walk', 'Taking the cleaning request to the Farm Manager');
     say(ops, 'Soiling it is. Booking R-09.', 2.4);
     await walkTo(ops, [[35, 15], [-31, 15], [-32.2, 29.2]]);
     face(ops, mgr); face(mgr, ops);

@@ -147,13 +147,13 @@ export function lowStrings() {
 export const money = (v) => (v == null ? '—' : `${CFG.currency} ${Math.round(v).toLocaleString('en')}`);
 export const fmt = (v, d = 0) => (v == null || Number.isNaN(v) ? '—' : Number(v).toLocaleString('en', { minimumFractionDigits: d, maximumFractionDigits: d }));
 export const AGENT_META = {
-  pe: { name: 'Wei Jie', role: 'Platform Engineer', color: '#1aa3c4' },
-  ops: { name: 'Ravi', role: 'Field Ops', color: '#f08a24' },
-  mgr: { name: 'Aisyah', role: 'Farm Manager', color: '#7c5ce0' },
+  pe: { name: 'Platform Engineer', role: 'AI agent', color: '#1aa3c4' },
+  ops: { name: 'Field Ops Manager', role: 'AI agent', color: '#f08a24' },
+  mgr: { name: 'Farm Manager', role: 'AI agent', color: '#7c5ce0' },
 };
 export const agentKey = (a) => {
   const s = String(a || '').toLowerCase();
-  if (s.startsWith('pe') || s.includes('platform') || s.includes('wei')) return 'pe';
+  if (s.startsWith('pe') || s.includes('platform') || s.includes('wei') || s.includes('engineer')) return 'pe';
   if (s.startsWith('ops') || s.includes('field') || s.includes('ravi')) return 'ops';
   if (s.startsWith('mgr') || s.includes('manager') || s.includes('aisyah')) return 'mgr';
   return null;
