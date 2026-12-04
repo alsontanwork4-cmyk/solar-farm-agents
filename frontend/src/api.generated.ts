@@ -623,6 +623,355 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/vsf/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Vsf Status */
+        get: operations["vsf_status_api_vsf_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vsf/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Vsf Health */
+        get: operations["vsf_health_api_vsf_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vsf/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Vsf Events
+         * @description The platform's SSE, relayed unchanged. A reconnecting EventSource resumes from Last-Event-ID.
+         */
+        get: operations["vsf_events_api_vsf_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vsf/plants/{plant_id}/realtime": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Vsf Plant Status */
+        get: operations["vsf_plant_status_api_vsf_plants__plant_id__realtime_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vsf/plants/{plant_id}/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Vsf Devices */
+        get: operations["vsf_devices_api_vsf_plants__plant_id__devices_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vsf/plants/{plant_id}/devices/realtime": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Vsf Devices Realtime
+         * @description Typed for type=inverter, the platform's default; other types carry other fields.
+         */
+        get: operations["vsf_devices_realtime_api_vsf_plants__plant_id__devices_realtime_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vsf/devices/{device_id}/strings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Vsf Inverter Strings */
+        get: operations["vsf_inverter_strings_api_vsf_devices__device_id__strings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vsf/incidents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Vsf Incidents */
+        get: operations["vsf_incidents_api_vsf_incidents_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vsf/incidents/{incident_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Vsf Incident */
+        get: operations["vsf_incident_api_vsf_incidents__incident_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vsf/tasks/{task_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Vsf Task */
+        get: operations["vsf_task_api_vsf_tasks__task_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vsf/commands/{command_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Vsf Command */
+        get: operations["vsf_command_api_vsf_commands__command_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vsf/approvals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Vsf Approvals */
+        get: operations["vsf_approvals_api_vsf_approvals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vsf/approvals/{approval_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Vsf Approval */
+        get: operations["vsf_approval_api_vsf_approvals__approval_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vsf/vendor-tickets/{ticket_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Vsf Vendor Ticket */
+        get: operations["vsf_vendor_ticket_api_vsf_vendor_tickets__ticket_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vsf/isolations/{isolation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Vsf Isolation */
+        get: operations["vsf_isolation_api_vsf_isolations__isolation_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vsf/approvals/{approval_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Vsf Decide Approval */
+        post: operations["vsf_decide_approval_api_vsf_approvals__approval_id__decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vsf/isolations/{isolation_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Vsf Decide Isolation */
+        post: operations["vsf_decide_isolation_api_vsf_isolations__isolation_id__decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vsf/tasks/{task_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Vsf Cancel Task */
+        post: operations["vsf_cancel_task_api_vsf_tasks__task_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vsf/admin/clock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Vsf Clock */
+        post: operations["vsf_clock_api_vsf_admin_clock_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vsf/{path}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Vsf Read
+         * @description Any other allow-listed platform read (README §3.6); everything else is 404.
+         */
+        get: operations["vsf_read_api_vsf__path__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/bootstrap": {
         parameters: {
             query?: never;
@@ -6100,6 +6449,789 @@ export interface components {
             /** Ir Detail */
             ir_detail?: string | null;
         };
+        /** VsfAnyReply */
+        VsfAnyReply: {
+            /**
+             * Ok
+             * @constant
+             */
+            ok: true;
+            /** Summary */
+            summary: string;
+            /** As Of */
+            as_of: string | null;
+            /** Data */
+            data: unknown;
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfApproval */
+        VsfApproval: {
+            /** Approval Id */
+            approval_id: string;
+            subject: components["schemas"]["VsfSubject"];
+            /** Requested By */
+            requested_by: string;
+            /** Approver Role */
+            approver_role: string;
+            /** Summary */
+            summary: string;
+            /** Cost */
+            cost: number | null;
+            benefit: components["schemas"]["VsfBenefit"] | null;
+            /** Status */
+            status: string;
+            decision: components["schemas"]["VsfDecision"] | null;
+            /** Created At */
+            created_at: string;
+            /** Incident Id */
+            incident_id: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfApprovalDecisionInput */
+        VsfApprovalDecisionInput: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "approve" | "reject";
+            /** Comment */
+            comment?: string | null;
+        };
+        /** VsfApprovalPageReply */
+        VsfApprovalPageReply: {
+            /**
+             * Ok
+             * @constant
+             */
+            ok: true;
+            /** Summary */
+            summary: string;
+            /** As Of */
+            as_of: string | null;
+            data: components["schemas"]["VsfPage_VsfApproval_"];
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfApprovalReply */
+        VsfApprovalReply: {
+            /**
+             * Ok
+             * @constant
+             */
+            ok: true;
+            /** Summary */
+            summary: string;
+            /** As Of */
+            as_of: string | null;
+            data: components["schemas"]["VsfApproval"];
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfBenefit */
+        VsfBenefit: {
+            /** Projected 30D Benefit */
+            projected_30d_benefit?: number | null;
+            /** Payback Days */
+            payback_days?: number | null;
+            /** Loss Per Day */
+            loss_per_day?: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * VsfClockInput
+         * @description Pause, resume, change speed or move forward; the UI never rewinds or jumps to a set time.
+         */
+        VsfClockInput: {
+            /** Advance Minutes */
+            advance_minutes?: number | null;
+            /** Speed */
+            speed?: number | null;
+            /** Paused */
+            paused?: boolean | null;
+        };
+        /** VsfClockReply */
+        VsfClockReply: {
+            /**
+             * Ok
+             * @constant
+             */
+            ok: true;
+            /** Summary */
+            summary: string;
+            /** As Of */
+            as_of: string | null;
+            data: components["schemas"]["VsfPlayback"];
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfCommand */
+        VsfCommand: {
+            /** Command Id */
+            command_id: string;
+            /** Type */
+            type: string;
+            /** Targets */
+            targets: string[];
+            /** Params */
+            params: {
+                [key: string]: unknown;
+            };
+            /** Reason */
+            reason: string;
+            /** Incident Id */
+            incident_id: string | null;
+            /** Status */
+            status: string;
+            /** Verification */
+            verification: {
+                [key: string]: unknown;
+            } | null;
+            /** Created By */
+            created_by: string;
+            /** Created At */
+            created_at: string;
+            /** Approval Id */
+            approval_id: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfCommandReply */
+        VsfCommandReply: {
+            /**
+             * Ok
+             * @constant
+             */
+            ok: true;
+            /** Summary */
+            summary: string;
+            /** As Of */
+            as_of: string | null;
+            data: components["schemas"]["VsfCommand"];
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfDecision */
+        VsfDecision: {
+            /** By */
+            by: string;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "approve" | "reject";
+            /** Comment */
+            comment: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfDevice */
+        VsfDevice: {
+            /** Device Id */
+            device_id: string;
+            /** Name */
+            name: string | null;
+            /** Type */
+            type: string;
+            /** Plant Id */
+            plant_id: string | null;
+            /** Parent Id */
+            parent_id: string | null;
+            /** Model */
+            model: string | null;
+            /** Rated Power Kw */
+            rated_power_kw: number | null;
+            /** String Count */
+            string_count: number | null;
+            /** Optimizer Count */
+            optimizer_count: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfDevicePageReply */
+        VsfDevicePageReply: {
+            /**
+             * Ok
+             * @constant
+             */
+            ok: true;
+            /** Summary */
+            summary: string;
+            /** As Of */
+            as_of: string | null;
+            data: components["schemas"]["VsfPage_VsfDevice_"];
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfFailure */
+        VsfFailure: {
+            /**
+             * Ok
+             * @constant
+             */
+            ok: false;
+            error: components["schemas"]["VsfProblem"];
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfHealth */
+        VsfHealth: {
+            /** Ok */
+            ok: boolean;
+            /** Status */
+            status: string;
+            playback: components["schemas"]["VsfPlayback"];
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfIncident */
+        VsfIncident: {
+            /** Incident Id */
+            incident_id: string;
+            /** Title */
+            title: string;
+            /** Status */
+            status: string;
+            trigger: components["schemas"]["VsfTrigger"] | null;
+            /** Targets */
+            targets: string[];
+            /** Assignee */
+            assignee: string | null;
+            /** Root Cause */
+            root_cause: {
+                [key: string]: unknown;
+            } | null;
+            /** Est Loss Kwh */
+            est_loss_kwh: number | null;
+            /** Est Loss Value */
+            est_loss_value: number | null;
+            /** Created At */
+            created_at: string;
+            /** Updated At */
+            updated_at: string | null;
+            /** Resolved At */
+            resolved_at: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfIncidentDetail */
+        VsfIncidentDetail: {
+            /** Incident Id */
+            incident_id: string;
+            /** Title */
+            title: string;
+            /** Status */
+            status: string;
+            trigger: components["schemas"]["VsfTrigger"] | null;
+            /** Targets */
+            targets: string[];
+            /** Assignee */
+            assignee: string | null;
+            /** Root Cause */
+            root_cause: {
+                [key: string]: unknown;
+            } | null;
+            /** Est Loss Kwh */
+            est_loss_kwh: number | null;
+            /** Est Loss Value */
+            est_loss_value: number | null;
+            /** Created At */
+            created_at: string;
+            /** Updated At */
+            updated_at: string | null;
+            /** Resolved At */
+            resolved_at: string | null;
+            linked: components["schemas"]["VsfLinked"];
+            /**
+             * Timeline
+             * @description The latest 50 entries only.
+             */
+            timeline: components["schemas"]["VsfTimelineEntry"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfIncidentDetailReply */
+        VsfIncidentDetailReply: {
+            /**
+             * Ok
+             * @constant
+             */
+            ok: true;
+            /** Summary */
+            summary: string;
+            /** As Of */
+            as_of: string | null;
+            data: components["schemas"]["VsfIncidentDetail"];
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfIncidentPageReply */
+        VsfIncidentPageReply: {
+            /**
+             * Ok
+             * @constant
+             */
+            ok: true;
+            /** Summary */
+            summary: string;
+            /** As Of */
+            as_of: string | null;
+            data: components["schemas"]["VsfPage_VsfIncident_"];
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * VsfInverterRealtime
+         * @description One inverter's realtime reading; other device types carry other fields.
+         */
+        VsfInverterRealtime: {
+            /** Device Id */
+            device_id: string;
+            /** As Of */
+            as_of: string | null;
+            /** Data Age S */
+            data_age_s: number | null;
+            /** Online */
+            online: boolean | null;
+            /** Ac Power Kw */
+            ac_power_kw: number | null;
+            /** Dc Power Kw */
+            dc_power_kw: number | null;
+            /** Efficiency */
+            efficiency: number | null;
+            /** Internal Temp C */
+            internal_temp_c: number | null;
+            /** Energy Today Kwh */
+            energy_today_kwh: number | null;
+            /** State */
+            state: string | null;
+            /** State Code */
+            state_code: number | null;
+            strings_summary?: components["schemas"]["VsfStringsSummary"] | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfInverterRealtimeListReply */
+        VsfInverterRealtimeListReply: {
+            /**
+             * Ok
+             * @constant
+             */
+            ok: true;
+            /** Summary */
+            summary: string;
+            /** As Of */
+            as_of: string | null;
+            data: components["schemas"]["VsfItems_VsfInverterRealtime_"];
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfIsolation */
+        VsfIsolation: {
+            /** Isolation Id */
+            isolation_id: string;
+            /** Target */
+            target: string;
+            /** Incident Id */
+            incident_id: string | null;
+            /** Reason */
+            reason: string;
+            /** Duration Minutes */
+            duration_minutes: number;
+            /** Status */
+            status: string;
+            /** Decision */
+            decision: {
+                [key: string]: unknown;
+            } | null;
+            /** Started At */
+            started_at: string | null;
+            /** Expires At */
+            expires_at: string | null;
+            /** Estimated Energy Impact Kwh */
+            estimated_energy_impact_kwh: number | null;
+            /** Replacement */
+            replacement: {
+                [key: string]: unknown;
+            } | null;
+            /** Created By */
+            created_by: string;
+            /** Created At */
+            created_at: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfIsolationDecisionInput */
+        VsfIsolationDecisionInput: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "approve" | "reject";
+            /** Comment */
+            comment?: string | null;
+            /** Idempotency Key */
+            idempotency_key?: string | null;
+        };
+        /** VsfIsolationReply */
+        VsfIsolationReply: {
+            /**
+             * Ok
+             * @constant
+             */
+            ok: true;
+            /** Summary */
+            summary: string;
+            /** As Of */
+            as_of: string | null;
+            data: components["schemas"]["VsfIsolation"];
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfItems[VsfInverterRealtime] */
+        VsfItems_VsfInverterRealtime_: {
+            /** Items */
+            items: components["schemas"]["VsfInverterRealtime"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfItems[VsfStringReading] */
+        VsfItems_VsfStringReading_: {
+            /** Items */
+            items: components["schemas"]["VsfStringReading"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfLinked */
+        VsfLinked: {
+            /** Tasks */
+            tasks: string[];
+            /** Commands */
+            commands: string[];
+            /** Approvals */
+            approvals: string[];
+            /** Vendor Tickets */
+            vendor_tickets: string[];
+            /** Isolations */
+            isolations: string[];
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfPage[VsfApproval] */
+        VsfPage_VsfApproval_: {
+            /** Items */
+            items: components["schemas"]["VsfApproval"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Total */
+            total: number;
+            /** Truncated */
+            truncated: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfPage[VsfDevice] */
+        VsfPage_VsfDevice_: {
+            /** Items */
+            items: components["schemas"]["VsfDevice"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Total */
+            total: number;
+            /** Truncated */
+            truncated: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfPage[VsfIncident] */
+        VsfPage_VsfIncident_: {
+            /** Items */
+            items: components["schemas"]["VsfIncident"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Total */
+            total: number;
+            /** Truncated */
+            truncated: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfPlantStatus */
+        VsfPlantStatus: {
+            /** Plant Id */
+            plant_id: string;
+            /** As Of */
+            as_of: string | null;
+            /** Data Age S */
+            data_age_s: number | null;
+            /** Health */
+            health: string | null;
+            /** Grid Connection State */
+            grid_connection_state: string | null;
+            /** Ac Power Kw */
+            ac_power_kw: number | null;
+            /** Export Power Kw */
+            export_power_kw: number | null;
+            /** Irradiance W M2 */
+            irradiance_w_m2: number | null;
+            /** Energy Today Kwh */
+            energy_today_kwh: number | null;
+            /** Revenue Today */
+            revenue_today: number | null;
+            /** Performance Ratio Today */
+            performance_ratio_today: number | null;
+            /** Open Alarms */
+            open_alarms: number | null;
+            /** Open Incidents */
+            open_incidents: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfPlantStatusReply */
+        VsfPlantStatusReply: {
+            /**
+             * Ok
+             * @constant
+             */
+            ok: true;
+            /** Summary */
+            summary: string;
+            /** As Of */
+            as_of: string | null;
+            data: components["schemas"]["VsfPlantStatus"];
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfPlayback */
+        VsfPlayback: {
+            /** Time */
+            time: string;
+            /** Paused */
+            paused: boolean;
+            /** Speed */
+            speed: number;
+            /** Data End */
+            data_end: string | null;
+            /** End Of Data */
+            end_of_data?: boolean | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfProblem */
+        VsfProblem: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+            /** Hint */
+            hint?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfStatus */
+        VsfStatus: {
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "ready" | "unavailable" | "disabled";
+            /** Plant Id */
+            plant_id?: string | null;
+            playback?: components["schemas"]["VsfPlayback"] | null;
+            /** Model */
+            model?: ("configured" | "missing") | null;
+        };
+        /** VsfStringListReply */
+        VsfStringListReply: {
+            /**
+             * Ok
+             * @constant
+             */
+            ok: true;
+            /** Summary */
+            summary: string;
+            /** As Of */
+            as_of: string | null;
+            data: components["schemas"]["VsfItems_VsfStringReading_"];
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfStringReading */
+        VsfStringReading: {
+            /** String Id */
+            string_id: string;
+            /** Inverter Id */
+            inverter_id: string;
+            /** Mppt */
+            mppt: number | null;
+            /** Voltage V */
+            voltage_v: number | null;
+            /** Current A */
+            current_a: number | null;
+            /** Power Kw */
+            power_kw: number | null;
+            /** Peer Ratio */
+            peer_ratio: number | null;
+            /** Baseline Ratio */
+            baseline_ratio: number | null;
+            /** Status */
+            status: string | null;
+            /** Low Since */
+            low_since: string | null;
+            /** Est Loss Today Kwh */
+            est_loss_today_kwh: number | null;
+            /** Comparable */
+            comparable: boolean | null;
+            /** As Of */
+            as_of: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfStringsSummary */
+        VsfStringsSummary: {
+            /** Total */
+            total: number | null;
+            /** Normal */
+            normal: number | null;
+            /** Low */
+            low: number | null;
+            /** Zero */
+            zero: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfSubject */
+        VsfSubject: {
+            /** Kind */
+            kind: string;
+            /** Id */
+            id: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfTask */
+        VsfTask: {
+            /** Task Id */
+            task_id: string;
+            /** Type */
+            type: string;
+            /** Targets */
+            targets: string[];
+            /** Asset Id */
+            asset_id: string | null;
+            /** Incident Id */
+            incident_id: string | null;
+            /** Status */
+            status: string;
+            /** Progress */
+            progress: number | null;
+            /** Eta */
+            eta: string | null;
+            /** Started At */
+            started_at: string | null;
+            /** Completed At */
+            completed_at: string | null;
+            /** Result */
+            result: {
+                [key: string]: unknown;
+            } | null;
+            /** Created By */
+            created_by: string;
+            /** Created At */
+            created_at: string;
+            /** Approval Id */
+            approval_id: string | null;
+            /** Waiting Reason */
+            waiting_reason?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfTaskReply */
+        VsfTaskReply: {
+            /**
+             * Ok
+             * @constant
+             */
+            ok: true;
+            /** Summary */
+            summary: string;
+            /** As Of */
+            as_of: string | null;
+            data: components["schemas"]["VsfTask"];
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * VsfTimelineEntry
+         * @description kind is status, step, handoff, action, observation or link; the other fields depend on it.
+         */
+        VsfTimelineEntry: {
+            /** Time */
+            time: string;
+            /** Kind */
+            kind: string;
+            /** Agent */
+            agent?: string | null;
+            /** Text */
+            text?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfTrigger */
+        VsfTrigger: {
+            /** Kind */
+            kind: string;
+            /** Id */
+            id: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfVendorTicket */
+        VsfVendorTicket: {
+            /** Ticket Id */
+            ticket_id: string;
+            /** Target */
+            target: string;
+            /** Incident Id */
+            incident_id: string | null;
+            /** Symptom */
+            symptom: string;
+            /** Status */
+            status: string;
+            /** Reply */
+            reply: {
+                [key: string]: unknown;
+            } | null;
+            /** Visit At */
+            visit_at: string | null;
+            /** Visited At */
+            visited_at: string | null;
+            /** Created By */
+            created_by: string;
+            /** Created At */
+            created_at: string;
+            /** Closed At */
+            closed_at: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfVendorTicketReply */
+        VsfVendorTicketReply: {
+            /**
+             * Ok
+             * @constant
+             */
+            ok: true;
+            /** Summary */
+            summary: string;
+            /** As Of */
+            as_of: string | null;
+            data: components["schemas"]["VsfVendorTicket"];
+        } & {
+            [key: string]: unknown;
+        };
         /** WeatherBlockPerformance */
         WeatherBlockPerformance: {
             /** Asset Id */
@@ -8877,6 +10009,1401 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConnectorApiError"];
+                };
+            };
+        };
+    };
+    vsf_status_api_vsf_status_get: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    vsf_health_api_vsf_health_get: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfHealth"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+        };
+    };
+    vsf_events_api_vsf_events_get: {
+        parameters: {
+            query?: {
+                since?: number | null;
+                demo_persona_id?: string;
+            };
+            header?: {
+                "last-event-id"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": unknown;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+        };
+    };
+    vsf_plant_status_api_vsf_plants__plant_id__realtime_get: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                plant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfPlantStatusReply"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+        };
+    };
+    vsf_devices_api_vsf_plants__plant_id__devices_get: {
+        parameters: {
+            query?: {
+                type?: string | null;
+                state?: string | null;
+                limit?: number | null;
+                cursor?: string | null;
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                plant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfDevicePageReply"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+        };
+    };
+    vsf_devices_realtime_api_vsf_plants__plant_id__devices_realtime_get: {
+        parameters: {
+            query?: {
+                type?: string | null;
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                plant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfInverterRealtimeListReply"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+        };
+    };
+    vsf_inverter_strings_api_vsf_devices__device_id__strings_get: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                device_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfStringListReply"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+        };
+    };
+    vsf_incidents_api_vsf_incidents_get: {
+        parameters: {
+            query?: {
+                status?: string | null;
+                assignee?: string | null;
+                limit?: number | null;
+                cursor?: string | null;
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfIncidentPageReply"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+        };
+    };
+    vsf_incident_api_vsf_incidents__incident_id__get: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                incident_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfIncidentDetailReply"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+        };
+    };
+    vsf_task_api_vsf_tasks__task_id__get: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfTaskReply"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+        };
+    };
+    vsf_command_api_vsf_commands__command_id__get: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                command_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfCommandReply"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+        };
+    };
+    vsf_approvals_api_vsf_approvals_get: {
+        parameters: {
+            query?: {
+                status?: string | null;
+                limit?: number | null;
+                cursor?: string | null;
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfApprovalPageReply"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+        };
+    };
+    vsf_approval_api_vsf_approvals__approval_id__get: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                approval_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfApprovalReply"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+        };
+    };
+    vsf_vendor_ticket_api_vsf_vendor_tickets__ticket_id__get: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                ticket_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfVendorTicketReply"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+        };
+    };
+    vsf_isolation_api_vsf_isolations__isolation_id__get: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                isolation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfIsolationReply"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+        };
+    };
+    vsf_decide_approval_api_vsf_approvals__approval_id__decision_post: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                approval_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VsfApprovalDecisionInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfApprovalReply"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+        };
+    };
+    vsf_decide_isolation_api_vsf_isolations__isolation_id__decision_post: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                isolation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VsfIsolationDecisionInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfIsolationReply"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+        };
+    };
+    vsf_cancel_task_api_vsf_tasks__task_id__cancel_post: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfTaskReply"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+        };
+    };
+    vsf_clock_api_vsf_admin_clock_post: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VsfClockInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfClockReply"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+        };
+    };
+    vsf_read_api_vsf__path__get: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                path: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfAnyReply"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
                 };
             };
         };

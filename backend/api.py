@@ -51,6 +51,7 @@ from .seed import FARM_ID, WORKSPACE_ID
 from .solar_mcp import SolarMCP
 from .storage import connect, initialize
 from .steering_api import steering_router
+from .vsf.gateway_api import vsf_router
 
 
 def create_app(
@@ -144,9 +145,6 @@ def create_app(
 
     app = FastAPI(title="Solar Operations API", version="0.1.0", lifespan=lifespan)
 
-    @app.get("/api/vsf/status", include_in_schema=False)
-    async def vsf_status() -> dict:
-        return await vsf.status() if vsf else {"platform": "disabled"}
     app.state.recovery = recovery
 
     def inspection_scope(demo_persona_id: Annotated[str, Query()] = "alice") -> FarmReadScope:
@@ -177,6 +175,7 @@ def create_app(
     app.include_router(portfolio_router(replay, inspection_scope))
     app.include_router(inspection_jobs_router(replay, inspection_scope, inspections))
     app.include_router(connector_router(db_path, inspection_scope, operations.cancel_stale))
+    app.include_router(vsf_router(vsf.settings if vsf else None, inspection_scope, vsf.status if vsf else None))
 
     @app.get("/api/bootstrap", responses={403: {"model": ApiError}})
     def get_bootstrap(response: Response, scope: Annotated[FarmReadScope, Depends(inspection_scope)]) -> Bootstrap:
