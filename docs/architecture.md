@@ -354,7 +354,7 @@ The sections below define the common execution contract. Each agent uses these m
 
 Application SQLite stores complete attributed conversations, cases/hypotheses, tasks, jobs/actions, evidence references, budgets and checkpoints. Artifacts hold large data/images. Each agent's authored soul.md defines policy; its memory.md projects bounded reusable facts. The checkpoint is a deterministic projection of operational records, never their replacement.
 
-**V1 uses no SQLiteSession, separate SDK-session database, native compaction or summarizer.** For every case step, group reply, DM reply and consultation, build a fresh prompt from the relevant records. Within that bounded run, the SDK retains its current model/tool exchange. Older chat is retrieved explicitly when needed; the UI can show more history than the model sees.
+**V1 uses no SQLiteSession, separate SDK-session database, native Responses compaction or model summarizer.** For every case step, group reply, DM reply and consultation, build a fresh prompt from the relevant records. Within that bounded run, the SDK retains its current model/tool exchange, and model-free compaction (A.6) shortens its older tool results when the run nears its input budget. Older chat is retrieved explicitly when needed; the UI can show more history than the model sees.
 
 #### A.2 Prompt construction and window limit
 
@@ -398,9 +398,11 @@ Key transcript selection by workspace, conversation, persona audience, agent and
 
 DM filtering is enforced by the backend for the selected demo persona (F.5); this demonstrates audience separation, not production authentication. Shared operational facts use C.4's promotion path. Late results from an old run cannot change the new farm.
 
-#### A.6 Deferred context hardening
+#### A.6 Context window and compaction
 
-Five-stage tool-result pruning / summarization / deterministic fallback, native compaction and provider-specific continuation strategies are **post-hackathon work**. V1 succeeds without them through bounded prompt selection and checkpoints. If introduced later, define one context owner, preserve original records and pending actions, and retain a model-free fallback.
+Every role runs on gpt-6.2-sol: a 1,050,000-token window that takes at most 922,000 input tokens and 128,000 output tokens. The CLI Proxy, measured on 2026-12-04, accepted 899,891 input tokens and refused 939,931 with `context_too_large`. The input budget is 922,000 tokens, counted from above at two UTF-8 bytes per token. A request whose input passes 272,000 tokens is billed at twice the input rate and 1.5 times the output rate, and reservations and receipts price it that way.
+
+**Model-free compaction is in v1** (moved from H.2 on 2026-12-04). One owner, `backend/compaction.py`, runs before every model request of a chat or case run. Once counted input passes 80% of the budget, it replaces the oldest tool results, one at a time, with a stub until input is under 60%. A stub holds the summary, status, code and IDs. It keeps every ID a closure, approval or recovery step cites (incident, task, approval, anomaly, vendor-ticket and evidence/artifact IDs) and at most 24 others, with the count left out. The two newest tool results and every non-tool message stay whole. Original records stay in SQLite and the platform, and the agent calls a tool again when it needs a full result back. The log records the run, the number pruned and the counted tokens before and after, nothing else. Model summaries, native Responses compaction and provider continuation strategies remain post-hackathon work.
 
 ### B. Execution loops and limits — v1
 
@@ -433,9 +435,9 @@ All values are proposed demo defaults and operator-configurable before execution
 | Root loop | 12 model turns, including resumed attempts for that step |
 | Consultation | 6 turns per child; depth at most two edges; 6 consultations per root; 2 executing leaves |
 | Root tools | 24 attempts across root/children, including refused/retried calls |
-| Case lifetime | 12 root-step starts; 72 model requests; 180 tool attempts; USD 5 real AI usage |
+| Case lifetime | 12 root-step starts; 72 model requests; 180 tool attempts; no dollar cap unless `SOLAR_PLATFORM_CASE_MICROUSD` sets one |
 | Failure breaker | 2 consecutive failed/timed-out case steps block automatic dispatch |
-| Workspace AI | USD 25 per wall-clock day, including resets |
+| Workspace AI | No daily dollar cap unless `SOLAR_PLATFORM_WORKSPACE_MICROUSD` sets one (the user removed the USD 5 / USD 25 caps on 2026-12-04); spend is still reserved, accounted and shown |
 | Simulated physical work | USD 2,000 per case; USD 10,000 per replay |
 | Retry/repair | 1 permitted transient-read retry; 1 structured-output correction |
 
@@ -1050,7 +1052,7 @@ These are documented future directions, **not v1 completion gates**:
 | Separate four-iteration LLM learning pass and regex/threat quarantine | H; verified structured outcome templates, no child/operational memory writes |
 | 14/30-day ageing, consolidation and memory-approval UI/API | Parts of 9; bounded memory, provenance/eligibility and historical FTS5 search |
 | Durable cross-root wait-for graph | L; inline ancestor/depth checks and yielding pending duplicates |
-| Five-stage compaction, model summaries and native Responses compaction | M; one bounded-message/checkpoint prompt system, no SQLiteSession |
+| Five-stage compaction, model summaries and native Responses compaction | M; bounded-message/checkpoint prompts plus v1 model-free tool-result compaction (A.6), no SQLiteSession |
 | Full Kanban states/comment-tail rehydration and progressive skill loader | Parts of 8/10; simple task queue and injected static playbooks |
 | Suspension-aware watchdog and long coding-agent stall thresholds | A/12; 60-second inactivity, 120–180-second request ceiling, 300-second root cap |
 | Production identity, account/RBAC/CSRF/tenant isolation | Demo persona switcher only; real tool/effect permissions still enforced |
@@ -1101,7 +1103,7 @@ The independent review supersedes the earlier “apply everything to v1” scope
 | 10 | V1 minimal queue/dependencies; full task board later | E.2 |
 | 11 | V1 code gates before interpretation/closure | D.4 |
 | 12 | Adapted: short demo timeouts and retained unvalidated output | B.2, B.5 |
-| 13 | V1: no SDK sessions or compaction; bounded SQLite messages/checkpoints | A.1–A.2 |
+| 13 | V1: no SDK sessions; bounded SQLite messages/checkpoints; model-free tool-result compaction | A.1–A.2, A.6 |
 | 14 | V1: foundation → one loop/UI → evaluation → expansion | H.1 |
 | 15 | V1 code routes triage/completion/verification | 1.3, 3.5, E.2, F.4 |
 | 16 | V1 proposed interactive 2D map and case timeline | F.1–F.2 |
@@ -1117,7 +1119,7 @@ The independent review supersedes the earlier “apply everything to v1” scope
 | J | V1 typed retry/refusal guidance | B.5 |
 | K | V1 action uniqueness and atomic quotes/effects | E.3 |
 | L | V1 dedupe/ancestor checks; cross-root graph deferred | C.2–C.3 |
-| M | Deferred compaction; v1 never needs a summarizer | A.6 |
+| M | V1 model-free compaction; model summaries deferred | A.6 |
 | N | V1 child memory/write prohibition | A.4, C.3 |
 
 The new review's five operational links are covered in D.1–D.4/D.9; its four consistency fixes are reflected across the role anatomy, A, C and F. G preserves the source-verified corrections while distinguishing future patterns from the v1 cut. project.md and architecture.backup-2026-12-02.md remain unchanged reference inputs.
