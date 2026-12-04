@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import sqlite3
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -61,10 +62,12 @@ async def stream_events(client: VsfClient, plant_id: str, since: int) -> AsyncIt
 
 class EventPump:
     def __init__(self, db_path: Path, settings: VsfSettings, router: Callable[[VsfEvent], list[Wakeup]], *,
+                 on_commit: Callable[[sqlite3.Connection, "VsfEvent"], list[Wakeup]] | None = None,
                  transport: httpx.AsyncBaseTransport | None = None, initial_backoff: float = 1.0):
         self.db_path = db_path
         self.settings = settings
         self.router = router
+        self.on_commit = on_commit
         self.transport = transport
         self.initial_backoff = initial_backoff
 
@@ -78,10 +81,13 @@ class EventPump:
         wakeups = self.router(event)
         with connect(self.db_path) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            db.execute("INSERT OR IGNORE INTO vsf_events(seq, type, time, incident_id, payload) VALUES (?, ?, ?, ?, ?)",
+            new = db.execute("INSERT OR IGNORE INTO vsf_events(seq, type, time, incident_id, payload) VALUES (?, ?, ?, ?, ?)",
                        (event.seq, event.type, event.time, event.incident_id,
                         json.dumps({"seq": event.seq, "type": event.type, "time": event.time, "plant_id": event.plant_id,
-                                    "incident_id": event.incident_id, "data": event.data}, separators=(",", ":"))))
+                                    "incident_id": event.incident_id, "data": event.data}, separators=(",", ":")))).rowcount
+            # Local state and reminders change once per event, even when a reconnect replays it.
+            if new and self.on_commit is not None:
+                wakeups = [*wakeups, *self.on_commit(db, event)]
             enqueue(db, event.seq, wakeups)
             db.execute("""
                 INSERT INTO vsf_cursor(plant_id, seq) VALUES (?, ?)

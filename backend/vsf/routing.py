@@ -127,15 +127,3 @@ def route(event: VsfEvent, index: IncidentIndex) -> list[Wakeup]:
             wakeups.append(wake)
     return wakeups
 
-
-class NullIndex:
-    """No incident knowledge yet: owner-routed events wake nobody. Replaced by SqliteIncidentIndex."""
-
-    def owner(self, incident_id: str) -> Role | None:
-        return None
-
-    def open_incident_for(self, target: str) -> str | None:
-        return None
-
-    def author_of(self, seq: int) -> Role | None:
-        return None

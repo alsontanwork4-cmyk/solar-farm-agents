@@ -138,6 +138,8 @@ class RoleRuntime:
         self.role: Role = AGENT_ROLES[agent_id]
         self.provider = provider
         self.limits = limits or PlatformLimits.configured()
+        from .guards import Guards
+        self.guards = Guards(db_path, settings)
 
     async def platform_ready(self) -> bool:
         try:
@@ -230,7 +232,8 @@ class RoleRuntime:
             with connect(self.db_path) as db:
                 return build_instructions(db, self.agent_id, incident, wakes)
         assert self.provider is not None
-        async with VsfGateway(trace, self.settings, self.role, mode="case", idempotency_prefix=key_prefix) as gateway:
+        async with VsfGateway(trace, self.settings, self.role, mode="case", guards=self.guards,
+                              idempotency_prefix=key_prefix) as gateway:
             agent = Agent(
                 name=definitions()[self.agent_id].label, instructions=await asyncio.to_thread(instructions),
                 tools=list(await gateway.sdk_tools()), model=BudgetedResponses(self.provider, trace),
@@ -261,7 +264,8 @@ class VsfService:
     async def run(self) -> None:
         from .events import EventPump
         from .inbox import release_stale
-        from .routing import NullIndex, route
+        from .routing import route
+        from .state import SqliteIncidentIndex, apply_event
 
         def recover():
             with connect(self.db_path) as db:
@@ -269,11 +273,12 @@ class VsfService:
         released = await asyncio.to_thread(recover)
         if released:
             logger.info("Released %d VSF wakeups claimed before the restart", released)
-        index = NullIndex()
+        index = SqliteIncidentIndex(self.db_path)
         stop = asyncio.Event()
         try:
             async with asyncio.TaskGroup() as tasks:
-                tasks.create_task(EventPump(self.db_path, self.settings, lambda event: route(event, index)).run(stop))
+                tasks.create_task(EventPump(self.db_path, self.settings, lambda event: route(event, index),
+                                           on_commit=apply_event).run(stop))
                 for agent_id in AGENT_ROLES:
                     runtime = RoleRuntime(self.db_path, self.settings, agent_id, provider=self.provider, limits=self.limits)
                     tasks.create_task(runtime.run(stop))

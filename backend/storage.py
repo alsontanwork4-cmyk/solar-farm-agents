@@ -152,9 +152,10 @@ def initialize(path: Path) -> None:
         db.execute("PRAGMA journal_mode = WAL")
         from .case_steering import SCHEMA as STEERING_SCHEMA
         from .vsf.inbox import RUNS_SCHEMA as VSF_RUNS_SCHEMA, SCHEMA as VSF_SCHEMA
+        from .vsf.state import SCHEMA as VSF_STATE_SCHEMA
 
         db.executescript(SCHEMA + CASE_SCHEMA + WEATHER_SCHEMA + PLATFORM_SCHEMA + AI_SPEND_SCHEMA + RECOVERY_SCHEMA
-                         + MEMORY_SCHEMA + STEERING_SCHEMA + AGENT_SETTINGS_SCHEMA + VSF_SCHEMA + VSF_RUNS_SCHEMA)
+                         + MEMORY_SCHEMA + STEERING_SCHEMA + AGENT_SETTINGS_SCHEMA + VSF_SCHEMA + VSF_RUNS_SCHEMA + VSF_STATE_SCHEMA)
         allow_conversation_tasks(db)
         allow_parallel_conversation_holds(db)
         with db:

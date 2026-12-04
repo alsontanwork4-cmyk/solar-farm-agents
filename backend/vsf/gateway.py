@@ -32,6 +32,21 @@ class GatewayTrace(Protocol):
 
 class Guards(Protocol):
     async def check(self, role: Role, tool: str, args: dict) -> dict | None: ...
+    async def record(self, role: Role, tool: str, args: dict, result: dict) -> None: ...
+    async def schedule_recheck(self, role: Role, args: dict) -> dict: ...
+
+
+SCHEDULE_RECHECK_DESCRIPTION = (
+    "Wake yourself again after a number of simulated minutes, for example to check recovery after six comparable "
+    "5-minute intervals. Use this instead of waiting or polling.")
+SCHEDULE_RECHECK_SCHEMA = {
+    "type": "object", "additionalProperties": False, "required": ["incident_id", "after_minutes", "reason"],
+    "properties": {
+        "incident_id": {"type": ["string", "null"], "description": "Incident to recheck, or null for a plant-wide check"},
+        "after_minutes": {"type": "integer", "minimum": 5, "maximum": 1440, "description": "Simulated minutes from now"},
+        "reason": {"type": "string", "description": "What to check when it fires"},
+    },
+}
 
 
 def problem(code: str, message: str, hint: str | None = None) -> dict:
@@ -106,12 +121,18 @@ class VsfGateway:
             raise RuntimeError("Use VsfGateway inside `async with`.")
         return self._session
 
+    @property
+    def local_tools(self) -> frozenset[str]:
+        return frozenset({"schedule_recheck"}) if self.mode == "case" and self.guards else frozenset()
+
     async def sdk_tools(self) -> list[FunctionTool]:
         listed = (await self.session.list_tools()).tools
         tools = [self._sdk_tool(tool.name, tool.description or "", tool.inputSchema)
                  for tool in listed if tool.name in self.allowed]
         if {tool.name for tool in tools} != self.allowed:
             raise self.trace.fail("provider_unavailable", "The platform does not offer this role's expected tools.")
+        if "schedule_recheck" in self.local_tools:
+            tools.append(self._sdk_tool("schedule_recheck", SCHEDULE_RECHECK_DESCRIPTION, SCHEDULE_RECHECK_SCHEMA))
         return tools
 
     def _sdk_tool(self, name: str, description: str, schema: dict[str, Any]) -> FunctionTool:
@@ -133,6 +154,8 @@ class VsfGateway:
         arguments = parsed if isinstance(parsed, dict) else {}
         if not isinstance(parsed, dict):
             result = problem("invalid_argument", "Tool arguments must be a JSON object.")
+        elif name in self.local_tools and self.guards:
+            result = await self.guards.schedule_recheck(self.role, arguments)
         elif name not in self.allowed:
             result = problem("not_allowed", f"{name} is not available to {self.role} in a {self.mode} run.")
         else:
@@ -142,8 +165,10 @@ class VsfGateway:
             self.calls += 1
             if self.calls > self.trace.limits.root_tools:
                 raise self.trace.fail("tool_limit", "The run used its whole tool budget.")
-            result = (await self.guards.check(self.role, name, arguments) if self.guards else None) \
-                or await self._forward(name, arguments)
+            refused = await self.guards.check(self.role, name, arguments) if self.guards else None
+            result = refused or await self._forward(name, arguments)
+            if self.guards and not refused and result.get("ok"):
+                await self.guards.record(self.role, name, arguments, result)
         self.trace.record(name, arguments, result)
         outcome = {"status": "ok" if result.get("ok") else "failed", "data": result.get("data"), "error": result.get("error")}
         if self.allowance.repeated(name, arguments, outcome):
