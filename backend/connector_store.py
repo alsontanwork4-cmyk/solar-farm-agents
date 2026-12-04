@@ -111,16 +111,23 @@ def drop_asset_reference(db, table):
     rebuilt = sql.replace(f"CREATE TABLE {table}", f"CREATE TABLE {table}_upgrade", 1).replace(" REFERENCES assets(id)", "")
     indexes = [row[0] for row in db.execute(
         "SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL", (table,))]
+    # SQLite refuses the rename while a view still reads the dropped table, so views go and come back
+    # around the rebuild (https://www.sqlite.org/lang_altertable.html#otheralter).
+    views = db.execute("SELECT name, sql FROM sqlite_master WHERE type = 'view'").fetchall()
     db.execute("PRAGMA foreign_keys = OFF")
     try:
         with db:
             db.execute("BEGIN IMMEDIATE")
+            for name, _ in views:
+                db.execute(f'DROP VIEW "{name}"')
             db.execute(rebuilt)
             db.execute(f"INSERT INTO {table}_upgrade SELECT * FROM {table} ORDER BY rowid")
             db.execute(f"DROP TABLE {table}")
             db.execute(f"ALTER TABLE {table}_upgrade RENAME TO {table}")
             for index in indexes:
                 db.execute(index)
+            for _, sql in views:
+                db.execute(sql)
     finally:
         db.execute("PRAGMA foreign_keys = ON")
 
