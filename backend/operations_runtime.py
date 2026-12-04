@@ -152,7 +152,9 @@ class OperationsRuntime:
         self.proxy = ProxySettings.load()
         self.vsf = vsf
         limits = limits or PlatformLimits.configured()
-        self.limits = replace(limits, root_tools=min(limits.root_tools, 24), root_turns=min(limits.root_turns, 12))
+        # Chat keeps its 12-turn, 24-tool, 300-second root step; the 50-turn limit is for platform case runs.
+        self.limits = replace(limits, root_tools=min(limits.root_tools, 24), root_turns=min(limits.root_turns, 12),
+                              root_seconds=min(limits.root_seconds, 300))
         self.running = {}
 
     def transaction(self, operation):

@@ -116,3 +116,36 @@ def test_agent_json_tools_are_known():
         assert set(definition.tools) <= PLATFORM_ROLE_TOOLS[role] | LOCAL_TOOLS | set(CHAT_TOOLS), agent_id
         assert PLATFORM_ROLE_TOOLS[role] <= set(definition.tools), agent_id
         assert "vsf-platform" in definition.sources, agent_id
+
+
+def test_a_third_identical_result_asks_the_agent_to_finish_and_a_fourth_stops_the_run(vsf_backend):
+    # Live 2026-12-04: the Farm Manager re-read plant status after its decision; the third identical read killed
+    # the run. Now the third tells it to finish with what it has, and only a fourth stops the run.
+    replies = []
+
+    async def reread(gateway):
+        for _ in range(4):
+            replies.append(json.loads(await gateway.call("get_plant_status", {"plant_id": "plant-a"})))
+    with pytest.raises(Halt) as raised:
+        with_gateway(settings_for(vsf_backend), "mgr", "case", reread)
+    assert raised.value.code == "repeat_limit"
+    assert [reply["ok"] for reply in replies] == [True, True, False]
+    assert replies[2]["error"]["code"] == "repeated_result"
+    assert "finish" in replies[2]["error"]["message"].lower()
+
+
+def test_the_history_rule_names_ids_and_metrics_the_platform_accepts(vsf_backend):
+    # Live 2026-12-04: all three refused platform calls were query_history for "plant-a" or metric ghi_w_m2.
+    from backend.vsf.prompts import PLATFORM_RULES
+
+    async def history(gateway, ids, metrics):
+        return json.loads(await gateway.call("query_history", {
+            "ids": ids, "metrics": metrics, "start_time": "2026-12-05T09:00:00+08:00",
+            "end_time": "2026-12-05T09:45:00+08:00", "interval": "15m", "agg": None, "window": None,
+            "comparable_only": None}))
+    settings = settings_for(vsf_backend)
+    assert with_gateway(settings, "pe", "case", lambda g: history(g, ["plant-a"], ["ac_power_kw"]))["ok"] is False
+    for device, metric in (("METER-01", "active_power_kw"), ("EMI-01", "irradiance_w_m2")):
+        assert with_gateway(settings, "pe", "case", lambda g, device=device, metric=metric: history(g, [device], [metric]))["ok"] is True
+        assert f"{device} {metric}" in PLATFORM_RULES
+    assert "never plant-a" in PLATFORM_RULES

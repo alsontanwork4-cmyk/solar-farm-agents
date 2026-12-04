@@ -29,6 +29,10 @@ class ToolAllowance:
         self.repeat_halt = None
 
     def repeated(self, operation, arguments, result):
+        return self.repeats(operation, arguments, result) >= 3
+
+    def repeats(self, operation, arguments, result):
+        """How many times in a row this call has returned this same outcome."""
         successful = result["status"] == "ok"
         call = (operation, json.dumps(arguments, sort_keys=True, separators=(",", ":")) if successful else None)
         normalized = json.dumps(result, sort_keys=True, separators=(",", ":"))
@@ -37,7 +41,7 @@ class ToolAllowance:
             self.last_results.pop((operation, None), None)
         count = count + 1 if previous == normalized else 1
         self.last_results[call] = normalized, count
-        return count >= 3
+        return count
 
 
 class ToolGateway:

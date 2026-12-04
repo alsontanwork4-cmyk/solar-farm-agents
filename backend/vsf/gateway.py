@@ -172,8 +172,13 @@ class VsfGateway:
                 await self.guards.record(self.role, name, arguments, result)
         self.trace.record(name, arguments, result)
         outcome = {"status": "ok" if result.get("ok") else "failed", "data": result.get("data"), "error": result.get("error")}
-        if self.mode == "case" and self.allowance.repeated(name, arguments, outcome):
-            raise self.trace.fail("repeat_limit", "Three identical tool outcomes returned without new evidence.")
+        repeats = self.allowance.repeats(name, arguments, outcome) if self.mode == "case" else 0
+        if repeats >= 4:
+            raise self.trace.fail("repeat_limit", "Four identical tool outcomes returned without new evidence.")
+        if repeats == 3:
+            # A third identical outcome first asks the agent to wrap up; only a fourth stops the run.
+            result = problem("repeated_result", "This call returned the same result three times in a row. Nothing has "
+                             "changed: finish now with what you already have and reply with your summary.")
         return json.dumps(result, separators=(",", ":"))
 
     async def _forward(self, name: str, arguments: dict) -> dict:

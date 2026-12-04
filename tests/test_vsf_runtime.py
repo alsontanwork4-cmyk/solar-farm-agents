@@ -297,3 +297,37 @@ def test_case_run_with_input_past_272k_tokens_runs(tmp_path):
         assert sizes and min(sizes) > 2 * 272_000
     finally:
         platform.stop()
+
+
+def test_a_case_run_can_take_forty_tool_turns_before_it_answers(tmp_path):
+    # Live 2026-12-04: the hourly check posted its note on turn 12 of 12 and failed with no turn left to answer.
+    # The user raised the turn limit to 50; the tool budget must not stop the run first.
+    platform = start_vsf_backend(tmp_path / "vsf")
+    try:
+        settings = settings_for(platform)
+        db_path = tmp_path / "farm.sqlite3"
+        initialize(db_path)
+        with connect(db_path) as db:
+            enqueue(db, 1, [Wakeup("pe", None, "routine.hourly")])
+            db.commit()
+
+        async def pe(request):
+            done = outputs(json.loads(request.content))
+            if done < 40:
+                return call(done + 1, "list_anomalies", {"plant_id": "plant-a", "status": None, "start_time": None,
+                                                         "end_time": None, "limit": done + 1, "cursor": None})
+            return answer(done + 1, "Hourly check: nothing new.")
+
+        limits = PlatformLimits(root_seconds=LIMITS.root_seconds, request_seconds=30, inactivity_seconds=30)
+        assert limits.root_turns == 50
+        assert run_once(RoleRuntime(db_path, settings, "platform_engineer", provider=provider(pe), limits=limits))
+        with connect(db_path) as db:
+            assert tuple(db.execute("SELECT status, error, tool_calls FROM vsf_runs").fetchone()) == ("done", None, 40)
+    finally:
+        platform.stop()
+
+
+def test_the_run_deadline_leaves_time_for_fifty_turns():
+    limits = PlatformLimits()
+    assert limits.root_turns == 50 and limits.root_tools >= 2 * limits.root_turns
+    assert limits.root_seconds >= 50 * 12

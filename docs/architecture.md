@@ -420,7 +420,7 @@ Reads can run concurrently; mutations use atomic services. Keep network/model wa
 
 #### B.2 Demo timeouts
 
-**Proposed v1 defaults:** 60 seconds without useful stream/response activity per API, vision or MCP request; 120 seconds total per tool/model request, configurable up to 180; **300 seconds hard elapsed time per root case/chat step including descendants**. Local SQLite reads should finish in seconds. A child deadline is `min(parent deadline, child start + 180 seconds)`; it never extends the parent's time.
+**Proposed v1 defaults:** 60 seconds without useful stream/response activity per API, vision or MCP request; 120 seconds total per tool/model request, configurable up to 180; **900 seconds hard elapsed time per root case step including descendants** (raised from 300 with the 50-turn limit on 2026-12-04; chat keeps 12 turns). Local SQLite reads should finish in seconds. A child deadline is `min(parent deadline, child start + 180 seconds)`; it never extends the parent's time.
 
 Stream activity resets only the 60-second inactivity timer, not total call/root ceilings. Heartbeats cannot extend the total deadline. Cancel on timeout, retain a partial/unvalidated result and release the inference barrier; late responses must pass the active-run/version check before committing anything. One permitted retry or schema repair must fit the original remaining deadline.
 
@@ -432,10 +432,10 @@ All values are proposed demo defaults and operator-configurable before execution
 
 | Scope | Limit |
 | --- | --- |
-| Root loop | 12 model turns, including resumed attempts for that step |
+| Root loop | 50 model turns for a case or platform run, including resumed attempts for that step (the user raised it from 12 on 2026-12-04); chat keeps 12 |
 | Consultation | 6 turns per child; depth at most two edges; 6 consultations per root; 2 executing leaves |
-| Root tools | 24 attempts across root/children, including refused/retried calls |
-| Case lifetime | 12 root-step starts; 72 model requests; 180 tool attempts; no dollar cap unless `SOLAR_PLATFORM_CASE_MICROUSD` sets one |
+| Root tools | 100 attempts across root/children, including refused/retried calls; chat keeps 24 |
+| Case lifetime | 12 root-step starts; 300 model requests; 750 tool attempts; no dollar cap unless `SOLAR_PLATFORM_CASE_MICROUSD` sets one |
 | Failure breaker | 2 consecutive failed/timed-out case steps block automatic dispatch |
 | Workspace AI | No daily dollar cap unless `SOLAR_PLATFORM_WORKSPACE_MICROUSD` sets one (the user removed the USD 5 / USD 25 caps on 2026-12-04); spend is still reserved, accounted and shown |
 | Simulated physical work | USD 2,000 per case; USD 10,000 per replay |
@@ -447,7 +447,7 @@ New observations, child runs, prompt rebuilds and resets do not renew case/works
 
 #### B.4 Simple loop guard and event waits
 
-**V1:** within the current root tree, track tool name, canonical arguments and normalized result/evidence version. Stop after three identical call/results or identical errors without useful new evidence. Ignore volatile transport timestamps for equality. Persist the resulting stop reason, but not cross-restart fingerprint history; multi-call cycle detection is deferred.
+**V1:** within the current root tree, track tool name, canonical arguments and normalized result/evidence version. Stop after three identical call/results or identical errors without useful new evidence. A platform case run first answers the third with a `repeated_result` error asking the agent to finish, and stops on the fourth (2026-12-04: the Farm Manager re-read plant status after its decision and lost the run). Ignore volatile transport timestamps for equality. Persist the resulting stop reason, but not cross-restart fingerprint history; multi-call cycle detection is deferred.
 
 A just-created job's same-run status query returns `waiting_for_event`. After two unchanged status reads, the gateway yields the task rather than allowing polling. Job state, completion event and dependent readiness are committed together; the scheduler wakes the appropriate role. If notification cannot be registered, return a visible error rather than promise a result.
 

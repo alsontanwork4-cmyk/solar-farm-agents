@@ -8,7 +8,7 @@ from os import environ
 class PlatformLimits:
     # USD per million tokens, equivalently whole microdollars per token. These
     # are accounting ceilings for the proxy, whose invoice is unavailable.
-    version: str = "platform-limits-v5"
+    version: str = "platform-limits-v6"
     pricing_version: str = "cli-proxy-conservative-ceiling-v3"
     model: str = "gpt-6.2-sol"
     effort: str = "high"
@@ -25,11 +25,14 @@ class PlatformLimits:
     context_window: int = 1_050_000
     response_reserve: int = 3_200
     safety_margin: int = 2_048
-    root_turns: int = 12
-    root_tools: int = 24
+    # The user raised the turn limit to 50 on 2026-12-04: a 12-turn hourly check used its last turn on its write and
+    # failed with no turn left to answer. The tool budget, case totals and deadline grow with it so they never stop
+    # a run first. Chat keeps its own 12-turn, 24-tool limit (operations_runtime).
+    root_turns: int = 50
+    root_tools: int = 100
     case_starts: int = 12
-    case_turns: int = 72
-    case_tools: int = 180
+    case_turns: int = 300
+    case_tools: int = 750
     # Dollar stops per case and per UTC day. None means unlimited: on 2026-12-04 the user removed them.
     # Spend is still reserved, accounted and shown. SOLAR_PLATFORM_*_MICROUSD sets a cap again.
     case_microusd: int | None = None
@@ -37,10 +40,10 @@ class PlatformLimits:
     consecutive_failures: int = 2
     inactivity_seconds: float = 60
     request_seconds: float = 120
-    root_seconds: float = 300
+    root_seconds: float = 900
 
     def __post_init__(self):
-        if not 0 < self.inactivity_seconds <= self.request_seconds <= 180 or not 0 < self.root_seconds <= 300:
+        if not 0 < self.inactivity_seconds <= self.request_seconds <= 180 or not 0 < self.root_seconds <= 900:
             raise ValueError("Invalid Platform request or root deadline.")
         if min(self.input_usd_per_million, self.output_usd_per_million, self.response_reserve, self.safety_margin) <= 0:
             raise ValueError("Platform requires positive pricing and context reserves.")
