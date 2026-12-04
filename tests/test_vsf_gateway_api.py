@@ -261,6 +261,7 @@ def test_typed_models_match_platform(gateway):
             "plants/plant-a/devices/realtime?type=inverter": ui.VsfInverterRealtimeListReply,
             "devices/INV-09/strings": ui.VsfStringListReply,
             "incidents": ui.VsfIncidentPageReply,
+            "analytics/anomalies?plant_id=plant-a": ui.VsfAnomalyPageReply,
             f"incidents/{gateway.incident}": ui.VsfIncidentDetailReply,
             f"tasks/{gateway.task}": ui.VsfTaskReply,
             f"commands/{gateway.command}": ui.VsfCommandReply,
@@ -276,6 +277,7 @@ def test_typed_models_match_platform(gateway):
     for tool, model in {
         "get_plant_status": ui.VsfPlantStatusReply, "list_devices": ui.VsfDevicePageReply,
         "get_inverter_strings": ui.VsfStringListReply, "get_incident": ui.VsfIncidentDetailReply,
+        "list_anomalies": ui.VsfAnomalyPageReply,
         "get_task": ui.VsfTaskReply, "get_command": ui.VsfCommandReply, "list_approvals": ui.VsfApprovalPageReply,
         "decide_approval": ui.VsfApprovalReply, "get_vendor_ticket": ui.VsfVendorTicketReply,
         "get_isolation": ui.VsfIsolationReply, "decide_isolation": ui.VsfIsolationReply,

@@ -799,6 +799,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/vsf/analytics/anomalies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Vsf Anomalies */
+        get: operations["vsf_anomalies_api_vsf_analytics_anomalies_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/vsf/incidents/{incident_id}": {
         parameters: {
             query?: never;
@@ -6483,6 +6500,49 @@ export interface components {
             /** Ir Detail */
             ir_detail?: string | null;
         };
+        /**
+         * VsfAnomaly
+         * @description A platform detection. While recovery is partial it stays open with recovered/remaining targets.
+         */
+        VsfAnomaly: {
+            /** Anomaly Id */
+            anomaly_id: string;
+            /** Rule */
+            rule: string;
+            /** Targets */
+            targets: string[];
+            /** Started At */
+            started_at: string | null;
+            /** Detected At */
+            detected_at: string | null;
+            /** Status */
+            status: string;
+            /** Incident Id */
+            incident_id: string | null;
+            /** Ended At */
+            ended_at?: string | null;
+            /** Recovered Targets */
+            recovered_targets?: string[] | null;
+            /** Remaining Targets */
+            remaining_targets?: string[] | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfAnomalyPageReply */
+        VsfAnomalyPageReply: {
+            /**
+             * Ok
+             * @constant
+             */
+            ok: true;
+            /** Summary */
+            summary: string;
+            /** As Of */
+            as_of: string | null;
+            data: components["schemas"]["VsfPage_VsfAnomaly_"];
+        } & {
+            [key: string]: unknown;
+        };
         /** VsfAnyReply */
         VsfAnyReply: {
             /**
@@ -6992,6 +7052,19 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** VsfPage[VsfAnomaly] */
+        VsfPage_VsfAnomaly_: {
+            /** Items */
+            items: components["schemas"]["VsfAnomaly"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Total */
+            total: number;
+            /** Truncated */
+            truncated: boolean;
+        } & {
+            [key: string]: unknown;
+        };
         /** VsfPage[VsfApproval] */
         VsfPage_VsfApproval_: {
             /** Items */
@@ -7257,6 +7330,12 @@ export interface components {
             approval_id: string | null;
             /** Waiting Reason */
             waiting_reason?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /** Est Cost */
+            est_cost?: number | null;
+            /** Currency */
+            currency?: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -7278,6 +7357,8 @@ export interface components {
         /**
          * VsfTimelineEntry
          * @description kind is status, step, handoff, action, observation or link; the other fields depend on it.
+         *
+         *     A handoff also carries `from` (a Python keyword, so it is left to the extra fields).
          */
         VsfTimelineEntry: {
             /** Time */
@@ -7288,6 +7369,24 @@ export interface components {
             agent?: string | null;
             /** Text */
             text?: string | null;
+            /** Status */
+            status?: string | null;
+            /** Step Kind */
+            step_kind?: string | null;
+            /** To */
+            to?: string | null;
+            /** Type */
+            type?: string | null;
+            /** Summary */
+            summary?: string | null;
+            /** Task Id */
+            task_id?: string | null;
+            /** Anomaly Id */
+            anomaly_id?: string | null;
+            /** Tool Call */
+            tool_call?: {
+                [key: string]: unknown;
+            } | null;
         } & {
             [key: string]: unknown;
         };
@@ -10734,6 +10833,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VsfIncidentPageReply"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+        };
+    };
+    vsf_anomalies_api_vsf_analytics_anomalies_get: {
+        parameters: {
+            query: {
+                plant_id: string;
+                status?: string | null;
+                limit?: number | null;
+                cursor?: string | null;
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfAnomalyPageReply"];
                 };
             };
             /** @description Bad Request */
