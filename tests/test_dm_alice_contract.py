@@ -1,8 +1,10 @@
-"""The external Helio chat contract: persona alice's DM threads answer on the platform's read tools.
+"""The external Helio contract: persona alice's DM threads answer on the platform's read tools,
+and each agent card reads its role's profile.
 
 The Helio Command Centre frontend uses only these calls:
   POST /api/conversations/dm-alice-<agent_id>/messages?demo_persona_id=alice
   GET  /api/conversations/dm-alice-<agent_id>/messages?message_ids=<id>&demo_persona_id=alice  (poll until turn.reply)
+  GET  /api/agents/<agent_id>/profile?demo_persona_id=alice
 Farm Manager (Helio's chat agent) is the thread that must work; the other two are pinned with it.
 """
 
@@ -13,7 +15,9 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from backend.agent_profiles import ProfileTask
 from backend.api import create_app
+from backend.role_memory import OutcomeFact
 from backend.vsf.config import AGENT_ROLES
 from backend.vsf.runtime import VsfService
 from backend.vsf.tools import PLATFORM_ROLE_TOOLS, READ_TOOLS, WRITE_TOOLS
@@ -93,3 +97,26 @@ def test_helio_dm_threads_answer_on_platform_read_tools(platform_app, thread):
     advertised = {tool["name"] for tool in requests[0]["tools"]}
     assert PLATFORM_ROLE_TOOLS[AGENT_ROLES[role]] & READ_TOOLS <= advertised
     assert advertised & WRITE_TOOLS == set()
+
+
+# The profile fields Helio's agent cards and 3D farm read; every other key is free to change.
+FACT_FIELDS = {"status", "action", "asset_id", "result", "cause_status", "case_id"}
+
+
+@pytest.mark.parametrize("role", list(THREADS.values()))
+def test_helio_agent_cards_read_the_role_profile(platform_app, role):
+    app, _ = platform_app
+    with TestClient(app) as client:
+        response = client.get(f"/api/agents/{role}/profile", params={"demo_persona_id": "alice"})
+    assert response.status_code == 200, response.text
+    profile = response.json()
+    title, _, body = profile["soul"]["text"].partition("\n")
+    assert title.startswith("# ") and body.strip(), "Helio drops the title line and shows the paragraphs after it"
+    assert profile["playbooks"] and all(
+        isinstance(item["id"], str) and isinstance(item["text"], str) for item in profile["playbooks"])
+    assert profile["tools"] and all(isinstance(tool, str) for tool in profile["tools"])
+    assert isinstance(profile["memory"]["facts"], list)
+    assert profile["current_task"] is None or {"kind", "state"} <= set(profile["current_task"])
+    # No route creates a fact in a fresh workspace, so the card's fields are pinned on the models.
+    assert FACT_FIELDS <= set(OutcomeFact.model_fields)
+    assert {"kind", "state"} <= set(ProfileTask.model_fields)
