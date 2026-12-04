@@ -23,7 +23,12 @@ TIMEOUT_DETAIL = "Platform diagnosis exceeded its useful-activity, request or ro
 
 
 def input_ceiling(value) -> tuple[int, int]:
-    """Conservatively count UTF-8 serialized text and maximum per-image overhead."""
+    """Bound input tokens from above: two UTF-8 bytes per token plus the maximum per-image overhead.
+
+    Tokenizers average three to four bytes per token on English and JSON, and never fewer than
+    one byte. Half a token per byte keeps the count above the provider's, so a request is never
+    billed above its reservation, without spending the window on bytes no model reads.
+    """
     images = 0
 
     def strip_images(item):
@@ -38,7 +43,7 @@ def input_ceiling(value) -> tuple[int, int]:
         return {key: strip_images(child) for key, child in item.items()}
 
     text = json.dumps(strip_images(value), ensure_ascii=False, separators=(",", ":"))
-    return len(text.encode("utf-8")) + images * IMAGE_TOKEN_CEILING, images
+    return -(-len(text.encode("utf-8")) // 2) + images * IMAGE_TOKEN_CEILING, images
 
 
 def optional_item(item):
