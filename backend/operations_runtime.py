@@ -1,5 +1,6 @@
 import asyncio
 import json
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import replace
 from time import monotonic
 
@@ -32,6 +33,19 @@ from .platform_runtime import PlatformRuntime, ToolGateway, consume, tool_proble
 from .replay import read_clock, site_for_replay
 from .storage import connect
 from .supabase_reads import run_receipts as supabase_run_receipts
+from .vsf.client import VsfError
+from .vsf.config import AGENT_ROLES, VsfSettings
+from .vsf.gateway import VsfGateway
+from .vsf.prompts import PLATFORM_RULES
+from .vsf.tools import WRITE_TOOLS
+
+# Chat holds only read tools, so the platform rules that tell a role to write are left out.
+CHAT_PLATFORM_RULES = "\n".join(
+    line for line in PLATFORM_RULES.splitlines() if not any(tool in line for tool in WRITE_TOOLS)
+) + ("\n- In conversation your platform tools are read-only. You cannot log steps, hand off, create tasks, decide "
+     "approvals or submit reports; say what the role's case run or the operator should do instead."
+     "\n- In conversation a platform result arrives as status and data; a refused or failed status carries the "
+     "platform's error code and message as code and detail.")
 
 
 class ChatTrace(PlatformTrace):
@@ -40,6 +54,10 @@ class ChatTrace(PlatformTrace):
 
     image_exchange = None
     image_extras = None
+
+    def record(self, name, arguments, result):
+        # VsfGateway's hook; chat records every attempt in the tool ledger through ToolGateway.complete.
+        pass
 
     def input_cost(self, body):
         count, images, self.image_extras = verified_input(body, self.image_exchange, FRAME_TOOL, self.fail, deny_unselected=True)
@@ -128,8 +146,9 @@ class ImportedInspectionGateway(ToolGateway):
 
 
 class OperationsRuntime(PlatformRuntime):
-    def __init__(self, replay, solar, transport=None, limits=None):
+    def __init__(self, replay, solar, transport=None, limits=None, *, vsf: VsfSettings | None = None):
         super().__init__(replay, solar, transport, limits)
+        self.vsf = vsf
         self.limits = replace(self.limits, root_tools=min(self.limits.root_tools, 24),
                               root_turns=min(self.limits.root_turns, 12))
         self.running = {}
@@ -287,21 +306,30 @@ class OperationsRuntime(PlatformRuntime):
     async def run_chat(self, run, trace, messages, *, portfolio=False, instructions=None, selected=None,
                        output_type=None, parent_gateway=None):
         limits = trace.limits
+        # Portfolio records and imported frames are local evidence; every other chat run reads the farm from the platform.
+        platform = self.vsf if not portfolio and not run.scope.inspection_frame_ids else None
         with connect(self.path) as db:
-            snapshots = selected is None and not portfolio and run_has_snapshots(db, run.scope.root_id, run.scope.agent_id)
+            snapshots = (platform is None and selected is None and not portfolio
+                         and run_has_snapshots(db, run.scope.root_id, run.scope.agent_id))
             supabase = selected is None and not portfolio and bool(supabase_run_receipts(db, run.scope.root_id, run.scope.agent_id))
             external = () if selected is not None or portfolio or run.scope.inspection_frame_ids else tools_for_scope(db, run.scope)
         reads = ChatReads(self.path, run.scope, trace.check_time, portfolio=portfolio, selected=selected,
-                          snapshots=snapshots, supabase=supabase, external=external)
-        async with httpx.AsyncClient(
-            transport=self.transport, timeout=limits.inactivity_seconds, trust_env=False,
-            event_hooks={"request": [trace.outgoing], "response": [trace.incoming]},
-        ) as http, self.solar.connect_chat(reads, limits.inactivity_seconds) as mcp:
+                          snapshots=snapshots, supabase=supabase, external=external, platform=platform is not None)
+        instructions = instructions or run.instructions
+        if platform is not None:
+            instructions += "\n\n" + CHAT_PLATFORM_RULES
+        async with AsyncExitStack() as stack:
+            http = await stack.enter_async_context(httpx.AsyncClient(
+                transport=self.transport, timeout=limits.inactivity_seconds, trust_env=False,
+                event_hooks={"request": [trace.outgoing], "response": [trace.incoming]},
+            ))
+            mcp = await stack.enter_async_context(self.solar.connect_chat(reads, limits.inactivity_seconds))
+            farm = await stack.enter_async_context(platform_reads(trace, platform, run.scope.agent_id)) if platform else None
             client = AsyncOpenAI(base_url=self.proxy.base_url, api_key=self.proxy.key, http_client=http, max_retries=0)
             gateway = (ImportedInspectionGateway(trace, mcp, reads.operations) if run.scope.inspection_frame_ids
-                       else ConsultationGateway(trace, mcp, reads, PeerConsultations(self), run, parent_gateway))
+                       else ConsultationGateway(trace, mcp, reads, PeerConsultations(self), run, parent_gateway, platform=farm))
             agent = Agent(
-                name=ROLES[run.scope.agent_id], instructions=instructions or run.instructions, output_type=output_type,
+                name=ROLES[run.scope.agent_id], instructions=instructions, output_type=output_type,
                 tools=await gateway.sdk_tools(), model=PlatformResponses(client, trace, gateway),
                 model_settings=ModelSettings(
                     parallel_tool_calls=False, max_tokens=limits.response_reserve, store=False,
@@ -312,3 +340,18 @@ class OperationsRuntime(PlatformRuntime):
             turns = min(2, limits.root_turns) if portfolio or run.scope.inspection_frame_ids else limits.root_turns
             reply = await consume(agent, messages, run.scope, turns, trace)
             return reply, gateway
+
+
+@asynccontextmanager
+async def platform_reads(trace, settings, agent_id):
+    """The speaking role's read-only platform session; an unreachable platform ends the turn instead of guessing."""
+    gateway = VsfGateway(trace, settings, AGENT_ROLES[agent_id], mode="chat")
+    try:
+        await gateway.__aenter__()
+    except VsfError as exc:
+        raise DiagnosisHalt("provider_unavailable",
+                            f"The Solar-Farm platform is unavailable, so the role cannot read the farm ({exc.code}).") from None
+    try:
+        yield gateway
+    finally:
+        await gateway.__aexit__(None, None, None)
