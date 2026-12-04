@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
+import { createInterface } from 'node:readline';
 import { test as base } from '@playwright/test';
 
 export { expect } from '@playwright/test';
@@ -11,6 +13,8 @@ export type ServerEnv = Record<string, string>;
 
 export const PLATFORM: ServerEnv = { SOLAR_E2E_PLATFORM: '1' };
 export const MANAGER: ServerEnv = { ...PLATFORM, SOLAR_E2E_MANAGER: '1' };
+/** Run the app on the pinned Solar-Farm platform (fixture bundle, clock paused at 09:45 MYT, no model). */
+export const VSF: ServerEnv = { SOLAR_E2E_VSF: '1' };
 
 const READY_MS = 30_000;
 const STOP_MS = 5_000;
@@ -24,22 +28,75 @@ async function freePort() {
   return address.port;
 }
 
-/** Start a private Solar server with its own temporary database. */
-export async function startServer(env: ServerEnv = {}) {
-  const port = await freePort();
-  const url = `http://127.0.0.1:${port}`;
-  const child = spawn('uv', ['run', '--locked', 'python', '-m', 'tests.serve_browser'], {
-    stdio: ['ignore', 'inherit', 'inherit'],
-    env: { ...process.env, ...env, SOLAR_E2E_PORT: String(port) },
-  });
+function stopper(child: ReturnType<typeof spawn>) {
   const exited = once(child, 'exit');
-  const stop = async () => {
+  return async () => {
     if (child.exitCode !== null || child.signalCode !== null) return;
     child.kill('SIGTERM');
     const timer = setTimeout(() => child.kill('SIGKILL'), STOP_MS);
     await exited;
     clearTimeout(timer);
   };
+}
+
+/** The platform's operator clock body, as POST /admin/clock takes it. */
+export type VsfClock = { advance_minutes?: number; speed?: number; paused?: boolean };
+
+/** A pinned platform owned by one test. Its tokens stay in Node: the browser reaches it only through /api/vsf/*. */
+export type VsfPlatform = {
+  url: string;
+  credentialsFile: string;
+  /** Move the platform clock directly, as the platform's human role. */
+  clock: (body: VsfClock) => Promise<{ time: string; paused: boolean; speed: number }>;
+  /** Stop the platform process, for example to test the offline state. */
+  stop: () => Promise<void>;
+};
+
+/** Start the pinned platform (tests/serve_vsf_platform.py) with the fixture bundle. */
+export async function startVsfPlatform(): Promise<VsfPlatform> {
+  const child = spawn('uv', ['run', '--locked', 'python', '-m', 'tests.serve_vsf_platform'], {
+    stdio: ['ignore', 'pipe', 'inherit'],
+    env: Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('VSF_'))),
+  });
+  const stop = stopper(child);
+  const lines = createInterface({ input: child.stdout! });
+  const first = await Promise.race([
+    once(lines, 'line').then(([line]) => String(line)),
+    once(child, 'exit').then(() => undefined),
+    new Promise<undefined>((resolve) => setTimeout(resolve, READY_MS)),
+  ]);
+  if (!first) {
+    await stop();
+    throw new Error('The platform did not start: run `npm run vsf:setup` and check its log above.');
+  }
+  const { url, credentials_file: credentialsFile } = JSON.parse(first) as { url: string; credentials_file: string };
+  const { human } = JSON.parse(await readFile(credentialsFile, 'utf8')) as { human: string };
+  return {
+    url, credentialsFile, stop,
+    clock: async (body) => {
+      const response = await fetch(`${url}/admin/clock`, {
+        method: 'POST', body: JSON.stringify(body),
+        headers: { Authorization: `Bearer ${human}`, 'Content-Type': 'application/json' },
+      });
+      const reply = await response.json() as { ok: boolean; data: { time: string; paused: boolean; speed: number } };
+      if (!response.ok || !reply.ok) throw new Error(`The platform refused the clock change: ${JSON.stringify(reply)}`);
+      return reply.data;
+    },
+  };
+}
+
+/** Start a private Solar server with its own temporary database. */
+export async function startServer(env: ServerEnv = {}, vsf?: VsfPlatform) {
+  const port = await freePort();
+  const url = `http://127.0.0.1:${port}`;
+  // A developer's own platform settings never leak into a test; VSF mode passes the test's platform.
+  const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('SOLAR_VSF_')));
+  const platform = vsf ? { SOLAR_VSF_URL: vsf.url, SOLAR_VSF_CREDENTIALS_FILE: vsf.credentialsFile } : {};
+  const child = spawn('uv', ['run', '--locked', 'python', '-m', 'tests.serve_browser'], {
+    stdio: ['ignore', 'inherit', 'inherit'],
+    env: { ...inherited, ...env, ...platform, SOLAR_E2E_PORT: String(port) },
+  });
+  const stop = stopper(child);
   const deadline = Date.now() + READY_MS;
   for (;;) {
     if (child.exitCode !== null) throw new Error(`The browser test server exited with ${child.exitCode} before it was ready.`);
@@ -55,10 +112,20 @@ export async function startServer(env: ServerEnv = {}) {
 }
 
 /** Every test gets a fresh server, so no test can observe another test's farm state. */
-export const test = base.extend<{ serverEnv: ServerEnv; server: string }>({
+export const test = base.extend<{ serverEnv: ServerEnv; vsf: VsfPlatform | undefined; server: string }>({
   serverEnv: [{ SOLAR_E2E_SUPABASE: '1' }, { option: true }],
-  server: async ({ serverEnv }, use) => {
-    const { url, stop } = await startServer(serverEnv);
+  /** The test's own platform in VSF mode (`test.use({ serverEnv: VSF })`), otherwise undefined. */
+  vsf: async ({ serverEnv }, use) => {
+    if (serverEnv.SOLAR_E2E_VSF !== '1') return use(undefined);
+    const platform = await startVsfPlatform();
+    try {
+      await use(platform);
+    } finally {
+      await platform.stop();
+    }
+  },
+  server: async ({ serverEnv, vsf }, use) => {
+    const { url, stop } = await startServer(serverEnv, vsf);
     try {
       await use(url);
     } finally {

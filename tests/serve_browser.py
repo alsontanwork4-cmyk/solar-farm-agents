@@ -143,7 +143,28 @@ async def operations_proxy(request):
     return answer(2, f"{data['farm_id']} is the selected farm.")
 
 
+def use_vsf_platform() -> None:
+    """SOLAR_E2E_VSF=1: run the app on the test's platform (tests/browser/server.ts passes SOLAR_VSF_*).
+
+    Browser tests never reach a model: the role runtimes get no provider, so they stay idle and
+    /api/vsf/status reports the model as missing. The platform's own events still flow.
+    """
+    if not (os.environ.get("SOLAR_VSF_URL") and os.environ.get("SOLAR_VSF_CREDENTIALS_FILE")):
+        raise SystemExit("SOLAR_E2E_VSF=1 needs SOLAR_VSF_URL and SOLAR_VSF_CREDENTIALS_FILE from tests/browser/server.ts.")
+    from backend.vsf import runtime
+
+    def no_model(_limits):
+        return None
+
+    runtime.default_provider = no_model
+
+
 if __name__ == "__main__":
+    if os.environ.get("SOLAR_E2E_VSF") == "1":
+        use_vsf_platform()
+    else:
+        # Without VSF mode the legacy simulator owns the farm, whatever the developer's shell says.
+        os.environ.pop("SOLAR_VSF_CREDENTIALS_FILE", None)
     with TemporaryDirectory() as directory:
         transport = None
         platform_enabled = os.environ.get("SOLAR_E2E_PLATFORM") == "1"

@@ -393,3 +393,156 @@ export async function reorderPortfolioResource(persona: string, body: ScheduleCo
   if (!data) throw new Error(typeof error?.detail === 'string' ? error.detail : 'Could not confirm the schedule change.');
   return data;
 }
+
+// The Solar-Farm platform, read through the same-origin gateway /api/vsf/* (README §3.6).
+// Replies are the platform envelope {ok, summary, as_of, data}; null in data means unknown, never 0.
+
+export type VsfStatus = components['schemas']['VsfStatus'];
+export type VsfPlayback = components['schemas']['VsfPlayback'];
+export type VsfPlant = components['schemas']['VsfPlant'];
+export type VsfPlantStatus = components['schemas']['VsfPlantStatus'];
+export type VsfDevice = components['schemas']['VsfDevice'];
+export type VsfDeviceMeta = components['schemas']['VsfDeviceMeta'];
+export type VsfInverterRealtime = components['schemas']['VsfInverterRealtime'];
+export type VsfStringReading = components['schemas']['VsfStringReading'];
+export type VsfClockInput = components['schemas']['VsfClockInput'];
+
+/** A platform reply: the summary and as-of time travel with the data. */
+export type VsfEnvelope<T> = { ok: true; summary: string; as_of: string | null; data: T };
+
+/** One frame of /api/vsf/events, relayed unchanged from the platform (`id: seq`, `event: type`). */
+export type VsfEvent = {
+  seq: number;
+  type: string;
+  time: string;
+  plant_id: string | null;
+  incident_id: string | null;
+  data: Record<string, unknown>;
+};
+
+/** Every event type the pinned platform emits; EventSource only delivers types it listens for. */
+export const vsfEventTypes = [
+  'agent.status', 'alarm.cleared', 'alarm.raised', 'anomaly.detected', 'anomaly.recovery_progress',
+  'approval.decided', 'approval.requested', 'command.applied', 'command.failed', 'command.verified', 'handoff',
+  'incident.created', 'incident.stale', 'incident.step', 'incident.updated', 'isolation.decided', 'isolation.expired',
+  'isolation.requested', 'module.replacement_completed', 'optimizer.daily_review', 'report.submitted',
+  'routine.daily', 'routine.hourly', 'routine.startup', 'routine.weekly', 'string.status_changed',
+  'task.completed', 'task.failed', 'task.started', 'task.waiting', 'telemetry.tick',
+  'vendor_ticket.closed', 'vendor_ticket.created', 'vendor_ticket.reply', 'vendor_ticket.visit',
+] as const;
+
+/** A refused or failed platform call, with the platform's error code and hint when it sent them. */
+export class VsfError extends Error {
+  constructor(message: string, readonly code: string, readonly status: number, readonly hint?: string | null) {
+    super(message);
+    this.name = 'VsfError';
+  }
+}
+
+function vsfError(error: unknown, status: number, fallback: string) {
+  if (error && typeof error === 'object') {
+    // The gateway and the platform answer {ok: false, error: {code, message, hint}}.
+    const problem = 'error' in error ? error.error : undefined;
+    if (problem && typeof problem === 'object' && 'message' in problem && typeof problem.message === 'string') {
+      const code = 'code' in problem && typeof problem.code === 'string' ? problem.code : 'unknown';
+      const hint = 'hint' in problem && typeof problem.hint === 'string' ? problem.hint : undefined;
+      return new VsfError(problem.message, code, status, hint);
+    }
+    // An unknown demo persona is refused by the app itself, as {detail}.
+    if ('detail' in error && typeof error.detail === 'string') return new VsfError(error.detail, 'not_allowed', status);
+  }
+  return new VsfError(fallback, status === 503 ? 'upstream_unavailable' : 'unknown', status);
+}
+
+async function vsfReply<T>(
+  request: Promise<{ data?: { ok: true; summary: string; as_of: string | null; data: T }; error?: unknown; response: Response }>,
+  fallback: string,
+): Promise<VsfEnvelope<T>> {
+  let result: Awaited<typeof request>;
+  try {
+    result = await request;
+  } catch (reason) {
+    if (reason instanceof DOMException && reason.name === 'AbortError') throw reason;
+    throw new VsfError(fallback, 'network', 0);
+  }
+  const { data, error, response } = result;
+  if (data?.ok) return data;
+  throw vsfError(error, response.status, fallback);
+}
+
+const DEVICE_PAGE = 50; // the gateway's and the platform's page limit
+
+/** The typed client over /api/vsf/*. Every call takes the demo persona; the token stays on the server. */
+export const vsf = {
+  /** Whether this server runs on the platform: disabled means the legacy simulator owns the farm. */
+  async status(persona: string, signal?: AbortSignal): Promise<VsfStatus> {
+    const { data, error, response } = await api.GET('/api/vsf/status', {
+      params: { query: { demo_persona_id: persona } }, signal, cache: 'no-store',
+    });
+    if (!data) throw vsfError(error, response.status, 'Could not read the platform status.');
+    return data;
+  },
+
+  plant(persona: string, plant_id: string, signal?: AbortSignal) {
+    return vsfReply(api.GET('/api/vsf/plants/{plant_id}', {
+      params: { path: { plant_id }, query: { demo_persona_id: persona } }, signal, cache: 'no-store',
+    }), 'Could not load the plant.');
+  },
+
+  plantRealtime(persona: string, plant_id: string, signal?: AbortSignal) {
+    return vsfReply(api.GET('/api/vsf/plants/{plant_id}/realtime', {
+      params: { path: { plant_id }, query: { demo_persona_id: persona } }, signal, cache: 'no-store',
+    }), 'Could not load the plant status.');
+  },
+
+  /** Every device matching the filter, following the platform's cursor across pages. */
+  async devices(persona: string, plant_id: string, filter: { type?: string; state?: string }, signal?: AbortSignal) {
+    const items: VsfDevice[] = [];
+    let cursor: string | undefined;
+    let as_of: string | null = null;
+    do {
+      const page = await vsfReply(api.GET('/api/vsf/plants/{plant_id}/devices', {
+        params: { path: { plant_id }, query: { demo_persona_id: persona, ...filter, limit: DEVICE_PAGE, cursor } },
+        signal, cache: 'no-store',
+      }), 'Could not load the device list.');
+      items.push(...page.data.items);
+      as_of = page.as_of;
+      cursor = page.data.next_cursor ?? undefined;
+    } while (cursor);
+    return { items, as_of };
+  },
+
+  device(persona: string, device_id: string, signal?: AbortSignal) {
+    return vsfReply(api.GET('/api/vsf/devices/{device_id}', {
+      params: { path: { device_id }, query: { demo_persona_id: persona } }, signal, cache: 'no-store',
+    }), 'Could not load the device.');
+  },
+
+  /** Realtime readings of the devices that report; a device without a row has no observed data. */
+  inverterRealtime(persona: string, plant_id: string, signal?: AbortSignal) {
+    return vsfReply(api.GET('/api/vsf/plants/{plant_id}/devices/realtime', {
+      params: { path: { plant_id }, query: { demo_persona_id: persona, type: 'inverter' } }, signal, cache: 'no-store',
+    }), 'Could not load inverter readings.');
+  },
+
+  strings(persona: string, device_id: string, signal?: AbortSignal) {
+    return vsfReply(api.GET('/api/vsf/devices/{device_id}/strings', {
+      params: { path: { device_id }, query: { demo_persona_id: persona } }, signal, cache: 'no-store',
+    }), 'Could not load the strings.');
+  },
+
+  /** Operator only: pause, resume, change speed or move the platform clock forward. */
+  clock(persona: string, body: VsfClockInput) {
+    return vsfReply(api.POST('/api/vsf/admin/clock', {
+      params: { query: { demo_persona_id: persona } }, body,
+    }), 'Could not change the platform clock.');
+  },
+
+  /** The platform's event stream. The browser's EventSource resumes from Last-Event-ID by itself. */
+  events(persona: string, since?: number) {
+    const path = '/api/vsf/events' satisfies keyof paths;
+    const params = new URLSearchParams({ demo_persona_id: persona });
+    if (since !== undefined) params.set('since', String(since));
+    return new EventSource(`${path}?${params}`);
+  },
+};

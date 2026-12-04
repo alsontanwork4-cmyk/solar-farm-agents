@@ -10,8 +10,9 @@ import { FieldOps } from './FieldOps';
 import { Portfolio, usePortfolio } from './Portfolio';
 import { ReplayPanel } from './ReplayPanel';
 import { SolarOperations } from './SolarOperations';
-import { loadBootstrap, loadCase, loadCaseQueue, loadSnapshot } from './api';
+import { loadBootstrap, loadCase, loadCaseQueue, loadSnapshot, vsf } from './api';
 import type { Bootstrap, CaseDetail, CaseQueueData, FarmSnapshot, ReplayClock } from './api';
+import { PlatformFarm } from './PlatformFarm';
 import { useWorkspaceEvents } from './useWorkspaceEvents';
 import { FarmHero } from './FarmHero';
 import { AgentAvatar } from './AgentAvatar';
@@ -23,6 +24,12 @@ function selection() {
 }
 
 type WorkspaceView = 'chat' | 'farm' | 'inspection' | 'connectors';
+
+/**
+ * Where the farm view reads: the Solar-Farm platform when this server is configured for it
+ * (/api/vsf/status is ready or unavailable), otherwise the legacy simulator until it is removed.
+ */
+type FarmSource = { kind: 'legacy' } | { kind: 'platform'; plantId: string };
 
 function initialView(): WorkspaceView {
   const view = new URLSearchParams(window.location.search).get('view');
@@ -56,6 +63,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
   changePersona: (id: string) => void;
 }) {
   const [bootstrap, setBootstrap] = useState<Bootstrap>();
+  const [source, setSource] = useState<FarmSource>();
   const [snapshot, setSnapshot] = useState<FarmSnapshot>();
   const [snapshotScope, setSnapshotScope] = useState<string>();
   const [snapshotConnection, setSnapshotConnection] = useState(-1);
@@ -96,7 +104,8 @@ function Workspace({ persona, asset, caseId, changePersona }: {
       window.removeEventListener('popstate', restoreLocation);
     };
   }, []);
-  const stream = useWorkspaceEvents(persona, !!bootstrap);
+  const platform = source?.kind === 'platform' ? source : undefined;
+  const stream = useWorkspaceEvents(persona, !!bootstrap, !!platform);
   const { reconnects, revision, scopeChanges } = stream;
   const accessGeneration = reconnects + scopeChanges;
   const connected = stream.status === 'Connected';
@@ -124,8 +133,23 @@ function Workspace({ persona, asset, caseId, changePersona }: {
 
   useEffect(() => {
     const controller = new AbortController();
+    vsf.status(persona, controller.signal).then((status) => {
+      if (controller.signal.aborted) return;
+      setSource(status.platform !== 'disabled' && status.plant_id ? { kind: 'platform', plantId: status.plant_id } : { kind: 'legacy' });
+    }).catch(() => {
+      // A server without the gateway, or a refused persona, keeps the simulator view.
+      if (!controller.signal.aborted) setSource({ kind: 'legacy' });
+    });
+    return () => controller.abort();
+  }, [persona]);
+
+  // On the platform, the hash names a platform device; the simulator's snapshot stays at farm level for the other views.
+  const snapshotAsset = platform ? undefined : asset;
+  useEffect(() => {
+    if (!source) return;
+    const controller = new AbortController();
     setSnapshotError(undefined);
-    loadSnapshot(persona, asset, controller.signal)
+    loadSnapshot(persona, snapshotAsset, controller.signal)
       .then((data) => {
         if (!controller.signal.aborted) {
           setSnapshot(data);
@@ -135,7 +159,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
       })
       .catch((error: Error) => { if (!controller.signal.aborted) setSnapshotError(error.message); });
     return () => controller.abort();
-  }, [persona, asset, importScope, revision, reconnects]);
+  }, [persona, snapshotAsset, source, importScope, revision, reconnects]);
 
   const queue = queueScope === accessGeneration && caseQueue?.run_id === runId ? caseQueue : undefined;
   const selectedCase = queue?.cases.find((item) => item.id === caseId);
@@ -269,13 +293,17 @@ function Workspace({ persona, asset, caseId, changePersona }: {
             <p>{error}</p>
             {bootstrapError && <button onClick={() => changePersona('alice')}>Use Operator Alice</button>}
             <button onClick={() => { setBootstrapError(undefined); retry(request + 1); }}>Retry</button>
-            {asset && <a href={assetHref(bootstrap?.farm_id ?? 'FARM-01')}>Return to farm</a>}
+            {asset && <a href={assetHref(platform?.plantId ?? bootstrap?.farm_id ?? 'FARM-01')}>Return to farm</a>}
           </div>
         )}
         {!snapshot && !error && <p role="status" className="loading">Loading the canonical farm…</p>}
-        {snapshot && (!snapshotError || snapshot.asset.id === (asset ?? bootstrap?.farm_id)) && (
+        {snapshot && (!snapshotError || snapshot.asset.id === (snapshotAsset ?? bootstrap?.farm_id)) && (
           <div className="workspace-body">
-            <div className="farm-workflow surface-scroll" hidden={view !== 'farm'}>
+            {platform && <div className="farm-workflow surface-scroll" hidden={view !== 'farm'}>
+              <PlatformFarm persona={persona} plantId={platform.plantId} asset={asset} stream={stream.platform}
+                personaLabel={bootstrap?.personas.find((option) => option.id === persona)?.label} />
+            </div>}
+            {!platform && <div className="farm-workflow surface-scroll" hidden={view !== 'farm'}>
               <FarmHero snapshot={snapshot} replay={replay} cases={queue?.cases.length ?? 0}
                 persona={bootstrap?.personas.find((option) => option.id === persona)?.label}
                 map={(insets) => <FarmMap snapshot={snapshot} selectedCase={selectedCase} affectedBlocks={affectedBlocks}
@@ -315,7 +343,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
                   operator={bootstrap?.selected.role === 'operator'} inspectionActivity={caseActivity + reconnects}
                 />
               </div>
-            </div>
+            </div>}
             <div className="inspection-workflow surface-scroll" hidden={view !== 'inspection'}>
                 {connected && bootstrapScope === accessGeneration && !canInspectFrames && !canBrowseCatalog &&
                   <div className="view-empty"><Camera size={26} strokeWidth={1.3} /><h2>No inspection sources available</h2>
