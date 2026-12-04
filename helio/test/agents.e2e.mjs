@@ -25,6 +25,10 @@ const RUNS = {
 let server, base, browser, posted, runsRoute, feedRoute = true, feed = [], incidents = [];
 // the agents' editable settings behind /agent/settings/<key>; null = the gateway has no such route yet
 let settings = null, patched = [], conflict = false;
+// workspace connectors behind /agent/connectors; null = no such gateway route
+let connectors = null, connectorCalls = [];
+const MCP_TOOLS = [{name: 'get_forecast', description: 'Hourly forecast for a site.', input_schema: {}, read_only: true, grantable: true, review: 'Declared read-only', fingerprint: 'a'},
+  {name: 'delete_site', description: 'Removes a site.', input_schema: {}, read_only: false, grantable: false, review: 'Not declared read-only', fingerprint: 'b'}];
 const chats = {};
 before(async () => {
   assert.ok(fs.existsSync(HELIO), 'out/index.html missing: run npm run build');
@@ -34,6 +38,38 @@ before(async () => {
     if (u.pathname === '/helio.html') { res.writeHead(200, {'content-type': 'text/html'}); return res.end(fs.readFileSync(HELIO)); }
     if (u.pathname === '/index.html' || u.pathname === '/dashboard.html') { res.writeHead(200, {'content-type': 'text/html'}); return res.end('<!doctype html><title>stub</title>'); }
     if (u.pathname === '/health') return send(200, {ok: true, playback: {paused: true, speed: 1}});
+    const cm = /^\/agent\/connectors(?:\/([^/]+)(?:\/(test))?)?$/.exec(u.pathname);
+    if (cm) {
+      if (!connectors) return send(404, {ok: false, error: {code: 'not_found', message: 'Not an agent route.'}});
+      let body = '';
+      req.on('data', (c) => { body += c; });
+      return req.on('end', () => {
+        const input = body ? JSON.parse(body) : null;
+        connectorCalls.push({method: req.method, path: u.pathname, query: Object.fromEntries(u.searchParams), body: input});
+        const [, id, action] = cm;
+        const found = connectors.find((c) => c.id === id);
+        if (!id && req.method === 'GET') return send(200, connectors);
+        if (!id && req.method === 'POST') {
+          const c = {id: `remote-${connectors.length + 1}`, kind: 'remote_mcp', name: input.name, revision: 1, configuration_revision: 1,
+            config: {kind: 'remote_mcp', name: input.name, endpoint: input.endpoint, auth: input.auth}, enabled: false, health: 'untested',
+            capabilities: [], resources: [], grants: [], last_test: null};
+          connectors.push(c); return send(201, c);
+        }
+        if (!found) return send(404, {detail: {detail: 'No such connector.'}});
+        if (action === 'test') {
+          found.last_test = {revision: found.revision, configuration_revision: found.configuration_revision, tested_at: '2026-12-05T02:30:00Z', passed: true,
+            server_name: 'Weather', server_version: '1.2', protocol: '2025-06-18', tools: MCP_TOOLS};
+          found.health = 'healthy'; found.revision += 1; return send(200, found.last_test);
+        }
+        if (req.method === 'PATCH') {
+          if (input.revision !== found.revision) return send(409, {detail: {detail: 'This connector changed. Reload it.'}});
+          for (const k of ['enabled', 'grants', 'capabilities']) if (k in input) found[k] = input[k];
+          found.revision += 1; return send(200, found);
+        }
+        if (req.method === 'DELETE') { connectors.splice(connectors.indexOf(found), 1); res.writeHead(204); return res.end(); }
+        send(405, {});
+      });
+    }
     const sm = /^\/agent\/settings\/(pe|ops|mgr)$/.exec(u.pathname);
     if (sm) {
       const m = sm;
@@ -385,5 +421,81 @@ test('without the settings route Soul stays readable and says editing is coming'
   await page.locator('#agSide').getByText('Editing needs the gateway route /agent/settings (coming).').waitFor();
   assert.match(await page.locator('#agSide').innerText(), /You coordinate the investigation\./);
   assert.equal(await page.getByRole('textbox', {name: 'SOUL.md'}).count(), 0);
+  await page.close();
+});
+
+test('an MCP server is added, tested, given to the agent with approved tools and switched on', async () => {
+  runsRoute = true; settings = SETTINGS(); connectors = []; connectorCalls = [];
+  const page = await openAgents('mgr');
+  await openSettings(page, 'connectors');
+  const side = page.locator('#agSide');
+  await side.getByText('No sources for Farm Manager yet.').waitFor();
+  assert.match(await side.locator('[data-add=supabase]').innerText(), /Supabase[\s\S]*Coming next/);
+  await side.locator('button[data-add=remote_mcp]').click();
+  await page.getByLabel('Connector name').fill('Weather');
+  await page.getByLabel('Server URL').fill('https://weather.example/mcp');
+  await page.getByLabel('Authentication').selectOption('bearer');
+  await page.getByLabel('Access token').fill('tok-123');
+  await page.getByRole('button', {name: 'Save and test'}).click();
+  // the new server is tested straight away and opens on its own page
+  await side.getByText('Passed').waitFor();
+  const writes = connectorCalls.filter((c) => c.method !== 'GET');
+  assert.deepEqual(writes[0], {method: 'POST', path: '/agent/connectors', query: {},
+    body: {kind: 'remote_mcp', name: 'Weather', endpoint: 'https://weather.example/mcp', auth: 'bearer', secret: 'tok-123'}});
+  assert.equal(writes[1].path, '/agent/connectors/remote-1/test');
+  assert.deepEqual(writes[1].query, {config_revision: '1'});
+  assert.match(await side.innerText(), /Weather 1\.2/);
+  assert.equal(await page.getByRole('switch', {name: 'delete_site'}).isDisabled(), true);
+  await page.getByRole('switch', {name: 'get_forecast'}).check();
+  await page.getByRole('switch', {name: 'Farm Manager · Operator Alice'}).check();
+  await page.getByRole('button', {name: 'Save access'}).click();
+  await page.getByRole('switch', {name: 'Connector on'}).waitFor({state: 'attached'});
+  await page.waitForFunction(() => !document.querySelector('#agSide [role=switch][aria-label="Connector on"]')?.disabled);
+  await page.getByRole('switch', {name: 'Connector on'}).check();
+  await page.waitForFunction(() => document.querySelector('#agSide')?.innerText.includes('On for agents'));
+  const patches = connectorCalls.filter((c) => c.method === 'PATCH').map((c) => c.body);
+  assert.deepEqual(patches, [{revision: 2, capabilities: ['get_forecast'], grants: [{role: 'farm_manager', identities: ['alice']}]}, {revision: 3, enabled: true}]);
+  await page.click('.ag-back');
+  assert.match(await side.locator('[data-src=remote-1]').innerText(), /Weather[\s\S]*MCP server · weather\.example[\s\S]*On/);
+  await page.click('.ag-back');
+  assert.match(await side.locator('#agSide button[data-sub=connectors], button[data-sub=connectors]').first().innerText(), /Connectors\s*1/);
+  assert.deepEqual(page.errors, []);
+  connectors = null; settings = null;
+  await page.close();
+});
+
+test('a source another agent uses can be given to this agent, and taken away again', async () => {
+  runsRoute = true; settings = SETTINGS(); connectorCalls = [];
+  connectors = [{id: 'remote-9', kind: 'remote_mcp', name: 'Tariffs', revision: 4, configuration_revision: 1,
+    config: {kind: 'remote_mcp', name: 'Tariffs', endpoint: 'https://tariffs.example/mcp', auth: 'none'}, enabled: true, health: 'healthy',
+    capabilities: ['get_forecast'], resources: [], grants: [{role: 'platform_engineer', identities: ['alice']}],
+    last_test: {revision: 3, configuration_revision: 1, tested_at: '2026-12-05T02:00:00Z', passed: true, tools: MCP_TOOLS}}];
+  const page = await openAgents('mgr');
+  await openSettings(page, 'connectors');
+  const side = page.locator('#agSide');
+  await side.getByText('No sources for Farm Manager yet.').waitFor();
+  await page.getByRole('switch', {name: 'Show other workspace sources'}).check();
+  await side.locator('[data-src=remote-9]').click();
+  // the approved tools are shared, so only this agent's access can change here
+  assert.equal(await page.getByRole('switch', {name: 'get_forecast'}).isDisabled(), true);
+  await page.getByRole('switch', {name: 'Farm Manager · Operator Alice'}).check();
+  await page.getByRole('button', {name: 'Save access'}).click();
+  await page.waitForFunction(() => document.querySelector('#agSide')?.innerText.includes('Platform Engineer · Operator Alice, Farm Manager · Operator Alice')
+    || document.querySelector('#agSide')?.innerText.includes('Farm Manager · Operator Alice'));
+  assert.deepEqual(connectorCalls.filter((c) => c.method === 'PATCH')[0].body, {revision: 4, capabilities: ['get_forecast'],
+    grants: [{role: 'platform_engineer', identities: ['alice']}, {role: 'farm_manager', identities: ['alice']}]});
+  await page.getByRole('button', {name: 'Remove Farm Manager'}).click();
+  await page.waitForFunction(() => document.querySelectorAll('#agSide [data-src]').length === 0 || document.querySelector('#agSide')?.innerText.includes('No sources for Farm Manager yet.'));
+  assert.deepEqual(connectorCalls.filter((c) => c.method === 'PATCH')[1].body, {revision: 5, grants: [{role: 'platform_engineer', identities: ['alice']}]});
+  connectors = null; settings = null;
+  await page.close();
+});
+
+test('without the connectors route the page says connectors are coming', async () => {
+  runsRoute = true; settings = SETTINGS(); connectors = null;
+  const page = await openAgents('mgr');
+  await openSettings(page, 'connectors');
+  await page.locator('#agSide').getByText('Connectors need the gateway route /agent/connectors (coming).').waitFor();
+  settings = null;
   await page.close();
 });

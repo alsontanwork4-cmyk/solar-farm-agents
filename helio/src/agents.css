@@ -194,3 +194,27 @@ body.live[data-tab=agents] #agents{display:grid}
 .ag-ed-ok{margin:10px 2px 0;color:#7ddc8b;font-size:13px}
 .ag-ed-err{margin:12px 2px 0;color:#f3a397;font-size:13px}
 #agents .ag-ed-reload{margin-left:6px;text-decoration:underline;color:#e8ecf2}
+
+/* Connectors */
+.ag-row-l small{display:block;color:#8f98a6;font-size:12.5px;font-weight:400;margin-top:2px}
+.ag-row-v.ag-wrap{white-space:normal;word-break:break-all;text-align:right;max-width:60%}
+.ag-st-on{color:#7ddc8b}.ag-st-failed{color:#f3a397}
+.ag-h4{margin:20px 2px 8px;font-size:14px;color:#e8ecf2}
+.ag-adds{display:flex;flex-direction:column;gap:10px}
+#agents .ag-add{display:flex;align-items:center;gap:14px;width:100%;padding:14px;border-radius:16px;border:1px solid rgba(255,255,255,.09);background:rgba(255,255,255,.035);text-align:left}
+#agents button.ag-add:hover{background:rgba(255,255,255,.06)}
+.ag-add>span:nth-child(2){flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.ag-add b{color:#f2f4f8;font-size:14.5px}
+.ag-add small{color:#8f98a6;font-size:12.5px;line-height:1.4}
+.ag-add-i{flex:none;width:44px;height:44px;border-radius:12px;display:grid;place-items:center}
+.ag-add-i svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8}
+.ag-add-supabase{background:#1d2a22;color:#3ecf8e}.ag-add-remote_mcp{background:linear-gradient(135deg,#8b7cf6,#6a5ae0);color:#fff}.ag-add-inspection_media{background:#f08a6a;color:#fff}
+.ag-add-go{flex:none;padding:8px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.16);color:#e8ecf2;font-size:13px}
+.ag-add-off{opacity:.55}.ag-add-off .ag-add-go{border-style:dashed;color:#a3adba}
+.ag-btns{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+#agents .ag-btn{padding:8px 14px;border-radius:12px;border:1px solid rgba(255,255,255,.14);color:#e8ecf2;font-size:13px}
+#agents .ag-btn:disabled{opacity:.45;cursor:default}
+#agents .ag-btn-p{background:#8fe33a;border-color:#8fe33a;color:#0b120e;font-weight:600}
+#agents .ag-btn-d{border-color:rgba(240,122,106,.5);color:#f3a397}
+.ag-in{display:block;width:100%;box-sizing:border-box;margin-bottom:12px;padding:10px 12px;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:rgba(0,0,0,.28);color:#e8ecf2;font:inherit;font-size:14px;outline:none}
+.ag-in:focus{border-color:rgba(143,227,58,.55)}
