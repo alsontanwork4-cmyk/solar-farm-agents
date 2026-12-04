@@ -12,7 +12,8 @@ function fake(name, reply) {
     let body = '';
     req.on('data', (c) => { body += c; });
     req.on('end', () => {
-      seen[name].push({ method: req.method, url: req.url, auth: req.headers.authorization, body });
+      seen[name].push({ method: req.method, url: req.url, auth: req.headers.authorization, type: req.headers['content-type'], body });
+      if (req.url.startsWith('/api/connectors/supabase/callback')) { res.writeHead(303, { location: '/helio.html?supabase=connected' }); return res.end(); }
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify(reply));
     });
@@ -126,6 +127,97 @@ test('the agents feed is read-only and passes on only a numeric limit and before
     assert.equal((await fetch(`${base}${p}`, { method: m, body: m === 'POST' ? '{}' : undefined })).status, 404, `${m} ${p}`);
   }
   assert.equal(seen.agents.length, 0);
+});
+
+test("an agent's settings are read and saved as operator Alice, body and content type unchanged", async () => {
+  reset();
+  await fetch(`${base}/agent/settings/mgr?demo_persona_id=bob`);
+  assert.equal(seen.agents[0].method, 'GET');
+  assert.equal(seen.agents[0].url, '/api/agents/farm_manager/settings?demo_persona_id=alice');
+  reset();
+  const body = JSON.stringify({ revision: 3, soul: '# Farm Manager', memory: '', disabled_tools: ['x'] });
+  await fetch(`${base}/agent/settings/pe`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body });
+  assert.equal(seen.agents[0].method, 'PATCH');
+  assert.equal(seen.agents[0].url, '/api/agents/platform_engineer/settings?demo_persona_id=alice');
+  assert.equal(seen.agents[0].body, body);
+  assert.equal(seen.agents[0].type, 'application/json');
+  assert.equal(seen.agents[0].auth, undefined);
+  reset();
+  for (const [p, m] of [['/agent/settings/boss', 'GET'], ['/agent/settings/mgr', 'POST'], ['/agent/settings/mgr', 'DELETE'], ['/agent/settings/mgr/x', 'GET']]) {
+    assert.equal((await fetch(`${base}${p}`, { method: m, body: m === 'POST' ? '{}' : undefined })).status, 404, `${m} ${p}`);
+  }
+  assert.equal(seen.agents.length, 0);
+});
+
+test('connectors pass through as operator Alice with their query, body and content type', async () => {
+  reset();
+  await fetch(`${base}/agent/connectors?kind=drone&demo_persona_id=bob`);
+  assert.equal(seen.agents[0].url, '/api/connectors?kind=drone&demo_persona_id=alice');
+  reset();
+  const form = new FormData(); form.append('media', new Blob([new Uint8Array([1, 2, 3])], { type: 'image/jpeg' }), 'a.jpg');
+  await fetch(`${base}/agent/connectors/c-1/test`, { method: 'POST', body: form });
+  assert.equal(seen.agents[0].method, 'POST');
+  assert.equal(seen.agents[0].url, '/api/connectors/c-1/test?demo_persona_id=alice');
+  assert.match(seen.agents[0].type, /^multipart\/form-data; boundary=/);
+  assert.match(seen.agents[0].body, /filename="a\.jpg"/);
+  for (const [p, m] of [['/agent/connectors/c-1', 'PATCH'], ['/agent/connectors/c-1', 'DELETE'], ['/agent/connectors/c-1/preview/frame_01.jpg', 'GET'], ['/agent/connectors/supabase/sign-in', 'POST']]) {
+    reset();
+    await fetch(`${base}${p}`, { method: m, headers: { 'content-type': 'application/json' }, body: m === 'GET' || m === 'DELETE' ? undefined : '{}' });
+    assert.equal(seen.agents[0].method, m); assert.equal(seen.agents[0].url, `${p.replace('/agent/', '/api/')}?demo_persona_id=alice`);
+  }
+  reset();
+  for (const p of ['/agent/connectors/../agents/x', '/agent/connectors/%2e%2e/x', '/agent/connectors/a%2Fb', '/agent/connectors/a//b', '/agent/connectors/']) {
+    assert.equal((await fetch(`${base}${p}`)).status, 404, p);
+  }
+  assert.equal((await fetch(`${base}/agent/connectors`, { method: 'PUT', body: '{}' })).status, 404);
+  assert.equal(seen.agents.length, 0);
+});
+
+test('inspection media imports are read-only, as operator Alice, with their query', async () => {
+  reset();
+  await fetch(`${base}/agent/inspection-media/imports?connector_id=c-1&demo_persona_id=bob`);
+  assert.equal(seen.agents[0].url, '/api/inspection-media/imports?connector_id=c-1&demo_persona_id=alice');
+  reset();
+  assert.equal((await fetch(`${base}/agent/inspection-media/imports`, { method: 'POST', body: '{}' })).status, 404);
+  assert.equal(seen.agents.length, 0);
+});
+
+test("the Supabase sign-in return goes to the agents backend unchanged and its redirect is not followed", async () => {
+  reset();
+  const r = await fetch(`${base}/api/connectors/supabase/callback?code=abc&state=s1`, { redirect: 'manual' });
+  assert.equal(r.status, 303);
+  assert.equal(r.headers.get('location'), '/helio.html?supabase=connected');
+  assert.equal(seen.agents.length, 1);
+  assert.equal(seen.agents[0].url, '/api/connectors/supabase/callback?code=abc&state=s1');
+  assert.equal(seen.platform.length, 0);
+  assert.equal((await fetch(`${base}/api/connectors/supabase/callback`, { method: 'POST', body: '{}' })).status, 405);
+});
+
+test('another website cannot make changes through the gateway', async () => {
+  for (const [p, m] of [['/agent/settings/mgr', 'PATCH'], ['/agent/connectors/c-1', 'DELETE'], ['/agent/chat/mgr/messages', 'POST'], ['/api/v1/approvals/A-1/decision', 'POST']]) {
+    reset();
+    const r = await fetch(`${base}${p}`, { method: m, headers: { origin: 'https://evil.example', 'content-type': 'text/plain' }, body: m === 'DELETE' ? undefined : '{}' });
+    assert.equal(r.status, 403, `${m} ${p}`);
+    assert.equal(seen.agents.length + seen.platform.length, 0, `${m} ${p}`);
+    const r2 = await fetch(`${base}${p}`, { method: m, headers: { 'sec-fetch-site': 'cross-site' }, body: m === 'DELETE' ? undefined : '{}' });
+    assert.equal(r2.status, 403, `sec-fetch-site ${m} ${p}`);
+  }
+  // the gateway's own pages may
+  reset();
+  const host = new URL(base).host;
+  const ok = await fetch(`${base}/agent/settings/mgr`, { method: 'PATCH', headers: { origin: `http://${host}`, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' }, body: '{}' });
+  assert.equal(ok.status, 200);
+  // reads stay open (EventSource and images send no Origin)
+  reset();
+  assert.equal((await fetch(`${base}/agent/settings/mgr`, { headers: { 'sec-fetch-site': 'cross-site' } })).status, 200);
+});
+
+test('a failed upstream call is logged without its query (sign-in codes stay out of logs)', async () => {
+  const logged = []; const orig = console.error; console.error = (...a) => logged.push(a.join(' '));
+  try { await fetch(`${deadBase}/api/connectors/supabase/callback?code=SECRETCODE&state=s`, { redirect: 'manual' }); }
+  finally { console.error = orig; }
+  assert.ok(logged.length > 0);
+  assert.equal(logged.some((l) => l.includes('SECRETCODE')), false, logged.join('\n'));
 });
 
 test('profiles are read-only', async () => {
