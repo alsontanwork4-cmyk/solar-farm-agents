@@ -11,7 +11,10 @@ const PROFILE = {
   soul: { id: 'soul', revision: 'r1', text: '# Farm Manager\n\nYou coordinate the investigation and own the next decision.\n\nSecond paragraph.' },
   playbooks: [{ id: 'soiling-recovery', revision: 'r1', text: '# Soiling recovery\n...' }, { id: 'approval-budget', revision: 'r1', text: 'Approve within budget.' }],
   tools: ['get_incident', 'decide_approval', 'submit_report'],
-  memory: { facts: [{ text: 'Cleaning INV-07 recovered to 99% on 24 Nov.' }] },
+  memory: { facts: [{ id: 'f1', role_id: 'farm_manager', revision: 1, status: 'verified', case_id: 'INC-0002', run_id: 'r1',
+    asset_id: 'INV-09', affected_footprint: ['INV-09.PV07'], action: 'robot_cleaning', contract_id: 'c1', verdict_id: 'v1',
+    result: 'recovered', cause_status: 'supported', cause_attributions: [] }, { id: 'f2', status: 'retracted', case_id: 'INC-0001',
+    asset_id: 'INV-12', action: 'drone_inspection', result: 'consistent', cause_status: 'inconclusive' }] },
   current_task: { id: 't1', kind: 'case', state: 'running' },
 };
 
@@ -28,7 +31,8 @@ test('the card shows the soul, skills, tools, memory and task from the profile',
   assert.match(html, /Soiling recovery/);
   assert.match(html, /approval-budget/);
   for (const t of PROFILE.tools) assert.match(html, new RegExp(`<code[^>]*>${t}</code>`));
-  assert.match(html, /Cleaning INV-07 recovered to 99% on 24 Nov\./);
+  assert.match(html, /robot cleaning on INV-09: recovered \(cause supported, INC-0002\)/);
+  assert.doesNotMatch(html, /INC-0001/, 'retracted facts are not shown');
   assert.match(html, /case · running/);
 });
 
