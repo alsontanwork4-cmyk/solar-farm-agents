@@ -273,3 +273,27 @@ def test_case_run_reserves_its_request_not_the_whole_window(tmp_path):
         assert reserved and max(reserved) < 1_000_000, reserved
     finally:
         platform.stop()
+
+
+def test_case_run_with_input_past_272k_tokens_runs(tmp_path):
+    # Up to 2026-12-04 the window stopped at 272,000 tokens; the model takes 922,000 input tokens.
+    platform = start_vsf_backend(tmp_path / "vsf")
+    try:
+        settings = settings_for(platform)
+        db_path = tmp_path / "farm.sqlite3"
+        initialize(db_path)
+        with connect(db_path) as db:
+            enqueue(db, 1, [Wakeup("mgr", None, "routine.daily " + "x" * 700_000)])
+            db.commit()
+        sizes = []
+
+        async def mgr(request):
+            sizes.append(len(request.content))
+            return answer(1, "Daily review: nothing open.")
+
+        assert run_once(RoleRuntime(db_path, settings, "farm_manager", provider=provider(mgr), limits=LIMITS))
+        with connect(db_path) as db:
+            assert tuple(db.execute("SELECT status, error FROM vsf_runs").fetchone()) == ("done", None)
+        assert sizes and min(sizes) > 2 * 272_000
+    finally:
+        platform.stop()

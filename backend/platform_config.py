@@ -8,18 +8,21 @@ from os import environ
 class PlatformLimits:
     # USD per million tokens, equivalently whole microdollars per token. These
     # are accounting ceilings for the proxy, whose invoice is unavailable.
-    version: str = "platform-limits-v4"
-    pricing_version: str = "cli-proxy-conservative-ceiling-v2"
+    version: str = "platform-limits-v5"
+    pricing_version: str = "cli-proxy-conservative-ceiling-v3"
     model: str = "gpt-6.2-sol"
     effort: str = "high"
     tier: str = "fast"
     input_usd_per_million: int = 15
     output_usd_per_million: int = 90
-    # gpt-6.2-sol takes 922,000 input tokens of a 1,050,000 window, but bills input above
-    # 272,000 tokens at twice the rate these ceilings assume. The window stops there, and the
-    # input budget is that window less the reserves.
-    input_target: int = 272_000
-    context_window: int = 272_000
+    # A request whose input passes 272,000 tokens bills all of it at 2x input and 1.5x output.
+    long_context_tokens: int = 272_000
+    long_input_usd_per_million: int = 30
+    long_output_usd_per_million: int = 135
+    # gpt-6.2-sol: a 1,050,000-token window taking at most 922,000 input tokens. Measured on the CLI
+    # Proxy on 2026-12-04: 899,891 input tokens accepted, 939,931 refused with context_too_large.
+    input_target: int = 922_000
+    context_window: int = 1_050_000
     response_reserve: int = 3_200
     safety_margin: int = 2_048
     root_turns: int = 12
@@ -27,8 +30,10 @@ class PlatformLimits:
     case_starts: int = 12
     case_turns: int = 72
     case_tools: int = 180
-    case_microusd: int = 5_000_000
-    workspace_microusd: int = 25_000_000
+    # Dollar stops per case and per UTC day. None means unlimited: on 2026-12-04 the user removed them.
+    # Spend is still reserved, accounted and shown. SOLAR_PLATFORM_*_MICROUSD sets a cap again.
+    case_microusd: int | None = None
+    workspace_microusd: int | None = None
     consecutive_failures: int = 2
     inactivity_seconds: float = 60
     request_seconds: float = 120
@@ -41,9 +46,12 @@ class PlatformLimits:
             raise ValueError("Platform requires positive pricing and context reserves.")
         if min(self.root_turns, self.consecutive_failures, self.input_target, self.context_window) <= 0:
             raise ValueError("Platform requires positive model capacities and a failure threshold.")
-        if min(self.root_tools, self.case_starts, self.case_turns, self.case_tools,
-               self.case_microusd, self.workspace_microusd) < 0:
+        if min(self.root_tools, self.case_starts, self.case_turns, self.case_tools) < 0 or any(
+                cap is not None and cap < 0 for cap in (self.case_microusd, self.workspace_microusd)):
             raise ValueError("Platform allowances cannot be negative.")
+        if not 0 < self.long_context_tokens or min(self.long_input_usd_per_million,
+                                                    self.long_output_usd_per_million) <= 0:
+            raise ValueError("Platform requires positive long-context pricing.")
 
     @property
     def input_budget(self) -> int:
@@ -56,7 +64,8 @@ class PlatformLimits:
 
     @property
     def pricing_stamp(self) -> str:
-        return f"{self.pricing_version}:{self.input_usd_per_million}:{self.output_usd_per_million}"
+        return (f"{self.pricing_version}:{self.input_usd_per_million}:{self.output_usd_per_million}:"
+                f"{self.long_context_tokens}:{self.long_input_usd_per_million}:{self.long_output_usd_per_million}")
 
     @classmethod
     def configured(cls):

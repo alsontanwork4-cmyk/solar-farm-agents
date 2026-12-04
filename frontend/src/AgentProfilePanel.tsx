@@ -35,6 +35,10 @@ type Props = {
   selectRole?: (role: AgentID) => void;
 };
 
+function dollars(microusd: number | null | undefined) {
+  return microusd == null ? 'no cap' : `$${microusd / 1e6}`;
+}
+
 function display(value: string) {
   return value.replaceAll('_', ' ');
 }
@@ -157,7 +161,7 @@ export function AgentProfilePanel({ role, label, persona, conversationId, assetI
             <div><dt>Request / inactivity</dt><dd>{profile.limits.request_seconds}s / {profile.limits.inactivity_seconds}s</dd></div>
             <div><dt>Input budget</dt><dd>{profile.limits.input_budget.toLocaleString()} tokens</dd></div>
             <div><dt>Episode allowance</dt><dd>{profile.limits.case_starts} starts · {profile.limits.case_turns} turns · {profile.limits.case_tools} tools</dd></div>
-            <div><dt>Episode / workspace model caps</dt><dd>${profile.limits.case_microusd / 1e6} / ${profile.limits.workspace_microusd / 1e6}</dd></div>
+            <div><dt>Case / daily model spend caps</dt><dd>{dollars(profile.limits.case_microusd)} / {dollars(profile.limits.workspace_microusd)}</dd></div>
             <div><dt>Consultations</dt><dd>{profile.limits.consultation_starts} starts · depth {profile.limits.consultation_depth} · {profile.limits.consultation_turns} turns / {profile.limits.consultation_seconds}s per child</dd></div>
           </dl>
         </details>

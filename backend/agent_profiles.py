@@ -4,7 +4,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from hashlib import sha256
 from json import loads
-from typing import Literal
+from typing import Literal, cast
 
 from pydantic import BaseModel
 
@@ -68,8 +68,8 @@ class ProfileLimits(BaseModel):
     case_starts: int
     case_turns: int
     case_tools: int
-    case_microusd: int
-    workspace_microusd: int
+    case_microusd: int | None
+    workspace_microusd: int | None
     consultation_depth: int
     consultation_starts: int
     consultation_turns: int
@@ -183,8 +183,9 @@ def profile(db, path, clock, caller, role_id, conversation_id, asset_id, limits,
         limits=ProfileLimits(
             config_revision=limits.config_stamp, root_turns=limits.root_turns, root_tools=limits.root_tools,
             root_seconds=limits.root_seconds, request_seconds=limits.request_seconds,
-            inactivity_seconds=limits.inactivity_seconds, input_budget=limits.input_budget, case_starts=caps["case_starts"],
-            case_turns=caps["case_turns"], case_tools=caps["case_tools"], case_microusd=caps["case_ai_microusd"],
+            inactivity_seconds=limits.inactivity_seconds, input_budget=limits.input_budget, case_starts=cast(int, caps["case_starts"]),
+            case_turns=cast(int, caps["case_turns"]), case_tools=cast(int, caps["case_tools"]),
+            case_microusd=caps["case_ai_microusd"],
             workspace_microusd=workspace_cap(db, workspace_id, today, limits),
             consultation_depth=MAX_DEPTH, consultation_starts=MAX_CONSULTATIONS, consultation_turns=CHILD_TURNS,
             consultation_seconds=CHILD_SECONDS,

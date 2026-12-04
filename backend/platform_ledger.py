@@ -1,4 +1,5 @@
 import json
+from typing import Any
 from dataclasses import replace
 from datetime import UTC, datetime
 
@@ -87,20 +88,22 @@ def observed(db, task_id: str) -> PlatformObserved | None:
     )
 
 
-def configured_case_caps(limits):
+def configured_case_caps(limits) -> dict[str, int | None]:
     return {"case_starts": limits.case_starts, "case_turns": limits.case_turns, "case_tools": limits.case_tools,
             "case_ai_microusd": limits.case_microusd}
 
 
-def case_caps(db, budget_id, limits):
+def case_caps(db, budget_id, limits) -> dict[str, int | None]:
+    """The case's pinned allowances. With no configured dollar cap the case has none, whatever was pinned."""
     caps = configured_case_caps(limits)
     caps.update((row["ceiling"], row["amount"]) for row in db.execute(
         "SELECT ceiling, amount FROM case_policy_caps WHERE budget_id = ?", (budget_id,),
-    ) if row["ceiling"] in caps)
+    ) if row["ceiling"] in caps and not (row["ceiling"] == "case_ai_microusd" and limits.case_microusd is None))
     return caps
 
 
-def balances(db, workspace_id, budget_id, limits: PlatformLimits, now: datetime) -> dict[str, int]:
+def balances(db, workspace_id, budget_id, limits: PlatformLimits, now: datetime) -> dict[str, Any]:
+    """Remaining allowances; a dollar allowance is None when no cap is configured."""
     args = (workspace_id, budget_id)
     requests, spent = db.execute("""
         SELECT count(*), coalesce(sum(accounted), 0)
@@ -117,17 +120,22 @@ def balances(db, workspace_id, budget_id, limits: PlatformLimits, now: datetime)
     """, args).fetchone()[0]
     caps = case_caps(db, budget_id, limits)
     day = now.astimezone(UTC).date().isoformat()
-    workspace_remaining = workspace_cap(db, workspace_id, day, limits) - workspace_spent(db, workspace_id, day)
+    cap = workspace_cap(db, workspace_id, day, limits)
+    workspace_remaining = None if cap is None else cap - workspace_spent(db, workspace_id, day)
+    case_ai = caps["case_ai_microusd"]
     return {
         "case_starts_remaining": caps["case_starts"] - starts,
         "case_requests_remaining": caps["case_turns"] - requests,
         "case_tools_remaining": caps["case_tools"] - tools,
-        "case_ai_microusd_remaining": caps["case_ai_microusd"] - spent,
+        "case_ai_microusd_remaining": None if case_ai is None else case_ai - spent,
         "workspace_today_ai_microusd_remaining": workspace_remaining,
     }
 
 
-def check_case_breach(db, workspace_id, budget_id):
+def check_case_breach(db, workspace_id, budget_id, limits):
+    """A request billed past its reservation stops a capped case; an uncapped case only records it."""
+    if limits.case_microusd is None:
+        return
     row = db.execute("""
         SELECT 1 FROM platform_requests r JOIN platform_roots p ON p.id = r.root_id
         WHERE p.workspace_id = ? AND p.budget_id = ?
@@ -185,7 +193,7 @@ class CaseReservationRefusal(DiagnosisHalt):
 
 
 def check_case_reservation(remaining, amount):
-    if amount > remaining["case_ai_microusd_remaining"]:
+    if remaining["case_ai_microusd_remaining"] is not None and amount > remaining["case_ai_microusd_remaining"]:
         raise CaseReservationRefusal(amount)
 
 
@@ -202,21 +210,22 @@ def spend_step_allowance(db, root_id, allowance):
 
 
 def check_start_budget(db, workspace_id, budget_id, remaining, limits, now, *, resuming=False, required=None):
-    check_case_breach(db, workspace_id, budget_id)
-    check_workspace_breach(db, workspace_id, now.date().isoformat())
+    check_case_breach(db, workspace_id, budget_id, limits)
+    check_workspace_breach(db, workspace_id, now.date().isoformat(), limits)
     if (remaining["case_starts_remaining"] <= 0 and not resuming) or remaining["case_requests_remaining"] <= 0:
         raise DiagnosisHalt("case_limit", "The original case execution allowance is exhausted.")
     check_case_tools(remaining)
     if limits.root_tools <= 0:
         raise DiagnosisHalt("tool_limit", "The original diagnostic tool-attempt allowance is exhausted.")
-    if remaining["case_ai_microusd_remaining"] <= 0:
+    case_ai, workspace = remaining["case_ai_microusd_remaining"], remaining["workspace_today_ai_microusd_remaining"]
+    if case_ai is not None and case_ai <= 0:
         raise CaseReservationRefusal(required or reservation_charge(limits, 0, limits.response_reserve),
                                      "The original case AI allowance is exhausted.")
-    if remaining["workspace_today_ai_microusd_remaining"] <= 0:
+    if workspace is not None and workspace <= 0:
         raise DiagnosisHalt("workspace_limit", "Today's workspace AI allowance is exhausted.")
     if required is not None:
         check_case_reservation(remaining, required)
-        if required > remaining["workspace_today_ai_microusd_remaining"]:
+        if workspace is not None and required > workspace:
             raise DiagnosisHalt("workspace_limit", "The next request would exceed today's workspace AI allowance.")
 
 
@@ -224,7 +233,7 @@ def check_start(db, workspace_id, budget_id, remaining, limits, now, *, resuming
     # Set the lifetime allowance on the first execution decision. Subsequent
     # deployment defaults apply to new cases and new UTC days.
     db.executemany("INSERT OR IGNORE INTO case_policy_caps VALUES (?, ?, ?)",
-                   ((budget_id, key, value) for key, value in configured_case_caps(limits).items()))
+                   ((budget_id, key, value) for key, value in configured_case_caps(limits).items() if value is not None))
     pin_workspace_cap(db, workspace_id, now.astimezone(UTC).date().isoformat(), limits)
     check_start_budget(db, workspace_id, budget_id, remaining, limits, now, resuming=resuming, required=required)
     # An inspection order yields its inference root while the job is pending.
@@ -271,7 +280,7 @@ def reserve_request(db, scope, limits, receipt: PlatformRequest):
         raise DiagnosisHalt("case_limit", "The original case model-request allowance is exhausted.")
     if original_next == 1:
         check_case_tools(remaining)
-    check_case_breach(db, scope.workspace_id, scope.budget_id)
+    check_case_breach(db, scope.workspace_id, scope.budget_id, limits)
     check_case_reservation(remaining, receipt.reserved_microusd)
     reserve_workspace(db, scope.workspace_id, scope.root_id, receipt.number, limits, receipt.reserved_microusd, now)
     db.execute("INSERT INTO platform_requests VALUES (?, ?, ?, ?)", (

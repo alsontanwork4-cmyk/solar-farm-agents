@@ -1957,9 +1957,9 @@ export interface components {
             /** Case Tools */
             case_tools: number;
             /** Case Microusd */
-            case_microusd: number;
+            case_microusd: number | null;
             /** Workspace Microusd */
-            workspace_microusd: number;
+            workspace_microusd: number | null;
             /** Consultation Depth */
             consultation_depth: number;
             /** Consultation Starts */
