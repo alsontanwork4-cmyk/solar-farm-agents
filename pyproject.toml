@@ -25,6 +25,10 @@ dev = [
 testpaths = ["tests"]
 pythonpath = ["."]
 
+[tool.ruff]
+# Command Centre joins root lint after the gateway moves here (after the 12/5 demo); until then 8f edits it in ~/Downloads.
+extend-exclude = ["command-centre"]
+
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "B", "UP"]
 # Assigned lambdas are a style choice here, not a defect.

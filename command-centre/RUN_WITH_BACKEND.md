@@ -32,7 +32,7 @@ VSF_CREDENTIALS=<backend>/var/credentials.json npm run gateway
 
 Open http://127.0.0.1:8080/helio.html: Helio's Overview is the live 3D farm (`index.html`) and its Dashboard tab
 the live dashboard (`dashboard.html`). The pages also open on their own at http://127.0.0.1:8080/ and /dashboard.html.
-`npm run helio` builds `../helio-farm` and copies its `out/index.html` to `public/helio.html`; run `npm run build` after it.
+`npm run helio` builds `../helio` and copies its `out/index.html` to `public/helio.html`; run `npm run build` after it.
 
 ## The agents are solar-agents
 

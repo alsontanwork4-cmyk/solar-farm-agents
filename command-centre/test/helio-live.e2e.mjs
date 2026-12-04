@@ -104,10 +104,10 @@ test('offline: without the platform Helio says the agents are offline and plays 
 });
 
 test('Helio carries no agents of its own', () => {
-  const src = fs.readFileSync(new URL('../../helio-farm/src/helio.js', import.meta.url), 'utf8');
+  const src = fs.readFileSync(new URL('../../helio/src/helio.js', import.meta.url), 'utf8');
   for (const word of ['CASES', 'answer(', 'scenario', 'telemetry', 'duty']) assert.equal(src.includes(word), false, word);
   for (const f of ['main.js', 'simulation.js', 'telemetry.json', 'teamdash.html']) {
-    assert.equal(fs.existsSync(new URL(`../../helio-farm/src/${f}`, import.meta.url)), false, f);
+    assert.equal(fs.existsSync(new URL(`../../helio/src/${f}`, import.meta.url)), false, f);
   }
 });
 

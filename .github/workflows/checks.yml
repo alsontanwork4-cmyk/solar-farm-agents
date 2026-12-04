@@ -66,3 +66,18 @@ jobs:
         with:
           name: playwright-results
           path: test-results/
+
+  apps:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: astral-sh/setup-uv@v6
+      - run: npm ci
+      - run: uv sync --locked
+      - run: npm ci --prefix helio && npm ci --prefix command-centre
+      - run: npx --prefix helio playwright install --with-deps chromium
+      - run: npm run test:apps

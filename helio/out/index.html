@@ -26,7 +26,8 @@ nav button{font:inherit;cursor:pointer}
 .b-bar i{position:absolute;inset:0;background:#c6ef7a;transform-origin:0 50%;transform:scaleX(.06);transition:transform .6s cubic-bezier(.2,.8,.2,1)}
 .b-bar b{position:absolute;top:0;bottom:0;width:30%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.45),transparent);animation:bshim 1.3s ease-in-out infinite}
 .b-msg{margin:0;min-height:1.45em;color:#c3cec7;font-size:13.5px;font-variant-numeric:tabular-nums}
-.b-agents{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:6px}
+.b-agents{border:0;padding:0;min-width:0;display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:6px}
+.b-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .b-agents span{display:inline-flex;align-items:center;gap:7px;padding:5px 11px 5px 6px;border-radius:999px;border:1px solid rgba(255,255,255,.09);color:#7f9187;font-size:12.5px;transition:color .4s,border-color .4s,background .4s}
 .b-agents span i{width:22px;height:22px;border-radius:7px;display:grid;place-items:center;font:700 10px system-ui;font-style:normal;background:rgba(255,255,255,.08);color:#7f9187;transition:background .4s,color .4s}
 .b-agents span.on{color:#eaf1ec;border-color:color-mix(in srgb,var(--ac) 55%,transparent);background:color-mix(in srgb,var(--ac) 10%,transparent)}
@@ -48,11 +49,11 @@ nav button{font:inherit;cursor:pointer}
     <p class="b-tag">AI agents that look after your solar farm</p>
     <div class="b-bar" aria-hidden="true"><i id="bootFill"></i><b></b></div>
     <p class="b-msg" id="bootMsg">Loading Helio</p>
-    <div class="b-agents" aria-label="Agents">
+    <fieldset class="b-agents"><legend class="b-sr">Agents</legend>
       <span data-a="pe" style="--ac:#38bdf8"><i>PE</i>Platform Engineer</span>
       <span data-a="ops" style="--ac:#f59e0b"><i>FO</i>Field Ops Manager</span>
       <span data-a="fm" style="--ac:#a78bfa"><i>FM</i>Farm Manager</span>
-    </div>
+    </fieldset>
     <p class="b-note">Live farm · solar-agents</p>
   </div>
 </div>
@@ -70,9 +71,9 @@ window.__boot=(function(){
     }
   };
 })();
-__boot.step(.12,"Loading Helio");
+window.__boot.step(.12,"Loading Helio");
 requestAnimationFrame(function(){requestAnimationFrame(function(){setTimeout(function(){
-  __boot.step(.3,"Starting Helio");
+  window.__boot.step(.3,"Starting Helio");
   var s=document.createElement("script");s.type="module";s.textContent=document.getElementById("app").textContent;document.body.appendChild(s);
 },30)})});
 </script>

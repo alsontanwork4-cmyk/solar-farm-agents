@@ -23,5 +23,13 @@ if (testStatus === 0 && (suite === 'all' || suite === 'e2e')) {
   testStatus = npmRun('build') || run(process.execPath, [playwright, 'test', ...args]);
 }
 
+// The apps that live beside the backend: Helio (the operator UI) and the Command Centre (gateway and dashboards).
+if (testStatus === 0 && (suite === 'all' || suite === 'apps')) {
+  for (const app of ['helio', 'command-centre']) {
+    testStatus ||= run('npm', ['--prefix', app, 'test']);
+  }
+  testStatus ||= run('npm', ['--prefix', 'helio', 'run', 'build']) || run('npm', ['--prefix', 'helio', 'run', 'test:e2e']);
+}
+
 const lintStatus = npmRun('lint');
 process.exitCode = testStatus || lintStatus;

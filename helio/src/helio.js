@@ -32,7 +32,7 @@ setSidebar(false);
 function frame(id,src,title,style){
   if($(id))return $(id);
   const f=document.createElement("iframe");f.id=id;f.title=title;f.src=src;
-  f.addEventListener("load",()=>{try{const st=f.contentDocument.createElement("style");st.textContent=style;f.contentDocument.head.append(st)}catch(e){}});
+  f.addEventListener("load",()=>{try{const st=f.contentDocument.createElement("style");st.textContent=style;f.contentDocument.head.append(st)}catch{}});
   document.body.append(f);return f;
 }
 function render(){
@@ -46,7 +46,7 @@ function render(){
   if(S.tab==="dashboard"){
     const known=!!$("tdash"),f=frame("tdash","dashboard.html","Command Centre dashboard","header{padding-left:52px}");
     // the dashboard stops refreshing when its "3D farm" button closes it; tell it when it is shown again
-    if(known)try{f.contentWindow.postMessage({type:"vsf:dashboard-open"},ORIGIN)}catch(e){}
+    if(known)try{f.contentWindow.postMessage({type:"vsf:dashboard-open"},ORIGIN)}catch{}
   }
 }
 addEventListener("message",e=>{

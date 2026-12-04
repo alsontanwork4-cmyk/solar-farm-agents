@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const OLD = /Aisyah|Wei Jie|\bRavi\b|Daniel/;
-const ROOTS = ['src', 'public', '../helio-farm/src', '../helio-farm/template.html'];
+const ROOTS = ['src', 'public', '../helio/src', '../helio/template.html'];
 const files = (p) => (fs.statSync(p).isDirectory() ? fs.readdirSync(p).flatMap((f) => files(path.join(p, f))) : [p]);
 
 test('no source file shows the old persona names', () => {

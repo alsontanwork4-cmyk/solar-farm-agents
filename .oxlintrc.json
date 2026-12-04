@@ -1,7 +1,9 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "ignorePatterns": [
-    "frontend/legacy-ui/**"
+    "frontend/legacy-ui/**",
+    "command-centre/**",
+    "helio/out/**"
   ],
   "overrides": [
     {
