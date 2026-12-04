@@ -53,14 +53,9 @@ nav button{font:inherit;cursor:pointer}
       <span data-a="ops" style="--ac:#f59e0b"><i>FO</i>Field Ops Manager</span>
       <span data-a="fm" style="--ac:#a78bfa"><i>FM</i>Farm Manager</span>
     </div>
-    <p class="b-note">Simulated farm · Malaysia · demo data</p>
+    <p class="b-note">Live farm · solar-agents</p>
   </div>
 </div>
-<canvas id="fallback" aria-label="Farm site plan"></canvas>
-<div id="scene" aria-label="Interactive 3D solar farm"></div>
-<div id="markers"></div>
-<output id="label">Solar farm</output>
-<nav aria-label="Camera controls"><button id="plus" type="button" aria-label="Zoom in">+</button><button id="minus" type="button" aria-label="Zoom out">−</button><button id="reset" type="button">Reset view</button></nav>
 <script>
 // Boot sequence: paint the loading screen first, then start the app (kept as text so it is not parsed before the first paint).
 window.__boot=(function(){
@@ -77,8 +72,8 @@ window.__boot=(function(){
 })();
 __boot.step(.12,"Loading Helio");
 requestAnimationFrame(function(){requestAnimationFrame(function(){setTimeout(function(){
-  __boot.step(.3,"Starting the 3D engine");
-  var s=document.createElement("script");s.textContent=document.getElementById("app").textContent;document.body.appendChild(s);
+  __boot.step(.3,"Starting Helio");
+  var s=document.createElement("script");s.type="module";s.textContent=document.getElementById("app").textContent;document.body.appendChild(s);
 },30)})});
 </script>
 <script type="text/plain" id="app">/*APP*/</script>
