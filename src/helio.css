@@ -527,6 +527,11 @@ body[data-tab=dashboard] :is(#dbar,#rcol,#brow,#mscen){display:none!important}
 /* live Dashboard: the team's Command Centre in an iframe (served by the gateway) */
 #tdash{position:fixed;inset:0;width:100%;height:100%;border:0;z-index:5;display:none;background:#0d1117}
 body[data-tab=dashboard] #tdash{display:block}
+/* live mode: the Overview is the live 3D farm (iframe); the scripted story's scene, cards, clock and scenarios are hidden */
+#tfarm{position:fixed;inset:0;width:100%;height:100%;border:0;z-index:5;display:none;background:#0b120e}
+body.live[data-tab=overview] #tfarm{display:block}
+body.live :is(#scene,#fallback,#markers,#vig,#hero,#crumb,#dock,#dbar,#topbar,#notes){display:none!important}
+body.live .sbsec:has(#scen3){display:none}
 body[data-tab=dashboard] :is(#dock,#topbar,#crumb,#page){display:none!important}
 .dbanner{margin-bottom:14px;padding:10px 14px;border-radius:12px;border:1px solid rgba(244,178,35,.35);background:rgba(244,178,35,.08);color:#e9dcc0;font-size:13px}
 .dbanner code{font-size:12px;color:#fff}

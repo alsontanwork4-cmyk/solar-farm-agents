@@ -464,13 +464,24 @@ function checkLive(){
   return Promise.race([fetch("/health",{cache:"no-store"}).then(r=>r.ok?r.json():null).catch(()=>null),t]).then(h=>live=!!(h&&h.playback));
 }
 function showDash(){
-  if($("tdash"))return;
+  // the dashboard stops refreshing when its "3D farm" button closes it; tell it when it is shown again
+  if($("tdash")){try{$("tdash").contentWindow.postMessage({type:"vsf:dashboard-open"},location.origin==="null"?"*":location.origin)}catch(e){}return}
   checkLive().then(on=>{
     if($("tdash"))return;
     const f=document.createElement("iframe");f.id="tdash";f.title="Command Centre dashboard";
     if(on)f.src="dashboard.html";else f.srcdoc=teamDash();
     f.addEventListener("load",()=>{try{const st=f.contentDocument.createElement("style");st.textContent="header{padding-left:52px}";f.contentDocument.head.append(st)}catch(e){}});
     document.body.append(f)});
+}
+/* Live mode (the gateway answers /health): the Overview tab is the Command Centre's live 3D farm (index.html),
+   driven by the platform's events, instead of the scripted story. Opened as a file it keeps the scripted story. */
+function mountLive(){
+  document.body.classList.add("live");
+  const f=document.createElement("iframe");f.id="tfarm";f.title="Live 3D solar farm";f.src="index.html";
+  // Helio's Dashboard tab is the dashboard: hide the farm page's own shortcut to it; keep the farm's title clear of Helio's sidebar button
+  f.addEventListener("load",()=>{try{const st=f.contentDocument.createElement("style");st.textContent="#dashCard,#dashView{display:none!important}#brand{left:72px!important}";f.contentDocument.head.append(st)}catch(e){}});
+  document.body.append(f);
+  return {update(){},home(){},zoom(){},locate(){},capture:()=>null,kind:"live"};
 }
 // recorded dashboard: base64 in <script type="text/plain" id="teamdash"> (added by build.mjs)
 function teamDash(){const e=$("teamdash");if(!e)return "<p style='font:14px sans-serif;color:#ccc'>Team dashboard not bundled.</p>";
@@ -611,14 +622,15 @@ document.addEventListener("submit",e=>{if(e.target.id!=="ask")return;e.preventDe
   S.chat.push({me:1,t:q});S.chat.push({t:answer(k)});$("askq").value="";render();$("askq").focus()});
 addEventListener("keydown",e=>{
   if(e.key==="Escape"){$("modal").hidden=true;$("notes").hidden=true;setSidebar(false);return}
-  if(e.target.closest&&e.target.closest("input,textarea,button,[tabindex]")||S.tab!=="overview"||!$("modal").hidden)return;
+  if(e.target.closest&&e.target.closest("input,textarea,button,[tabindex]")||S.tab!=="overview"||!$("modal").hidden||live)return;
   if(e.key===" "){e.preventDefault();play()}
   else if(e.key==="ArrowRight"&&!done()){S.playing=false;clearTimeout(timer);go(S.i+1)}
 });
 
 /* ---------- mount ---------- */
 await new Promise(r=>setTimeout(r,0));   // let the loading screen update before the heavy scene build
-try{const{mountTerrain:m}=await import("./main.js");s=m(x=>select(x));$("fallback").hidden=true}
+if(await checkLive()){s=mountLive();$("fallback").hidden=true}
+else try{const{mountTerrain:m}=await import("./main.js");s=m(x=>select(x));$("fallback").hidden=true}
 catch(e){console.warn("Using the interactive site plan.",e);$("scene").replaceChildren();base="Farm site plan";s=mountPlan(x=>select(x));s.kind="plan"}
 $("plus").onclick=()=>s.zoom(.8);$("minus").onclick=()=>s.zoom(1.25);
 $("reset").onclick=()=>{s.home();select({type:"farm"})};
