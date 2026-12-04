@@ -4,7 +4,7 @@
 
 **GitHub:** https://github.com/alsontanwork4-cmyk/solar-farm-agents/issues/28
 
-**Status:** open
+**Status:** closed — superseded by [the platform integration](../backend-integration/README.md) (2026-12-04); the v1 simulator demo it validates is being replaced. Tag `v1-simulator-final` keeps it recoverable.
 
 **Blocking issue numbers:** 13, 14, 15, 16, 21, 23, 26, 27
 

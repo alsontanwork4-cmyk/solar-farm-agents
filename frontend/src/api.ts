@@ -27,8 +27,6 @@ export type AgentID = NonNullable<ChatCommand['mentions']>[number];
 export type AgentProfile = components['schemas']['AgentProfile'];
 export type AgentSettings = components['schemas']['AgentSettings'];
 export type SettingsEdit = components['schemas']['SettingsEdit'];
-export type RecordedRun = components['schemas']['RecordedRun'];
-export type RecordingSummary = components['schemas']['RecordingSummary'];
 
 const api = createClient<paths>();
 
@@ -56,28 +54,6 @@ export async function loadAgentProfile(persona: string, role_id: AgentID, conver
   });
   if (!data) throw new Error(typeof error?.detail === 'string' ? error.detail : 'Could not load the agent profile.');
   return data;
-}
-
-export async function loadRecordings(persona: string, signal: AbortSignal) {
-  const { data } = await api.GET('/api/recorded-runs', {
-    params: { query: { demo_persona_id: persona } }, cache: 'no-store', signal,
-  });
-  return data ?? [];
-}
-
-export async function loadRecording(persona: string, run_id: string, signal: AbortSignal) {
-  const { data, response } = await api.GET('/api/recorded-runs/{run_id}', {
-    params: { path: { run_id }, query: { demo_persona_id: persona } }, cache: 'no-store', signal,
-  });
-  if (!data) throw new Error(response.status === 403 ? 'This recording is outside this demo identity’s scope.'
-    : 'Could not load this recording.');
-  return data;
-}
-
-export function recordedArtifactUrl(persona: string, runId: string, artifactId: string) {
-  return `/api/recorded-runs/${encodeURIComponent(runId)}/artifacts/${encodeURIComponent(artifactId)}?${
-    new URLSearchParams({ demo_persona_id: persona })
-  }`;
 }
 
 export async function loadPrivateEvidence(persona: string, artifact_id: string, signal: AbortSignal) {

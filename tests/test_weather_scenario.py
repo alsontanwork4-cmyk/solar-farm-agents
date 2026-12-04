@@ -136,11 +136,6 @@ def test_sdk_manager_waits_for_code_and_interpretation_then_closes_without_work(
         assert attribution["diagnostic_task_id"] == diagnostics["id"]
         assert attribution["evidence_against"] == [tool["evidence_id"]]
         assert attribution["hypothesis_id"] in {item["id"] for item in closed["hypotheses"]}
-        from evaluation.sol15.live_capture import read_history
-
-        history, _ = read_history(client, "weather-drop", case["run_id"], 510, 541, lesson["affected_footprint"])
-        assert [item["tick"] for item in history["frames"]] == list(range(510, 542))
-        assert all(sum(item["channel"] == "ac_power" for item in frame["observations"]) == 32 for frame in history["frames"])
         cloud_output = observations(client, "FARM-01")["inverter_ac_total"]["value"]
         call_count = len(requests)
         replay_to(client, wall, 552)

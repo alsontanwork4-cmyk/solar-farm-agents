@@ -41,7 +41,6 @@ from .portfolio_priorities import on_replay_commit
 from .portfolio_store import initialize as initialize_portfolio
 from .platform_config import PlatformLimits
 from .platform_runtime import PlatformRuntime
-from .recorded_runs import ReadOnlyRecordedContext, recording_router
 from .recovery_contracts import RecoveryCriteria
 from .recovery_service import RecoveryService
 from .replay import Replay
@@ -153,8 +152,6 @@ def create_app(
         if manager:
             manager.cancel_stale()
 
-    app.add_middleware(ReadOnlyRecordedContext)
-    app.include_router(recording_router(inspection_scope))
     app.include_router(scenario_router(replay, inspection_scope, cancel_stale_runs))
     app.include_router(case_router(replay, inspection_scope, platform, manager))
     app.include_router(steering_router(replay, inspection_scope, limits, cancel_stale_runs))

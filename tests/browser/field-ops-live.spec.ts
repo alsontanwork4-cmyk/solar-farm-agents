@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { expect, test } from './server';
 import type { FieldOpsRun } from '../../frontend/src/api';
 
@@ -29,23 +28,6 @@ function verifyCapturedRun(run: VisionReceipt, id: (typeof fixtureIds)[number]) 
     expect(run.observation).toMatch(/white|light[ -]colored/i);
   }
 }
-
-test('archived live receipts match the authorized fixtures and visual observations', async ({ request }) => {
-  const captured = JSON.parse(await readFile('docs/evidence/sol02/streamed-runs.json', 'utf8')) as { runs: VisionReceipt[] };
-  expect(captured.runs.map(({ fixture_id }) => fixture_id)).toEqual(fixtureIds);
-  for (const run of captured.runs) {
-    verifyCapturedRun(run, run.fixture_id);
-    for (const image of run.requests[1]?.images ?? []) {
-      const response = await request.get(`/api/field-ops/frames/${image.evidence_id}`);
-      expect(response.ok()).toBeTruthy();
-      expect(response.headers()['content-type']).toBe(image.media_type);
-      const pixels = await response.body();
-      expect(pixels.length).toBe(image.byte_count);
-      expect(createHash('sha256').update(pixels).digest('hex')).toBe(image.sha256);
-    }
-  }
-  expect(captured.runs[0]?.observation).not.toBe(captured.runs[1]?.observation);
-});
 
 test('real CLI Proxy streams distinct observations from both selected RGB and IR pairs', async ({ page }) => {
   test.skip(process.env.SOLAR_LIVE_VISION !== '1', 'Opt-in CLI Proxy proof');

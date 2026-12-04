@@ -42,39 +42,3 @@ test.describe('with the weather drop scenario', () => {
   });
 });
 
-test('recorded weather evidence appears at its committed event and actions stay disabled', async ({ page, baseURL }) => {
-  const url = baseURL!;
-  const recording = await (await page.request.get(`${url}/api/recorded-runs/sol15-attempt-2`)).json();
-  await page.goto(`${url}/?recording=sol15-attempt-2`);
-  await expect(page.getByRole('heading', { name: 'Recorded execution' })).toBeVisible();
-  const scrubber = page.getByRole('slider', { name: 'Recorded event position' });
-  const scrub = (index: number) => scrubber.fill(String(index));
-  const gate = page.getByRole('region', { name: 'Weather non-fault gate' });
-  const interpretation = gate.getByText('Platform interpretation', { exact: true });
-  const closure = page.getByRole('article', { name: 'Farm Manager decision record' }).filter({ hasText: 'Request case closure' });
-  const index = (kind: string) => recording.events.findIndex((event: { kind: string }) => event.kind === kind);
-  const closureIndex = recording.events.findLastIndex((event: { payload: { manager_decision_id?: string } }) => event.payload.manager_decision_id);
-  const interpretedAt = recording.ledger.detail.tasks.find((task: { kind: string }) => task.kind === 'recovery_interpretation').last_outcome.recorded_at;
-  const interpretationIndex = recording.events.findIndex((event: { kind: string; wall_time: string }) =>
-    event.kind === 'case.diagnostic_activity' && event.wall_time >= interpretedAt);
-  await expect(gate).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Production drop evidence' })).toContainText('Operator request');
-  await expect(page.getByRole('table', { name: 'Production drop and independent irradiance' })).toHaveCount(0);
-  await scrub(index('case.verification_started'));
-  await expect(gate).toContainText('Waiting for comparable weather follow-up');
-  await expect(gate).toContainText('0 of 15 eligible samples');
-  await scrub(index('case.verification_evidence'));
-  await expect(gate).toContainText('1 of 15 eligible samples');
-  await scrub(index('case.verification_window_ready') - 1);
-  await expect(gate).toContainText('14 of 15 eligible samples');
-  await scrub(index('case.verification_window_ready'));
-  await expect(gate).toContainText('Code result · Normalized performance consistent');
-  await expect(interpretation).toHaveCount(0);
-  await scrub(interpretationIndex);
-  await expect(interpretation).toBeVisible();
-  await expect(closure).toHaveCount(0);
-  await scrub(closureIndex);
-  await expect(closure).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Recorded actions unavailable' })).toBeDisabled();
-  await expect(page.getByRole('button', { name: /^(Start|Resume|Reset|Authorize|Send)\b/ })).toHaveCount(0);
-});

@@ -9,10 +9,9 @@ import { ImportedInspectionGallery } from './ImportedInspection';
 import { FieldOps } from './FieldOps';
 import { Portfolio, usePortfolio } from './Portfolio';
 import { ReplayPanel } from './ReplayPanel';
-import { RecordedPlayback, recordingLabel } from './RecordedPlayback';
 import { SolarOperations } from './SolarOperations';
-import { loadBootstrap, loadCase, loadCaseQueue, loadRecordings, loadSnapshot } from './api';
-import type { Bootstrap, CaseDetail, CaseQueueData, FarmSnapshot, RecordingSummary, ReplayClock } from './api';
+import { loadBootstrap, loadCase, loadCaseQueue, loadSnapshot } from './api';
+import type { Bootstrap, CaseDetail, CaseQueueData, FarmSnapshot, ReplayClock } from './api';
 import { useWorkspaceEvents } from './useWorkspaceEvents';
 import { FarmHero } from './FarmHero';
 import { AgentAvatar } from './AgentAvatar';
@@ -83,8 +82,6 @@ function Workspace({ persona, asset, caseId, changePersona }: {
   }, []);
   const [activeThread, setActiveThread] = useState(() => new URLSearchParams(window.location.search).get('thread') ?? 'solar-operations');
   const [visitedThreads, setVisitedThreads] = useState(() => new Set(['solar-operations', activeThread]));
-  const [recording, setRecording] = useState(() => new URLSearchParams(window.location.search).get('recording') ?? '');
-  const [recordings, setRecordings] = useState<RecordingSummary[]>([]);
   useEffect(() => {
     const restoreLocation = () => {
       setView(initialView());
@@ -99,7 +96,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
       window.removeEventListener('popstate', restoreLocation);
     };
   }, []);
-  const stream = useWorkspaceEvents(persona, !!bootstrap && !recording);
+  const stream = useWorkspaceEvents(persona, !!bootstrap);
   const { reconnects, revision, scopeChanges } = stream;
   const accessGeneration = reconnects + scopeChanges;
   const connected = stream.status === 'Connected';
@@ -114,28 +111,6 @@ function Workspace({ persona, asset, caseId, changePersona }: {
 
   useEffect(() => {
     const controller = new AbortController();
-    void loadRecordings(persona, controller.signal).then((items) => {
-      if (!controller.signal.aborted) setRecordings(items);
-    }).catch(() => undefined);
-    return () => controller.abort();
-  }, [persona]);
-
-  function selectRecording(id: string) {
-    const url = new URL(window.location.href);
-    if (id) {
-      stream.close();
-      url.searchParams.set('recording', id);
-    } else {
-      url.searchParams.delete('recording');
-      retry((version) => version + 1);
-    }
-    window.history.replaceState(null, '', url);
-    setRecording(id);
-  }
-
-  useEffect(() => {
-    if (recording) return;
-    const controller = new AbortController();
     loadBootstrap(persona, controller.signal).then((data) => {
       if (controller.signal.aborted) return;
       setBootstrap(data);
@@ -145,10 +120,9 @@ function Workspace({ persona, asset, caseId, changePersona }: {
       if (!controller.signal.aborted) setBootstrapError(error.message);
     });
     return () => controller.abort();
-  }, [persona, request, accessGeneration, recording]);
+  }, [persona, request, accessGeneration]);
 
   useEffect(() => {
-    if (recording) return;
     const controller = new AbortController();
     setSnapshotError(undefined);
     loadSnapshot(persona, asset, controller.signal)
@@ -161,7 +135,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
       })
       .catch((error: Error) => { if (!controller.signal.aborted) setSnapshotError(error.message); });
     return () => controller.abort();
-  }, [persona, asset, importScope, revision, reconnects, recording]);
+  }, [persona, asset, importScope, revision, reconnects]);
 
   const queue = queueScope === accessGeneration && caseQueue?.run_id === runId ? caseQueue : undefined;
   const selectedCase = queue?.cases.find((item) => item.id === caseId);
@@ -183,7 +157,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
   const portfolioActivity = stream.events.reduce((last, { id, kind, payload }) =>
     ((kind === 'portfolio.changed' || kind === 'case.inspection_changed')
       && 'run_id' in payload && payload.run_id === runId) ? id : last, 0);
-  const portfolio = usePortfolio(persona, group && !recording ? runId : undefined, portfolioActivity, reconnects + scopeChanges);
+  const portfolio = usePortfolio(persona, group ? runId : undefined, portfolioActivity, reconnects + scopeChanges);
 
   function visit(id: string) {
     const next: WorkspaceView = id === 'solar-operations' ? 'chat' : id === 'connectors' ? 'connectors'
@@ -206,7 +180,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
   }
 
   useEffect(() => {
-    if (!runId || recording) return;
+    if (!runId) return;
     const controller = new AbortController();
     loadCaseQueue(persona, controller.signal).then((data) => {
       if (controller.signal.aborted) return;
@@ -217,10 +191,10 @@ function Workspace({ persona, asset, caseId, changePersona }: {
       if (!controller.signal.aborted) setCaseError(reason.message);
     });
     return () => controller.abort();
-  }, [persona, runId, revision, accessGeneration, request, recording]);
+  }, [persona, runId, revision, accessGeneration, request]);
 
   useEffect(() => {
-    if (!caseId || !runId || selectedRevision === undefined || recording) return;
+    if (!caseId || !runId || selectedRevision === undefined) return;
     const controller = new AbortController();
     loadCase(persona, caseId, controller.signal).then((data) => {
       if (controller.signal.aborted) return;
@@ -231,37 +205,37 @@ function Workspace({ persona, asset, caseId, changePersona }: {
       if (!controller.signal.aborted) setDetailError({ caseId, message: reason.message });
     });
     return () => controller.abort();
-  }, [persona, runId, caseId, selectedRevision, caseActivity, accessGeneration, request, stream.factRevision, recording]);
+  }, [persona, runId, caseId, selectedRevision, caseActivity, accessGeneration, request, stream.factRevision]);
 
   const error = bootstrapError ?? snapshotError;
 
   return (
-    <div className="app-shell" data-view={recording ? 'recording' : view} data-navigation-open={navigationOpen}>
+    <div className="app-shell" data-view={view} data-navigation-open={navigationOpen}>
       {navigationOpen && <button className="navigation-scrim" aria-label="Close navigation" onClick={() => setNavigationOpen(false)} />}
       <aside className="sidebar" aria-label="Workspace sidebar">
         <div className="brand"><div className="brand-icon"><Sun size={20} strokeWidth={1.7} /></div><span>Solar Operations<small>Team workspace</small></span><ChevronDown size={14} /></div>
         <nav className="workspace-nav" aria-label="Workspace">
           <span className="nav-label">Workspace</span>
-          {!recording && group && <button type="button" aria-label="Conversation" aria-pressed={view === 'chat' && visibleThread === group.id}
+          {group && <button type="button" aria-label="Conversation" aria-pressed={view === 'chat' && visibleThread === group.id}
             onClick={() => openConversation(group.id)}><MessageSquare size={17} /> Team chat <span className="nav-shortcut">3 agents</span></button>}
-          <button type="button" aria-label="Farm workspace" aria-pressed={!recording && view === 'farm'} onClick={() => visit('farm-map')}>
+          <button type="button" aria-label="Farm workspace" aria-pressed={view === 'farm'} onClick={() => visit('farm-map')}>
             <Sun size={17} /> Farm overview
           </button>
-          {!recording && <button type="button" aria-label="Case queue" onClick={() => visit('case-queue')}>
+          {<button type="button" aria-label="Case queue" onClick={() => visit('case-queue')}>
             <ClipboardList size={17} /> Cases <span className="nav-count">{queue?.cases.length ?? 0}</span>
           </button>}
-          {!recording && <span className="nav-label nav-label-agents">Your agents <span>3</span></span>}
-          {!recording && conversations.filter((item) => item.audience === persona).map((item) =>
+          {<span className="nav-label nav-label-agents">Your agents <span>3</span></span>}
+          {conversations.filter((item) => item.audience === persona).map((item) =>
             <button className="workspace-dm" key={item.id} type="button" aria-label={item.label} aria-pressed={view === 'chat' && visibleThread === item.id}
               onClick={() => openConversation(item.id)}>
               <AgentAvatar role={item.members.find((member) => member.kind === 'agent')?.id as AgentID} size={27} />
               {item.label.replace(/ DM$/, '')}
             </button>)}
-          {!recording && <span className="nav-label nav-label-agents">Resources</span>}
-          {!recording && (canInspectFrames || canBrowseCatalog) && <button type="button" aria-label="Field Ops" aria-pressed={view === 'inspection'} onClick={() => visit('field-ops')}>
+          {<span className="nav-label nav-label-agents">Resources</span>}
+          {(canInspectFrames || canBrowseCatalog) && <button type="button" aria-label="Field Ops" aria-pressed={view === 'inspection'} onClick={() => visit('field-ops')}>
             <Camera size={17} /> Inspections
           </button>}
-          {!recording && <button type="button" aria-pressed={view === 'connectors'} onClick={() => visit('connectors')}><Cable size={17} /> Connectors</button>}
+          {<button type="button" aria-pressed={view === 'connectors'} onClick={() => visit('connectors')}><Cable size={17} /> Connectors</button>}
         </nav>
         <div className="sidebar-footer">
           <div className="sidebar-farm"><span className="farm-dot" /><span>Solar Demo Farm<small>Utility-scale · Simulation</small></span><ArrowUpRight size={14} /></div>
@@ -282,23 +256,14 @@ function Workspace({ persona, asset, caseId, changePersona }: {
             <button className="icon-button mobile-navigation" aria-label={navigationOpen ? 'Close navigation' : 'Open navigation'} aria-expanded={navigationOpen}
               onClick={() => setNavigationOpen((open) => !open)}>{navigationOpen ? <X size={18} /> : <Menu size={18} />}</button>
             <span className="workspace-name">Solar Demo Farm</span><ChevronRight size={13} className="workspace-separator" />
-            <h1>{recording ? 'Recorded execution' : view === 'chat' ? 'Agent workspace' : view === 'farm' ? 'Farm inspector' : view === 'inspection' ? 'Inspections' : 'Connectors'}</h1>
+            <h1>{view === 'chat' ? 'Agent workspace' : view === 'farm' ? 'Farm inspector' : view === 'inspection' ? 'Inspections' : 'Connectors'}</h1>
           </div>
           <div className="workspace-actions">
-            {!recording && bootstrap && <span className="connection" role="status" aria-label="Event connection" data-status={stream.status}>{stream.status}</span>}
-            {(recording || !!recordings.length) && <label className="persona execution-picker"><span className="operations-sr">Execution view</span>
-              <select value={recording} onChange={(event) => selectRecording(event.target.value)}>
-                <option value="">Live workspace</option>
-                {recording && !recordings.some((item) => item.id === recording) &&
-                  <option value={recording}>Selected recording</option>}
-                {recordings.map((item) => <option key={item.id} value={item.id}>{recordingLabel(item.title)}</option>)}
-              </select>
-            </label>}
-            {!recording && view === 'chat' && <button className="icon-button context-toggle" type="button" aria-label="Agent settings panel" aria-pressed={settingsOpen}
+            {bootstrap && <span className="connection" role="status" aria-label="Event connection" data-status={stream.status}>{stream.status}</span>}
+            {view === 'chat' && <button className="icon-button context-toggle" type="button" aria-label="Agent settings panel" aria-pressed={settingsOpen}
               onClick={() => setSettingsOpen((open) => !open)}><PanelRight size={17} /></button>}
           </div>
         </header>
-        {recording ? <div className="surface-scroll"><RecordedPlayback key={recording} id={recording} persona={persona} /></div> : <>
         {error && (
           <div className="card error" role="alert">
             <p>{error}</p>
@@ -389,7 +354,6 @@ function Workspace({ persona, asset, caseId, changePersona }: {
               </div>}
           </div>
         )}
-        </>}
       </main>
     </div>
   );

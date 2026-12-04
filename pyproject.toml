@@ -31,7 +31,7 @@ select = ["E4", "E7", "E9", "F", "B", "UP"]
 ignore = ["E731"]
 
 [tool.basedpyright]
-include = ["backend", "tests", "evaluation", "scripts"]
+include = ["backend", "tests", "scripts"]
 venvPath = "."
 venv = ".venv"
 pythonVersion = "3.12"

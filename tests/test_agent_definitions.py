@@ -82,18 +82,3 @@ def documents_without_edits(role):
     db.execute("CREATE TABLE agent_settings (workspace_id TEXT, role_id TEXT, revision INTEGER, soul TEXT, memory TEXT, "
                "disabled_tools TEXT)")
     return documents(db, "workspace", role)
-
-
-def test_evaluation_pins_agent_files_at_old_and_current_revisions():
-    from subprocess import check_output
-
-    from evaluation.sol12.recordings import ACCEPTED, versions
-
-    sealed = versions(ACCEPTED)
-    assert "backend/playbooks/soiling.md" in sealed
-    assert "backend/agents/farm_manager/soul.md" in sealed
-    head = check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    current = versions(head)
-    assert "backend/agents/platform_engineer/skills/playbooks/soiling.md" in current
-    assert "backend/agents/farm_manager/SOUL.md" in current
-    assert len(current) == len(sealed)

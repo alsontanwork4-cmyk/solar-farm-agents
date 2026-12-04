@@ -1,5 +1,4 @@
 import json
-from copy import deepcopy
 from datetime import datetime
 
 import httpx
@@ -12,7 +11,6 @@ from backend.recovery_store import RecoveryConflict
 from backend.replay_fixture import (
     InverterFault, InverterGap, InverterWindow, IrradianceReference, PortableReferenceWindow, ReplayFixture, WeatherGap,
 )
-from evaluation.sol16.measurement_scoring import score_measurement
 from tests.test_case_queue import replay_to
 from tests.test_inspection_jobs import eventually, intent
 from tests.test_manager_decisions import decision_reply
@@ -182,28 +180,6 @@ def test_scoped_sensor_service_verifies_measurements_without_recovering_energy(t
             'consistent', ACTION, [TARGET], 'supported',
         )
         assert fact['calculation']['gain'] is None and fact['calculation']['restored_fraction'] is None
-        history = client.get('/api/scenarios/healthy-day/history', params={
-            'asset_ids': ['WX-01'], 'run_id': case['run_id'], 'from_tick': 594, 'through_tick': 608, 'limit': 15,
-        }).raise_for_status().json()
-        scored = score_measurement(closed, work(), history)
-        assert all(scored.values()), scored
-        altered = deepcopy(closed)
-        rows = altered['recovery'][0]['verdict']['window']['post_evidence']
-        rows.append(next(row for row in rows if row['pi'] is not None))
-        assert not score_measurement(altered, work(), history)['distinct_verified_current_minutes']
-        altered = deepcopy(closed)
-        first_post = next(row['sample'] for row in altered['recovery'][0]['verdict']['window']['post_evidence']
-                          if row['pi'] is not None)
-        first_post['measured'] += 10
-        first_pre = next(row['sample'] for row in altered['recovery'][0]['contract']['pre_evidence'] if row['pi'] is not None)
-        first_pre['reference_pair']['independent'] = False
-        altered_score = score_measurement(altered, work(), history)
-        assert not altered_score['original_qualified_reference'] and not altered_score['distinct_verified_current_minutes']
-        altered_work = deepcopy(work())
-        altered_work['assignments'][-1]['case_id'] = 'other-case'
-        altered_work['jobs'][-1]['service_comparison'] = {'delivered_export_delta_kw': 10}
-        altered_score = score_measurement(closed, altered_work, history)
-        assert not altered_score['scoped_verdict_and_action'] and not altered_score['measurement_only_cost_and_credit']
         assert command(client, 'reset', clock(client)).status_code == 200
         with pytest.raises(RecoveryConflict, match='different replay'):
             app.state.recovery.ingest(case['run_id'], observations=(sample,), contract_id=contract['id'])
