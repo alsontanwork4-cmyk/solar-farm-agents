@@ -132,7 +132,7 @@ export function AgentProfilePanel({ role, label, persona, conversationId, caseId
           <summary>Conversation tools and grants</summary>
           <p>Sources · {profile.source_ids.join(', ')}</p>
           <ul>{profile.tools.map((tool) => <li key={tool}>{display(tool)}</li>)}</ul>
-          {[...profile.snapshot_grants, ...profile.meter_grants, ...profile.inspection_grants].map((grant) => <p key={`${grant.source_id}:${grant.asset_id}`}>
+          {[...profile.snapshot_grants, ...profile.inspection_grants].map((grant) => <p key={`${grant.source_id}:${grant.asset_id}`}>
             <code>{grant.source_id}</code> · {grant.asset_id} · configuration {grant.configuration_revision}
           </p>)}
         </details>

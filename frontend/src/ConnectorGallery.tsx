@@ -10,8 +10,6 @@ export const catalog: { kind: SetupKind; name: string; description: string; deta
     detail: 'Sign in with your Supabase account. Agents get read-only table listing and SELECT queries on one project.' },
   { kind: 'remote_mcp', name: 'MCP server', description: 'Any HTTPS MCP server; approve its read-only tools',
     detail: 'Paste the server URL and token. Test lists its tools; approve only the read-only ones each agent needs.' },
-  { kind: 'mcp', name: 'Demo meter (MCP)', description: 'The reviewed synthetic meter listener for this demo',
-    detail: 'Test discovers the meter read; grant each agent only the reads it needs.' },
   { kind: 'telemetry', name: 'Telemetry file', description: 'CSV or JSON readings mapped to farm assets',
     detail: 'Power, energy, voltage and current snapshots from your SCADA export.' },
   { kind: 'weather', name: 'Weather file', description: 'Irradiance, temperature, wind and rain',

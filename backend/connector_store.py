@@ -2,6 +2,7 @@
 
 import json
 from datetime import UTC, datetime
+from typing import Any
 from uuid import uuid4
 
 from .connector_contracts import (
@@ -65,23 +66,11 @@ CREATE VIEW IF NOT EXISTS snapshot_human_source_grants AS
 SELECT c.workspace_id, a.identity, a.source_id || ':' || a.asset_id || ':' || a.role AS source_key
 FROM snapshot_authorities a JOIN snapshot_connectors c ON c.id = a.source_id
 WHERE c.enabled = 1 AND c.removed = 0 AND a.identity IN ('alice', 'bob');
-CREATE TABLE IF NOT EXISTS custom_mcp_configurations (
-    source_id TEXT PRIMARY KEY REFERENCES snapshot_connectors(id),
-    secret_ref TEXT,
-    capabilities TEXT NOT NULL DEFAULT '[]',
-    runtime_issue TEXT
-);
 CREATE TABLE IF NOT EXISTS remote_mcp_configurations (
     source_id TEXT PRIMARY KEY REFERENCES snapshot_connectors(id),
     secret_ref TEXT,
     capabilities TEXT NOT NULL DEFAULT '[]',
     runtime_issue TEXT
-);
-CREATE TABLE IF NOT EXISTS custom_mcp_evidence (
-    id TEXT PRIMARY KEY,
-    source_key TEXT NOT NULL,
-    message_id TEXT NOT NULL REFERENCES conversation_turns(id),
-    record TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS supabase_configurations (
     source_id TEXT PRIMARY KEY REFERENCES snapshot_connectors(id),
@@ -155,7 +144,7 @@ def registry(db, workspace, serializers, *, exclude=()):
     rows = db.execute("""
         SELECT * FROM snapshot_connectors WHERE workspace_id = ? AND removed = 0 ORDER BY rowid
     """, (workspace,))
-    registered = [SIMULATOR]
+    registered: list[Any] = [SIMULATOR]
     for row in rows:
         kind = row["id"].partition("-")[0]
         if kind not in exclude:

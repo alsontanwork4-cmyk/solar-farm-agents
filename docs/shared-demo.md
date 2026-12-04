@@ -40,7 +40,6 @@ git rev-parse HEAD >"$SOLAR_SHARED_DIR/source.sha"
   export SOLAR_DB_PATH="$SOLAR_SHARED_DIR/farm.sqlite3"
   export SOLAR_DEMO_SCENARIO=string-fault SOLAR_REPLAY_MODE=interactive
   export SOLAR_PLATFORM_AUTODISPATCH=0 SOLAR_MANAGER_AUTODISPATCH=0
-  export SOLAR_DEMO_MCP_URL=http://127.0.0.1:8878/mcp
   export OPENAI_AGENTS_DISABLE_TRACING=1
   exec .venv/bin/uvicorn backend.api:app \
     --host "$SOLAR_SHARED_BIND" --port "$SOLAR_SHARED_PORT" --workers 1 \
@@ -73,16 +72,7 @@ For a fresh shared marker, have Alice select **Start** and open the production c
 
 For a scheduled live run, change both `SOLAR_PLATFORM_AUTODISPATCH` and `SOLAR_MANAGER_AUTODISPATCH` to `1` before starting the single process. The authored live string fixture used `SOLAR_PLATFORM_CASE_STARTS=22` for its original allowance. Set it before opening a new case if doing that walkthrough. Standalone Field Ops runs and submitted conversations can request the proxy in either launch profile. During an unpaid walkthrough use read panels and playback, and leave **Send** and **Run inspection** untouched. **Recorded execution** has disabled action controls. Its evidence and failed attempts are original captures.
 
-## Optional independent source
-
-Run the synthetic meter listener in a separate host terminal. It has no farm scheduler or workspace database. This loopback-only fixture needs no source credential.
-
-```sh
-env -u SOLAR_DEMO_MCP_KEY_FILE .venv/bin/uvicorn backend.custom_mcp_demo:demo_app \
-  --factory --host 127.0.0.1 --port 8878 --workers 1 --no-access-log
-```
-
-`curl -fsS http://127.0.0.1:8878/health` should identify `solar-demo-meter` version `1.0.0`. For setup, start Solar temporarily on `127.0.0.1:8088` with the **same** database and open that URL on the host. As Alice, open **Connectors → + Add connector → Custom MCP (Streamable HTTP)**. Supply `http://127.0.0.1:8878/mcp` and **No authentication**, then **Save disabled → Test**. Grant **Read synthetic meter**, **GRID-01** and **Platform Engineer · Operator Alice**, save access and enable. Stop Solar before changing its bind back to the private LAN. The saved connector stays on the same workspace, and runtime reads originate on the host. In a deliberate live check, select `GRID-01` and request the synthetic meter in Alice’s Platform Engineer DM. Inspect the attributed tool call and exact evidence ID for the 17.25 kW synthetic observation. Disabling the source withdraws its dependent reply and evidence. Stop the meter listener with Ctrl-C after the demo. [Original MCP proof](evidence/sol24/README.md)
+## Optional snapshot sources
 
 Telemetry CSV/JSON snapshots complement the simulator with attributed observations. Inspection snapshots accept bounded JPEG frames or the fixed 4 fps Y4M RGB profile. Capture conditions that are unknown and numeric temperatures for non-radiometric IR stay empty. Uploaded snapshots are immutable evidence and carry no flight, service or recovery claim. [Inspection import instructions](inspection-snapshots.md)
 

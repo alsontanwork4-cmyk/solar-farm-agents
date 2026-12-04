@@ -7,7 +7,6 @@ import type { SettingsTab } from './AgentSettingsEditor';
 import type { CorrectionSelection } from './AgentProfilePanel';
 import { caseVersion, loadConversation, loadPrivateEvidence, sendMessage, stopReply } from './api';
 import type { AgentID, CaseSummary, ChatCommand, ChatMessage, ChatTurn, OperationalFact, OperationsGroup, ReplayClock } from './api';
-import { snapshotEvidenceUrl } from './connectorApi';
 import type { ImportedObservation, ImportedSelection } from './connectorApi';
 import { ImportedInspectionObservations, InspectionFrameChoices, useInspectionImports } from './ImportedInspection';
 import { SnapshotEvidence } from './SnapshotEvidence';
@@ -26,8 +25,6 @@ const toolLabels: Record<string, string> = {
   get_private_evidence: 'Read private evidence',
   get_snapshot_evidence: 'Read snapshot evidence',
   get_selected_frames: 'Read selected inspection frames',
-  get_custom_meter_reading: 'Read custom MCP meter',
-  get_custom_meter_evidence: 'Read pinned MCP meter evidence',
   search_history: 'Search conversation history',
 };
 
@@ -739,15 +736,12 @@ function ToolCalls({ tools, persona }: { tools: ToolActivity[]; persona: string 
           ? tool.evidence.observations as ImportedObservation[] : undefined;
         const media = tool.operation === 'get_selected_frames' && Array.isArray(tool.evidence?.selection)
           ? tool.evidence.selection as ImportedSelection[] : undefined;
-        const custom = tool.evidence?.source_kind === 'custom_mcp' && typeof tool.evidence.value === 'number';
         return <li key={tool.number}>
           <div>{toolLabels[tool.operation] ?? tool.operation} · {tool.status}</div>
-          {tool.evidence_id && (custom ? <a href={snapshotEvidenceUrl(persona, tool.evidence_id)} target="_blank" rel="noreferrer">{tool.evidence_id}</a>
-            : <code>{tool.evidence_id}</code>)}
+          {tool.evidence_id && <code>{tool.evidence_id}</code>}
           {tool.detail && <p>{tool.detail}</p>}
           {snapshots?.length ? <SnapshotEvidence rows={snapshots} persona={persona} />
             : media?.length ? <ImportedInspectionObservations selected={media} persona={persona} />
-            : custom ? <p>{String(tool.evidence?.value)} kW · Synthetic demo · {String(tool.evidence?.asset_id)} · {String(tool.evidence?.measured_at)}</p>
             : tool.evidence && <pre>{JSON.stringify(tool.evidence, null, 2)}</pre>}
         </li>;
       })}</ul>

@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from .connector_contracts import ConnectorError
 from .connector_reads import receipt_is_current, tool_run_receipts
 from .connector_store import source_row
-from .custom_mcp_store import load_secret
+from .connector_secrets import load_secret
 from .operations_access import conversation_humans, record_sources
 from .operations_tasks import require_active
 from .platform_config import DiagnosisHalt

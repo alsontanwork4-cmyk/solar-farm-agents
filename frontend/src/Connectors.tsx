@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { editConnector, loadConnectors, removeConnector, saveConnector, setupPreviewUrl, snapshotEvidenceUrl, testConnector, testInspectionMedia } from './connectorApi';
-import type { InspectionImportConfig, InspectionImportConnector, MCPConnector, MCPSetup, RemoteMCPConnector, RemoteMCPSetup, SimulatorConnector,
+import type { InspectionImportConfig, InspectionImportConnector, RemoteMCPConnector, RemoteMCPSetup, SimulatorConnector,
   SnapshotConfig, SnapshotConnector, SnapshotEdit, SupabaseConnector } from './connectorApi';
-import { CustomMcpCard, CustomMcpForm } from './CustomMcpSetup';
 import { RemoteMcpCard, RemoteMcpForm } from './RemoteMcpSetup';
 import { SupabaseCard } from './SupabaseSetup';
 import { SupabaseConnect, type ConnectStart, type ConnectStep } from './SupabaseConnect';
@@ -18,10 +17,10 @@ import type { AgentID } from './api';
 import './connectors.css';
 
 type ImportedConnector = SnapshotConnector | InspectionImportConnector;
-type AnyConnector = SimulatorConnector | ImportedConnector | MCPConnector | SupabaseConnector | RemoteMCPConnector;
+type AnyConnector = SimulatorConnector | ImportedConnector | SupabaseConnector | RemoteMCPConnector;
 
 const kindLabels: Record<ConnectorKind, string> = {
-  simulator: 'Built in simulator', supabase: 'Supabase database MCP server', remote_mcp: 'Remote MCP server', mcp: 'Demo meter MCP server', telemetry: 'Telemetry file', weather: 'Weather file', inspection_media: 'Inspection media',
+  simulator: 'Built in simulator', supabase: 'Supabase database MCP server', remote_mcp: 'Remote MCP server', telemetry: 'Telemetry file', weather: 'Weather file', inspection_media: 'Inspection media',
 };
 
 function matches(item: { name: string; kind: ConnectorKind }, query: string, category: 'all' | ConnectorCategory) {
@@ -111,7 +110,7 @@ export function Connectors({ persona, operator, scopeChanges, connected, refresh
     setConnecting({ source, step });
   }
 
-  async function save(config: SnapshotConfig | InspectionImportConfig | MCPSetup | RemoteMCPSetup) {
+  async function save(config: SnapshotConfig | InspectionImportConfig | RemoteMCPSetup) {
     setError(''); setBusy(true);
     try {
       const connector = await saveConnector(persona, config);
@@ -127,7 +126,7 @@ export function Connectors({ persona, operator, scopeChanges, connected, refresh
 
   function cancel() { setAdding(undefined); setError(''); }
 
-  function replace(id: string, next?: ImportedConnector | MCPConnector | SupabaseConnector | RemoteMCPConnector) {
+  function replace(id: string, next?: ImportedConnector | SupabaseConnector | RemoteMCPConnector) {
     setItems((current) => current?.flatMap((entry) => entry.id === id ? next ? [next] : [] : [entry]));
   }
 
@@ -153,10 +152,9 @@ export function Connectors({ persona, operator, scopeChanges, connected, refresh
     {adding && <div className="connector-sheet">
       {selected && <p className="connector-sheet-hint">{selected.detail}</p>}
       {adding === 'remote_mcp' ? <RemoteMcpForm busy={busy} cancel={cancel} save={save} />
-        : adding === 'mcp' ? <CustomMcpForm busy={busy} cancel={cancel} chooseSnapshot={() => setAdding('telemetry')} save={save} />
         : adding === 'inspection_media'
           ? <InspectionImportForm busy={busy} cancel={cancel} chooseSnapshot={() => setAdding('telemetry')} save={save} />
-          : <SnapshotForm key={adding} initialKind={adding} busy={busy} cancel={cancel} chooseCustom={() => setAdding('mcp')}
+          : <SnapshotForm key={adding} initialKind={adding} busy={busy} cancel={cancel}
               chooseMedia={() => setAdding('inspection_media')} save={save} />}
       {error && <p role="alert">{error}</p>}
     </div>}
@@ -177,9 +175,6 @@ export function Connectors({ persona, operator, scopeChanges, connected, refresh
               signIn={operator && !agentRole ? signInAgain : undefined} setUp={operator && !agentRole ? setUpSupabase : undefined} />
         : item.kind === 'remote_mcp'
           ? <RemoteMcpCard key={item.id} connector={item} persona={persona} refresh={refresh} expanded={item.id === createdId}
-              agentRole={agentRole} replace={(next) => replace(item.id, next)} />
-        : item.kind === 'mcp'
-          ? <CustomMcpCard key={item.id} connector={item} persona={persona} refresh={refresh} expanded={item.id === createdId}
               agentRole={agentRole} replace={(next) => replace(item.id, next)} />
           : <SnapshotCard key={item.id} connector={item} persona={persona} operator={operator} previewCurrent={connected && verifiedScope === scopeChanges}
               expanded={item.id === createdId} agentRole={agentRole}
@@ -240,7 +235,7 @@ function SnapshotCard({ connector, persona, operator, previewCurrent, refresh, r
   function update(edit: SnapshotEdit) {
     void perform(async () => {
       const result = await editConnector(persona, connector.id, edit);
-      if (result.kind !== 'mcp' && result.kind !== 'supabase' && result.kind !== 'remote_mcp') replace(result);
+      if (result.kind !== 'supabase' && result.kind !== 'remote_mcp') replace(result);
     });
   }
 

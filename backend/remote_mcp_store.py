@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 
 from . import connector_store as registry
 from .connector_contracts import ConnectorError, ConnectorFailure
-from .custom_mcp_store import load_secret, valid_secret
+from .connector_secrets import load_secret, valid_secret
 from .remote_mcp_contracts import (
     MAX_APPROVED, PREFIX, RemoteMCPConfig, RemoteMCPConnector, RemoteMCPSetup, RemoteMCPTest,
 )

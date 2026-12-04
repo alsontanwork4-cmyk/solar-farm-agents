@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 
 from . import connector_store as registry
 from .connector_contracts import ConnectorError, ConnectorFailure
-from .custom_mcp_store import secret_changes, secret_path, valid_secret
+from .connector_secrets import secret_changes, secret_path, valid_secret
 from .storage import connect
 from .supabase_contracts import PREFIX, SupabaseConfig, SupabaseConnector, SupabaseSetup, SupabaseTest
 from .supabase_oauth import needs_refresh, refresh

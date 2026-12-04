@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 from pydantic import AwareDatetime, Field, SecretStr, StringConstraints
 
 from .connector_contracts import AssetID, ConnectorFailure, ConnectorInput, Label, SnapshotGrant
-from .custom_mcp_contracts import MCPCapability
+from .connector_contracts import MCPCapability
 
 PREFIX = "supabase"
 READ_SUPABASE = "query_supabase"

@@ -15,8 +15,6 @@ from pydantic import ValidationError
 
 from .connector_reads import consultation_snapshot, inherited_snapshot_versions, pin_consultation_snapshots
 from .connector_store import ConnectorError
-from .custom_mcp_contracts import READ_CUSTOM
-from .custom_mcp_reads import EVIDENCE_PREFIX, READ_PINNED_CUSTOM, commit_evidence, consultation_evidence
 from .supabase_contracts import READ_SUPABASE
 from .supabase_reads import commit_evidence as commit_supabase_evidence
 from .inspection_jobs_catalog import CATALOG
@@ -64,14 +62,6 @@ def relevant_evidence(db, row, parent, reads, command, sources):
     selected = {}
     dependencies = {CHAT_SOURCE}
     for key in sorted(set(command.evidence_ids)):
-        if key.startswith(EVIDENCE_PREFIX):
-            if parent.peer and key not in reads.selected:
-                raise DiagnosisHalt("evidence_scope", "A specialist can pass only its pinned evidence.")
-            data, parent_source, recipient_source, origin = consultation_evidence(db, parent, command.recipient_id, key)
-            record_peer_origin(db, row["id"], origin)
-            selected[key] = (READ_PINNED_CUSTOM, {"evidence_id": key}, data, {recipient_source})
-            dependencies.update((parent_source, recipient_source))
-            continue
         if key.startswith("snapshot-"):
             if parent.peer and key not in reads.selected:
                 raise DiagnosisHalt("evidence_scope", "A specialist can pass only its pinned evidence.")
@@ -295,7 +285,7 @@ class PeerConsultations:
         soul = settings_instructions(db, scope.workspace_id, command.recipient_id)
         task_id = f"peer_{uuid4().hex}"
         child_snapshot_sources = set().union(*(item[3] for item in selected.values()
-                                               if item[0] in ("get_snapshot_evidence", READ_PINNED_CUSTOM)))
+                                               if item[0] == "get_snapshot_evidence"))
         brief, rework = command.brief, command.rework
         if uses_private_preferences(db, row["id"]):
             # The parent has private presentation data. Send the typed
@@ -455,14 +445,12 @@ class ConsultationGateway(ToolGateway):
         return attempt.status == "ok" and (attempt.operation != CONSULT or bool(data.get("assignee_account")))
 
     def evidence_id(self, attempt, data):
-        if attempt.operation in (READ_CUSTOM, READ_PINNED_CUSTOM, READ_SUPABASE):
+        if attempt.operation == READ_SUPABASE:
             return data["id"]
         return super().evidence_id(attempt, data)
 
     def record_evidence(self, db, attempt, data):
-        if attempt.operation == READ_CUSTOM:
-            commit_evidence(db, self.scope, data)
-        elif attempt.operation == READ_SUPABASE:
+        if attempt.operation == READ_SUPABASE:
             commit_supabase_evidence(db, self.scope, data)
 
     def complete(self, attempt, arguments, result):
@@ -474,7 +462,7 @@ class ConsultationGateway(ToolGateway):
         if self.allowance.repeat_halt:
             halt = self.allowance.repeat_halt
             raise self.trace.fail(halt.code, str(halt))
-        if (attempt.operation in (READ_CUSTOM, READ_SUPABASE) or attempt.operation in self.reads.external) and result.get("code") == "source_revoked":
+        if (attempt.operation == READ_SUPABASE or attempt.operation in self.reads.external) and result.get("code") == "source_revoked":
             raise self.trace.fail("source_revoked", result["detail"])
         if result.get("code") == "pending_peer":
             raise self.trace.fail("pending_peer", f"Consultation {data['task_id']} is pending in another conversation turn.")

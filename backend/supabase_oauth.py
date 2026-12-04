@@ -18,7 +18,7 @@ from urllib.parse import urlencode, urlsplit, urlunsplit
 import httpx
 
 from .connector_contracts import ConnectorError
-from .custom_mcp_protocol import LOOPBACK
+from .mcp_wire import LOOPBACK
 
 # List the account's projects to choose one, then read its database. Nothing that writes.
 SCOPES = ("projects:read", "database:read")

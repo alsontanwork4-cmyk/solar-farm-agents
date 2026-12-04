@@ -10,7 +10,7 @@ from uuid import uuid4
 from .agent_definitions import definitions
 from .agent_settings import instructions as settings_instructions
 
-from .connector_reads import meter_run_receipts, receipt_is_current, snapshot_run_grants, tool_run_receipts, used_snapshots_current
+from .connector_reads import receipt_is_current, snapshot_run_grants, tool_run_receipts, used_snapshots_current
 from .case_holds import no_hold
 from .case_steering import acknowledge_idle, require_boundary
 from .demo import INSPECTION_TASK
@@ -125,7 +125,7 @@ def require_active(db, scope, *, check_steering=True):
         raise DiagnosisHalt("out_of_scope", "The audience no longer shares this role's source grants.")
     # The model sees these direct grants from the first request. The root
     # remains bound to them even if the model hasn't used a meter reading.
-    if meters := [*meter_run_receipts(db, scope.root_id, scope.agent_id), *tool_run_receipts(db, scope.root_id, scope.agent_id)]:
+    if meters := tool_run_receipts(db, scope.root_id, scope.agent_id):
         audience = conversation_humans(db, scope.workspace_id, scope.conversation_id)
         if any(audience != json.loads(meter["authorities"]).keys()
                or not receipt_is_current(db, scope.workspace_id, meter) for meter in meters):

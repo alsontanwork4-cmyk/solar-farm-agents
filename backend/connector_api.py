@@ -10,15 +10,14 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from pydantic import Field
 
-from . import connector_store, custom_mcp_store, inspection_import_store as media, remote_mcp_store, supabase_oauth, supabase_store
+from . import connector_secrets, connector_store, inspection_import_store as media, remote_mcp_store, supabase_oauth, supabase_store
 from .connector_contracts import (
-    MAX_BYTES, MAX_RESOURCES, AssetID, ConnectorApiError, ConnectorInput, MCPSetup, PreviewIssue,
+    MAX_BYTES, MAX_RESOURCES, AssetID, ConnectorApiError, ConnectorInput, PreviewIssue,
     SimulatorConnector, SnapshotConfig, SnapshotConnector, SnapshotEvidence, SnapshotGrant, SnapshotPreview, SnapshotRead,
 )
 from .connector_reads import read_for_persona
 from .connector_store import ConnectorError
-from .custom_mcp_contracts import MCPConnector, MCPTest
-from .custom_mcp_protocol import LOOPBACK
+from .mcp_wire import LOOPBACK
 from .remote_mcp_contracts import MAX_APPROVED, RemoteMCPConnector, RemoteMCPSetup, RemoteMCPTest, ToolName
 from .demo import FarmReadScope
 from .inspection_import_contracts import (
@@ -31,7 +30,7 @@ from .supabase_protocol import base_url as supabase_base_url
 
 class ConnectorEdit(ConnectorInput):
     revision: int = Field(ge=1)
-    config: SnapshotConfig | InspectionImportConfig | MCPSetup | SupabaseSetup | RemoteMCPSetup | None = None
+    config: SnapshotConfig | InspectionImportConfig | SupabaseSetup | RemoteMCPSetup | None = None
     replace_snapshot: bool = False
     enabled: bool | None = None
     resources: list[AssetID] | None = Field(default=None, max_length=MAX_RESOURCES)
@@ -119,24 +118,21 @@ def connector_router(path, persona_scope, cancel_stale):
             raise error_response(exc) from None
 
     @router.get("/connectors")
-    def connectors(response: Response, scope: Annotated[FarmReadScope, Depends(persona_scope)]) -> list[SnapshotConnector | InspectionImportConnector | MCPConnector | SupabaseConnector | RemoteMCPConnector | SimulatorConnector]:
+    def connectors(response: Response, scope: Annotated[FarmReadScope, Depends(persona_scope)]) -> list[SnapshotConnector | InspectionImportConnector | SupabaseConnector | RemoteMCPConnector | SimulatorConnector]:
         response.headers["Cache-Control"] = "no-store"
         with transaction(scope) as db:
             if scope.persona.id == "alice" and scope.persona.role == "operator":
                 return connector_store.registry(db, scope.workspace_id, {
-                    "media": media.serialize, "mcp": custom_mcp_store.serialize, "supabase": supabase_store.serialize, "tool": remote_mcp_store.serialize,
-                }, exclude=() if "inspection-media" in scope.source_ids else ("media",))
+                    "media": media.serialize, "supabase": supabase_store.serialize, "tool": remote_mcp_store.serialize,
+                }, exclude=("mcp",) if "inspection-media" in scope.source_ids else ("mcp", "media"))
             return [connector_store.SIMULATOR]
 
     @router.post("/connectors", status_code=201)
-    def create(command: SnapshotConfig | InspectionImportConfig | MCPSetup | SupabaseSetup | RemoteMCPSetup, request: Request,
+    def create(command: SnapshotConfig | InspectionImportConfig | SupabaseSetup | RemoteMCPSetup, request: Request,
                response: Response, scope: Annotated[FarmReadScope, Depends(persona_scope)],
-               ) -> SnapshotConnector | InspectionImportConnector | MCPConnector | SupabaseConnector | RemoteMCPConnector:
+               ) -> SnapshotConnector | InspectionImportConnector | SupabaseConnector | RemoteMCPConnector:
         response.headers["Cache-Control"] = "no-store"
-        with custom_mcp_store.secret_changes(path) as secrets, transaction(scope, write=True, setup=True) as db:
-            if isinstance(command, MCPSetup):
-                setup_transport(request, command.endpoint)
-                return custom_mcp_store.create(db, scope.workspace_id, command, secrets)
+        with connector_secrets.secret_changes(path) as secrets, transaction(scope, write=True, setup=True) as db:
             if isinstance(command, SupabaseSetup):
                 setup_transport(request, supabase_base_url())
                 return supabase_store.create(db, scope.workspace_id, command, secrets)
@@ -153,20 +149,16 @@ def connector_router(path, persona_scope, cancel_stale):
     @router.patch("/connectors/{source_id}")
     async def edit(source_id: str, command: ConnectorEdit, request: Request, response: Response,
                    scope: Annotated[FarmReadScope, Depends(persona_scope)],
-                   ) -> SnapshotConnector | InspectionImportConnector | MCPConnector | SupabaseConnector | RemoteMCPConnector:
+                   ) -> SnapshotConnector | InspectionImportConnector | SupabaseConnector | RemoteMCPConnector:
         response.headers["Cache-Control"] = "no-store"
         def save():
-            with custom_mcp_store.secret_changes(path) as secrets, transaction(scope, write=True, setup=True) as db:
+            with connector_secrets.secret_changes(path) as secrets, transaction(scope, write=True, setup=True) as db:
                 if source_id.startswith("supabase-"):
                     if isinstance(command.config, SupabaseSetup):
                         setup_transport(request, supabase_base_url())
                     elif command.config is not None:
                         raise ConnectorError(422, "invalid_source_type", "Use a Supabase project configuration.")
                     return supabase_store.edit(db, scope.workspace_id, source_id, command, secrets)
-                if source_id.startswith("mcp-"):
-                    if isinstance(command.config, MCPSetup):
-                        setup_transport(request, command.config.endpoint)
-                    return custom_mcp_store.edit(db, scope.workspace_id, source_id, command, secrets)
                 if source_id.startswith(remote_mcp_store.PREFIX + "-"):
                     if isinstance(command.config, RemoteMCPSetup):
                         setup_transport(request, remote_mcp_store.config_for(command.config).endpoint)
@@ -189,7 +181,7 @@ def connector_router(path, persona_scope, cancel_stale):
                         raise ConnectorError(422, "invalid_capability", "Inspection media supports selected frame reads only.")
                     return connector_store.edit(db, scope.workspace_id, source_id, command,
                                                 serializer=media.serialize, commit=media.commit, discard=media.discard_staged)
-                if (isinstance(command.config, (MCPSetup, SupabaseSetup, InspectionImportConfig, RemoteMCPSetup))
+                if (isinstance(command.config, (SupabaseSetup, InspectionImportConfig, RemoteMCPSetup))
                         or command.capabilities is not None):
                     raise ConnectorError(422, "invalid_source_type", "Use a snapshot configuration for this connector.")
                 return connector_store.edit(db, scope.workspace_id, source_id, command)
@@ -201,9 +193,7 @@ def connector_router(path, persona_scope, cancel_stale):
     async def remove(source_id: str, revision: Annotated[int, Query(ge=1)],
                      scope: Annotated[FarmReadScope, Depends(persona_scope)]) -> Response:
         def delete():
-            with custom_mcp_store.secret_changes(path) as secrets, transaction(scope, write=True, setup=True) as db:
-                if source_id.startswith("mcp-"):
-                    return custom_mcp_store.remove(db, scope.workspace_id, source_id, revision, secrets)
+            with connector_secrets.secret_changes(path) as secrets, transaction(scope, write=True, setup=True) as db:
                 if source_id.startswith("supabase-"):
                     return supabase_store.remove(db, scope.workspace_id, source_id, revision, secrets)
                 if source_id.startswith(remote_mcp_store.PREFIX + "-"):
@@ -221,7 +211,7 @@ def connector_router(path, persona_scope, cancel_stale):
     }})
     async def test(source_id: str, config_revision: Annotated[int, Query(ge=1)], request: Request, response: Response,
                    scope: Annotated[FarmReadScope, Depends(persona_scope)],
-                   ) -> SnapshotPreview | InspectionImportPreview | MCPTest | SupabaseTest | RemoteMCPTest:
+                   ) -> SnapshotPreview | InspectionImportPreview | SupabaseTest | RemoteMCPTest:
         response.headers["Cache-Control"] = "no-store"
         if source_id.startswith("supabase-"):
             def load_project():
@@ -260,27 +250,6 @@ def connector_router(path, persona_scope, cancel_stale):
             await run_in_threadpool(commit_remote)
             cancel_stale()
             return result
-        if source_id.startswith("mcp-"):
-            def load():
-                with transaction(scope, setup=True) as db:
-                    row = connector_store.require_source(db, scope.workspace_id, source_id)
-                    connector_store.expect_revision(row, config_revision, "configuration_revision")
-                    config = custom_mcp_store.serialize(db, row).config
-                    setup_transport(request, config.endpoint)
-                    return row, custom_mcp_store.source_details(db, source_id)["secret_ref"]
-
-            row, ref = await run_in_threadpool(load)
-            result = await custom_mcp_store.probe(path, row, ref)
-
-            def commit():
-                with transaction(scope, write=True, setup=True) as db:
-                    custom_mcp_store.save_test(db, scope.workspace_id, source_id, result)
-
-            await run_in_threadpool(commit)
-            if not result.passed:
-                cancel_stale()
-            return result
-
         is_media = source_id.startswith(media.PREFIX)
 
         def validate():
@@ -400,7 +369,7 @@ def connector_router(path, persona_scope, cancel_stale):
                 blob = await supabase_oauth.finish(pending, code)
 
                 def save():
-                    with custom_mcp_store.secret_changes(path) as secrets, connect(path) as db, db:
+                    with connector_secrets.secret_changes(path) as secrets, connect(path) as db, db:
                         db.execute("BEGIN IMMEDIATE")
                         supabase_store.save_sign_in(db, pending, blob, secrets)
 

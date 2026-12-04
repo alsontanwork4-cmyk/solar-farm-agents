@@ -42,12 +42,6 @@ class ToolAllowance:
         self.repeat_halt = None
 
     def repeated(self, operation, arguments, result):
-        data = result.get("data")
-        if isinstance(data, dict) and data.get("source_kind") == "custom_mcp":
-            # A retrieval issues a fresh local receipt even for the same
-            # measured sample. Keep measured_at and source configuration.
-            result = {**result, "data": {key: value for key, value in data.items()
-                                        if key not in ("id", "retrieved_at")}}
         successful = result["status"] == "ok"
         call = (operation, json.dumps(arguments, sort_keys=True, separators=(",", ":")) if successful else None)
         normalized = json.dumps(result, sort_keys=True, separators=(",", ":"))

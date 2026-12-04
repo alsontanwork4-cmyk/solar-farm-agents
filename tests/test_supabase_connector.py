@@ -9,7 +9,7 @@ import pytest
 from backend.connector_contracts import ConnectorError
 from backend.supabase_protocol import endpoint, read_only_sql
 from tests.supabase_fake import PROJECT, supabase_app
-from tests.test_custom_mcp import app_for, client_for, completed, request_body, submit
+from tests.connector_chat import app_for, client_for, completed, request_body, submit
 from tests.test_events import serve
 from tests.test_operations import answer
 from tests.test_persona_dms import dm

@@ -10,14 +10,13 @@ from fastapi.testclient import TestClient
 
 from backend.api import create_app
 from backend.platform_config import PlatformLimits
-from backend.replay_fixture import CloudWindow, ReplayFixture, soiling_demo
+from backend.replay_fixture import ReplayFixture, soiling_demo
 from tests.test_case_queue import replay_to
-from tests.test_custom_mcp import READ, completed, edit, enable, upstream, url
 from tests.test_events import replay, serve
 from tests.test_inspection_jobs import case_ready, demo_request, eventually, function_output, read_step, workflow_proxy
 from tests.test_operations import MESSAGES, answer, decode_prompt, send, transcript
 from tests.test_peer_consultation import consult, finding
-from tests.test_persona_dms import crew_report, dm, path, read_turn, send as send_dm
+from tests.test_persona_dms import crew_report, dm, read_turn
 from tests.test_platform_diagnosis import FIXTURE, assessment, answer_response, result_from, scope_proxy, tool_response
 from tests.test_replay import WallClock, clock, command
 from tests.test_soiling_loop import soiling_proxy, start_soiling
@@ -332,74 +331,6 @@ def test_attending_cleaning_completes_while_stopped_and_ceiling_preserves_charge
         verification = next(task for task in waited["tasks"] if task["kind"] == "recovery_interpretation")
         assert verification["state"] == "ready" and verification["runtime_observed"] is None
         assert any(not hold["released_at"] and hold["kind"] == "user_stop" for hold in waited["holds"])
-
-
-def test_steering_fences_a_held_native_mcp_result_and_reenable_does_not_resume_stop(tmp_path, monkeypatch):
-    scope_proxy(monkeypatch)
-    wall = WallClock()
-    entered, release = Event(), Event()
-    provider_inputs = []
-    source_id = ""
-    hold = False
-
-    async def proxy(request):
-        body = json.loads(request.content)
-        provider_inputs.append(body)
-        if any(item.get("type") == "function_call_output" for item in body["input"]):
-            return answer(2, "Late observation from an obsolete case assignment.")
-        return tool_response(1, READ, json.dumps({"asset_id": "GRID-01", "source_id": source_id}))
-
-    async def behavior(_request, message):
-        if hold and message["method"] == "tools/call":
-            entered.set()
-            while not release.is_set():
-                await asyncio.sleep(.01)
-
-    fixture = ReplayFixture(clouds=False, weather_gaps=(), cloud_windows=(
-        CloudWindow(start_tick=520, end_tick=540, poa_fraction=.66),
-    ))
-    app = create_app(tmp_path / "farm.sqlite3", monotonic=wall, replay_fixture=fixture, platform_enabled=False,
-                     operations_transport=httpx.MockTransport(proxy))
-    listener, calls = upstream(behavior=behavior)
-    with serve(listener) as meter_port, serve(app) as farm_port, httpx.Client(base_url=f"http://127.0.0.1:{farm_port}") as client:
-        monkeypatch.setenv("SOLAR_DEMO_MCP_URL", url(meter_port))
-        source, _probe = enable(client, url(meter_port))
-        source_id = source["id"]
-        current = replay_to(client, wall, 529)
-        episode, = client.get("/api/cases").json()["weather_episodes"]
-        case = client.post(f"/api/cases/weather/{episode['id']}/investigations", json={
-            "run_id": current["run_id"], "version": current["version"], "command_id": "weather-case",
-        }).json()
-        assert case["asset_id"] == "FARM-01"
-        case_id = case["id"]
-        thread = dm(client, "alice", "platform_engineer")
-        hold = True
-        receipt = send_dm(client, "alice", thread, "meter", "Read the scoped meter.", case_id=case_id).json()
-        try:
-            assert entered.wait(5)
-            words = "Wait on the scoped work. Private SOL20-METER."
-            assert steer(client, case_id, "pending-native-tool", words, "wait", thread=path(thread)).status_code == 202
-            assert case_detail(client, case_id)["instructions"][0]["state"] == "pending"
-            guessed = path(thread).removesuffix("/messages") + f"/tasks/{receipt['task_id']}/stop"
-            assert client.post(guessed, params={"demo_persona_id": "bob"}).status_code == 404
-        finally:
-            release.set()
-        turn = completed(client, thread, receipt)
-        attempt, = turn["runtime_observed"]["tools"]
-        assert (turn["task"]["code"], turn["reply"], attempt["status"], attempt["evidence"]) == (
-            "superseded", None, "cancelled", None,
-        )
-        assert case_detail(client, case_id)["instructions"][0]["state"] == "applied"
-        before = len(provider_inputs)
-        assert case_command(client, case_id, "stop", "stop-after-read", persona="bob").status_code == 200
-        source = edit(client, source, enabled=False)
-        edit(client, source, enabled=True)
-        replay_to(client, wall, 535)
-        assert "Private SOL20-METER" not in str(replay(farm_port, "bob"))
-        assert "mcp-reading-" not in str(replay(farm_port))
-        assert len(provider_inputs) == before == 1
-        assert len([call for call in calls if call[0] == "tools/call"]) == 2
-        assert case_detail(client, case_id)["tasks"][0]["state"] == "cancelled"
 
 
 @pytest.mark.parametrize("attending", [False, True])

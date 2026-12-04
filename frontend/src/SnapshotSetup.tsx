@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import type { InspectionImportConnector, MCPConnector, SupabaseConnector, SnapshotConfig, SnapshotConnector, SnapshotEdit, SnapshotGrant, SnapshotPreview } from './connectorApi';
+import type { InspectionImportConnector, SupabaseConnector, SnapshotConfig, SnapshotConnector, SnapshotEdit, SnapshotGrant, SnapshotPreview } from './connectorApi';
 import { formatSnapshotValue, metricLabels, provenanceLabels } from './SnapshotEvidence';
 
 export const roles: Record<SnapshotGrant['role'], string> = {
@@ -31,9 +31,8 @@ function parseAliases(raw: string) {
   return Object.fromEntries(aliases);
 }
 
-export function SnapshotForm({ connector, initialKind, save, cancel, busy, chooseCustom, chooseMedia }: {
+export function SnapshotForm({ connector, initialKind, save, cancel, busy, chooseMedia }: {
   connector?: SnapshotConnector; save: (config: SnapshotConfig, replace: boolean) => void; cancel: () => void; busy: boolean;
-  chooseCustom?: () => void;
   chooseMedia?: () => void;
   initialKind?: SnapshotConfig['kind'];
 }) {
@@ -68,12 +67,10 @@ export function SnapshotForm({ connector, initialKind, save, cancel, busy, choos
         <label>Connector name<input name="name" defaultValue={current.name} maxLength={80} required /></label>
         <label>Connector type<select value={kind} onChange={(event) => {
           if (event.target.value === 'inspection_media') { chooseMedia?.(); return; }
-          if (event.target.value === 'mcp') { chooseCustom?.(); return; }
           const selected = event.target.value as SnapshotConfig['kind'];
           setKind(selected); setMetric(metrics[selected][0]);
         }}><option value="telemetry">Telemetry snapshot</option><option value="weather">Weather snapshot</option>
-          {chooseMedia && <option value="inspection_media">Inspection media</option>}
-          {chooseCustom && <option value="mcp">Custom MCP (Streamable HTTP)</option>}</select></label>
+          {chooseMedia && <option value="inspection_media">Inspection media</option>}</select></label>
         <label>File format<select name="format" defaultValue={current.format}><option value="csv">CSV</option><option value="json">JSON</option></select></label>
         <label>Provenance<select name="provenance" defaultValue={current.provenance}>{Object.entries(provenanceLabels).map(([value, label]) =>
           <option key={value} value={value}>{label}</option>)}</select></label>
@@ -108,7 +105,7 @@ export function SnapshotForm({ connector, initialKind, save, cancel, busy, choos
 }
 
 export function SnapshotAccess({ connector, save, cancel, busy, agentRole }: {
-  connector: SnapshotConnector | InspectionImportConnector | MCPConnector | SupabaseConnector; save: (edit: SnapshotEdit) => void;
+  connector: SnapshotConnector | InspectionImportConnector | SupabaseConnector; save: (edit: SnapshotEdit) => void;
   cancel: () => void; busy: boolean;
   agentRole?: SnapshotGrant['role'];
 }) {
@@ -116,11 +113,9 @@ export function SnapshotAccess({ connector, save, cancel, busy, agentRole }: {
   const [grants, setGrants] = useState(connector.grants);
   const assets = !connector.last_test?.passed ? []
     : connector.kind === 'supabase' ? connector.assets : connector.last_test.discovered_assets ?? [];
-  const custom = connector.kind === 'mcp';
   const media = connector.kind === 'inspection_media';
   const sharedSource = !!agentRole && connector.grants.some((grant) => grant.role !== agentRole);
-  const [meter, setMeter] = useState(custom && connector.capabilities.includes('read_demo_meter'));
-  const ready = assets.length > 0 && resources.length > 0 && grants.length > 0 && (!custom || meter);
+  const ready = assets.length > 0 && resources.length > 0 && grants.length > 0;
 
   function toggleRole(role: SnapshotGrant['role'], identity: SnapshotGrant['identities'][number]) {
     const others = grants.filter((grant) => grant.role !== role);
@@ -132,16 +127,13 @@ export function SnapshotAccess({ connector, save, cancel, busy, agentRole }: {
   return <form className="snapshot-form" onSubmit={(event) => {
     event.preventDefault();
     save({ revision: connector.revision, resources, grants,
-      ...(custom ? { capabilities: meter ? ['read_demo_meter'] : [] } : { enabled: true }) });
+      enabled: true });
   }}>
     <fieldset disabled={busy}>
       <legend>Agent access</legend>
-      {!assets.length && <p>{custom ? 'Pass the connection test to choose its reviewed capability and asset.'
-        : connector.kind === 'supabase' ? 'Pass the connection Test to choose which farm assets this project describes.'
+      {!assets.length && <p>{connector.kind === 'supabase' ? 'Pass the connection Test to choose which farm assets this project describes.'
           : 'Test a valid snapshot to choose its assets.'}</p>}
       {sharedSource && <p className="muted">Other agents use this source. Change its shared assets and capabilities from the main Connectors page.</p>}
-      {custom && assets.length > 0 && <label className="snapshot-check"><input type="checkbox" checked={meter}
-        disabled={sharedSource} onChange={(event) => setMeter(event.target.checked)} /> Read synthetic meter</label>}
       {assets.length > 0 && <div className="snapshot-fields">
         <div><h4>Assets</h4>{assets.map((asset) => <label className="snapshot-check" key={asset}>
           <input type="checkbox" checked={resources.includes(asset)} disabled={sharedSource}
@@ -155,8 +147,8 @@ export function SnapshotAccess({ connector, save, cancel, busy, agentRole }: {
             </label>))}</div>
       </div>}
       <div className="snapshot-actions">
-        <button type="submit" className="primary-action" disabled={custom ? !assets.length : !connector.enabled && !ready}>
-          {custom || connector.enabled ? 'Save access' : 'Enable connector'}</button>
+        <button type="submit" className="primary-action" disabled={!connector.enabled && !ready}>
+          {connector.enabled ? 'Save access' : 'Enable connector'}</button>
         <button type="button" onClick={cancel}>Cancel</button>
       </div>
     </fieldset>

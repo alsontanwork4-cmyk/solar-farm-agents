@@ -15,7 +15,6 @@ from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.routing import Mount
 
-from .custom_mcp_contracts import READ_CUSTOM
 from .supabase_contracts import READ_SUPABASE
 from .field_ops_media import FIELD_OPS, FIXTURES, FixtureID, MissingFrame, frame_bytes
 from .inspection_capture import CaptureFrame, CaptureMissing, InspectionCaptureService
@@ -112,8 +111,6 @@ class SolarMCP:
             if isinstance(chat, ChatReads):
                 if name == FRAME_TOOL:
                     return await to_thread.run_sync(chat.call_frames, arguments, abandon_on_cancel=True)
-                if name == READ_CUSTOM:
-                    return await chat.call_mcp(arguments)
                 if name in chat.external:
                     return await chat.call_external(name, arguments)
                 if name == READ_SUPABASE:

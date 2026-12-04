@@ -99,7 +99,6 @@ class AgentProfile(BaseModel):
     playbooks: list[AuthoredDocument]
     source_ids: list[str]
     snapshot_grants: list[ProfileSnapshotGrant]
-    meter_grants: list[ProfileSnapshotGrant]
     tool_grants: list[ProfileSnapshotGrant] = []
     inspection_grants: list[ProfileSnapshotGrant]
     tools: list[str]
@@ -197,11 +196,10 @@ def profile(db, path, clock, caller, role_id, conversation_id, case_id, asset_id
     ).fetchone()
     connector_grants = [] if portfolio else connector_profile_grants(db, scope, task)
     snapshots = [grant for grant in connector_grants if grant.source_id.startswith("snapshot-")]
-    meters = [grant for grant in connector_grants if grant.source_id.startswith("mcp-")]
     remote_tools = [grant for grant in connector_grants if grant.source_id.startswith("tool-")]
     databases = [grant for grant in connector_grants if grant.source_id.startswith("supabase-")]
     inspection_grants = [grant for grant in connector_grants if grant.source_id.startswith(MEDIA_PREFIX)]
-    chat_tools = chat_capabilities(path, scope, bool(portfolio), snapshots, meters, databases)
+    chat_tools = chat_capabilities(path, scope, bool(portfolio), snapshots, databases)
     playbooks = [document(name, playbook_text(name)) for name in PLAYBOOKS]
     if role_id != "farm_manager":
         playbooks.append(document("inspection", skill(role_id, "inspection")))
@@ -218,7 +216,7 @@ def profile(db, path, clock, caller, role_id, conversation_id, case_id, asset_id
             external = external_tools(db, workspace_id, task["id"], role_id,
                                       conversation_humans(db, workspace_id, conversation.id))
             current_tools = [] if selected_frames and not inspection_grants else chat_capabilities(
-                path, task_scope, bool(portfolio), snapshots, meters, databases, external,
+                path, task_scope, bool(portfolio), snapshots, databases, external,
             )
         else:
             current_tools, current_sources = case_capabilities(db, task, clock, checkpoint, audience_sources)
@@ -232,7 +230,7 @@ def profile(db, path, clock, caller, role_id, conversation_id, case_id, asset_id
         run_id=clock.run_id, context_epoch=clock.context_epoch,
         soul=document("soul", documents(db, workspace_id, role_id)["soul"]),
         playbooks=playbooks, source_ids=sorted(sources),
-        tools=[tool for tool in chat_tools if tool not in disabled_tools(db, workspace_id, role_id)], snapshot_grants=snapshots, meter_grants=meters,
+        tools=[tool for tool in chat_tools if tool not in disabled_tools(db, workspace_id, role_id)], snapshot_grants=snapshots,
         tool_grants=remote_tools,
         inspection_grants=inspection_grants,
         limits=ProfileLimits(
@@ -291,8 +289,8 @@ def task_profile(task, sources, tools=()):
                        tools=list(tools), source_ids=sorted(sources))
 
 
-def chat_capabilities(path, scope, portfolio, snapshots, meters, databases=(), external=()):
-    reads = ChatReads(path, scope, lambda: None, portfolio=portfolio, snapshots=bool(snapshots), custom_mcp=bool(meters),
+def chat_capabilities(path, scope, portfolio, snapshots, databases=(), external=()):
+    reads = ChatReads(path, scope, lambda: None, portfolio=portfolio, snapshots=bool(snapshots),
                       supabase=bool(databases), external=() if portfolio or scope.inspection_frame_ids else external)
     return [*reads.operations, *([] if portfolio or scope.inspection_frame_ids else ["consult_peer"])]
 

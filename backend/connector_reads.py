@@ -138,12 +138,6 @@ def run_has_snapshots(db, root_id, role):
                       (root_id, role)).fetchone() is not None
 
 
-def meter_run_receipts(db, root_id, role):
-    return db.execute("""
-        SELECT * FROM snapshot_run_receipts WHERE root_id = ? AND role = ? AND source_id GLOB 'mcp-*'
-    """, (root_id, role)).fetchall()
-
-
 def tool_run_receipts(db, root_id, role):
     """Farm-wide remote MCP grants pinned when this task started."""
     return db.execute("""

@@ -6,7 +6,6 @@ from .ai_spend import (
     check_workspace_breach, pin_workspace_cap, reservation_charge, reserve_workspace, settle_workspace,
     workspace_cap, workspace_spent,
 )
-from .custom_mcp_contracts import READ_CUSTOM
 from .supabase_contracts import READ_SUPABASE
 from .platform_config import DiagnosisHalt, PlatformLimits
 from .platform_contracts import PlatformObserved, PlatformRequest, PlatformToolActivity
@@ -335,7 +334,7 @@ def end_open_tools(db, task_id, code):
         tool.status = "cancelled"
         tool.code = code
         tool.detail = "The diagnostic ended before this read returned."
-        if code == "source_revoked" and tool.operation in (READ_CUSTOM, READ_SUPABASE):
+        if code == "source_revoked" and tool.operation == READ_SUPABASE:
             tool.status = "failed"
             tool.detail = "The grant changed before the connector read returned. Its result is unconfirmed."
         update_tool(db, row["root_id"], tool)

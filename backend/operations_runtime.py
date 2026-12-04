@@ -12,7 +12,7 @@ from openai.types.shared import Reasoning
 
 from .inspection_import_store import FRAME_TOOL
 from .inspection_transport import as_sdk_images, verified_input, verify_mcp_images
-from .connector_reads import meter_run_receipts, run_has_snapshots
+from .connector_reads import run_has_snapshots
 from .remote_mcp_reads import tools_for_scope
 from .operations_access import record_sources
 from .operations_context import inputs
@@ -289,11 +289,10 @@ class OperationsRuntime(PlatformRuntime):
         limits = trace.limits
         with connect(self.path) as db:
             snapshots = selected is None and not portfolio and run_has_snapshots(db, run.scope.root_id, run.scope.agent_id)
-            custom = selected is None and not portfolio and bool(meter_run_receipts(db, run.scope.root_id, run.scope.agent_id))
             supabase = selected is None and not portfolio and bool(supabase_run_receipts(db, run.scope.root_id, run.scope.agent_id))
             external = () if selected is not None or portfolio or run.scope.inspection_frame_ids else tools_for_scope(db, run.scope)
         reads = ChatReads(self.path, run.scope, trace.check_time, portfolio=portfolio, selected=selected,
-                          snapshots=snapshots, custom_mcp=custom, supabase=supabase, external=external)
+                          snapshots=snapshots, supabase=supabase, external=external)
         async with httpx.AsyncClient(
             transport=self.transport, timeout=limits.inactivity_seconds, trust_env=False,
             event_hooks={"request": [trace.outgoing], "response": [trace.incoming]},

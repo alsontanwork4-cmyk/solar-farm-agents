@@ -1,28 +1,20 @@
 import json
-import os
-from dataclasses import asdict
-from datetime import UTC, datetime, timedelta
-from pathlib import Path
-from subprocess import check_output
+from datetime import datetime, timedelta
 from time import monotonic
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from starlette.responses import JSONResponse
 
 from backend.api import create_app
 from backend import operations_runtime, operations_tasks, peer_runtime, platform_model, platform_runtime
 from backend.platform_config import PlatformLimits
 from backend.replay_fixture import ReplayFixture
 from tests.test_case_queue import QUEUE, replay_to
-from tests.test_custom_mcp import READ, app_for as chat_app, client_for, completed, enable, submit, turns, upstream, url
-from tests.test_events import serve
 from tests.test_field_ops import response_events
 from tests.test_inspection_jobs import eventually
 from tests.test_operations import answer, send, transcript
 from tests.test_peer_consultation import consult, finding
-from tests.test_persona_dms import dm
 from tests.test_platform_diagnosis import (
     answer_response, app_for, assessment, current_case, result_from, scope_proxy, settled, tool_response,
 )
@@ -50,50 +42,6 @@ def test_physical_defaults_and_authored_caps_are_visible(tmp_path, caps, expecte
     with TestClient(create_app(database)) as client:
         view = client.get(f'{QUEUE}/{case_id}/inspections').json()
         assert (view['case_cap_usd'], view['replay_cap_usd']) == expected
-
-
-def test_identical_meter_samples_stop_despite_new_transport_receipts(tmp_path, monkeypatch):
-    scope_proxy(monkeypatch)
-    reads = 0
-    requests = 0
-    source_id = None
-
-    async def meter(_request, message):
-        nonlocal reads
-        if message['method'] != 'tools/call':
-            return None
-        reads += 1
-        # The setup probe and first runtime read see the old sample. Each
-        # subsequent runtime read sees the same new measurement.
-        sample = {'asset_id': 'GRID-01', 'measured_at': f'2026-12-02T05:00:0{int(reads > 2)}Z',
-                  'value': 17.25, 'unit': 'kW', 'quality': 'synthetic'}
-        return JSONResponse({'jsonrpc': '2.0', 'id': message['id'], 'result': {
-            'content': [], 'structuredContent': sample,
-        }})
-
-    async def proxy(_request):
-        nonlocal requests
-        requests += 1
-        if requests > 4:
-            return answer(requests, 'The provider would have continued reading.')
-        return tool_response(requests, READ, json.dumps({'asset_id': 'GRID-01', 'source_id': source_id}))
-
-    listener, _ = upstream(behavior=meter)
-    with serve(listener) as port, client_for(chat_app(tmp_path, proxy)) as client:
-        endpoint = url(port)
-        monkeypatch.setenv('SOLAR_DEMO_MCP_URL', endpoint)
-        source, _ = enable(client, endpoint)
-        source_id = source['id']
-        thread = dm(client, 'alice', 'platform_engineer')
-        turn = completed(client, thread, submit(client, 'alice', thread, 'repeat', 'Check the meter sample.'))
-        assert turn['task']['code'] == 'repeat_limit'
-        assert not turn['reply']
-        tools = turn['runtime_observed']['tools']
-        assert requests == len(tools) == 4 and reads == 5
-        samples = [tool['evidence'] for tool in tools]
-        assert len({sample['id'] for sample in samples}) == 4
-        assert len({sample['retrieved_at'] for sample in samples}) == 4
-        assert [sample['measured_at'][-3:] for sample in samples] == ['00Z', '01Z', '01Z', '01Z']
 
 
 class ProviderStream(httpx.AsyncByteStream):
@@ -479,70 +427,3 @@ def test_original_case_and_wall_day_spending_caps_are_distinct(tmp_path, monkeyp
         assert command(client, 'reset', clock(client)).status_code == 200
         assert run('workspace-unfunded-after-reset')['task']['code'] == 'workspace_limit'
     assert calls == 6
-
-
-@pytest.mark.skipif(os.environ.get('SOLAR_SOL26_SMOKE') != '1', reason='Opt in to one bounded real proxy smoke')
-def test_bounded_real_proxy_meter_smoke(tmp_path, monkeypatch):
-    source_sha = os.environ['SOLAR_SOL26_SOURCE_SHA']
-    assert check_output(['git', 'rev-parse', 'HEAD'], text=True).strip() == source_sha
-    output = Path(os.environ['SOLAR_SOL26_SMOKE_RECEIPT'])
-    limits = PlatformLimits(root_turns=2, root_tools=1, root_seconds=90, request_seconds=45,
-                            inactivity_seconds=35, input_target=20_000, response_reserve=800)
-    listener, wire = upstream()
-    with serve(listener) as port, client_for(chat_app(tmp_path, limits=limits)) as client:
-        endpoint = url(port)
-        monkeypatch.setenv('SOLAR_DEMO_MCP_URL', endpoint)
-        source, probe = enable(client, endpoint)
-        setup_calls = len(wire)
-        thread = dm(client, 'alice', 'platform_engineer')
-        before = clock(client)
-        wall_started = datetime.now(UTC).isoformat()
-        started = monotonic()
-        accepted = submit(client, 'alice', thread, 'sol26-real-meter', (
-            f'Call {READ} exactly once for asset_id GRID-01 and source_id {source["id"]}. '
-            'Report its value, unit, synthetic quality and exact observation ID in two short sentences.'
-        ))
-        try:
-            turn = completed(client, thread, accepted, seconds=95)
-        except AssertionError:
-            turn, = turns(client, thread, accepted)
-        after = clock(client)
-        runtime = turn['runtime_observed'] or {}
-        requests = runtime.get('requests', [])
-        reported = [row['usage'] for row in requests if row['usage'] is not None]
-        receipt = {
-            'source_sha': source_sha,
-            'configuration': asdict(limits),
-            'config_stamp': limits.config_stamp,
-            'pricing_stamp': limits.pricing_stamp,
-            'wall_started_at': wall_started,
-            'wall_elapsed_seconds': round(monotonic() - started, 3),
-            'farm_start': {'time': before['farm_time'], 'tick': before['tick']},
-            'farm_end': {'time': after['farm_time'], 'tick': after['tick']},
-            'clock_hold_released': not after.get('conversation_inference_held'),
-            'connector_test': probe,
-            'setup_mcp_wire': wire[:setup_calls],
-            'runtime_mcp_wire': wire[setup_calls:],
-            'request_count': len(requests),
-            'usage_receipts': len(reported),
-            'reported_tokens': sum(row['total_tokens'] for row in reported),
-            'configured_debit_microusd': runtime.get('accounted_microusd'),
-            'unconfirmed_debit_microusd': runtime.get('unconfirmed_microusd'),
-            'provider_invoice': None,
-            'turn': turn,
-        }
-        sanitized = json.dumps(receipt, indent=2) + '\n'
-        assert os.environ['OPENAI_API_KEY'] not in sanitized
-        output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(sanitized)
-        assert turn['task']['code'] == 'validated', turn['task']
-        attempt, = runtime['tools']
-        assert (attempt['operation'], attempt['status']) == (READ, 'ok')
-        sample = attempt['evidence']
-        assert (sample['server_name'], sample['value'], sample['unit']) == ('solar-demo-meter', 17.25, 'kW')
-        assert client.get(f'/api/evidence/{sample["id"]}/content').json() == sample
-        assert all(word in turn['reply']['text'] for word in (sample['id'], '17.25', 'kW'))
-        assert 'synthetic' in turn['reply']['text'].lower()
-        assert len(requests) == len(reported) == 2 and all(row['image_count'] == 0 for row in requests)
-        assert [name for method, name, _ in wire[setup_calls:] if method == 'tools/call'] == ['read_demo_meter']
-        assert receipt['clock_hold_released'] and before['tick'] == after['tick']

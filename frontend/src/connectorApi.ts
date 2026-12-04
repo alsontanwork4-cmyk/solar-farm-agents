@@ -13,8 +13,6 @@ export type ImportedCapture = components['schemas']['ImportedCapture'];
 export type ImportedFrame = components['schemas']['ImportedFrame'];
 export type ImportedSelection = { snapshot: Omit<ImportedCapture, 'originals' | 'frames'>; frame: ImportedFrame; original: ImportedCapture['originals'][number] };
 export type SnapshotPreview = components['schemas']['SnapshotPreview'];
-export type MCPConnector = components['schemas']['MCPConnector'];
-export type MCPSetup = components['schemas']['MCPSetup'];
 export type SupabaseConnector = components['schemas']['SupabaseConnector'];
 export type SupabaseSetup = components['schemas']['SupabaseSetup'];
 export type SupabaseProject = components['schemas']['SupabaseProject'];
@@ -45,7 +43,7 @@ export async function loadConnectors(persona: string, signal: AbortSignal) {
 }
 
 export async function saveConnector(persona: string,
-  body: SnapshotConfig | InspectionImportConfig | MCPSetup | SupabaseSetup | RemoteMCPSetup) {
+  body: SnapshotConfig | InspectionImportConfig | SupabaseSetup | RemoteMCPSetup) {
   const { data, error } = await api.POST('/api/connectors', { params: { query: { demo_persona_id: persona } }, body });
   return data ?? fail(error, 'Could not save this connector.');
 }
@@ -66,15 +64,6 @@ export async function testConnector(persona: string, connector: SnapshotConnecto
   });
   if (data && 'observations' in data) return data;
   return fail(error, 'Could not test this connector.');
-}
-
-export async function testCustomMcp(persona: string, connector: MCPConnector) {
-  const { data, error } = await api.POST('/api/connectors/{source_id}/test', {
-    params: { path: { source_id: connector.id },
-      query: { demo_persona_id: persona, config_revision: connector.configuration_revision } },
-  });
-  if (data && 'capabilities' in data) return data;
-  return fail(error, 'Could not test this Streamable HTTP connection.');
 }
 
 export async function testSupabase(persona: string, connector: SupabaseConnector) {
@@ -112,7 +101,7 @@ export async function listSupabaseProjects(persona: string, source_id: string, s
 }
 
 export async function removeConnector(persona: string,
-  connector: SnapshotConnector | InspectionImportConnector | MCPConnector | SupabaseConnector | RemoteMCPConnector) {
+  connector: SnapshotConnector | InspectionImportConnector | SupabaseConnector | RemoteMCPConnector) {
   const { response, error } = await api.DELETE('/api/connectors/{source_id}', {
     params: { path: { source_id: connector.id }, query: { demo_persona_id: persona, revision: connector.revision } },
   });

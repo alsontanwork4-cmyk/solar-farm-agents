@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, SecretStr, StringConstraints, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 MAX_BYTES = 128 * 1024
 MAX_ROWS = 500
@@ -24,7 +24,6 @@ AgentRole = Literal["farm_manager", "platform_engineer", "field_ops_manager"]
 Identity = Literal["alice", "bob", "farm-service"]
 Metric = Literal["power_ac", "energy_ac", "voltage_dc", "current_dc", "irradiance", "temperature", "wind_speed", "rainfall"]
 Provenance = Literal["operator_upload", "synthetic", "public"]
-READ_METER = "read_demo_meter"
 
 
 class ConnectorInput(BaseModel):
@@ -58,15 +57,9 @@ class SnapshotGrant(ConnectorInput):
     identities: list[Identity] = Field(min_length=1, max_length=3)
 
 
-class MCPConfig(ConnectorInput):
-    name: Label
-    kind: Literal["mcp"]
-    endpoint: Annotated[str, StringConstraints(min_length=1, max_length=300)]
-    auth: Literal["none", "bearer", "api_key"] = "none"
-
-
-class MCPSetup(MCPConfig):
-    secret: SecretStr | None = Field(default=None, min_length=1, max_length=512, json_schema_extra={"writeOnly": True})
+class MCPCapability(ConnectorInput):
+    name: str
+    reviewed: bool
 
 
 class ImportedObservation(BaseModel):

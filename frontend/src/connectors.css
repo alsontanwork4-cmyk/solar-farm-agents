@@ -41,7 +41,7 @@
 .connector-icon[data-size="lg"] { width: 54px; height: 54px; border-radius: 15px; }
 .connector-icon[data-size="sm"] { width: 24px; height: 24px; border-radius: 7px; box-shadow: none; }
 .connector-icon[data-kind="simulator"] { background: var(--tile-simulator); color: var(--tile-ink-dark); }
-.connector-icon[data-kind="mcp"] { background: var(--tile-mcp); }
+.connector-icon[data-kind="remote_mcp"] { background: var(--tile-mcp); }
 .connector-icon[data-kind="supabase"] { background: var(--tile-supabase); color: var(--brand-supabase); }
 .connector-icon[data-kind="telemetry"] { background: var(--tile-telemetry); color: var(--tile-ink-dark); }
 .connector-icon[data-kind="weather"] { background: var(--tile-weather); }

@@ -6,7 +6,7 @@ import httpx
 
 from backend.api import create_app
 from tests.remote_mcp_fixture import NO_INPUT, READ_ONLY, remote_app, warehouse_tools
-from tests.test_custom_mcp import completed, edit, request_body, run_test
+from tests.connector_chat import completed, edit, request_body, run_test
 from tests.test_events import serve
 from tests.test_operations import answer
 from tests.test_persona_dms import dm, send
