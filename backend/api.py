@@ -82,6 +82,13 @@ def create_app(
     recovery = RecoveryService(replay, recovery_criteria)
     limits = platform_limits or PlatformLimits.configured()
     field_ops = FieldOpsRuntime(db_path, solar_mcp, vision_transport, limits)
+    vsf = None
+    if os.environ.get("SOLAR_VSF_CREDENTIALS_FILE") and os.environ.get("SOLAR_LEGACY_SIMULATOR") != "1":
+        from .vsf.config import VsfSettings
+        from .vsf.runtime import VsfService
+        # The Solar-Farm platform drives the agents; the simulator's own agent runtimes stay off.
+        vsf = VsfService(db_path, VsfSettings.load(), limits=platform_limits)
+        platform_enabled = manager_enabled = False
     if platform_enabled is None:
         platform_enabled = platform_transport is not None or os.environ.get("SOLAR_PLATFORM_AUTODISPATCH") != "0"
     platform = PlatformRuntime(replay, solar_mcp, platform_transport, limits, recovery.criteria) if platform_enabled else None
@@ -123,7 +130,10 @@ def create_app(
                         tasks.start_soon(platform.run)
                     if manager:
                         tasks.start_soon(manager.run)
-                    tasks.start_soon(inspections.run)
+                    if vsf:
+                        tasks.start_soon(vsf.run)
+                    else:
+                        tasks.start_soon(inspections.run)
                     tasks.start_soon(operations.run)
                     try:
                         yield
@@ -133,6 +143,10 @@ def create_app(
                 await field_ops.close(WORKSPACE_ID)
 
     app = FastAPI(title="Solar Operations API", version="0.1.0", lifespan=lifespan)
+
+    @app.get("/api/vsf/status", include_in_schema=False)
+    async def vsf_status() -> dict:
+        return await vsf.status() if vsf else {"platform": "disabled"}
     app.state.recovery = recovery
 
     def inspection_scope(demo_persona_id: Annotated[str, Query()] = "alice") -> FarmReadScope:

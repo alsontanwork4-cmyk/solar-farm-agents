@@ -101,3 +101,6 @@ READ_TOOLS: frozenset[str] = frozenset().union(*PLATFORM_ROLE_TOOLS.values()) - 
 
 # Tools this app serves itself next to the platform's (the platform owns search_history).
 LOCAL_TOOLS: frozenset[str] = frozenset({"consult_peer", "query_supabase", "schedule_recheck"})
+
+# The write tools whose schema accepts idempotency_key (README §3.4: the gateway fills it when absent).
+IDEMPOTENT_TOOLS: frozenset[str] = WRITE_TOOLS - {"update_incident", "log_step", "decide_approval"}

@@ -16,7 +16,7 @@ from ..platform_config import PlatformLimits
 from ..platform_runtime import ToolAllowance
 from .client import VsfError
 from .config import Role, VsfSettings
-from .tools import PLATFORM_ROLE_TOOLS, READ_TOOLS
+from .tools import IDEMPOTENT_TOOLS, PLATFORM_ROLE_TOOLS, READ_TOOLS
 
 SESSION_SECONDS = 30
 CALL_SECONDS = 60
@@ -73,12 +73,13 @@ class VsfGateway:
     """`async with VsfGateway(...) as gateway:` holds one MCP session for one run."""
 
     def __init__(self, trace: GatewayTrace, settings: VsfSettings, role: Role, *, mode: Literal["case", "chat"],
-                 guards: Guards | None = None):
+                 guards: Guards | None = None, idempotency_prefix: str | None = None):
         self.trace = trace
         self.settings = settings
         self.role: Role = role
         self.mode = mode
         self.guards = guards
+        self.idempotency_prefix = idempotency_prefix
         self.allowed = PLATFORM_ROLE_TOOLS[role] & READ_TOOLS if mode == "chat" else PLATFORM_ROLE_TOOLS[role]
         self.allowance = ToolAllowance()
         self.calls = 0
@@ -135,6 +136,9 @@ class VsfGateway:
         elif name not in self.allowed:
             result = problem("not_allowed", f"{name} is not available to {self.role} in a {self.mode} run.")
         else:
+            if name in IDEMPOTENT_TOOLS and self.idempotency_prefix and not arguments.get("idempotency_key"):
+                from .runtime import idempotency_key
+                arguments = {**arguments, "idempotency_key": idempotency_key(self.idempotency_prefix, name, arguments)}
             self.calls += 1
             if self.calls > self.trace.limits.root_tools:
                 raise self.trace.fail("tool_limit", "The run used its whole tool budget.")

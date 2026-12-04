@@ -83,3 +83,36 @@ def release_stale(db: sqlite3.Connection) -> int:
     """On startup nothing is running, so every claimed wakeup goes back to ready."""
     with db:
         return db.execute("UPDATE vsf_inbox SET state = 'ready' WHERE state = 'claimed'").rowcount
+
+RUNS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS vsf_runs (
+    run_id TEXT PRIMARY KEY,
+    role TEXT NOT NULL,
+    inbox_id INTEGER NOT NULL,
+    incident_id TEXT,
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    status TEXT NOT NULL CHECK (status IN ('running', 'done', 'failed')),
+    error TEXT,
+    tool_calls INTEGER NOT NULL DEFAULT 0,
+    cost_usd REAL NOT NULL DEFAULT 0
+);
+"""
+
+
+def claim_key(db: sqlite3.Connection, role: str) -> list[InboxItem]:
+    """Claim the oldest ready wakeup for a role and every other ready wakeup for the same incident.
+
+    One run handles them together, so a burst of events for one incident coalesces into one run.
+    """
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        first = db.execute("SELECT * FROM vsf_inbox WHERE role = ? AND state = 'ready' ORDER BY seq, id LIMIT 1",
+                           (role,)).fetchone()
+        if first is None:
+            return []
+        rows = db.execute("""
+            UPDATE vsf_inbox SET state = 'claimed', attempts = attempts + 1
+            WHERE role = ? AND incident_id = ? AND state = 'ready' RETURNING *
+        """, (role, first["incident_id"])).fetchall()
+        return sorted((_item(row) for row in rows), key=lambda item: (item.seq, item.id))

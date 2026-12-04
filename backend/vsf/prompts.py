@@ -1,0 +1,40 @@
+"""The instructions one platform run starts from."""
+
+import json
+import sqlite3
+from collections.abc import Sequence
+
+from ..agent_settings import instructions as role_instructions
+from ..seed import WORKSPACE_ID
+from .inbox import Wakeup
+
+# Manual §1.4–1.5, condensed to what changes an agent's tool calls.
+PLATFORM_RULES = """Platform rules (Solar-Farm, plant-a):
+- Act only through your tools. Copy incident, task, approval, ticket, isolation and report IDs from tool results; never invent or reuse example IDs.
+- All times are simulated plant time in MYT (+08:00). Judge freshness by as_of and data_age_s, never by wall-clock time.
+- null means unknown: never read it as zero. Pass null explicitly for nullable arguments you do not set.
+- A result with ok:false is an answer, not a crash: read error.code, error.message and error.hint, fix the arguments or stop. Do not repeat an identical failing call.
+- Lists page with items/total/truncated/next_cursor; say so when you only read the first page.
+- Use public IDs (INV-09, INV-09.PV07, INV-12.PV03.M14). Pick metrics that the device actually reports; use get_energy_report for energy, never a sum of kW.
+- Task completed, recovery measured, anomaly closed and incident closed are different states. incident.updated with status recovery_observed is a hint: re-read get_incident or list_anomalies before concluding.
+- Record what you saw and decided with log_step, and pass ownership with handoff instead of describing it in prose."""
+
+
+def build_instructions(db: sqlite3.Connection, agent_id: str, incident: dict | None, wakes: Sequence[Wakeup], *,
+                       skill: str | None = None) -> str:
+    parts = [role_instructions(db, WORKSPACE_ID, agent_id), PLATFORM_RULES]
+    if skill:
+        parts.append(skill)
+    incident_id = incident.get("incident_id") if incident else next((wake.incident_id for wake in wakes if wake.incident_id), None)
+    reasons = ", ".join(dict.fromkeys(wake.reason for wake in wakes))
+    parts.append(f"Current wake: {reasons}" + (f" for {incident_id}." if incident_id else " (plant-wide)."))
+    return "\n\n".join(parts)
+
+
+def wake_message(incident_id: str | None, wakes: Sequence[Wakeup], incident: dict | None) -> str:
+    reasons = ", ".join(dict.fromkeys(wake.reason for wake in wakes))
+    lines = [f"Wake: {reasons}" + (f" for {incident_id}." if incident_id else " (plant-wide).")]
+    if incident is not None:
+        lines.append("Incident as of this wake:\n" + json.dumps(incident, separators=(",", ":"))[:6000])
+    lines.append("Decide what your role must do now, act with your tools, then reply with one short summary.")
+    return "\n".join(lines)
