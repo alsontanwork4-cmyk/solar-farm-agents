@@ -187,7 +187,8 @@ body.live[data-tab=agents] #agents{display:grid}
 .ag-switch:checked{background:#5fc75d}
 .ag-switch:checked::after{transform:translateX(16px)}
 .ag-switch:focus-visible{outline:2px solid #8fe33a;outline-offset:2px}
-.ag-ed-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px;padding-top:14px;border-top:1px solid rgba(255,255,255,.08);color:#8f98a6;font-size:13px}
+.ag-side:has(.ag-ed-foot){padding-bottom:0}
+.ag-ed-foot{position:sticky;bottom:0;z-index:2;padding-bottom:18px;margin-bottom:0;box-shadow:0 40px 0 rgb(16,20,26);background:linear-gradient(rgba(16,20,26,0),rgb(16,20,26) 14px);display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px;padding-top:14px;border-top:1px solid rgba(255,255,255,.08);color:#8f98a6;font-size:13px}
 #agents .ag-ed-save{padding:9px 16px;border-radius:12px;background:#8fe33a;color:#0b120e;font-weight:600}
 #agents .ag-ed-save:disabled{background:rgba(255,255,255,.1);color:#8f98a6;cursor:default}
 .ag-ed-ok{margin:10px 2px 0;color:#7ddc8b;font-size:13px}
