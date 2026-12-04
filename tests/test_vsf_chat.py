@@ -188,7 +188,7 @@ def test_chat_answers_after_restart_over_a_paused_legacy_replay_clock(tmp_path, 
 
     async def proxy(request):
         requests.append(request)
-        return answer(len(requests), "Aisyah is answering.")
+        return answer(len(requests), "The Farm Manager is answering.")
 
     def ask(key):
         app = create_app(database, operations_transport=httpx.MockTransport(proxy))
@@ -201,11 +201,11 @@ def test_chat_answers_after_restart_over_a_paused_legacy_replay_clock(tmp_path, 
     second = ask("after-restart")
     for turn in (first, second):
         assert turn["task"]["state"] == "done", turn["task"]
-        assert turn["reply"]["text"] == "Aisyah is answering."
+        assert turn["reply"]["text"] == "The Farm Manager is answering."
         # Turn times are wall-clock UTC now, never the paused replay's 2 December farm time.
         assert not turn["request"]["farm_time"].startswith("2026-12-02T09:00"), turn["request"]
         assert turn["request"]["farm_time"][:16] == turn["request"]["wall_time"][:16]
-# Live, Aisyah's demo question blocked with context_limit on her fourth request: twenty
+# Live, the Farm Manager's demo question blocked with context_limit on its fourth request: twenty
 # read-tool schemas plus a few large history reads passed a 40,000-token budget that
 # counted one token per byte, against a model window of about a million tokens.
 def energy(start):

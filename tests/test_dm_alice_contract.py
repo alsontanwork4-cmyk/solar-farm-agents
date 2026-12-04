@@ -3,7 +3,7 @@
 The Helio Command Centre frontend uses only these calls:
   POST /api/conversations/dm-alice-<agent_id>/messages?demo_persona_id=alice
   GET  /api/conversations/dm-alice-<agent_id>/messages?message_ids=<id>&demo_persona_id=alice  (poll until turn.reply)
-Farm Manager (Helio's "Aisyah") is the thread that must work; the other two are pinned with it.
+Farm Manager (Helio's chat agent) is the thread that must work; the other two are pinned with it.
 """
 
 import json
