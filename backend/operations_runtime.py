@@ -13,6 +13,7 @@ from fastapi.concurrency import run_in_threadpool
 from openai import APITimeoutError, AsyncOpenAI
 from openai.types.shared import Reasoning
 
+from .agent_definitions import shared, skill
 from .inspection_import_store import FRAME_TOOL
 from .inspection_transport import as_sdk_images, verified_input, verify_mcp_images
 from .model_proxy import ProxySettings
@@ -39,10 +40,7 @@ from .workspace_context import read_clock, transaction
 # Chat holds only read tools, so the platform rules that tell a role to write are left out.
 CHAT_PLATFORM_RULES = "\n".join(
     line for line in PLATFORM_RULES.splitlines() if not any(tool in line for tool in WRITE_TOOLS)
-) + ("\n- In conversation your platform tools are read-only. You cannot log steps, hand off, create tasks, decide "
-     "approvals or submit reports; say what the role's platform run or the operator should do instead."
-     "\n- In conversation a platform result arrives as status and data; a refused or failed status carries the "
-     "platform's error code and message as code and detail.")
+) + "\n" + shared("chat-rules")
 
 
 class ChatTrace(PlatformTrace):
@@ -270,13 +268,7 @@ class OperationsRuntime:
             record_sources(db, row["id"], sources)
         instructions = run.instructions
         if run.scope.inspection_frame_ids:
-            instructions += (
-                "\nCall get_selected_frames once. Describe directly visible features in the returned images and cite their exact frame IDs. "
-                "Treat the metadata as operator-declared and the images as snapshots with unknown alignment and without radiometry. "
-                "Keep capture civil time and offsets distinct from this run. State limits on cause or service recovery. "
-                "Respond with a short observation only after viewing the pixels. Include every selected frame ID verbatim. "
-                "Describe only visible features and limitations. Do not claim physical work took place."
-            )
+            instructions += "\n" + skill(run.scope.agent_id, "inspection/imported-frames").strip()
         reply, _gateway = await self.run_chat(run, trace, messages, instructions=instructions)
         if run.scope.inspection_frame_ids and not any(
             request.inspection_images and request.response_status == "completed" for request in trace.requests

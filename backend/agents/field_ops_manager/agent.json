@@ -1,6 +1,7 @@
 {
   "id": "field_ops_manager",
   "label": "Field Ops Manager",
+  "platform_role": "ops",
   "sources": [
     "operations-group",
     "vsf-platform"
@@ -41,6 +42,7 @@
     "scenarios/soiling-partial",
     "scenarios/module-repair",
     "scenarios/rain",
-    "scenarios/shading"
+    "scenarios/shading",
+    "inspection/imported-frames"
   ]
 }

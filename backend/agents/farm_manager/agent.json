@@ -1,6 +1,7 @@
 {
   "id": "farm_manager",
   "label": "Farm Manager",
+  "platform_role": "mgr",
   "sources": [
     "operations-group",
     "vsf-platform"

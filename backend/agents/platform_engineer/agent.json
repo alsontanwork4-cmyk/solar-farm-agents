@@ -1,6 +1,7 @@
 {
   "id": "platform_engineer",
   "label": "Platform Engineer",
+  "platform_role": "pe",
   "sources": [
     "operations-group",
     "vsf-platform"

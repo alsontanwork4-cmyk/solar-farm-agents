@@ -9,9 +9,14 @@ from typing import Literal, get_args
 
 from pydantic import SecretStr
 
+from ..agent_definitions import definitions
+
 Role = Literal["pe", "ops", "mgr", "human"]
 ROLES: tuple[Role, ...] = get_args(Role)
-AGENT_ROLES: dict[str, Role] = {"platform_engineer": "pe", "field_ops_manager": "ops", "farm_manager": "mgr"}
+# Each agent's platform role, from its agent.json, in the platform's role order.
+AGENT_ROLES: dict[str, Role] = dict(sorted(
+    ((agent_id, definition.platform_role) for agent_id, definition in definitions().items()),
+    key=lambda item: ROLES.index(item[1])))
 
 DEFAULT_URL = "http://127.0.0.1:8001"
 DEFAULT_PLANT = "plant-a"
