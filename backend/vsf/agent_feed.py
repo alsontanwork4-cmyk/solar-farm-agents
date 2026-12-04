@@ -8,9 +8,12 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from .config import AGENT_ROLES
+
 FeedKind = Literal["note", "decision", "action", "result", "handoff", "approval_requested", "approval_decided",
                    "task_completed", "ticket_opened", "incident_opened"]
 STEP_KINDS: dict[str, FeedKind] = {"observation": "note", "decision": "decision", "action": "action", "result": "result"}
+AGENTS = frozenset(AGENT_ROLES.values())
 EVENT_TYPES = ("incident.step", "handoff", "approval.requested", "approval.decided", "task.completed",
                "vendor_ticket.created", "incident.created")
 
@@ -60,9 +63,9 @@ def _item(db: sqlite3.Connection, seq: int, kind: str, time: str, incident_id: s
     if kind == "incident.step":
         step = STEP_KINDS.get(str(data.get("kind")))
         text = str(data.get("text") or "").strip()
-        # A step with no agent is the operator's own lookup through the gateway, not something an agent said.
+        # Only the three agents' steps: the platform logs the operator's own reads through the gateway as "human".
         agent = data.get("agent")
-        return FeedItem(**base, kind=step, agent=agent, text=text) if step and text and agent else None
+        return FeedItem(**base, kind=step, agent=agent, text=text) if step and text and agent in AGENTS else None
     if kind == "handoff":
         return FeedItem(**base, kind="handoff", agent=data.get("from"), to=data.get("to"),
                         text=str(data.get("summary") or ""), ref=data.get("type"))

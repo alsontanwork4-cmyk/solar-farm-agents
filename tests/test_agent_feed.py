@@ -85,11 +85,12 @@ def test_the_feed_pages_back_by_sequence(tmp_path):
 
 
 def test_the_operators_own_lookups_are_not_agent_talk(tmp_path):
-    """Live 2026-12-05 10:18: reading INC-0001 through the gateway logged steps with no agent, shown as 'An agent'."""
+    """Live 2026-12-05 10:18: reading INC-0001 through the gateway logged human steps, shown as 'An agent'."""
     db_path = tmp_path / "farm.sqlite3"
     initialize(db_path)
     with connect(db_path) as db:
-        for seq, agent in ((201, None), (202, "pe")):
+        # the platform logs the operator's reads as agent "human"; a step with no agent at all is dropped too
+        for seq, agent in ((200, "human"), (201, None), (202, "pe")):
             payload = {"seq": seq, "type": "incident.step", "time": "2026-12-05T10:18:00+08:00", "incident_id": "INC-0001",
                        "data": {"agent": agent, "kind": "observation", "text": "Incident INC-0001 and its evidence."}}
             db.execute("INSERT INTO vsf_events(seq, type, time, incident_id, payload) VALUES (?, ?, ?, ?, ?)",
