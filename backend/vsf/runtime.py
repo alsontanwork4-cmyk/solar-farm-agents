@@ -17,6 +17,7 @@ from openai.types.responses import ResponseCompletedEvent
 from openai.types.shared import Reasoning, ReasoningEffort
 
 from ..agent_definitions import definitions
+from ..compaction import compaction_filter
 from ..ai_spend import accounted_usage, reservation_charge, reserve_workspace, settle_workspace
 from ..model_proxy import ProxySettings
 from ..platform_config import DiagnosisHalt, PlatformLimits
@@ -260,7 +261,9 @@ class RoleRuntime:
             )
             result = Runner.run_streamed(
                 agent, [{"role": "user", "content": wake_message(incident_id, wakes, incident)}],
-                max_turns=self.limits.root_turns, run_config=RunConfig(tracing_disabled=True, trace_include_sensitive_data=False))
+                max_turns=self.limits.root_turns, run_config=RunConfig(
+                    tracing_disabled=True, trace_include_sensitive_data=False,
+                    call_model_input_filter=compaction_filter(self.limits.input_budget, trace.run_id)))
             try:
                 async for _event in result.stream_events():
                     trace.check_time()

@@ -13,6 +13,7 @@ from agents import FunctionTool, RunConfig, Runner
 from mcp.shared.exceptions import McpError
 from mcp.types import CONNECTION_CLOSED
 
+from .compaction import compaction_filter
 from .agent_settings import disabled_tools
 from .platform_config import DiagnosisHalt
 from .platform_ledger import begin_tool, update_tool
@@ -248,7 +249,8 @@ def tool_problem(status, code, detail, *, retryable=False):
 async def consume(agent, inputs, scope, remaining, trace):
     result = Runner.run_streamed(
         agent, inputs, context=scope, max_turns=remaining,
-        run_config=RunConfig(tracing_disabled=True, trace_include_sensitive_data=False),
+        run_config=RunConfig(tracing_disabled=True, trace_include_sensitive_data=False,
+                             call_model_input_filter=compaction_filter(trace.limits.input_budget, scope.task_id)),
     )
     try:
         # stream_events is an async generator; its declared AsyncIterator type omits aclose.
