@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { PlatformAssetDetails } from './AssetDetails';
 import { FarmMap } from './FarmMap';
+import { Approvals } from './Approvals';
+import { finalIncident } from './caseLabels';
 import { PlatformHero } from './FarmHero';
+import { PlatformIncidents, usePlatformIncidents } from './PlatformIncidents';
 import { platformAttention, platformMapView, plantLayout } from './platformMap';
 import { vsf, VsfError } from './api';
 import type {
@@ -108,12 +111,14 @@ function usePlatformFarm(persona: string, plantId: string, asset: string | undef
 }
 
 /** The farm overview on platform data: hero with plant card, schematic map, and inverter or string details. */
-export function PlatformFarm({ persona, personaLabel, plantId, asset, stream }: {
+export function PlatformFarm({ persona, personaLabel, plantId, asset, stream, onOpenIncidents }: {
   persona: string;
   personaLabel?: string;
   plantId: string;
   asset: string | undefined;
   stream: PlatformStream;
+  /** Reports the platform's open (not resolved or closed) incident count, for the sidebar. */
+  onOpenIncidents?: (count: number) => void;
 }) {
   const [retry, setRetry] = useState(0);
   const farm = usePlatformFarm(persona, plantId, asset, stream.revision, retry);
@@ -125,6 +130,11 @@ export function PlatformFarm({ persona, personaLabel, plantId, asset, stream }: 
   const attention = useMemo(() => platformAttention(farm.readings, strings ?? []), [farm.readings, strings]);
   const current = inverters.find(({ device_id }) => device_id === selection.inverter);
   const error = farm.errors.metadata ?? farm.errors.readings;
+  const incidents = usePlatformIncidents(persona, plantId, stream.revision);
+  const openIncidents = incidents.incidents?.filter((item) => !finalIncident(item.status)).length;
+  useEffect(() => {
+    if (openIncidents !== undefined) onOpenIncidents?.(openIncidents);
+  }, [openIncidents, onOpenIncidents]);
 
   return <>
     <PlatformHero plant={plant} status={farm.status?.data} playback={farm.playback} inverters={inverters.length}
@@ -138,6 +148,10 @@ export function PlatformFarm({ persona, personaLabel, plantId, asset, stream }: 
       <PlatformAssetDetails plantId={plantId} plantName={plantName} inverters={inverters} readings={farm.readings}
         inverter={current} strings={strings} stringId={selection.string} stringsError={farm.stringsError}
         error={selection.error} />
+      <div className="inspector-grid platform-work">
+        <PlatformIncidents persona={persona} plantId={plantId} currency={plant?.currency} stream={stream} {...incidents} />
+        <Approvals persona={persona} currency={plant?.currency} stream={stream} incidents={incidents.incidents} />
+      </div>
     </div>
   </>;
 }

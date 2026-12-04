@@ -169,12 +169,38 @@ class VsfLinked(VsfModel):
 
 
 class VsfTimelineEntry(VsfModel):
-    """kind is status, step, handoff, action, observation or link; the other fields depend on it."""
+    """kind is status, step, handoff, action, observation or link; the other fields depend on it.
+
+    A handoff also carries `from` (a Python keyword, so it is left to the extra fields).
+    """
 
     time: str
     kind: str
     agent: str | None = None
     text: str | None = None
+    status: str | None = None
+    step_kind: str | None = None
+    to: str | None = None
+    type: str | None = None
+    summary: str | None = None
+    task_id: str | None = None
+    anomaly_id: str | None = None
+    tool_call: dict[str, Any] | None = None
+
+
+class VsfAnomaly(VsfModel):
+    """A platform detection. While recovery is partial it stays open with recovered/remaining targets."""
+
+    anomaly_id: str
+    rule: str
+    targets: list[str]
+    started_at: str | None
+    detected_at: str | None
+    status: str
+    incident_id: str | None
+    ended_at: str | None = None
+    recovered_targets: list[str] | None = None
+    remaining_targets: list[str] | None = None
 
 
 class VsfIncidentDetail(VsfIncident):
@@ -198,6 +224,9 @@ class VsfTask(VsfModel):
     created_at: str
     approval_id: str | None
     waiting_reason: str | None = None
+    reason: str | None = None
+    est_cost: float | None = None
+    currency: str | None = None
 
 
 class VsfCommand(VsfModel):
@@ -344,6 +373,10 @@ class VsfStringListReply(VsfReply[VsfItems[VsfStringReading]]):
 
 
 class VsfIncidentPageReply(VsfReply[VsfPage[VsfIncident]]):
+    pass
+
+
+class VsfAnomalyPageReply(VsfReply[VsfPage[VsfAnomaly]]):
     pass
 
 

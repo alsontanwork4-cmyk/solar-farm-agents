@@ -406,6 +406,16 @@ export type VsfDeviceMeta = components['schemas']['VsfDeviceMeta'];
 export type VsfInverterRealtime = components['schemas']['VsfInverterRealtime'];
 export type VsfStringReading = components['schemas']['VsfStringReading'];
 export type VsfClockInput = components['schemas']['VsfClockInput'];
+export type VsfIncident = components['schemas']['VsfIncident'];
+export type VsfIncidentDetail = components['schemas']['VsfIncidentDetail'];
+export type VsfTimelineEntry = components['schemas']['VsfTimelineEntry'];
+export type VsfAnomaly = components['schemas']['VsfAnomaly'];
+export type VsfTask = components['schemas']['VsfTask'];
+export type VsfCommand = components['schemas']['VsfCommand'];
+export type VsfApproval = components['schemas']['VsfApproval'];
+export type VsfVendorTicket = components['schemas']['VsfVendorTicket'];
+export type VsfIsolation = components['schemas']['VsfIsolation'];
+export type VsfDecisionInput = components['schemas']['VsfApprovalDecisionInput'];
 
 /** A platform reply: the summary and as-of time travel with the data. */
 export type VsfEnvelope<T> = { ok: true; summary: string; as_of: string | null; data: T };
@@ -536,6 +546,73 @@ export const vsf = {
     return vsfReply(api.POST('/api/vsf/admin/clock', {
       params: { query: { demo_persona_id: persona } }, body,
     }), 'Could not change the platform clock.');
+  },
+
+  /** One page of incidents (the platform lists every status unless filtered). */
+  incidents(persona: string, filter: { status?: string; assignee?: string; cursor?: string } = {}, signal?: AbortSignal) {
+    return vsfReply(api.GET('/api/vsf/incidents', {
+      params: { query: { demo_persona_id: persona, limit: 50, ...filter } }, signal, cache: 'no-store',
+    }), 'Could not load the incidents.');
+  },
+
+  /**
+   * One incident with its linked IDs and the latest 50 timeline entries. The platform records this
+   * read on the incident's timeline, so call it on events, never on a timer.
+   */
+  incident(persona: string, incident_id: string, signal?: AbortSignal) {
+    return vsfReply(api.GET('/api/vsf/incidents/{incident_id}', {
+      params: { path: { incident_id }, query: { demo_persona_id: persona } }, signal, cache: 'no-store',
+    }), `Could not load incident ${incident_id}.`);
+  },
+
+  anomalies(persona: string, plant_id: string, signal?: AbortSignal) {
+    return vsfReply(api.GET('/api/vsf/analytics/anomalies', {
+      params: { query: { demo_persona_id: persona, plant_id, limit: 50 } }, signal, cache: 'no-store',
+    }), 'Could not load the anomalies.');
+  },
+
+  task(persona: string, task_id: string, signal?: AbortSignal) {
+    return vsfReply(api.GET('/api/vsf/tasks/{task_id}', {
+      params: { path: { task_id }, query: { demo_persona_id: persona } }, signal, cache: 'no-store',
+    }), `Could not load task ${task_id}.`);
+  },
+
+  command(persona: string, command_id: string, signal?: AbortSignal) {
+    return vsfReply(api.GET('/api/vsf/commands/{command_id}', {
+      params: { path: { command_id }, query: { demo_persona_id: persona } }, signal, cache: 'no-store',
+    }), `Could not load command ${command_id}.`);
+  },
+
+  /** Approvals in one status; the platform's default is pending. */
+  approvals(persona: string, status?: 'pending' | 'approved' | 'rejected' | 'expired', signal?: AbortSignal) {
+    return vsfReply(api.GET('/api/vsf/approvals', {
+      params: { query: { demo_persona_id: persona, status, limit: 50 } }, signal, cache: 'no-store',
+    }), 'Could not load the approvals.');
+  },
+
+  approval(persona: string, approval_id: string, signal?: AbortSignal) {
+    return vsfReply(api.GET('/api/vsf/approvals/{approval_id}', {
+      params: { path: { approval_id }, query: { demo_persona_id: persona } }, signal, cache: 'no-store',
+    }), `Could not load approval ${approval_id}.`);
+  },
+
+  vendorTicket(persona: string, ticket_id: string, signal?: AbortSignal) {
+    return vsfReply(api.GET('/api/vsf/vendor-tickets/{ticket_id}', {
+      params: { path: { ticket_id }, query: { demo_persona_id: persona } }, signal, cache: 'no-store',
+    }), `Could not load vendor ticket ${ticket_id}.`);
+  },
+
+  isolation(persona: string, isolation_id: string, signal?: AbortSignal) {
+    return vsfReply(api.GET('/api/vsf/isolations/{isolation_id}', {
+      params: { path: { isolation_id }, query: { demo_persona_id: persona } }, signal, cache: 'no-store',
+    }), `Could not load isolation ${isolation_id}.`);
+  },
+
+  /** Operator only: approve or reject a human-routed approval. */
+  decideApproval(persona: string, approval_id: string, body: VsfDecisionInput) {
+    return vsfReply(api.POST('/api/vsf/approvals/{approval_id}/decision', {
+      params: { path: { approval_id }, query: { demo_persona_id: persona } }, body,
+    }), `Could not record the decision on ${approval_id}.`);
   },
 
   /** The platform's event stream. The browser's EventSource resumes from Last-Event-ID by itself. */

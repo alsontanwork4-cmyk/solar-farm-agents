@@ -22,7 +22,7 @@ from ..demo import FarmReadScope
 from .client import TIMEOUT_SECONDS
 from .config import VsfSettings
 from .ui_contracts import (
-    VsfAnyReply, VsfApprovalDecisionInput, VsfApprovalPageReply, VsfApprovalReply, VsfClockInput, VsfClockReply,
+    VsfAnomalyPageReply, VsfAnyReply, VsfApprovalDecisionInput, VsfApprovalPageReply, VsfApprovalReply, VsfClockInput, VsfClockReply,
     VsfCommandReply, VsfDeviceMetaReply, VsfDevicePageReply, VsfFailure, VsfHealth, VsfIncidentDetailReply, VsfIncidentPageReply,
     VsfInverterRealtimeListReply, VsfIsolationDecisionInput, VsfIsolationReply, VsfPlantReply, VsfPlantStatusReply,
     VsfStatus,
@@ -225,6 +225,12 @@ def vsf_router(settings: VsfSettings | None, inspection_scope: ScopeDependency,
                             limit: Annotated[int | None, Query(ge=1, le=50)] = None,
                             cursor: str | None = None) -> Response:
         return await read(request, "incidents")
+
+    @router.get("/analytics/anomalies", responses={200: {"model": VsfAnomalyPageReply}, **READ_ERRORS})
+    async def vsf_anomalies(request: Request, plant_id: str, status: str | None = None,
+                            limit: Annotated[int | None, Query(ge=1, le=50)] = None,
+                            cursor: str | None = None) -> Response:
+        return await read(request, "analytics/anomalies")
 
     @router.get("/incidents/{incident_id}", responses={200: {"model": VsfIncidentDetailReply}, **READ_ERRORS})
     async def vsf_incident(request: Request, incident_id: str) -> Response:

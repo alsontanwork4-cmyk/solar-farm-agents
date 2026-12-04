@@ -78,6 +78,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
   const [caseScope, setCaseScope] = useState(-1);
   const [detailError, setDetailError] = useState<{ caseId: string; message: string }>();
   const [request, retry] = useState(0);
+  const [platformIncidents, setPlatformIncidents] = useState<number>();
   const [view, setView] = useState<WorkspaceView>(initialView);
   const [navigationOpen, setNavigationOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(() => window.matchMedia('(min-width: 901px)').matches);
@@ -246,7 +247,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
             <Sun size={17} /> Farm overview
           </button>
           {<button type="button" aria-label="Case queue" onClick={() => visit('case-queue')}>
-            <ClipboardList size={17} /> Cases <span className="nav-count">{queue?.cases.length ?? 0}</span>
+            <ClipboardList size={17} /> Cases <span className="nav-count">{platform ? platformIncidents ?? 0 : queue?.cases.length ?? 0}</span>
           </button>}
           {<span className="nav-label nav-label-agents">Your agents <span>3</span></span>}
           {conversations.filter((item) => item.audience === persona).map((item) =>
@@ -301,6 +302,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
           <div className="workspace-body">
             {platform && <div className="farm-workflow surface-scroll" hidden={view !== 'farm'}>
               <PlatformFarm persona={persona} plantId={platform.plantId} asset={asset} stream={stream.platform}
+                onOpenIncidents={setPlatformIncidents}
                 personaLabel={bootstrap?.personas.find((option) => option.id === persona)?.label} />
             </div>}
             {!platform && <div className="farm-workflow surface-scroll" hidden={view !== 'farm'}>
