@@ -28,7 +28,7 @@ Farm Manager receives decision-ready evidence, compares inspection/test/clean/wa
 
 Run a real decision after Platform triage; demonstrate inspection dispatch and a wait decision with different evidence/economics. Reject an over-budget assignment and restoration without a valid contract.
 
-Live CLI Proxy runs recorded a Manager-authored USD 60 simulated inspection and a justified wait with a 24-farm-hour trigger. The authorized ground visit completed with verified RGB delivery, attributed Field Ops evidence and Platform synthesis. Controlled checks covered over-cap, out-of-scope and stale objectives, missing and forged recovery contracts, unsupported service capabilities, and the exact SOL-07 closure footprint. [Receipts, screenshots and reproduction commands](../../evidence/sol09/README.md)
+Live CLI Proxy runs recorded a Manager-authored USD 60 simulated inspection and a justified wait with a 24-farm-hour trigger. The authorized ground visit completed with verified RGB delivery, attributed Field Ops evidence and Platform synthesis. Controlled checks covered over-cap, out-of-scope and stale objectives, missing and forged recovery contracts, unsupported service capabilities, and the exact SOL-07 closure footprint.
 
 ## Blocked by
 

@@ -28,7 +28,7 @@ Browse matched RGB/IR inspection evidence with truthful provenance and capture m
 
 Validate all 20 sets and 80 referenced assets; inspect matched before/after layouts and null-temperature cases. Attempt an incompatible capture and a hidden-label read; both must fail safely.
 
-[Catalog verification and visual evidence](../../evidence/sol05/README.md) covers all 20 server-selected sets, immutable capture bytes and metadata, run/epoch isolation, withheld private inputs, and byte-identical frames at the external Responses boundary. Chromium exercised the viewer, saved captures, Field Ops streaming and Stop, and the reset and persona boundaries.
+Catalog verification covered all 20 server-selected sets, immutable capture bytes and metadata, run/epoch isolation, withheld private inputs, and byte-identical frames at the external Responses boundary. Chromium exercised the viewer, saved captures, Field Ops streaming and Stop, and the reset and persona boundaries.
 
 ## Blocked by
 

@@ -28,7 +28,7 @@ When telemetry is biased or missing, agents use independent evidence and targete
 
 Run deterministic independent-bias, common-reference-failure and communication-loss fixtures; include a bounded real diagnostic run on a nominated trap. Assert no invented recovered kWh or needless cleaning.
 
-[Acceptance evidence](../../evidence/sol16/README.md) records the controlled checks, the real CLI Proxy diagnostic, the final tested source, and remaining attribution limits.
+Verification covered the controlled checks and a real CLI Proxy diagnostic.
 
 ## Blocked by
 

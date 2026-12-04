@@ -11,7 +11,7 @@ from backend.demo import resolve_inspection_scope
 from backend.farm import read_snapshot
 from backend.storage import initialize
 
-EVIDENCE = Path("docs/evidence")
+EVIDENCE = Path("backend/recordings")
 DESTINATION = EVIDENCE / "sol12"
 ACCEPTED = "cc82523c3c4393c4d7c8d5e08afcb9f21d03d113"
 ORIGINAL_PASS = "81161e1f9edc1c969b7c563fe012ad8f6fee6e23"

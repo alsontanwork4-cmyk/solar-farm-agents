@@ -19,7 +19,7 @@ from .demo import FarmReadScope
 from .inspection_jobs_contracts import InspectionCaseView, InspectionOption
 from .seed import WORKSPACE_ID
 
-EVIDENCE = Path(__file__).resolve().parents[1] / "docs" / "evidence"
+EVIDENCE = Path(__file__).resolve().parent / "recordings"
 INDEX = EVIDENCE / "sol12" / "recordings.v1.json"
 
 

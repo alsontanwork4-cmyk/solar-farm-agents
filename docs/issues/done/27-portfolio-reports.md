@@ -44,7 +44,3 @@ No externally sent emails/messages, real revenue claim or new long-range forecas
 Section H is authoritative for hackathon v1. Numerical values remain proposed demo defaults; acceptance checks are untested until implementation evidence is recorded. Implement this end-to-end slice with its relevant API, UI, persisted state and verification; source-research patterns in section G do not add deferred requirements.
 
 `ready-for-agent` means the specification is ready. Work starts only when every blocker is complete.
-
-## Verification evidence
-
-[Worker acceptance, scoped browser and live CLI Proxy reports](../../evidence/sol27/README.md)

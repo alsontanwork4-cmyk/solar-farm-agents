@@ -1,0 +1,94 @@
+{
+  "manifest_version": 1,
+  "runs": [
+    {
+      "id": "sol16-low-poa-diagnostic",
+      "title": "Irradiance reference discrepancy",
+      "provider": "cli-proxy",
+      "source_revision": "fd001fb891a77de9e8d977999686d5144f493bb7",
+      "source_versions": {
+        "backend/agents/farm_manager/soul.md": "202fa183894a691526c6ef1448748b62497f51b7d7d25b8a8fa54dac1a5f9dc8",
+        "backend/agents/platform_engineer/soul.md": "6ae998e4743f76a92619c31634f0660da181580269f2f0e1b959e8e7325471d8",
+        "backend/agents/platform_engineer/inspection.md": "1eb77ffda504d0537dd563d3ae4ca1583b5d2e7b14e727013f8907b0eab806af",
+        "backend/agents/field_ops_manager/soul.md": "9e84585be983ec054eb3a0e02206dce533bf8672c99bf418683ee04fb233c48a",
+        "backend/agents/field_ops_manager/inspection.md": "16b4086e1b2833dc75ccad37518dd14effb157f3d63648b0d734dc51fd389568",
+        "backend/playbooks/soiling.md": "f61505431e924e8a9ccfa5b1167922820f4a982821f1ae1290ad22f64202c5a8",
+        "backend/playbooks/weather.md": "6e40dfe9807afe11303752f97860b8f6363610f6d9b68ec60f9e6827bd1b4c16",
+        "backend/playbooks/coverage.md": "95dbcf533940363efc909ae3916e10af69948d532df882e74137315bd1f627e7",
+        "backend/playbooks/inverter.md": "9eac32c092e33896214c6697416f0ef08e002d0c0a9bcb8a43e94be0ebeaa9e4",
+        "backend/playbooks/string-mppt.md": "aca977d0e0f27a268fc445c72ade65671d5fd7f2f37faaa794eaaf62e925771b",
+        "backend/inspection_jobs_catalog.py": "dea92d60bb2051609fb248fe3823e742116f110e0f4c86d38cb2f99bfdfa4bc3",
+        "backend/media/inspection_catalog/manifest.json": "99baec3b5e670415f597e4b9b33a477fedc347a42854b4a664df67156a1e2fed",
+        "backend/platform_config.py": "4d3f8c43125f3686e0d87fd2c8c2e90c2ac414682b24c8fba22d44a6fdee24dd",
+        "backend/solar_day.py": "3005df00944a2a5c4b6159db2ad55bf1cab33cc112fb1070cbe9da76606a2f25",
+        "uv.lock": "fb898b1cbe474e54477616c65d5037d59041a1ea51874d51419295ea511083c1",
+        "evaluation/sol16/frozen.v1.json": "4259a0d80044bb52693054c88414c805c66e2edcabc3b95ad526952f057a9663",
+        "evaluation/sol16/live_capture.py": "7a7b4938cd6c4fbab7a587c133eb6bfa390ba2bad68f3933cb57d4f1f0c3c7c7",
+        "tests/test_sensor_comms.py": "0902fff9db35fba3b3b1dc2623de2832adff021a738a3091209ffc4fc41c01a5",
+        "backend/replay_fixture.py": "8526adffa02c87f9a14f07afce62a9036ba795757c1aed9c920cce88bd90cb02",
+        "backend/detector_references.py": "68d612b8792bf3b1903f4d88dee3ab992ec32035e4fae20fadc5bcd121d7f701",
+        "backend/platform_reads.py": "ec62c9d4c414e0d4deb80883a5f16fa45e17cdc5c8cf4d0042ff49f4473f82b1",
+        "backend/platform_runtime.py": "f8e081c1b0b57cfc21ba4d77071a630314f04b6525a43d45c4b94a3719921871",
+        "backend/platform_model.py": "8512cec9c38707c545b49f766353678fa2921675975fc8626dfe26befffb9921",
+        "backend/solar_mcp.py": "18f13c6f9ab9aaa7a5afa9445a814766ec5a9595056c13da847b0b14a9482afc",
+        "backend/observation_contracts.py": "a3e6aa37fab7ec2218e7bccd07a1fcb9ba7124b8811e0b085c241e59d5db8c77"
+      },
+      "outcome": "validated_success",
+      "artifacts": [
+        {
+          "id": "trace.json.gz",
+          "kind": "case_ledger",
+          "sha256": "92cf6c8f16396c939cf026d27479fca898aaf394cbfe7bcf906c35e75838680f",
+          "provenance": "backend/recordings/sol16/live/trace.json.gz",
+          "path": "sol16/live/trace.json.gz"
+        },
+        {
+          "id": "sse-events.json",
+          "kind": "events",
+          "sha256": "e7363cfff17acbf8607f3f81dee923f34477aca6ad606a42ff3d3b7f6d6f2aa7",
+          "provenance": "backend/recordings/sol16/live/sse-events.json",
+          "path": "sol16/live/sse-events.json"
+        },
+        {
+          "id": "sdk-spans.json",
+          "kind": "sdk_spans",
+          "sha256": "2e92cdce1017afb7a9c31832a66b5b61a540361c8bb944f320fa32b00899285d",
+          "provenance": "backend/recordings/sol16/live/sdk-spans.json",
+          "path": "sol16/live/sdk-spans.json"
+        },
+        {
+          "id": "capture.json",
+          "kind": "capture_metadata",
+          "sha256": "ab4f7f6e0767c07bfeb97a357b6c34dc0258284c46540ea38ff27e7cd8b1fa12",
+          "provenance": "backend/recordings/sol16/live/capture.json",
+          "path": "sol16/live/capture.json"
+        },
+        {
+          "id": "history.json",
+          "kind": "public_history",
+          "sha256": "e3b57aacdb86597da20f53751b89e46d4bd17a4b182d90f75b80f2ccf9f21c60",
+          "provenance": "backend/recordings/sol16/live/history.json",
+          "path": "sol16/live/history.json"
+        },
+        {
+          "id": "case-queue.json",
+          "kind": "case_queue",
+          "sha256": "c9605f86a57140c927b068c9318e80a95e585c038092cb1262f61e533e4853bc",
+          "provenance": "backend/recordings/sol16/live/case-queue.json",
+          "path": "sol16/live/case-queue.json"
+        },
+        {
+          "id": "responses-chain.json.gz",
+          "kind": "responses_chain",
+          "sha256": "88f5ce43ca18d39b864fc42ae4f1615e9be9983c53acc21effbaf972e38d0e10",
+          "provenance": "backend/recordings/sol16/live/responses-chain.json.gz",
+          "path": "sol16/live/responses-chain.json.gz"
+        }
+      ],
+      "limitations": [
+        "One bounded synthetic diagnosis, with Manager and service execution disabled.",
+        "The archive contains no provider billing or verified applied reasoning effort."
+      ]
+    }
+  ]
+}

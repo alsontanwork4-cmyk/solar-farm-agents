@@ -1,10 +1,10 @@
 Ralph handoff — read first, then replace what changed. Keep it short: `npm run lint` fails above 60 lines or 8 KB.
-Issue outcomes live in docs/issues/done/*.md and docs/evidence/. The full 2026-12-02/03 log is docs/evidence/progress-log-2026-12.txt.
+Issue outcomes live in docs/issues/done/*.md. Recorded playback data lives in backend/recordings/.
 
 Current state (2026-12-03)
 - v1 backlog SOL-01–SOL-27 is done; see docs/issues/done/.
 - SOL-28 (docs/issues/28-v1-acceptance-handoff.md) stays open only for an actual Windows browser against the shared
-  Mac-hosted backend. Runbook and Windows checklist: docs/shared-demo.md. Acceptance report: docs/evidence/sol28/README.md.
+  Mac-hosted backend. Runbook and Windows checklist: docs/shared-demo.md.
 - The durable demo keeps its existing case, database and paused replay; restart it only to load new endpoints.
 
 Recent changes on main

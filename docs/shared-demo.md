@@ -2,7 +2,7 @@
 
 Run one Solar backend on the coordinator’s Mac and give teammates its private-network URL. FastAPI serves the built browser app, API and event stream on that origin. Each browser gets its own event stream. Closing a browser leaves the scheduler running.
 
-The current handed-off instance uses `data/shared-demo-sol28-handoff` in the main checkout at `http://192.168.100.69:8088/`. Use that path in `SOLAR_SHARED_DIR` to retain its case and event marker. The generic preparation example below creates a separate fresh workspace. [Current host receipt](evidence/sol28/durable-host.md)
+The preparation example below creates a fresh workspace.
 
 Operator Alice and Engineer Bob are selectable demo personas. Anyone who can open the URL can select Alice. Alice controls the replay and configures sources. Bob has different demo permissions and views. Use a network restricted to the demo team. Keep the service off public networks and tunnels.
 
@@ -26,7 +26,7 @@ export SOLAR_SHARED_PORT=8088
 printf 'Demo URL http://%s:%s/\n' "$SOLAR_SHARED_BIND" "$SOLAR_SHARED_PORT"
 ```
 
-Verify that `en0` is the team-facing private interface and that the printed address is reachable from teammates’ machines. This handoff observed Wi-Fi address `192.168.100.69` on `en0`. The corresponding URL was `http://192.168.100.69:8088/`. For host-only setup, use `127.0.0.1` temporarily. Check that the chosen port and workspace already have no owner before starting. Keep the SQLite file, its sidecars and the adjacent `.connector-secrets/` together. Uploaded originals and selected snapshot bytes live in SQLite and sealed playback files live under `docs/evidence/`. Back up the whole workspace with the backend stopped.
+Verify that `en0` is the team-facing private interface and that the printed address is reachable from teammates’ machines. This handoff observed Wi-Fi address `192.168.100.69` on `en0`. The corresponding URL was `http://192.168.100.69:8088/`. For host-only setup, use `127.0.0.1` temporarily. Check that the chosen port and workspace already have no owner before starting. Keep the SQLite file, its sidecars and the adjacent `.connector-secrets/` together. Uploaded originals and selected snapshot bytes live in SQLite and sealed playback files live under `backend/recordings/`. Back up the whole workspace with the backend stopped.
 
 ## Start, check and stop
 
@@ -82,13 +82,13 @@ env -u SOLAR_DEMO_MCP_KEY_FILE .venv/bin/uvicorn backend.custom_mcp_demo:demo_ap
   --factory --host 127.0.0.1 --port 8878 --workers 1 --no-access-log
 ```
 
-`curl -fsS http://127.0.0.1:8878/health` should identify `solar-demo-meter` version `1.0.0`. For setup, start Solar temporarily on `127.0.0.1:8088` with the **same** database and open that URL on the host. As Alice, open **Connectors → + Add connector → Custom MCP (Streamable HTTP)**. Supply `http://127.0.0.1:8878/mcp` and **No authentication**, then **Save disabled → Test**. Grant **Read synthetic meter**, **GRID-01** and **Platform Engineer · Operator Alice**, save access and enable. Stop Solar before changing its bind back to the private LAN. The saved connector stays on the same workspace, and runtime reads originate on the host. In a deliberate live check, select `GRID-01` and request the synthetic meter in Alice’s Platform Engineer DM. Inspect the attributed tool call and exact evidence ID for the 17.25 kW synthetic observation. Disabling the source withdraws its dependent reply and evidence. Stop the meter listener with Ctrl-C after the demo. [Original MCP proof](evidence/sol24/README.md)
+`curl -fsS http://127.0.0.1:8878/health` should identify `solar-demo-meter` version `1.0.0`. For setup, start Solar temporarily on `127.0.0.1:8088` with the **same** database and open that URL on the host. As Alice, open **Connectors → + Add connector → Custom MCP (Streamable HTTP)**. Supply `http://127.0.0.1:8878/mcp` and **No authentication**, then **Save disabled → Test**. Grant **Read synthetic meter**, **GRID-01** and **Platform Engineer · Operator Alice**, save access and enable. Stop Solar before changing its bind back to the private LAN. The saved connector stays on the same workspace, and runtime reads originate on the host. In a deliberate live check, select `GRID-01` and request the synthetic meter in Alice’s Platform Engineer DM. Inspect the attributed tool call and exact evidence ID for the 17.25 kW synthetic observation. Disabling the source withdraws its dependent reply and evidence. Stop the meter listener with Ctrl-C after the demo.
 
 Telemetry CSV/JSON snapshots complement the simulator with attributed observations. Inspection snapshots accept bounded JPEG frames or the fixed 4 fps Y4M RGB profile. Capture conditions that are unknown and numeric temperatures for non-radiometric IR stay empty. Uploaded snapshots are immutable evidence and carry no flight, service or recovery claim. [Inspection import instructions](inspection-snapshots.md)
 
 ## Windows and macOS acceptance
 
-Use actual Windows and macOS machines, one URL and one continuously running server. The host records the server SHA from `source.sha` and chooses one committed case. Share its run ID, case ID, asset and a committed case event ID. The worker’s marker and results are in the [acceptance report](evidence/sol28/README.md). Generate a new marker using the host commands above if the coordinator starts a fresh database.
+Use actual Windows and macOS machines, one URL and one continuously running server. The host records the server SHA from `source.sha` and chooses one committed case. Share its run ID, case ID, asset and a committed case event ID. Generate a new marker using the host commands above if the coordinator starts a fresh database.
 
 1. On Windows open the host’s exact URL in Edge or Chrome. As **Engineer Bob**, wait for **Connected**, open the named case and compare the highlighted asset, case timeline and replay state with the macOS client. Copy the case link from the queue. Refresh and check the same case. Disconnect the client briefly, reconnect and check that the timeline resumes without duplicate entries.
 2. Record OS edition and build using `winver`, full browser version, local time with offset, URL, selected persona, server SHA supplied by the host, run ID, case ID, asset and the agreed event ID. In PowerShell fetch the public markers from the same URL.

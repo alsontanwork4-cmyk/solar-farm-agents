@@ -26,7 +26,7 @@ Switch demo personas and talk privately within that persona's agent DMs while ma
 
 ## Verification
 
-Use Alice and Bob in two browser sessions to verify DM, API, SSE and artifact filtering, persona-switch cache clearing and crew availability promotion. The controlled browser sessions and real CLI Proxy DM passed. [Verification evidence](../../evidence/sol18/README.md)
+Use Alice and Bob in two browser sessions to verify DM, API, SSE and artifact filtering, persona-switch cache clearing and crew availability promotion. The controlled browser sessions and real CLI Proxy DM passed.
 
 ## Blocked by
 

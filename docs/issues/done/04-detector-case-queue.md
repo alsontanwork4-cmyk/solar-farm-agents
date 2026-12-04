@@ -28,7 +28,7 @@ Inject an observable production concern and see one appropriately scoped case, i
 
 Replay a localized loss, an ordinary cloud episode across four blocks, one low-biased reference and stale telemetry. Assert correlation counts, target scope, case/task uniqueness and no hidden labels in the payload.
 
-HTTP and SSE tests verify localized inverter and block loss, idempotent Platform triage, ordinary and contradictory cloud drops, low and untrusted reference readings, stale/missing telemetry, and replay isolation. Chromium exercises keyboard selection, case evidence, the operator’s weather request and SSE reconnect. See the [verification record](../../../progress.txt) and [browser captures](../../evidence/sol04/README.md).
+HTTP and SSE tests verify localized inverter and block loss, idempotent Platform triage, ordinary and contradictory cloud drops, low and untrusted reference readings, stale/missing telemetry, and replay isolation. Chromium exercises keyboard selection, case evidence, the operator’s weather request and SSE reconnect. See the [verification record](../../../progress.txt).
 
 ## Blocked by
 

@@ -28,7 +28,7 @@ Restart the backend or reset a replay without repeating paid simulated work, los
 
 Inject process termination before/after a job commit and during model execution; restart and resume explicitly, proving one effect/charge/wake. Reset during a pending child/job and attempt a late old-run commit.
 
-The disposable backend runs proved both crash sides through HTTP, SSE, controlled SDK/MCP, and numerical observations. Chromium verified retained work, independent Stop and persona/source scope after reconnect. The tested source is `0f4be5a6bde07db62d071f8f3fabe08f813959c1`. [Exact commands and evidence](../../evidence/sol25/README.md)
+The disposable backend runs proved both crash sides through HTTP, SSE, controlled SDK/MCP, and numerical observations. Chromium verified retained work, independent Stop and persona/source scope after reconnect. The tested source is `0f4be5a6bde07db62d071f8f3fabe08f813959c1`.
 
 ## Blocked by
 

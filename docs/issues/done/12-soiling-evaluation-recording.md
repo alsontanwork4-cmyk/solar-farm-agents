@@ -28,7 +28,7 @@ Review a scored real soiling execution and play it back with its actual evidence
 
 Compare a recording against its original ledger/evidence and assert zero execution during playback. Run the small suite, save measured scores and report failing conditions before expanding scenarios.
 
-[SOL-12 evidence and regression commands](../../evidence/sol12/README.md) record the archived recovery, held-out survey failure, SDK timeout, scored controls and combined acceptance checks.
+Verification covered the archived recovery, held-out survey failure, SDK timeout, scored controls and combined acceptance checks.
 
 ## Blocked by
 

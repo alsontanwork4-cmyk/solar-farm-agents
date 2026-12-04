@@ -28,7 +28,7 @@ An authorized field task books a drone or crew inspection, produces scoped evide
 
 Run one drone capture and a string-current test through browser → task → MCP → simulator → actual Field Ops/Platform outputs. Use deterministic contract checks for all seven types, duplicate requests, overbooking and out-of-scope attempts.
 
-The live browser run completed both jobs through the private MCP service, simulator, Field Ops and Platform. The controlled public tests exercised all seven types, duplicate and mutated requests, resource contention, scope and failed dependencies. [Receipts, screenshots and reproduction commands](../../evidence/sol08/README.md)
+The live browser run completed both jobs through the private MCP service, simulator, Field Ops and Platform. The controlled public tests exercised all seven types, duplicate and mutated requests, resource contention, scope and failed dependencies.
 
 ## Blocked by
 

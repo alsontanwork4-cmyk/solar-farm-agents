@@ -1,9 +1,0 @@
-Traceback (most recent call last):
-  File "<frozen runpy>", line 198, in _run_module_as_main
-  File "<frozen runpy>", line 88, in _run_code
-  File "/Users/alsontan/Desktop/solar-agents/.claude/worktrees/solar-agents/sol-28-v1-acceptance-handoff/evaluation/sol12/recordings.py", line 121, in <module>
-    write_index()
-  File "/Users/alsontan/Desktop/solar-agents/.claude/worktrees/solar-agents/sol-28-v1-acceptance-handoff/evaluation/sol12/recordings.py", line 74, in write_index
-    assert all(Path(path).read_bytes() == git_blob(ACCEPTED, path) for path in paths)
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-AssertionError

@@ -46,4 +46,4 @@ Section H is authoritative for hackathon v1. Numerical values remain proposed de
 
 ## Evidence
 
-The live replay recovered B02 at the verified AC boundary and the Manager committed closure. The controlled partial and ineffective trials remained open after their numerical verdicts. The tested source is `81161e1f9edc1c969b7c563fe012ad8f6fee6e23`. [SOL-10 verification and retained traces](../../evidence/sol10/README.md)
+The live replay recovered B02 at the verified AC boundary and the Manager committed closure. The controlled partial and ineffective trials remained open after their numerical verdicts. The tested source is `81161e1f9edc1c969b7c563fe012ad8f6fee6e23`.

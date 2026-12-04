@@ -10,7 +10,7 @@ from evaluation.sol12.scoring import read_locked
 from evaluation.sol14.scoring import EXPECTATIONS, FROZEN_DIGEST, score
 
 
-EVIDENCE = Path("docs/evidence")
+EVIDENCE = Path("backend/recordings")
 
 
 @pytest.fixture

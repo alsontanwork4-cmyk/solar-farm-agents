@@ -41,7 +41,7 @@ To upload JPEG frames or a short Y4M clip and select the evidence for a Field Op
 
 Field Ops fixture runs use static images and wall time in their own workspace activity. The replay clock runs independently. **Reset** creates a new simulation run and context epoch, and fixture observations stay with their original Field Ops run.
 
-For a shared demo, follow the [host runbook](docs/shared-demo.md) to start one persistent workspace on the team’s private network. The [SOL-28 acceptance report](docs/evidence/sol28/README.md) records verification and the remaining Windows check.
+For a shared demo, follow the [host runbook](docs/shared-demo.md) to start one persistent workspace on the team’s private network.
 
 ## Development and verification
 
@@ -60,4 +60,4 @@ npm run build
 
 To trace a module, open Northeast block → Inverter 03 → MPPT 04 → String 01 → Module 01. The asset pane shows `B02-I03-M04-S01-P01` and its physical row. The breadcrumb follows the electrical parents, and the input voltage/current retain the MPPT's scope. The timeline replays committed demo activity, and refresh restores the selected asset and persona from the URL.
 
-To repeat the live vision check, run `SOLAR_LIVE_VISION=1 npm run test:e2e -- tests/browser/field-ops-live.spec.ts` with the CLI Proxy running. The live check writes fresh evidence to `.scratch/sol02-live`. The [initial live captures and usage](docs/evidence/sol02/README.md) are versioned in the repo.
+To repeat the live vision check, run `SOLAR_LIVE_VISION=1 npm run test:e2e -- tests/browser/field-ops-live.spec.ts` with the CLI Proxy running. The live check writes fresh evidence to `.scratch/sol02-live`.

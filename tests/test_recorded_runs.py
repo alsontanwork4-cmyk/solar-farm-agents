@@ -12,7 +12,7 @@ from backend import recorded_runs
 from tests.test_connectors import CONFIG, CSV, enable
 
 
-ORIGINAL = Path("docs/evidence/sol10/acceptance-95b5861/live")
+ORIGINAL = Path("backend/recordings/sol10/acceptance-95b5861/live")
 ID = "sol10-accepted"
 
 

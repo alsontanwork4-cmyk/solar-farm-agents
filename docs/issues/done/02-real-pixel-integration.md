@@ -28,7 +28,7 @@ Select two visibly different inspection fixtures and watch a real streamed Field
 
 Run the two-fixture experiment with real model calls and save versioned, sanitized traces plus UI evidence. Report failures honestly; this proves transport, not diagnostic accuracy.
 
-Both live browser runs delivered the selected JPEG and PNG through the Solar MCP tool output. Field Ops identified different markings, colors and locations in each pair. The [versioned live evidence](../../evidence/sol02/README.md) includes both browser screenshots, request receipts and usage. The [worker progress](../../../progress.txt) records the verification commands and limits.
+Both live browser runs delivered the selected JPEG and PNG through the Solar MCP tool output. Field Ops identified different markings, colors and locations in each pair. The [worker progress](../../../progress.txt) records the verification commands and limits.
 
 ## Blocked by
 

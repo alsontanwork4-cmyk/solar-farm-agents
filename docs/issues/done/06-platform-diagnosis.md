@@ -28,9 +28,9 @@ A detected case automatically starts Platform, which checks the evidence, record
 
 Run a real soiling triage and a data-gap fixture. Assert no Manager relay, no hidden-state reads, bounded prompts, correct meter coverage and a visible blocked result on forced timeout or invalid output.
 
-Implementation commit `47938fb` passed 82 backend and 11 Chromium tests. Both opt-in Platform Chromium fixtures passed using the real CLI Proxy and produced validated assessments. The data-gap fixture showed 31/32 meter coverage. Controlled stream failures retained partial or unvalidated analysis and kept the decision prerequisite blocked. The proxy returned `default` when requests asked for `fast`. [Verification log](../../../progress.txt) · [Live browser evidence and receipts](../../evidence/sol06/README.md)
+Implementation commit `47938fb` passed 82 backend and 11 Chromium tests. Both opt-in Platform Chromium fixtures passed using the real CLI Proxy and produced validated assessments. The data-gap fixture showed 31/32 meter coverage. Controlled stream failures retained partial or unvalidated analysis and kept the decision prerequisite blocked. The proxy returned `default` when requests asked for `fast`.
 
-Review fix `7558764` passed 29 focused regressions, 111 integrated backend tests, 11 Chromium tests, and both fresh live CLI Proxy diagnoses. [Review verification and live receipts](../../evidence/sol06/review-7558764/README.md)
+Review fix `7558764` passed 29 focused regressions, 111 integrated backend tests, 11 Chromium tests, and both fresh live CLI Proxy diagnoses.
 
 ## Blocked by
 

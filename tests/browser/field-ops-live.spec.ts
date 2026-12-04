@@ -31,7 +31,7 @@ function verifyCapturedRun(run: VisionReceipt, id: (typeof fixtureIds)[number]) 
 }
 
 test('archived live receipts match the authorized fixtures and visual observations', async ({ request }) => {
-  const captured = JSON.parse(await readFile('docs/evidence/sol02/streamed-runs.json', 'utf8')) as { runs: VisionReceipt[] };
+  const captured = JSON.parse(await readFile('tests/fixtures/sol02-streamed-runs.json', 'utf8')) as { runs: VisionReceipt[] };
   expect(captured.runs.map(({ fixture_id }) => fixture_id)).toEqual(fixtureIds);
   for (const run of captured.runs) {
     verifyCapturedRun(run, run.fixture_id);

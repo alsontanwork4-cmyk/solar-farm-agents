@@ -28,7 +28,7 @@ When Alice and Bob give conflicting directions, the case pauses affected new act
 
 Have Bob request clean and Alice request wait for the same case; test explicit conflict resolution plus Stop/Resume in both orders, steering during a tool request and an old result arriving after Stop.
 
-The initial combined application passed 11 focused and 137 affected backend tests. Eight controlled browser checks passed across the combined run and the scoped inverter Stop retry. The consolidated fixes passed the selected steering and SOL-25 restart regressions across the combined runs and the scoped follow-up. Chromium verified the two-identity conflict, inherited inverter Stop and restart. Generated API, TypeScript, build, lock and lint checks passed. [Verification evidence and exact commands](../../evidence/sol20/README.md)
+The initial combined application passed 11 focused and 137 affected backend tests. Eight controlled browser checks passed across the combined run and the scoped inverter Stop retry. The consolidated fixes passed the selected steering and SOL-25 restart regressions across the combined runs and the scoped follow-up. Chromium verified the two-identity conflict, inherited inverter Stop and restart. Generated API, TypeScript, build, lock and lint checks passed.
 
 ## Blocked by
 

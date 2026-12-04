@@ -12,7 +12,7 @@ from evaluation.sol13 import scoring
     None, "wrong_onset", "another_verdict", "another_contract", "missing_checks", "pixel_receipt", "different_task",
 ))
 def test_offline_scoring_credits_only_the_bound_archived_chain(tmp_path, monkeypatch, mutation):
-    evidence = Path("docs/evidence")
+    evidence = Path("backend/recordings")
     destination = tmp_path / "sol13"
     destination.mkdir()
     inventory = json.loads((evidence / "sol13/recordings.v1.json").read_bytes())

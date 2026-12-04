@@ -26,7 +26,7 @@ Upload prerecorded/generated inspection frames or a supported video, map them to
 
 ## Verification
 
-The [SOL-23 evidence](../../evidence/sol23/README.md) covers the frame-set and clip import, exact model input, scoped revocation, invalid metadata and unavailable radiometry. [Operator setup](../../inspection-snapshots.md)
+Verification covered the frame-set and clip import, exact model input, scoped revocation, invalid metadata and unavailable radiometry. [Operator setup](../../inspection-snapshots.md)
 
 ## Blocked by
 

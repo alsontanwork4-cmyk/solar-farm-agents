@@ -27,9 +27,9 @@ Open a role profile to inspect its soul, tools, limits and memory, and see eligi
 
 ## Verification
 
-Controlled cleaning and exact electrical repair closed through the numerical and Manager gates. The public profile and SQLite projections retained attributed evidence, scoped results and cause uncertainty. HTTP, SDK, MCP and Chromium checks covered capacity, corrections, isolation, Reset and the current connector and consultation grants. [Verification evidence](../../evidence/sol21/README.md)
+Controlled cleaning and exact electrical repair closed through the numerical and Manager gates. The public profile and SQLite projections retained attributed evidence, scoped results and cause uncertainty. HTTP, SDK, MCP and Chromium checks covered capacity, corrections, isolation, Reset and the current connector and consultation grants.
 
-The consolidated acceptance proof covers current profile grants and activity, revision fences on electrical draft registration, explicit post-Reset history, installed ancestry and exact cause and closure provenance. [Follow-up proof](../../evidence/sol21/README.md#consolidated-fixes-from-the-single-acceptance-review)
+The consolidated acceptance proof covers current profile grants and activity, revision fences on electrical draft registration, explicit post-Reset history, installed ancestry and exact cause and closure provenance.
 
 ## Blocked by
 
@@ -44,6 +44,6 @@ Learning/compaction mechanisms listed in H.2 remain deferred.
 
 [Architecture](https://github.com/alsontanwork4-cmyk/solar-farm-agents/blob/53a08d10918bfdafab69c89063fed3b163adfcc8/architecture.md), sections **1.2, 2.2, 3.2, A.1–A.5, F.2–F.3**; [project context](https://github.com/alsontanwork4-cmyk/solar-farm-agents/blob/53a08d10918bfdafab69c89063fed3b163adfcc8/project.md).
 
-Section H is authoritative for hackathon v1. The implemented bounds are the v1 demo defaults. The verification evidence records the exercised acceptance conditions. Implement this end-to-end slice with its relevant API, UI, persisted state and verification; source-research patterns in section G do not add deferred requirements.
+Section H is authoritative for hackathon v1. The implemented bounds are the v1 demo defaults. Implement this end-to-end slice with its relevant API, UI, persisted state and verification; source-research patterns in section G do not add deferred requirements.
 
 `ready-for-agent` means the specification is ready. Work starts only when every blocker is complete.

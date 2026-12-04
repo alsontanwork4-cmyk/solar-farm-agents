@@ -28,7 +28,7 @@ Complete a multi-hour cleaning or overnight verification wait quickly while visi
 
 Compare fixed-rate and skipped runs for identical seeded state/energy; inject a fault mid-skip, a Stop mid-batch, a night wait and a stalled model. Confirm the earliest event and barrier cleanup.
 
-[SOL-11 implementation evidence](../../evidence/sol11/README.md) records the fixed-rate equivalence, default 24-hour deadline runs, and verified backend and browser commands.
+Verification covered the fixed-rate equivalence, default 24-hour deadline runs, and backend and browser commands.
 
 ## Blocked by
 

@@ -1,0 +1,396 @@
+{
+  "manifest_version": 1,
+  "topology_path": "sol12/recorded-topology.json",
+  "topology_sha256": "a51c997064d7ab5007ee129c2f112ee1208283a8c08901d072efccfb2e284e6d",
+  "runs": [
+    {
+      "id": "sol10-accepted",
+      "title": "Soiling recovery \u00b7 accepted SOL-10 run",
+      "provider": "cli-proxy",
+      "source_revision": "cc82523c3c4393c4d7c8d5e08afcb9f21d03d113",
+      "outcome": "Resolved",
+      "source_versions": {
+        "backend/agents/farm_manager/soul.md": "e8d3ac8a9baaf0446c2d40a271572a588b89d04ef08315165840f8116f2c4598",
+        "backend/agents/platform_engineer/soul.md": "6ae998e4743f76a92619c31634f0660da181580269f2f0e1b959e8e7325471d8",
+        "backend/agents/platform_engineer/inspection.md": "d0b49692d553c71e8480a57d6a6da5c36c6156e2f85d510a503def876541fbe0",
+        "backend/agents/field_ops_manager/soul.md": "9e84585be983ec054eb3a0e02206dce533bf8672c99bf418683ee04fb233c48a",
+        "backend/agents/field_ops_manager/inspection.md": "02442aa5a5410a0dff6dfdc7573010b52deca51e87e68c85607e04c409f4d363",
+        "backend/playbooks/soiling.md": "f61505431e924e8a9ccfa5b1167922820f4a982821f1ae1290ad22f64202c5a8",
+        "backend/playbooks/weather.md": "b5db65a215d4b70060ce5bd3d728b5467c8ec2b237029e495772a930a0f9b8e6",
+        "backend/playbooks/coverage.md": "95dbcf533940363efc909ae3916e10af69948d532df882e74137315bd1f627e7",
+        "backend/playbooks/inverter.md": "da250e9642abfa40f31b20529c3f7c3b3f1f45ddf28205face38cad3bc84b43e",
+        "backend/playbooks/string-mppt.md": "12b53291f17c620de6df1fb1c6f63cc02a27e9f5bc4f36b0f2fbce2f4ad5e4b6",
+        "backend/inspection_jobs_catalog.py": "4e01c082f58c5b8e91eca47f4a71bf4f19a9f3bb5280faf5882a8742f7538531",
+        "backend/media/inspection_catalog/manifest.json": "99baec3b5e670415f597e4b9b33a477fedc347a42854b4a664df67156a1e2fed",
+        "backend/platform_config.py": "4d3f8c43125f3686e0d87fd2c8c2e90c2ac414682b24c8fba22d44a6fdee24dd",
+        "backend/solar_day.py": "7795c12568e4a7f36e02220fadd0c7285cec3b668b40eccbeb1a972a6d54fa82",
+        "uv.lock": "fb898b1cbe474e54477616c65d5037d59041a1ea51874d51419295ea511083c1",
+        "clock": "SOL-10 fixed replay, injected browser clock 8\u00d7; timestamps as captured"
+      },
+      "limitations": [
+        "Synthetic physics, generated representative media and demo financial assumptions.",
+        "Saved case events are a subset of the original stream. The case ledger is a terminal observation.",
+        "The historical agent SDK exported no native spans. Request and tool receipts come from the original public ledger.",
+        "The proxy returned model and tier receipts. Actual provider charges and applied reasoning effort are unavailable."
+      ],
+      "artifacts": [
+        {
+          "id": "case-ledger",
+          "kind": "case_ledger",
+          "sha256": "addbd3938ad5c536fedd9f78ec818409449ab64a0664b0813e32cd1cbc12e2c7",
+          "provenance": "backend/recordings/sol10/acceptance-95b5861/live/trace.json.gz",
+          "path": "sol10/acceptance-95b5861/live/trace.json.gz"
+        },
+        {
+          "id": "sse-ledger",
+          "kind": "events",
+          "sha256": "057a6715b12e60640a06bed092ef2c81a89d8c68f7366f5e386efc07fa2b7af4",
+          "provenance": "backend/recordings/sol10/acceptance-95b5861/live/sse-events.json",
+          "path": "sol10/acceptance-95b5861/live/sse-events.json"
+        },
+        {
+          "id": "img_42384d0b0b734d44a805b07ebf808aab",
+          "kind": "image",
+          "sha256": "16b36713d9a320846f06ca9fa747793d1bedbc0f0fe3c142fe65f33f21f30df7",
+          "provenance": "backend/recordings/sol10/acceptance-95b5861/live/img_42384d0b0b734d44a805b07ebf808aab.jpg",
+          "path": "sol10/acceptance-95b5861/live/img_42384d0b0b734d44a805b07ebf808aab.jpg"
+        },
+        {
+          "id": "img_adb42da4a0d241c7b55b43a3cc1e3482",
+          "kind": "image",
+          "sha256": "dfa442e9652e5cd7c2ab81352d07bd42f66cbb8d141e910e2d672e5d7fa9c73c",
+          "provenance": "backend/recordings/sol10/acceptance-95b5861/live/img_adb42da4a0d241c7b55b43a3cc1e3482.jpg",
+          "path": "sol10/acceptance-95b5861/live/img_adb42da4a0d241c7b55b43a3cc1e3482.jpg"
+        },
+        {
+          "id": "pre-effect-public-history.json.gz",
+          "kind": "public_history",
+          "sha256": "41c67517b5d76167f2552049d0ae5e9371fd4f64af21c3d41d864074bd640874",
+          "provenance": "backend/recordings/sol10/acceptance-95b5861/live/pre-effect-public-history.json.gz",
+          "path": "sol10/acceptance-95b5861/live/pre-effect-public-history.json.gz"
+        }
+      ]
+    },
+    {
+      "id": "sol10-attempt-1",
+      "title": "Earlier attempt 1 \u00b7 Recovered reading; closure citation rejected",
+      "provider": "cli-proxy",
+      "source_revision": null,
+      "outcome": "Closure refused",
+      "source_versions": {
+        "clock": "SOL-10 fixed replay, injected browser clock 8\u00d7; timestamps as captured"
+      },
+      "limitations": [
+        "Synthetic physics, generated representative media and demo financial assumptions.",
+        "Saved case events are a subset of the original stream. The case ledger is a terminal observation.",
+        "The historical agent SDK exported no native spans. Request and tool receipts come from the original public ledger.",
+        "The proxy returned model and tier receipts. Actual provider charges and applied reasoning effort are unavailable.",
+        "Exact working-tree revision was not captured in SOL-10."
+      ],
+      "artifacts": [
+        {
+          "id": "case-ledger",
+          "kind": "case_ledger",
+          "sha256": "fa15f922dd60851678ffc42ba04994df59379985edab6b64d5bd4154961055e7",
+          "provenance": "backend/recordings/sol10/cli-proxy-run-1/trace.json.gz",
+          "path": "sol10/cli-proxy-run-1/trace.json.gz"
+        },
+        {
+          "id": "sse-ledger",
+          "kind": "events",
+          "sha256": "7ecd349b9e9b9a2817fdffcb62d8f344a233c53df1a4b4189174ca70de04f96e",
+          "provenance": "backend/recordings/sol10/cli-proxy-run-1/sse-events.json",
+          "path": "sol10/cli-proxy-run-1/sse-events.json"
+        },
+        {
+          "id": "img_4b7c9c4c5f4145709177a73c91b19e7a",
+          "kind": "image",
+          "sha256": "16b36713d9a320846f06ca9fa747793d1bedbc0f0fe3c142fe65f33f21f30df7",
+          "provenance": "backend/recordings/sol10/cli-proxy-run-1/img_4b7c9c4c5f4145709177a73c91b19e7a.jpg",
+          "path": "sol10/cli-proxy-run-1/img_4b7c9c4c5f4145709177a73c91b19e7a.jpg"
+        },
+        {
+          "id": "img_a92e69454a3446899d1d5cd615687a4b",
+          "kind": "image",
+          "sha256": "dfa442e9652e5cd7c2ab81352d07bd42f66cbb8d141e910e2d672e5d7fa9c73c",
+          "provenance": "backend/recordings/sol10/cli-proxy-run-1/img_a92e69454a3446899d1d5cd615687a4b.jpg",
+          "path": "sol10/cli-proxy-run-1/img_a92e69454a3446899d1d5cd615687a4b.jpg"
+        }
+      ]
+    },
+    {
+      "id": "sol10-attempt-2",
+      "title": "Earlier attempt 2 \u00b7 Protected context ended the planning task",
+      "provider": "cli-proxy",
+      "source_revision": null,
+      "outcome": "Context exhausted",
+      "source_versions": {
+        "clock": "SOL-10 fixed replay, injected browser clock 8\u00d7; timestamps as captured"
+      },
+      "limitations": [
+        "Synthetic physics, generated representative media and demo financial assumptions.",
+        "Saved case events are a subset of the original stream. The case ledger is a terminal observation.",
+        "The historical agent SDK exported no native spans. Request and tool receipts come from the original public ledger.",
+        "The proxy returned model and tier receipts. Actual provider charges and applied reasoning effort are unavailable.",
+        "Exact working-tree revision was not captured in SOL-10."
+      ],
+      "artifacts": [
+        {
+          "id": "case-ledger",
+          "kind": "case_ledger",
+          "sha256": "d5a956191d23ba67d81a1ed34e44431abc30f6ed711bb4bb5cd1454200e8fb33",
+          "provenance": "backend/recordings/sol10/cli-proxy-run-2/trace.json.gz",
+          "path": "sol10/cli-proxy-run-2/trace.json.gz"
+        },
+        {
+          "id": "sse-ledger",
+          "kind": "events",
+          "sha256": "56fa9d45588bc44abec533f46f37e2fb971dc2edbd33509c05bc7e519d6b3c64",
+          "provenance": "backend/recordings/sol10/cli-proxy-run-2/sse-events.json",
+          "path": "sol10/cli-proxy-run-2/sse-events.json"
+        },
+        {
+          "id": "img_08378650e6f64b6991d2d19659a8e509",
+          "kind": "image",
+          "sha256": "dfa442e9652e5cd7c2ab81352d07bd42f66cbb8d141e910e2d672e5d7fa9c73c",
+          "provenance": "backend/recordings/sol10/cli-proxy-run-2/img_08378650e6f64b6991d2d19659a8e509.jpg",
+          "path": "sol10/cli-proxy-run-2/img_08378650e6f64b6991d2d19659a8e509.jpg"
+        }
+      ]
+    },
+    {
+      "id": "sol10-attempt-3",
+      "title": "Earlier attempt 3 \u00b7 Catalog planning exhausted protected context",
+      "provider": "cli-proxy",
+      "source_revision": null,
+      "outcome": "Context exhausted",
+      "source_versions": {
+        "clock": "SOL-10 fixed replay, injected browser clock 8\u00d7; timestamps as captured"
+      },
+      "limitations": [
+        "Synthetic physics, generated representative media and demo financial assumptions.",
+        "Saved case events are a subset of the original stream. The case ledger is a terminal observation.",
+        "The historical agent SDK exported no native spans. Request and tool receipts come from the original public ledger.",
+        "The proxy returned model and tier receipts. Actual provider charges and applied reasoning effort are unavailable.",
+        "Exact working-tree revision was not captured in SOL-10."
+      ],
+      "artifacts": [
+        {
+          "id": "case-ledger",
+          "kind": "case_ledger",
+          "sha256": "a436b20a9afe0f237dea9d3df1379c0d5a4047e58b5ad4b8a90d391f730f27d1",
+          "provenance": "backend/recordings/sol10/cli-proxy-run-3/trace.json.gz",
+          "path": "sol10/cli-proxy-run-3/trace.json.gz"
+        },
+        {
+          "id": "sse-ledger",
+          "kind": "events",
+          "sha256": "293eba3731a1b0db3c60e87d13080a555069a8139baea8d73cee08a58db455fb",
+          "provenance": "backend/recordings/sol10/cli-proxy-run-3/sse-events.json",
+          "path": "sol10/cli-proxy-run-3/sse-events.json"
+        },
+        {
+          "id": "img_44a57d0503824d48b3a57f66633d652a",
+          "kind": "image",
+          "sha256": "dfa442e9652e5cd7c2ab81352d07bd42f66cbb8d141e910e2d672e5d7fa9c73c",
+          "provenance": "backend/recordings/sol10/cli-proxy-run-3/img_44a57d0503824d48b3a57f66633d652a.jpg",
+          "path": "sol10/cli-proxy-run-3/img_44a57d0503824d48b3a57f66633d652a.jpg"
+        }
+      ]
+    },
+    {
+      "id": "sol10-attempt-4",
+      "title": "Earlier attempt 4 \u00b7 Initial decision retained its reconsideration timer",
+      "provider": "cli-proxy",
+      "source_revision": null,
+      "outcome": "Waiting",
+      "source_versions": {
+        "clock": "SOL-10 fixed replay, injected browser clock 8\u00d7; timestamps as captured"
+      },
+      "limitations": [
+        "Synthetic physics, generated representative media and demo financial assumptions.",
+        "Saved case events are a subset of the original stream. The case ledger is a terminal observation.",
+        "The historical agent SDK exported no native spans. Request and tool receipts come from the original public ledger.",
+        "The proxy returned model and tier receipts. Actual provider charges and applied reasoning effort are unavailable.",
+        "Exact working-tree revision was not captured in SOL-10."
+      ],
+      "artifacts": [
+        {
+          "id": "case-ledger",
+          "kind": "case_ledger",
+          "sha256": "44a8fbb3b623e48ace19a3aa1efc04a145bcd9c4a38b8074c6140ea49dd1e98e",
+          "provenance": "backend/recordings/sol10/cli-proxy-run-4/trace.json.gz",
+          "path": "sol10/cli-proxy-run-4/trace.json.gz"
+        },
+        {
+          "id": "sse-ledger",
+          "kind": "events",
+          "sha256": "e7a0cc70a5545456d34f65509c213ecc815879f0c9bdc141766230be3f470f22",
+          "provenance": "backend/recordings/sol10/cli-proxy-run-4/sse-events.json",
+          "path": "sol10/cli-proxy-run-4/sse-events.json"
+        }
+      ]
+    },
+    {
+      "id": "sol10-attempt-5",
+      "title": "Earlier attempt 5 \u00b7 Second survey failed and the case escalated",
+      "provider": "cli-proxy",
+      "source_revision": null,
+      "outcome": "Failed inspection",
+      "source_versions": {
+        "clock": "SOL-10 fixed replay, injected browser clock 8\u00d7; timestamps as captured"
+      },
+      "limitations": [
+        "Synthetic physics, generated representative media and demo financial assumptions.",
+        "Saved case events are a subset of the original stream. The case ledger is a terminal observation.",
+        "The historical agent SDK exported no native spans. Request and tool receipts come from the original public ledger.",
+        "The proxy returned model and tier receipts. Actual provider charges and applied reasoning effort are unavailable.",
+        "Exact working-tree revision was not captured in SOL-10."
+      ],
+      "artifacts": [
+        {
+          "id": "case-ledger",
+          "kind": "case_ledger",
+          "sha256": "eebffdcbae5576b6de4869c5c7e852c8a20b3f24f2bf5ca096afc7698bafe735",
+          "provenance": "backend/recordings/sol10/cli-proxy-run-5/trace.json.gz",
+          "path": "sol10/cli-proxy-run-5/trace.json.gz"
+        },
+        {
+          "id": "sse-ledger",
+          "kind": "events",
+          "sha256": "fef7470e23097d3a01e466669db76ca5a786389e04d40bd2aaffd38cb4103692",
+          "provenance": "backend/recordings/sol10/cli-proxy-run-5/sse-events.json",
+          "path": "sol10/cli-proxy-run-5/sse-events.json"
+        },
+        {
+          "id": "img_4c91c00b84e74540aed51a820f22e108",
+          "kind": "image",
+          "sha256": "dfa442e9652e5cd7c2ab81352d07bd42f66cbb8d141e910e2d672e5d7fa9c73c",
+          "provenance": "backend/recordings/sol10/cli-proxy-run-5/img_4c91c00b84e74540aed51a820f22e108.jpg",
+          "path": "sol10/cli-proxy-run-5/img_4c91c00b84e74540aed51a820f22e108.jpg"
+        }
+      ]
+    },
+    {
+      "id": "sol10-attempt-6",
+      "title": "Earlier attempt 6 \u00b7 Earlier full-loop recovery",
+      "provider": "cli-proxy",
+      "source_revision": "81161e1f9edc1c969b7c563fe012ad8f6fee6e23",
+      "outcome": "Resolved",
+      "source_versions": {
+        "backend/agents/farm_manager/soul.md": "e8d3ac8a9baaf0446c2d40a271572a588b89d04ef08315165840f8116f2c4598",
+        "backend/agents/platform_engineer/soul.md": "6ae998e4743f76a92619c31634f0660da181580269f2f0e1b959e8e7325471d8",
+        "backend/agents/platform_engineer/inspection.md": "d0b49692d553c71e8480a57d6a6da5c36c6156e2f85d510a503def876541fbe0",
+        "backend/agents/field_ops_manager/soul.md": "9e84585be983ec054eb3a0e02206dce533bf8672c99bf418683ee04fb233c48a",
+        "backend/agents/field_ops_manager/inspection.md": "02442aa5a5410a0dff6dfdc7573010b52deca51e87e68c85607e04c409f4d363",
+        "backend/playbooks/soiling.md": "f61505431e924e8a9ccfa5b1167922820f4a982821f1ae1290ad22f64202c5a8",
+        "backend/playbooks/weather.md": "b5db65a215d4b70060ce5bd3d728b5467c8ec2b237029e495772a930a0f9b8e6",
+        "backend/playbooks/coverage.md": "95dbcf533940363efc909ae3916e10af69948d532df882e74137315bd1f627e7",
+        "backend/playbooks/inverter.md": "da250e9642abfa40f31b20529c3f7c3b3f1f45ddf28205face38cad3bc84b43e",
+        "backend/playbooks/string-mppt.md": "12b53291f17c620de6df1fb1c6f63cc02a27e9f5bc4f36b0f2fbce2f4ad5e4b6",
+        "backend/inspection_jobs_catalog.py": "4e01c082f58c5b8e91eca47f4a71bf4f19a9f3bb5280faf5882a8742f7538531",
+        "backend/media/inspection_catalog/manifest.json": "99baec3b5e670415f597e4b9b33a477fedc347a42854b4a664df67156a1e2fed",
+        "backend/platform_config.py": "4d3f8c43125f3686e0d87fd2c8c2e90c2ac414682b24c8fba22d44a6fdee24dd",
+        "backend/solar_day.py": "7795c12568e4a7f36e02220fadd0c7285cec3b668b40eccbeb1a972a6d54fa82",
+        "uv.lock": "fb898b1cbe474e54477616c65d5037d59041a1ea51874d51419295ea511083c1",
+        "clock": "SOL-10 fixed replay, injected browser clock 8\u00d7; timestamps as captured"
+      },
+      "limitations": [
+        "Synthetic physics, generated representative media and demo financial assumptions.",
+        "Saved case events are a subset of the original stream. The case ledger is a terminal observation.",
+        "The historical agent SDK exported no native spans. Request and tool receipts come from the original public ledger.",
+        "The proxy returned model and tier receipts. Actual provider charges and applied reasoning effort are unavailable."
+      ],
+      "artifacts": [
+        {
+          "id": "case-ledger",
+          "kind": "case_ledger",
+          "sha256": "1909f34bfef40f39183f632788646474a775f4d324edcaa53d5357745868eae8",
+          "provenance": "backend/recordings/sol10/cli-proxy-run-6/trace.json.gz",
+          "path": "sol10/cli-proxy-run-6/trace.json.gz"
+        },
+        {
+          "id": "sse-ledger",
+          "kind": "events",
+          "sha256": "4ce0591532720cd83b8bcc0468d2a8b24f0f88f921f851af251868bb7630d21d",
+          "provenance": "backend/recordings/sol10/cli-proxy-run-6/sse-events.json",
+          "path": "sol10/cli-proxy-run-6/sse-events.json"
+        },
+        {
+          "id": "img_0226580df4714cbe9ec5caaddd583ff4",
+          "kind": "image",
+          "sha256": "16b36713d9a320846f06ca9fa747793d1bedbc0f0fe3c142fe65f33f21f30df7",
+          "provenance": "backend/recordings/sol10/cli-proxy-run-6/img_0226580df4714cbe9ec5caaddd583ff4.jpg",
+          "path": "sol10/cli-proxy-run-6/img_0226580df4714cbe9ec5caaddd583ff4.jpg"
+        },
+        {
+          "id": "img_681efa64bef646ea97200a761bbee49f",
+          "kind": "image",
+          "sha256": "dfa442e9652e5cd7c2ab81352d07bd42f66cbb8d141e910e2d672e5d7fa9c73c",
+          "provenance": "backend/recordings/sol10/cli-proxy-run-6/img_681efa64bef646ea97200a761bbee49f.jpg",
+          "path": "sol10/cli-proxy-run-6/img_681efa64bef646ea97200a761bbee49f.jpg"
+        }
+      ]
+    },
+    {
+      "id": "sol12-live-diagnosis",
+      "title": "Platform diagnosis \u00b7 native SDK trace",
+      "provider": "cli-proxy",
+      "source_revision": "da4b3321a8bc9a5dbcf9ca69355f0fa332a16aa0",
+      "outcome": "timed_out",
+      "source_versions": {
+        "backend/agents/farm_manager/soul.md": "e8d3ac8a9baaf0446c2d40a271572a588b89d04ef08315165840f8116f2c4598",
+        "backend/agents/platform_engineer/soul.md": "6ae998e4743f76a92619c31634f0660da181580269f2f0e1b959e8e7325471d8",
+        "backend/agents/platform_engineer/inspection.md": "d0b49692d553c71e8480a57d6a6da5c36c6156e2f85d510a503def876541fbe0",
+        "backend/agents/field_ops_manager/soul.md": "9e84585be983ec054eb3a0e02206dce533bf8672c99bf418683ee04fb233c48a",
+        "backend/agents/field_ops_manager/inspection.md": "02442aa5a5410a0dff6dfdc7573010b52deca51e87e68c85607e04c409f4d363",
+        "backend/playbooks/soiling.md": "f61505431e924e8a9ccfa5b1167922820f4a982821f1ae1290ad22f64202c5a8",
+        "backend/playbooks/weather.md": "b5db65a215d4b70060ce5bd3d728b5467c8ec2b237029e495772a930a0f9b8e6",
+        "backend/playbooks/coverage.md": "95dbcf533940363efc909ae3916e10af69948d532df882e74137315bd1f627e7",
+        "backend/playbooks/inverter.md": "da250e9642abfa40f31b20529c3f7c3b3f1f45ddf28205face38cad3bc84b43e",
+        "backend/playbooks/string-mppt.md": "12b53291f17c620de6df1fb1c6f63cc02a27e9f5bc4f36b0f2fbce2f4ad5e4b6",
+        "backend/inspection_jobs_catalog.py": "4e01c082f58c5b8e91eca47f4a71bf4f19a9f3bb5280faf5882a8742f7538531",
+        "backend/media/inspection_catalog/manifest.json": "99baec3b5e670415f597e4b9b33a477fedc347a42854b4a664df67156a1e2fed",
+        "backend/platform_config.py": "4d3f8c43125f3686e0d87fd2c8c2e90c2ac414682b24c8fba22d44a6fdee24dd",
+        "backend/solar_day.py": "3005df00944a2a5c4b6159db2ad55bf1cab33cc112fb1070cbe9da76606a2f25",
+        "uv.lock": "fb898b1cbe474e54477616c65d5037d59041a1ea51874d51419295ea511083c1",
+        "clock": "interactive public replay with injected time"
+      },
+      "limitations": [
+        "Bounded capture of the Platform diagnosis only. Manager dispatch was disabled.",
+        "Native SDK spans contain IDs, approved span types and wall timings only.",
+        "Actual provider charges and applied reasoning effort are unavailable."
+      ],
+      "artifacts": [
+        {
+          "id": "case-ledger",
+          "kind": "case_ledger",
+          "sha256": "d6d313eb96d652d8df3efbf9d557751f0e03094495f81598193b195e38386da9",
+          "provenance": "backend/recordings/sol12/live-sdk-diagnosis/trace.json.gz",
+          "path": "sol12/live-sdk-diagnosis/trace.json.gz"
+        },
+        {
+          "id": "sse-ledger",
+          "kind": "events",
+          "sha256": "d9586be04b4411d5ec59bb00b93b5783871be03773609e0464c0245ee2ae4866",
+          "provenance": "backend/recordings/sol12/live-sdk-diagnosis/sse-events.json",
+          "path": "sol12/live-sdk-diagnosis/sse-events.json"
+        },
+        {
+          "id": "sdk-spans.json",
+          "kind": "sdk_spans",
+          "sha256": "63bc1c739dcbfb73a3669f8c9552430b0db63eee1d1548ca4fcbdd31d8ba4529",
+          "provenance": "backend/recordings/sol12/live-sdk-diagnosis/sdk-spans.json",
+          "path": "sol12/live-sdk-diagnosis/sdk-spans.json"
+        },
+        {
+          "id": "capture.json",
+          "kind": "capture_metadata",
+          "sha256": "da94db3271c243b8f3699126682723feeae0e563a6e7f70334e6d0a8713992a0",
+          "provenance": "backend/recordings/sol12/live-sdk-diagnosis/capture.json",
+          "path": "sol12/live-sdk-diagnosis/capture.json"
+        }
+      ]
+    }
+  ]
+}

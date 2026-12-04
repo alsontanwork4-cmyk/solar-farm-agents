@@ -27,7 +27,7 @@ An agent consults another specialist, receives an attributed result and retains 
 
 ## Verification
 
-The real CLI Proxy runs completed a Manager-led group discussion and Field Ops → Platform consultation in Alice’s DM. Controlled HTTP, SSE, SDK, MCP and browser checks exercise the depth-two chain, cycles, duplicate and rework handling, read-only scope, original budgets, and Stop of a parent with an active specialist. The consolidated checks also verify case allowance across Reset, same-tick crew corrections, invalid duplicate status, and source revocation through exact DM reads and resumed SSE. [Verification evidence](../../evidence/sol19/README.md)
+The real CLI Proxy runs completed a Manager-led group discussion and Field Ops → Platform consultation in Alice’s DM. Controlled HTTP, SSE, SDK, MCP and browser checks exercise the depth-two chain, cycles, duplicate and rework handling, read-only scope, original budgets, and Stop of a parent with an active specialist. The consolidated checks also verify case allowance across Reset, same-tick crew corrections, invalid duplicate status, and source revocation through exact DM reads and resumed SSE.
 
 ## Blocked by
 

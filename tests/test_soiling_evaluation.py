@@ -79,7 +79,7 @@ def test_archived_case_is_not_a_farm_wide_case_census():
     from evaluation.sol12.scoring import archived_trace, read_expectations, score_case
 
     expected, footprints, _ = read_expectations()
-    run = json.loads(Path("docs/evidence/sol12/recordings.v1.json").read_bytes())["runs"][0]
+    run = json.loads(Path("backend/recordings/sol12/recordings.v1.json").read_bytes())["runs"][0]
     row = score_case(expected[0], footprints[expected[0]["footprint"]], archived_trace(run))
     assert row["false_cases"] is None
     assert row["farm_detection_delay_minutes"] == 2
@@ -122,7 +122,7 @@ def test_score_closure_requires_full_footprint_and_cites_its_verdict(mismatch):
     from evaluation.sol12.scoring import archived_trace, read_expectations, score_case
 
     expected, footprints, _ = read_expectations()
-    run = json.loads(Path("docs/evidence/sol12/recordings.v1.json").read_bytes())["runs"][0]
+    run = json.loads(Path("backend/recordings/sol12/recordings.v1.json").read_bytes())["runs"][0]
     trace = archived_trace(run)
     detail = trace["cases"][0]["detail"]
     record, = detail["recovery"]

@@ -5,7 +5,7 @@ from pathlib import Path
 
 from evaluation.sol12.recordings import link
 
-DESTINATION = Path('docs/evidence/sol16')
+DESTINATION = Path('backend/recordings/sol16')
 ARTIFACTS = {
     'trace.json.gz': 'case_ledger', 'sse-events.json': 'events', 'sdk-spans.json': 'sdk_spans',
     'capture.json': 'capture_metadata', 'history.json': 'public_history', 'case-queue.json': 'case_queue',

@@ -28,7 +28,7 @@ Inspect a frozen pre-action verification contract and a code-computed verdict th
 
 Use deterministic contract fixtures to pass healthy PI 0.96 restored to 0.96 and reject/inconclude ineffective cleaning, wrong scope, weak/noisy gain, missing references, clipping and deadline expiry. These fixtures exercise gates without inventing a live job.
 
-The integrated-base suite passed 142 backend and 12 Chromium tests with the opt-in live vision check skipped. Build, generated API types and diff checks passed. The controlled SDK tests validate bounded interpretation and dependency transitions. [Verification log](../../../progress.txt) · [Evidence and integration boundary](../../evidence/sol07/README.md)
+The integrated-base suite passed 142 backend and 12 Chromium tests with the opt-in live vision check skipped. Build, generated API types and diff checks passed. The controlled SDK tests validate bounded interpretation and dependency transitions.
 
 ## Blocked by
 
