@@ -1,6 +1,7 @@
 """Role runtimes wake on platform events and act through the role's platform tools."""
 
 import asyncio
+from dataclasses import replace
 import json
 import re
 from time import monotonic
@@ -244,5 +245,31 @@ def test_agent_status_posted(tmp_path):
             return statuses[-1:] == ["idle"]
         pump_until(db_path, settings, done)
         assert statuses == ["thinking", "idle"]
+    finally:
+        platform.stop()
+
+
+def test_case_run_reserves_its_request_not_the_whole_window(tmp_path):
+    # Live, case runs reserved the whole 272,000-token budget (USD 4.40) per request, so a workspace with
+    # USD 7 left refused a run whose real request cost USD 0.30: workspace_limit with the cap unspent.
+    platform = start_vsf_backend(tmp_path / "vsf")
+    try:
+        settings = settings_for(platform)
+        db_path = tmp_path / "farm.sqlite3"
+        initialize(db_path)
+        with connect(db_path) as db:
+            enqueue(db, 1, [Wakeup("mgr", None, "routine.daily")])
+            db.commit()
+
+        async def mgr(request):
+            return answer(1, "Daily review: nothing open.")
+
+        limits = replace(LIMITS, workspace_microusd=3_000_000)
+        assert run_once(RoleRuntime(db_path, settings, "farm_manager", provider=provider(mgr), limits=limits))
+        with connect(db_path) as db:
+            status, error = db.execute("SELECT status, error FROM vsf_runs").fetchone()
+            reserved = [row[0] for row in db.execute("SELECT reserved FROM workspace_ai_requests")]
+        assert (status, error) == ("done", None)
+        assert reserved and max(reserved) < 1_000_000, reserved
     finally:
         platform.stop()

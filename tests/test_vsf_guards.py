@@ -12,7 +12,9 @@ from backend.vsf.config import VsfSettings
 from backend.vsf.events import VsfEvent
 from backend.vsf.gateway import VsfGateway
 from backend.vsf.guards import REPAIR_MINUTES, Guards
-from backend.vsf.state import SqliteIncidentIndex, apply_event, fire_due_reminders, record_write, schedule
+from backend.vsf.state import (
+    SqliteIncidentIndex, apply_event, fire_due_reminders, record_write, schedule, upsert_incident,
+)
 from tests.test_vsf_gateway import RecordingTrace
 from tests.vsf_backend import start_vsf_backend
 
@@ -154,6 +156,28 @@ def test_reminder_fires_once_on_tick(db_path):
         assert "Check recovery" in fired[0].reason
         assert fire_due_reminders(db, tick(12, START + timedelta(minutes=40))) == []
         assert db.execute("SELECT fired_seq FROM vsf_reminders").fetchone()[0] == 11
+
+
+def test_reminder_for_a_closed_incident_wakes_nobody(db_path):
+    # Live, pe resolved INC-0002 at 11:35:04 and three of its own rechecks still woke it afterwards.
+    with connect(db_path) as db, db:
+        schedule(db, "pe", "INC-0001", (START + timedelta(minutes=35)).isoformat(), "Check recovery")
+        upsert_incident(db, "INC-0001", status="resolved")
+        assert fire_due_reminders(db, tick(11, START + timedelta(minutes=35))) == []
+        assert fire_due_reminders(db, tick(12, START + timedelta(minutes=40))) == []
+
+
+def test_rechecks_for_one_role_and_incident_collapse_to_the_earliest(db_path):
+    with connect(db_path) as db, db:
+        for minutes, reason in ((40, "Aligned history"), (35, "Confirm completion"), (38, "Six samples")):
+            schedule(db, "pe", "INC-0001", (START + timedelta(minutes=minutes)).isoformat(), reason)
+        schedule(db, "ops", "INC-0001", (START + timedelta(minutes=38)).isoformat(), "Field follow-up")
+        fired = fire_due_reminders(db, tick(11, START + timedelta(minutes=35)))
+        wake, = fired
+        assert (wake.role, wake.incident_id) == ("pe", "INC-0001")
+        assert all(text in wake.reason for text in ("Aligned history", "Confirm completion", "Six samples"))
+        later = fire_due_reminders(db, tick(12, START + timedelta(minutes=40)))
+        assert [(item.role, item.incident_id) for item in later] == [("ops", "INC-0001")]
 
 
 def test_completed_cleaning_and_replacement_schedule_pe_rechecks(db_path):

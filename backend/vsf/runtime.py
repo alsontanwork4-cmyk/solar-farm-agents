@@ -20,6 +20,7 @@ from ..agent_definitions import definitions
 from ..ai_spend import accounted_usage, reservation_charge, reserve_workspace, settle_workspace
 from ..model_proxy import ProxySettings
 from ..platform_config import DiagnosisHalt, PlatformLimits
+from ..platform_model import input_ceiling
 from ..seed import WORKSPACE_ID
 from ..storage import connect
 from .client import VsfClient, VsfError
@@ -82,9 +83,12 @@ class VsfTrace:
         with connect(self.db_path) as db, db:
             db.execute("UPDATE vsf_runs SET tool_calls = tool_calls + 1 WHERE run_id = ?", (self.run_id,))
 
-    def reserve(self) -> int:
+    def reserve(self, input_tokens: int) -> int:
+        """Reserve this request's input bound and full output allowance against today's workspace cap."""
+        if input_tokens > self.limits.input_budget:
+            raise self.fail("context_limit", "The run's context exceeds the model input budget.")
         self.requests += 1
-        amount = reservation_charge(self.limits, self.limits.input_target, self.limits.response_reserve)
+        amount = reservation_charge(self.limits, input_tokens, self.limits.response_reserve)
         with connect(self.db_path) as db, db:
             db.execute("BEGIN IMMEDIATE")
             try:
@@ -110,12 +114,19 @@ class BudgetedResponses(OpenAIResponsesModel):
         super().__init__(model=trace.limits.model, openai_client=client)
         self.trace = trace
 
-    async def stream_response(self, *args, **kwargs) -> AsyncIterator:  # type: ignore[override]
+    async def stream_response(self, system_instructions, input, model_settings, tools, *args,  # type: ignore[override]
+                              **kwargs) -> AsyncIterator:
         self.trace.check_time()
-        number = await asyncio.to_thread(self.trace.reserve)
+        # The request carries these three; reservation_charge adds the safety margin for the envelope.
+        request = {"instructions": system_instructions, "input": input, "tools": [
+            {"name": tool.name, "description": getattr(tool, "description", ""),
+             "parameters": getattr(tool, "params_json_schema", None)} for tool in tools]}
+        counted = input_ceiling(json.loads(json.dumps(request, default=str)))[0]
+        number = await asyncio.to_thread(self.trace.reserve, counted)
         usage = None
         try:
-            async for event in super().stream_response(*args, **kwargs):
+            async for event in super().stream_response(system_instructions, input, model_settings, tools,
+                                                       *args, **kwargs):
                 if isinstance(event, ResponseCompletedEvent):
                     usage = event.response.usage
                 yield event

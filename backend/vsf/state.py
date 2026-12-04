@@ -103,18 +103,32 @@ def merge_object(db: sqlite3.Connection, kind: str, value: dict) -> None:
 
 
 def schedule(db: sqlite3.Connection, role: str, incident_id: str | None, due_at: str, reason: str) -> int:
-    cursor = db.execute("INSERT INTO vsf_reminders(role, incident_id, due_at, reason) VALUES (?, ?, ?, ?)",
-                        (role, incident_id, due_at, reason))
-    return int(cursor.lastrowid or 0)
+    """Keep one pending recheck per role and incident: the earliest time, carrying every reason.
+
+    The woken role reads the incident afresh and can schedule again, so a later duplicate only costs a run.
+    """
+    pending = db.execute("SELECT id, due_at, reason FROM vsf_reminders WHERE fired_seq IS NULL AND role = ? "
+                         "AND incident_id IS ? ORDER BY id LIMIT 1", (role, incident_id)).fetchone()
+    if pending is None:
+        cursor = db.execute("INSERT INTO vsf_reminders(role, incident_id, due_at, reason) VALUES (?, ?, ?, ?)",
+                            (role, incident_id, due_at, reason))
+        return int(cursor.lastrowid or 0)
+    earliest = min(pending["due_at"], due_at, key=datetime.fromisoformat)
+    reasons = pending["reason"] if reason in pending["reason"].split("\n") else f"{pending['reason']}\n{reason}"
+    db.execute("UPDATE vsf_reminders SET due_at = ?, reason = ? WHERE id = ?", (earliest, reasons, pending["id"]))
+    return int(pending["id"])
 
 
 def fire_due_reminders(db: sqlite3.Connection, tick: VsfEvent) -> list[Wakeup]:
+    """Wake each role whose recheck is due, unless its incident has closed since it was scheduled."""
     now = datetime.fromisoformat(tick.time)
     fired = []
     for row in db.execute("SELECT * FROM vsf_reminders WHERE fired_seq IS NULL ORDER BY due_at, id").fetchall():
         if datetime.fromisoformat(row["due_at"]) <= now:
             db.execute("UPDATE vsf_reminders SET fired_seq = ? WHERE id = ? AND fired_seq IS NULL", (tick.seq, row["id"]))
-            fired.append(Wakeup(row["role"], row["incident_id"], f"reminder: {row['reason']}"))
+            status = db.execute("SELECT status FROM vsf_incidents WHERE incident_id = ?", (row["incident_id"],)).fetchone()
+            if status is None or status[0] not in CLOSED_STATUSES:
+                fired.append(Wakeup(row["role"], row["incident_id"], f"reminder: {row['reason']}"))
     return fired
 
 
