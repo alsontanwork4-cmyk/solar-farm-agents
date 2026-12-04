@@ -27,6 +27,7 @@ from .config import AGENT_ROLES, Role, VsfSettings
 from .gateway import VsfGateway
 from .inbox import InboxItem, Wakeup, claim_key, finish
 from .prompts import build_instructions, wake_message
+from .skills import latest_recovery, skill_for
 
 logger = logging.getLogger(__name__)
 
@@ -230,7 +231,8 @@ class RoleRuntime:
 
         def instructions():
             with connect(self.db_path) as db:
-                return build_instructions(db, self.agent_id, incident, wakes)
+                scenario = skill_for(self.agent_id, incident, wakes, recovery=latest_recovery(db, incident_id))
+                return build_instructions(db, self.agent_id, incident, wakes, skill=scenario)
         assert self.provider is not None
         async with VsfGateway(trace, self.settings, self.role, mode="case", guards=self.guards,
                               idempotency_prefix=key_prefix) as gateway:

@@ -56,6 +56,12 @@
     "decisions/cleaning",
     "decisions/string-mppt",
     "decisions/inverter",
-    "decisions/coverage"
+    "decisions/coverage",
+    "scenarios/soiling",
+    "scenarios/soiling-partial",
+    "scenarios/module-repair",
+    "scenarios/rain",
+    "scenarios/shading",
+    "scenarios/daily-report"
   ]
 }

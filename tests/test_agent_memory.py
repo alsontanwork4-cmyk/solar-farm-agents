@@ -25,6 +25,8 @@ def test_profiles_use_authored_roles_and_conversation_scope(tmp_path):
             assert {"coverage", "soiling"} <= {playbook["id"] for playbook in profile["playbooks"]}
             guides = {f"decision:{name}" for name in ("visual-survey", "cleaning", "string-mppt", "inverter", "coverage")}
             assert (guides <= {playbook["id"] for playbook in profile["playbooks"]}) == (role == "farm_manager")
+            assert {"scenario:soiling", "scenario:module-repair"} <= {playbook["id"] for playbook in profile["playbooks"]}
+            assert ("scenario:daily-report" in {playbook["id"] for playbook in profile["playbooks"]}) == (role == "farm_manager")
             assert profile["limits"]["root_turns"] == 7
             assert profile["limits"]["root_seconds"] == 154
             assert {"search_history", "consult_peer"} <= set(profile["tools"])

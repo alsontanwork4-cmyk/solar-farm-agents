@@ -34,6 +34,7 @@ from .recovery_store import in_scope
 from .remote_mcp_reads import external_tools
 from .role_memory import MemoryUsage, RoleMemory, facts, private_preferences, private_usage, usage
 from .seed import FARM_ID
+from .vsf.skills import scenarios
 
 
 class AuthoredDocument(BaseModel):
@@ -206,6 +207,7 @@ def profile(db, path, clock, caller, role_id, conversation_id, case_id, asset_id
     else:
         playbooks.extend(document(f"decision:{name.removeprefix('decisions/')}", skill(role_id, name))
                          for name in definitions()[role_id].skills if name.startswith("decisions/"))
+    playbooks.extend(document(f"scenario:{name}", skill(role_id, f"scenarios/{name}")) for name in scenarios(role_id))
     current = None
     if task:
         if task["kind"] == "group_chat":
