@@ -48,3 +48,33 @@ export function timeline(turns, feed) {
   }
   return merged;
 }
+
+// The group panel: what waits on the operator, what is open, what is closed. Built from the agent feed plus the
+// platform's incident list. An approval goes to the operator unless it is addressed to the Farm Manager (architecture J).
+const NAMES = {mgr: 'Farm Manager', pe: 'Platform Engineer', ops: 'Field Ops Manager'};
+const DONE = new Set(['resolved', 'closed']);
+const words = (s) => { const w = String(s || '').replace(/_/g, ' '); return w.charAt(0).toUpperCase() + w.slice(1); };
+const subject = (text) => (String(text).match(/^(\S+) needs approval/) || [])[1] || null;
+const newest = (a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0);
+
+export function workItems(feed, incidents) {
+  const needs = [], open = [], closed = [];
+  const decided = new Set((feed || []).filter((i) => i.kind === 'approval_decided').map((i) => i.ref));
+  for (const i of feed || []) {
+    const by = NAMES[i.agent] ? `${NAMES[i.agent]} asked` : 'Asked';
+    if (i.kind === 'approval_requested' && !decided.has(i.ref)) {
+      const entry = {who: i.agent, id: subject(i.text) || i.ref, sub: by, at: i.time, incident: i.incident_id};
+      if (i.to === 'mgr') open.push({...entry, title: 'Waiting for the Farm Manager to approve'});
+      else needs.push({...entry, title: 'Needs your approval'});
+    } else if (i.kind === 'approval_decided') {
+      closed.push({who: i.agent, id: (String(i.text).match(/^\w+ (\S+?)[:.]/) || [])[1] || i.ref, title: i.text, sub: 'Approval', at: i.time});
+    } else if (i.kind === 'task_completed') {
+      closed.push({who: i.agent, id: i.ref, title: i.text, sub: 'Task', at: i.time});
+    }
+  }
+  for (const c of incidents || []) {
+    const entry = {who: c.assignee, id: c.incident_id, title: c.title, sub: words(c.status), at: c.resolved_at || c.updated_at};
+    (DONE.has(c.status) ? closed : open).push(entry);
+  }
+  return {needs: needs.sort(newest), open: open.sort(newest), closed: closed.sort(newest)};
+}

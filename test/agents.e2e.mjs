@@ -22,7 +22,7 @@ const RUNS = {
   pe: [], ops: [],
 };
 
-let server, base, browser, posted, runsRoute, feedRoute = true, feed = [];
+let server, base, browser, posted, runsRoute, feedRoute = true, feed = [], incidents = [];
 const chats = {};
 before(async () => {
   assert.ok(fs.existsSync(HELIO), 'out/index.html missing: run npm run build');
@@ -32,6 +32,7 @@ before(async () => {
     if (u.pathname === '/helio.html') { res.writeHead(200, {'content-type': 'text/html'}); return res.end(fs.readFileSync(HELIO)); }
     if (u.pathname === '/index.html' || u.pathname === '/dashboard.html') { res.writeHead(200, {'content-type': 'text/html'}); return res.end('<!doctype html><title>stub</title>'); }
     if (u.pathname === '/health') return send(200, {ok: true, playback: {paused: true, speed: 1}});
+    if (u.pathname === '/api/v1/incidents') return send(200, {ok: true, data: {items: incidents, next_cursor: null}});
     if (u.pathname === '/agent/feed') return feedRoute ? send(200, {items: feed, next_before: null}) : send(404, {ok: false, error: {code: 'not_found', message: 'Not an agent route.'}});
     let m = /^\/agent\/chat\/(pe|ops|mgr|group)\/messages$/.exec(u.pathname);
     if (m) {
@@ -271,5 +272,34 @@ test('evidence ids in a reply become a small source chip, and backticks become c
   assert.equal(await card.locator('.ag-src').innerText(), 'source 1');
   assert.equal(await card.locator('.ag-src').getAttribute('title'), 'chat_1a77633797a7445fa346d93d975c4efe:read:1');
   assert.equal(await card.locator('code').innerText(), 'get_plant_status');
+  await page.close();
+});
+
+test('the group panel lists what needs you, what is open and what is closed, and Members opens from the menu', async () => {
+  runsRoute = true; feedRoute = true; chats.group = [];
+  const ev = (seq, kind, agent, text, ref, to = null) => ({id: `evt-${seq}`, seq, time: `2026-12-05T10:${String(seq).padStart(2, '0')}:00+08:00`,
+    incident_id: 'INC-0001', kind, agent, to, text, ref});
+  feed = [ev(9, 'approval_requested', 'ops', 'T-0004 needs approval.', 'APR-0003', 'human'),
+    ev(5, 'task_completed', 'ops', 'Drone inspection T-0002 finished: soiling.', 'T-0002')];
+  incidents = [{incident_id: 'INC-0001', title: 'M14 power deficit', status: 'awaiting_field', assignee: 'ops', updated_at: '2026-12-05T10:07:00+08:00'}];
+  const page = await openAgents(null);
+  const side = page.locator('#agSide');
+  await side.getByText('Needs your approval').waitFor();
+  assert.equal(await side.locator('.ag-who p').innerText(), '1 needs you');
+  assert.deepEqual(await side.locator('.ag-sec-h').allInnerTexts(), ['Needs you', 'Open', 'Closed']);
+  assert.match(await side.locator('[data-sec=needs]').innerText(), /T-0004[\s\S]*Needs your approval[\s\S]*10:09/);
+  assert.match(await side.locator('[data-sec=open]').innerText(), /INC-0001[\s\S]*M14 power deficit[\s\S]*Awaiting field/);
+  assert.match(await side.locator('[data-sec=closed]').innerText(), /T-0002[\s\S]*Drone inspection T-0002 finished/);
+  // the explanations of routing and of what the room shows are gone
+  assert.doesNotMatch(await side.innerText(), /Who answers|Also shown here|Nobody named/);
+  await page.click('#agMore');
+  await page.getByRole('menuitem', {name: 'Members…'}).click();
+  const sheet = page.getByRole('dialog', {name: 'Members'});
+  await sheet.waitFor();
+  assert.deepEqual(await sheet.locator('.ag-mem b').allInnerTexts(), ['Alice (you)', 'Farm Manager', 'Platform Engineer', 'Field Ops Manager']);
+  await page.keyboard.press('Escape');
+  await sheet.waitFor({state: 'detached'});
+  assert.deepEqual(page.errors, []);
+  feed = []; incidents = [];
   await page.close();
 });

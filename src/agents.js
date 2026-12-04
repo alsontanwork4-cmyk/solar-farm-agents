@@ -4,7 +4,7 @@
 // Agent text is shown as text: it is escaped before the few formatting marks (bold, bullets, record IDs) are applied.
 import CSS from './agents.css';
 import {clay} from './avatar.js';
-import {KEY, mentionsFor, timeline} from './group.js';
+import {KEY, mentionsFor, timeline, workItems} from './group.js';
 
 export const AGENTS = [
   {key: 'mgr', name: 'Farm Manager', role: 'Coordinator · approvals and case closure', color: '#7c5ce0',
@@ -52,6 +52,11 @@ const ICONS = {
   book: '<path d="M4 19V5a2 2 0 012-2h13v16H6a2 2 0 00-2 2 2 2 0 002 2h13"/>',
   link: '<path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/>',
   dot: '<circle cx="12" cy="12" r="2.5"/>',
+  alert: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/>',
+  circle: '<circle cx="12" cy="12" r="8"/>',
+  check: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/>',
+  more: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
+  down: '<path d="M6 9l6 6 6-6"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
   chev: '<path d="M9 6l6 6-6 6"/>', back: '<path d="M15 6l-6 6 6 6"/>',
 };
 const icon = (k, cls = 'ag-ic') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[k]}</svg>`;
@@ -117,6 +122,10 @@ async function loadRuns(key) {
   }
 }
 
+async function loadIncidents() {
+  const d = S.data.group ||= {};
+  try { d.incidents = (await json('/api/v1/incidents?limit=50')).data?.items || []; } catch { d.incidents ||= []; }
+}
 async function loadFeed() {
   const d = S.data.group ||= {};
   try { d.feed = (await json('/agent/feed?limit=200')).items || []; d.feedError = null; } catch (e) {
@@ -300,16 +309,35 @@ function settingsPage(a, p) {
   return `<div class="ag-sub"><div class="ag-subbar"><button type="button" class="ag-back" aria-label="Back to settings">${icon('back')}</button>
     <span class="ag-sub-h">${esc(a.name)} / <b>${SUBS[S.sub]}</b></span></div>${inner}</div>`;
 }
+const MARK = {needs: ['alert', 'ag-wi-needs'], open: ['circle', 'ag-wi-open'], closed: ['check', 'ag-wi-done']};
+function workRow(sec, x) {
+  const [ic, cls] = MARK[sec];
+  return `<li class="ag-wi">${icon(ic, cls)}${AGENTS.some((a) => a.key === x.who) ? face(x.who, 22) : '<span class="ag-wi-nf"></span>'}
+    <span class="ag-wi-b"><span class="ag-wi-t"><span class="ag-wi-id">${esc(x.id || '')}</span> ${esc(x.title || '')}</span><span class="ag-wi-s">${esc(x.sub || '')}</span></span>
+    <time>${time(x.at)}</time></li>`;
+}
 function renderGroupSide() {
-  const member = (a) => {
-    const run = (S.data[a.key]?.runs || [])[0];
-    const state = !run ? '' : run.status === 'running' ? 'Working now' : `${run.status === 'failed' ? 'Stopped' : 'Done'} · ${time(run.finished_at || run.started_at)}`;
-    return `<button type="button" class="ag-row" data-agent="${a.key}">${face(a.key, 26)}<span class="ag-row-b"><span class="ag-row-l">${a.name}</span><span class="ag-row-v">${esc(state)}</span>${icon('chev', 'ag-chev')}</span></button>`;
-  };
-  $('agSide').innerHTML = `<div class="ag-who">${face('group', 52)}<div><h2>${GROUP.name}</h2><p>You and 3 agents</p></div></div>
-    <div class="ag-set">${group('Members', [`<div class="ag-row">${icon('users')}<span class="ag-row-b"><span class="ag-row-l">Alice (you)</span><span class="ag-row-v">Operator</span></span></div>`, ...AGENTS.map(member)])}
-    ${group('Who answers', [row('dot', 'Nobody named', 'Farm Manager'), row('dot', 'One agent named', 'That agent'), row('dot', 'All agents', 'Farm Manager coordinates')])}
-    ${group('Also shown here', [row('link', 'Handoffs between agents'), row('pulse', 'Decisions and results'), row('shield', 'Approvals'), row('wrench', 'Finished tasks and tickets')])}</div>`;
+  const d = S.data.group || {}, w = workItems(d.feed, d.incidents);
+  const secs = [['needs', 'Needs you'], ['open', 'Open'], ['closed', 'Closed']].filter(([k]) => w[k].length);
+  const fold = (k) => S.folded?.[k];
+  $('agSide').innerHTML = `<div class="ag-who ag-who-g">${face('group', 52)}<div><h2>${GROUP.name}</h2><p>${w.needs.length ? `${w.needs.length} needs you` : 'Nothing needs you'}</p></div>
+      <button type="button" id="agMore" class="ag-more" aria-label="More" aria-haspopup="menu" aria-expanded="${!!S.more}">${icon('more')}</button>
+      <div id="agMoreMenu" class="ag-menu ag-more-menu" role="menu" ${S.more ? '' : 'hidden'}><button type="button" role="menuitem" data-members="1">${icon('users')}Members…</button></div></div>
+    ${secs.length ? secs.map(([k, label]) => `<section class="ag-sec" data-sec="${k}"><button type="button" class="ag-sec-h" data-fold="${k}" aria-expanded="${!fold(k)}">${label}${icon('down', 'ag-sec-c')}</button>
+      ${fold(k) ? '' : `<ul class="ag-wl">${w[k].slice(0, 12).map((x) => workRow(k, x)).join('')}</ul>`}</section>`).join('')
+      : '<p class="ag-note">No incidents, approvals or finished tasks yet.</p>'}`;
+}
+function renderMembers() {
+  $('agSheet')?.remove();
+  if (!S.members) return;
+  const rows = [`<li class="ag-mem"><span class="ag-mem-you">${icon('users')}</span><span><b>Alice (you)</b><span>Operator · approves work and asks the agents</span></span></li>`,
+    ...AGENTS.map((a) => `<li class="ag-mem">${face(a.key, 40)}<span><b>${a.name}</b><span>${a.role}</span></span></li>`)];
+  $('agents').insertAdjacentHTML('beforeend', `<div id="agSheet" class="ag-sheet-bg"><div class="ag-sheet" role="dialog" aria-modal="true" aria-labelledby="agSheetT">
+    <button type="button" class="ag-sheet-x" data-close="1" aria-label="Close">${icon('x')}</button>
+    <h2 id="agSheetT">Members</h2><p>You and the three agents share one room.</p>
+    <div class="ag-sheet-face">${face('group', 96)}</div><div class="ag-sheet-n">${GROUP.name}</div>
+    <div class="ag-sheet-h"><span>Members</span><span>4 in this room</span></div><ul class="ag-mems">${rows.join('')}</ul></div></div>`);
+  $('agSheet').querySelector('.ag-sheet-x').focus();
 }
 function renderSide() {
   if (S.who === 'group') return renderGroupSide();
@@ -333,12 +361,12 @@ function renderAll() { renderList(); renderChat(); renderSide(); }
 
 async function select(key) {
   S.who = key; S.sub = null; renderAll();
-  await Promise.all(key === 'group' ? [loadChat('group'), loadFeed()] : [loadChat(key), loadProfile(key), loadRuns(key)]);
+  await Promise.all(key === 'group' ? [loadChat('group'), loadFeed(), loadIncidents()] : [loadChat(key), loadProfile(key), loadRuns(key)]);
   if (S.who === key) renderAll();
 }
 async function refresh() {
   if (document.body.dataset.tab !== 'agents' || S.sending) return;
-  await Promise.all([loadChat('group'), loadFeed(), ...AGENTS.map((a) => Promise.all([loadChat(a.key), loadRuns(a.key)]))]);
+  await Promise.all([loadChat('group'), loadFeed(), loadIncidents(), ...AGENTS.map((a) => Promise.all([loadChat(a.key), loadRuns(a.key)]))]);
   renderList();
   if (!S.sending) { renderChat(); renderSide(); }
 }
@@ -364,15 +392,29 @@ export function mountAgents() {
       else if (b.classList.contains('ag-back')) { S.sub = null; renderSide(); }
       else if (b.dataset.ask) send(b.dataset.ask);
       else if (b.id === 'agReplies') { $('agReplyMenu').hidden = !$('agReplyMenu').hidden; renderReplies(); }
+      else if (b.id === 'agMore') { S.more = !S.more; renderSide(); }
+      else if (b.dataset.members) { S.more = false; S.members = true; renderSide(); renderMembers(); }
+      else if (b.dataset.close) { S.members = false; renderMembers(); }
+      else if (b.dataset.fold) { (S.folded ||= {})[b.dataset.fold] = !S.folded[b.dataset.fold]; renderSide(); }
       else if (b.dataset.reply) { S.replyTo = b.dataset.reply; $('agReplyMenu').hidden = true; renderReplies(); $('agInput').focus(); }
     });
     // the path is fixed when the click is dispatched, so it still holds the button after renderReplies replaced its contents
     document.addEventListener('click', (e) => { if (!e.composedPath().some((n) => n.id === 'agReplyMenu' || n.id === 'agReplies') && !$('agReplyMenu').hidden) { $('agReplyMenu').hidden = true; renderReplies(); } });
+    document.addEventListener('click', (e) => {
+      const path = e.composedPath();
+      if (S.more && !path.some((n) => n.id === 'agMore' || n.id === 'agMoreMenu')) { S.more = false; renderSide(); }
+      if (S.members && path[0]?.id === 'agSheet') { S.members = false; renderMembers(); }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      if (S.members) { S.members = false; renderMembers(); return; }
+      if (S.more) { S.more = false; renderSide(); $('agMore')?.focus(); }
+    });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('agReplyMenu').hidden) { $('agReplyMenu').hidden = true; renderReplies(); $('agReplies').focus(); } });
     $('agForm').addEventListener('submit', (e) => { e.preventDefault(); send($('agInput').value); });
     $('agInput').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send($('agInput').value); } });
     renderAll();
-    Promise.all([loadChat('group'), loadFeed(), ...AGENTS.map((a) => Promise.all([loadChat(a.key), loadRuns(a.key)]))]).then(renderAll);
+    Promise.all([loadChat('group'), loadFeed(), loadIncidents(), ...AGENTS.map((a) => Promise.all([loadChat(a.key), loadRuns(a.key)]))]).then(renderAll);
     select(S.who);
     S.timer = setInterval(refresh, REFRESH_MS);
   } else refresh();
