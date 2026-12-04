@@ -22,7 +22,7 @@ const RUNS = {
   pe: [], ops: [],
 };
 
-let server, base, browser, posted, runsRoute;
+let server, base, browser, posted, runsRoute, feedRoute = true, feed = [];
 const chats = {};
 before(async () => {
   assert.ok(fs.existsSync(HELIO), 'out/index.html missing: run npm run build');
@@ -32,7 +32,8 @@ before(async () => {
     if (u.pathname === '/helio.html') { res.writeHead(200, {'content-type': 'text/html'}); return res.end(fs.readFileSync(HELIO)); }
     if (u.pathname === '/index.html' || u.pathname === '/dashboard.html') { res.writeHead(200, {'content-type': 'text/html'}); return res.end('<!doctype html><title>stub</title>'); }
     if (u.pathname === '/health') return send(200, {ok: true, playback: {paused: true, speed: 1}});
-    let m = /^\/agent\/chat\/(pe|ops|mgr)\/messages$/.exec(u.pathname);
+    if (u.pathname === '/agent/feed') return feedRoute ? send(200, {items: feed, next_before: null}) : send(404, {ok: false, error: {code: 'not_found', message: 'Not an agent route.'}});
+    let m = /^\/agent\/chat\/(pe|ops|mgr|group)\/messages$/.exec(u.pathname);
     if (m) {
       const list = chats[m[1]] ||= [];
       if (req.method === 'POST') {
@@ -62,7 +63,7 @@ before(async () => {
 });
 after(async () => { await browser?.close(); server?.close(); });
 
-async function openAgents() {
+async function openAgents(key = 'mgr') {
   const page = await browser.newPage({viewport: {width: 1440, height: 900}});
   page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
   await page.goto(`${base}/helio.html`);
@@ -70,6 +71,7 @@ async function openAgents() {
   await page.click('#sbtog');
   await page.click('#tabs button[data-tab=agents]');
   await page.locator('#agents').waitFor({state: 'visible'});
+  if (key) await page.click(`#agList button[data-agent=${key}]`);
   return page;
 }
 
@@ -77,7 +79,7 @@ test('the Agents tab lists the three agents and shows a run that stopped', async
   runsRoute = true;
   chats.mgr = [turn('msg_0', 'Why is INC-0001 still open?', 'The evidence cannot name the fault yet.')];
   const page = await openAgents();
-  assert.deepEqual(await page.locator('#agList button b').allTextContents(), ['Farm Manager', 'Platform Engineer', 'Field Ops Manager']);
+  assert.deepEqual(await page.locator('#agList button b').allTextContents(), ['Solar Operations', 'Farm Manager', 'Platform Engineer', 'Field Ops Manager']);
   await page.locator('#agLog').getByText('The evidence cannot name the fault yet.').waitFor();
   assert.equal(await page.locator('#tabs button[data-tab=agents]').getAttribute('aria-current'), 'page');
   await page.getByText('Stopped · repeat guard').first().waitFor();
@@ -188,5 +190,72 @@ test('Settings is a grouped list whose rows open the soul, memory, tools and pla
   await page.click('.ag-back');
   assert.equal(await set.locator('h3').count(), 5);
   assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+const groupTurn = (id, text, mentions, at, reply = null, consultations = []) => ({
+  accepted: {message_id: id, recipient_id: mentions.length === 1 ? mentions[0] : 'farm_manager'},
+  request: {id, text, actor_id: 'alice', actor_kind: 'human', mentions, farm_time: at},
+  task: {state: reply ? 'done' : 'running'},
+  reply: reply && {id: `${id}:reply`, actor_id: reply.by, actor_kind: 'agent', text: reply.text, farm_time: reply.at},
+  consultations,
+});
+
+test('the group shows the chat and what the agents told each other, in farm-time order', async () => {
+  runsRoute = true; feedRoute = true;
+  chats.group = [groupTurn('g1', 'Is INV-09 back to normal?', [], '2026-12-05T03:20:00Z',
+    {by: 'farm_manager', text: 'Yes. **INC-0002** can close.', at: '2026-12-05T03:21:30Z'},
+    [{task: {requester_id: 'farm_manager', recipient_id: 'platform_engineer', brief: 'Has INV-09 recovered?', state: 'done'},
+      assignee_account: {summary: 'Recovered to 98% of baseline.', suggested_next_step: 'Close INC-0002.'}}])];
+  feed = [
+    {id: 'evt-9', seq: 9, time: '2026-12-05T11:09:00+08:00', incident_id: 'INC-0002', kind: 'decision', agent: 'mgr', to: null, text: 'Approve the cleaning.', ref: null},
+    {id: 'evt-6', seq: 6, time: '2026-12-05T10:06:00+08:00', incident_id: 'INC-0002', kind: 'note', agent: 'pe', to: null, text: 'Six strings near 80%.', ref: null},
+    {id: 'evt-5', seq: 5, time: '2026-12-05T10:05:00+08:00', incident_id: 'INC-0002', kind: 'note', agent: 'pe', to: null, text: 'Six strings near 80%.', ref: null},
+    {id: 'evt-4', seq: 4, time: '2026-12-05T10:04:00+08:00', incident_id: 'INC-0002', kind: 'handoff', agent: 'pe', to: 'ops', text: 'Please inspect INV-09.PV07–PV12.', ref: 'inspection_request'},
+  ];
+  const page = await openAgents(null);
+  assert.equal(await page.locator('#agList button[aria-current=true] b').innerText(), 'Solar Operations');
+  const log = page.locator('#agLog');
+  await log.getByText('Recovered to 98% of baseline.').waitFor();
+  const order = await log.locator('[data-at]').evaluateAll((els) => els.map((e) => e.dataset.who + ':' + e.dataset.kind));
+  assert.deepEqual(order, ['pe:handoff', 'pe:note', 'mgr:decision', 'you:message', 'pe:consult', 'mgr:reply']);
+  const handoff = log.locator('[data-kind=handoff]');
+  assert.match(await handoff.innerText(), /Platform Engineer[\s\S]*Field Ops Manager[\s\S]*Please inspect INV-09\.PV07–PV12\./);
+  // the same note twice in a row is shown once
+  assert.equal(await log.getByText('Six strings near 80%.').count(), 1);
+  assert.match(await log.locator('[data-kind=consult]').innerText(), /Farm Manager asked[\s\S]*Has INV-09 recovered\?[\s\S]*Recovered to 98% of baseline\./);
+  assert.match(await log.locator('[data-kind=reply]').innerText(), /Farm Manager[\s\S]*INC-0002 can close\./);
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+test('a group message goes to whoever Replies names', async () => {
+  runsRoute = true; feedRoute = true; feed = []; chats.group = [];
+  const page = await openAgents(null);
+  const ask = async (who, text) => {
+    await page.click('#agReplies');
+    await page.locator('#agReplyMenu').getByRole('menuitemradio', {name: who}).click();
+    assert.equal((await page.locator('#agReplies').textContent()).replace(/\s+/g, ' ').trim(), `Replies: ${who}`);
+    await page.fill('#agInput', text);
+    await page.press('#agInput', 'Enter');
+    await page.locator('#agLog').getByText('Recheck at 15:06').nth(chats.group.length - 1).waitFor({timeout: 10000});
+    return posted;
+  };
+  let sent = await ask('Farm Manager', 'Status?');
+  assert.equal(sent.role, 'group'); assert.deepEqual(sent.mentions, []);
+  sent = await ask('Platform Engineer', 'Any anomaly?');
+  assert.deepEqual(sent.mentions, ['platform_engineer']);
+  sent = await ask('All agents', 'Plan for INV-09?');
+  assert.deepEqual(sent.mentions, ['farm_manager', 'platform_engineer', 'field_ops_manager']);
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+test('without the feed route the group still chats and says the agent feed is coming', async () => {
+  runsRoute = true; feedRoute = false; chats.group = [];
+  const page = await openAgents(null);
+  await page.locator('#agLog').getByText('needs the gateway route /agent/feed').waitFor();
+  assert.deepEqual(page.errors, []);
+  feedRoute = true;
   await page.close();
 });

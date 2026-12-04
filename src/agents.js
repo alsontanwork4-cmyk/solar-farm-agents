@@ -4,6 +4,7 @@
 // Agent text is shown as text: it is escaped before the few formatting marks (bold, bullets, record IDs) are applied.
 import CSS from './agents.css';
 import {clay} from './avatar.js';
+import {KEY, mentionsFor, timeline} from './group.js';
 
 export const AGENTS = [
   {key: 'mgr', name: 'Farm Manager', role: 'Coordinator · approvals and case closure', color: '#7c5ce0',
@@ -16,6 +17,11 @@ export const AGENTS = [
     asks: ['What field work is open?', 'Any reply from the vendor?', 'Who is on site?'],
     wakes: ['Field task update', 'Isolation decided', 'Handoff from a teammate']},
 ];
+export const GROUP = {key: 'group', name: 'Solar Operations', role: 'You and the three agents', color: '#8fe33a',
+  asks: ['What is everyone working on?', 'Does anything need me?', 'Summarise the morning so far']};
+const REPLIES = [['mgr', 'Farm Manager'], ['pe', 'Platform Engineer'], ['ops', 'Field Ops Manager'], ['all', 'All agents']];
+const FEED_KINDS = {handoff: 'Handoff', decision: 'Decision', action: 'Action', result: 'Result', approval_requested: 'Approval requested',
+  approval_decided: 'Approval', task_completed: 'Task finished', ticket_opened: 'Vendor ticket', incident_opened: 'Opened'};
 const POLL_MS = 1500, REPLY_TIMEOUT_MS = 180000, REFRESH_MS = 15000;
 const REASONS = {'routine.hourly': 'Hourly check', 'routine.startup': 'Startup review', 'routine.daily': 'Daily review',
   'anomaly.detected': 'New anomaly', 'approval.requested': 'Approval requested', 'task.completed': 'Task completed',
@@ -23,9 +29,10 @@ const REASONS = {'routine.hourly': 'Hourly check', 'routine.startup': 'Startup r
 const STOPS = {MaxTurnsExceeded: 'ran out of turns', repeat_limit: 'repeat guard', UserError: 'stopped by a guard',
   workspace_limit: 'spend cap', timeout: 'time limit', tool_limit: 'tool budget'};
 
-const S = {who: 'mgr', tab: 'activity', sub: null, mounted: false, data: {}, sending: false, timer: null};
+const S = {who: 'group', tab: 'activity', sub: null, replyTo: 'mgr', mounted: false, data: {}, sending: false, timer: null};
 const $ = (id) => document.getElementById(id);
-const agent = (key) => AGENTS.find((a) => a.key === key);
+const agent = (key) => key === 'group' ? GROUP : AGENTS.find((a) => a.key === key);
+const nameOf = (key) => agent(key)?.name || 'An agent';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const time = (iso) => iso ? new Date(iso).toLocaleTimeString('en-GB', {timeZone: 'Asia/Kuala_Lumpur', hour: '2-digit', minute: '2-digit'}) : '';
 const oneLine = (s, n = 90) => { const t = String(s || '').replace(/\s+/g, ' ').replace(/\*\*/g, '').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
@@ -104,6 +111,13 @@ async function loadRuns(key) {
   }
 }
 
+async function loadFeed() {
+  const d = S.data.group ||= {};
+  try { d.feed = (await json('/agent/feed?limit=200')).items || []; d.feedError = null; } catch (e) {
+    d.feedError = e.status === 404 ? "What the agents tell each other needs the gateway route /agent/feed (coming)." : e.message;
+  }
+}
+
 function msgId() { return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join(''); }
 
 async function send(text) {
@@ -111,12 +125,13 @@ async function send(text) {
   text = text.trim();
   if (!text || S.sending) return;
   S.sending = true; d.sendError = null;
-  const pending = {request: {text, farm_time: new Date().toISOString()}, task: {state: 'running'}, local: true};
+  const mentions = key === 'group' ? mentionsFor(S.replyTo) : undefined;
+  const pending = {request: {text, mentions: mentions || [], farm_time: new Date().toISOString()}, task: {state: 'running'}, local: true};
   d.turns = [...(d.turns || []), pending];
   renderChat(); $('agInput').value = '';
   try {
     if (d.epoch == null) await loadChat(key);
-    const sent = await json(chatUrl(key), {method: 'POST', body: JSON.stringify({client_message_id: msgId(), context_epoch: d.epoch, text})});
+    const sent = await json(chatUrl(key), {method: 'POST', body: JSON.stringify({client_message_id: msgId(), context_epoch: d.epoch, text, ...(mentions ? {mentions} : {})})});
     const until = Date.now() + REPLY_TIMEOUT_MS;
     while (Date.now() < until) {
       await new Promise((r) => setTimeout(r, POLL_MS));
@@ -136,6 +151,10 @@ async function send(text) {
 
 /* ---------- rendering ---------- */
 function face(key, size) {
+  if (key === 'group') {
+    const s = Math.round(size * 0.62);
+    return `<span class="ag-stack" style="width:${size}px;height:${size}px">${AGENTS.map((a) => `<span class="ag-face" style="--ac:${a.color};width:${s}px;height:${s}px">${clay(a.key)}</span>`).join('')}</span>`;
+  }
   const a = agent(key);
   return `<span class="ag-face" style="--ac:${a.color};width:${size}px;height:${size}px">${clay(key)}</span>`;
 }
@@ -144,8 +163,19 @@ function lastReply(key) {
   for (let i = turns.length - 1; i >= 0; i--) if (turns[i].reply) return turns[i].reply;
   return null;
 }
+function groupPreview() {
+  const items = timeline(S.data.group?.turns, (S.data.group?.feed || []).slice(0, 20)).filter((e) => e.text || e.lines);
+  const e = items[items.length - 1];
+  if (!e) return {text: GROUP.role, at: null};
+  const text = e.lines ? e.lines[e.lines.length - 1].text : e.text;
+  return {text: `${e.who === 'you' ? 'You' : nameOf(e.who)}: ${text}`, at: e.lines ? e.lines[e.lines.length - 1].at : e.at};
+}
 function renderList() {
-  $('agList').innerHTML = AGENTS.map((a) => {
+  const g = groupPreview();
+  const groupItem = `<button type="button" data-agent="group" aria-current="${S.who === 'group'}">${face('group', 40)}
+      <span class="ag-li"><b>${GROUP.name}</b><small>${esc(oneLine(g.text, 60))}</small></span>
+      <span class="ag-meta"><time>${esc(time(g.at))}</time></span></button>`;
+  $('agList').innerHTML = groupItem + AGENTS.map((a) => {
     const last = lastReply(a.key), runs = S.data[a.key]?.runs || [];
     const flag = runs[0]?.status === 'failed' ? '<i class="ag-flag" title="Last run stopped"></i>' : runs[0]?.status === 'running' ? '<i class="ag-live" title="Working now"></i>' : '';
     return `<button type="button" data-agent="${a.key}" aria-current="${a.key === S.who ? 'true' : 'false'}">${face(a.key, 40)}
@@ -165,7 +195,58 @@ function turnHTML(t, a) {
   }
   return out;
 }
+function postHTML(e) {
+  const by = agent(e.who) ? e.who : null, color = by ? agent(by).color : '#8a94a3';
+  const head = (tag) => `<header>${by ? face(by, 28) : ''}<b>${esc(by ? nameOf(by) : 'Platform')}</b>${tag ? `<span class="ag-tagline">${tag}</span>` : ''}<time>${esc(time(e.at))}</time></header>`;
+  const attrs = `data-at="${esc(e.at || '')}" data-who="${esc(e.who || '')}" data-kind="${esc(e.kind)}" style="--ac:${color}"`;
+  if (e.kind === 'message') {
+    const to = e.mentions.length === 3 ? '<span class="ag-at">@everyone</span> ' : e.mentions.map((m) => `<span class="ag-at">@${esc(nameOf(KEY[m]))}</span> `).join('');
+    return `<div class="ag-you" ${attrs}><p>${to}${esc(e.text)}</p></div>`;
+  }
+  if (e.kind === 'wait') return `<article class="ag-post ag-wait" data-kind="wait" style="--ac:${color}"><span class="ag-dots"><i></i><i></i><i></i></span> ${esc(nameOf(by))} ${e.coordinating ? 'is asking the team…' : 'is checking the farm…'}</article>`;
+  if (e.kind === 'stop') return `<article class="ag-post ag-stop" ${attrs}>${head('')}<div class="ag-body"><p>${esc(e.text)}</p></div></article>`;
+  if (e.kind === 'note') {
+    const lines = e.lines.map((l) => `<li><time>${esc(time(l.at))}</time>${rich(l.text)}</li>`).join('');
+    return `<details class="ag-notes" ${attrs}${e.lines.length <= 2 ? ' open' : ''}><summary>${by ? face(by, 18) : ''}<b>${esc(nameOf(by))}</b> · ${e.lines.length} working note${e.lines.length === 1 ? '' : 's'}</summary><ul>${lines}</ul></details>`;
+  }
+  if (e.kind === 'consult') {
+    const ans = e.answer ? rich(e.answer.summary) + (e.answer.suggested_next_step ? `<p class="ag-next">Next: ${esc(e.answer.suggested_next_step)}</p>` : '')
+      : e.state === 'running' ? '<p class="ag-muted">Working on it…</p>' : `<p class="ag-muted">${esc(e.detail || 'No answer.')}</p>`;
+    return `<article class="ag-post" ${attrs}>${head(`answered ${esc(nameOf(e.from))}`)}<div class="ag-body"><p class="ag-q">${esc(nameOf(e.from))} asked: “${esc(e.brief)}”</p>${ans}</div></article>`;
+  }
+  if (e.kind === 'reply') return `<article class="ag-post" ${attrs}>${head('replied')}<div class="ag-body">${rich(e.text)}</div></article>`;
+  const kind = FEED_KINDS[e.kind] || e.kind;
+  const tag = e.kind === 'handoff' ? `→ ${esc(nameOf(e.to))} · ${esc(String(e.ref || 'handoff').replace(/_/g, ' '))}`
+    : e.kind === 'approval_requested' ? `asks ${esc(nameOf(e.to))} · ${esc(e.ref || '')}`
+    : `${esc(kind)}${e.ref || e.incident ? ` · ${esc(e.ref || e.incident)}` : ''}`;
+  return `<article class="ag-post ag-work" ${attrs}>${head(tag)}<div class="ag-body">${rich(e.text)}</div></article>`;
+}
+function renderGroup() {
+  const d = S.data.group || {};
+  $('agHead').innerHTML = `${face('group', 28)}<b>${GROUP.name}</b>`;
+  const intro = `<div class="ag-intro">${face('group', 64)}<h2>${GROUP.name}</h2><p>Ask the team here. What the agents tell each other while they work shows up too.</p></div>`;
+  const notes = [d.chatError ? `<p class="ag-err">Could not load the group chat: ${esc(d.chatError)}</p>` : '',
+    d.feedError ? `<p class="ag-note">${esc(d.feedError)}</p>` : '', d.sendError ? `<p class="ag-err">Not sent: ${esc(d.sendError)}</p>` : ''].join('');
+  const log = $('agLog'), atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+  log.innerHTML = intro + notes + timeline(d.turns, d.feed).map(postHTML).join('');
+  if (atEnd || S.sending) log.scrollTop = log.scrollHeight;
+  $('agAsks').innerHTML = GROUP.asks.map((q) => `<button type="button" data-ask="${esc(q)}">${esc(q)}</button>`).join('');
+  $('agInput').placeholder = 'Message the team…';
+  $('agSend').disabled = S.sending;
+  renderReplies();
+}
+function renderReplies() {
+  const on = S.who === 'group', btn = $('agReplies'), menu = $('agReplyMenu');
+  btn.hidden = !on; $('agFormNote').hidden = on;
+  if (!on) { menu.hidden = true; return; }
+  btn.innerHTML = `Replies: <b>${REPLIES.find(([k]) => k === S.replyTo)[1]}</b>${icon('chev', 'ag-down')}`;
+  btn.setAttribute('aria-expanded', String(!menu.hidden));
+  menu.innerHTML = `<p>Who answers your messages</p>${REPLIES.map(([k, l]) => `<button type="button" role="menuitemradio" data-reply="${k}" aria-checked="${k === S.replyTo}">${k === 'all' ? face('group', 22) : face(k, 22)}<span>${l}</span></button>`).join('')}
+    <small>${S.replyTo === 'all' ? 'The Farm Manager coordinates the other two.' : S.replyTo === 'mgr' ? 'The default when you name nobody.' : 'It may consult a teammate.'}</small>`;
+}
 function renderChat() {
+  if (S.who === 'group') return renderGroup();
+  renderReplies();
   const a = agent(S.who), d = S.data[S.who] || {};
   $('agHead').innerHTML = `${face(a.key, 28)}<b>${a.name}</b>`;
   const turns = d.turns || [];
@@ -213,7 +294,19 @@ function settingsPage(a, p) {
   return `<div class="ag-sub"><div class="ag-subbar"><button type="button" class="ag-back" aria-label="Back to settings">${icon('back')}</button>
     <span class="ag-sub-h">${esc(a.name)} / <b>${SUBS[S.sub]}</b></span></div>${inner}</div>`;
 }
+function renderGroupSide() {
+  const member = (a) => {
+    const run = (S.data[a.key]?.runs || [])[0];
+    const state = !run ? '' : run.status === 'running' ? 'Working now' : `${run.status === 'failed' ? 'Stopped' : 'Done'} · ${time(run.finished_at || run.started_at)}`;
+    return `<button type="button" class="ag-row" data-agent="${a.key}">${face(a.key, 26)}<span class="ag-row-b"><span class="ag-row-l">${a.name}</span><span class="ag-row-v">${esc(state)}</span>${icon('chev', 'ag-chev')}</span></button>`;
+  };
+  $('agSide').innerHTML = `<div class="ag-who">${face('group', 52)}<div><h2>${GROUP.name}</h2><p>You and 3 agents</p></div></div>
+    <div class="ag-set">${group('Members', [`<div class="ag-row">${icon('users')}<span class="ag-row-b"><span class="ag-row-l">Alice (you)</span><span class="ag-row-v">Operator</span></span></div>`, ...AGENTS.map(member)])}
+    ${group('Who answers', [row('dot', 'Nobody named', 'Farm Manager'), row('dot', 'One agent named', 'That agent'), row('dot', 'All agents', 'Farm Manager coordinates')])}
+    ${group('Also shown here', [row('link', 'Handoffs between agents'), row('pulse', 'Decisions and results'), row('shield', 'Approvals'), row('wrench', 'Finished tasks and tickets')])}</div>`;
+}
 function renderSide() {
+  if (S.who === 'group') return renderGroupSide();
   const a = agent(S.who), d = S.data[S.who] || {}, p = d.profile;
   const last = (d.runs || [])[0];
   const status = !last ? '' : last.status === 'running' ? '<span class="ag-pill ag-on">Working now</span>'
@@ -234,12 +327,12 @@ function renderAll() { renderList(); renderChat(); renderSide(); }
 
 async function select(key) {
   S.who = key; S.sub = null; renderAll();
-  await Promise.all([loadChat(key), loadProfile(key), loadRuns(key)]);
+  await Promise.all(key === 'group' ? [loadChat('group'), loadFeed()] : [loadChat(key), loadProfile(key), loadRuns(key)]);
   if (S.who === key) renderAll();
 }
 async function refresh() {
   if (document.body.dataset.tab !== 'agents' || S.sending) return;
-  await Promise.all(AGENTS.map((a) => Promise.all([loadChat(a.key), loadRuns(a.key)])));
+  await Promise.all([loadChat('group'), loadFeed(), ...AGENTS.map((a) => Promise.all([loadChat(a.key), loadRuns(a.key)]))]);
   renderList();
   if (!S.sending) { renderChat(); renderSide(); }
 }
@@ -254,7 +347,7 @@ export function mountAgents() {
         <div id="agLog" class="ag-log" aria-live="polite"></div>
         <div id="agAsks" class="ag-asks"></div>
         <form id="agForm" class="ag-form"><textarea id="agInput" rows="2" aria-label="Message"></textarea>
-          <div class="ag-formrow"><small>Answers from live platform data · read-only</small><button id="agSend" type="submit" aria-label="Send"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div></form>
+          <div class="ag-formrow"><button type="button" id="agReplies" class="ag-replies" aria-haspopup="menu" aria-expanded="false" hidden></button><div id="agReplyMenu" class="ag-menu" role="menu" aria-label="Who answers your messages" hidden></div><small id="agFormNote">Answers from live platform data · read-only</small><button id="agSend" type="submit" aria-label="Send"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div></form>
       </main>
       <aside id="agSide" class="ag-side" aria-label="Agent profile"></aside></section>`);
     $('agents').addEventListener('click', (e) => {
@@ -264,11 +357,16 @@ export function mountAgents() {
       else if (b.dataset.sub) { S.sub = b.dataset.sub; renderSide(); $('agSide').scrollTop = 0; }
       else if (b.classList.contains('ag-back')) { S.sub = null; renderSide(); }
       else if (b.dataset.ask) send(b.dataset.ask);
+      else if (b.id === 'agReplies') { $('agReplyMenu').hidden = !$('agReplyMenu').hidden; renderReplies(); }
+      else if (b.dataset.reply) { S.replyTo = b.dataset.reply; $('agReplyMenu').hidden = true; renderReplies(); $('agInput').focus(); }
     });
+    // the path is fixed when the click is dispatched, so it still holds the button after renderReplies replaced its contents
+    document.addEventListener('click', (e) => { if (!e.composedPath().some((n) => n.id === 'agReplyMenu' || n.id === 'agReplies') && !$('agReplyMenu').hidden) { $('agReplyMenu').hidden = true; renderReplies(); } });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('agReplyMenu').hidden) { $('agReplyMenu').hidden = true; renderReplies(); $('agReplies').focus(); } });
     $('agForm').addEventListener('submit', (e) => { e.preventDefault(); send($('agInput').value); });
     $('agInput').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send($('agInput').value); } });
     renderAll();
-    Promise.all(AGENTS.map((a) => Promise.all([loadChat(a.key), loadRuns(a.key)]))).then(renderAll);
+    Promise.all([loadChat('group'), loadFeed(), ...AGENTS.map((a) => Promise.all([loadChat(a.key), loadRuns(a.key)]))]).then(renderAll);
     select(S.who);
     S.timer = setInterval(refresh, REFRESH_MS);
   } else refresh();
@@ -276,7 +374,7 @@ export function mountAgents() {
 
 // The dashboard's "Ask about this" posts {type:'vsf:ask-agent', agent, text}: select that agent and prefill the box.
 export function askAgent(key, text) {
-  if (!agent(key)) return;
+  if (!AGENTS.some((a) => a.key === key)) return;
   mountAgents();
   if (S.who !== key) select(key);
   const box = $('agInput');
