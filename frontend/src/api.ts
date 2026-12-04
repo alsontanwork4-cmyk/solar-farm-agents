@@ -406,6 +406,7 @@ export type VsfDeviceMeta = components['schemas']['VsfDeviceMeta'];
 export type VsfInverterRealtime = components['schemas']['VsfInverterRealtime'];
 export type VsfStringReading = components['schemas']['VsfStringReading'];
 export type VsfClockInput = components['schemas']['VsfClockInput'];
+export type VsfHealth = components['schemas']['VsfHealth'];
 
 /** A platform reply: the summary and as-of time travel with the data. */
 export type VsfEnvelope<T> = { ok: true; summary: string; as_of: string | null; data: T };
@@ -481,6 +482,20 @@ export const vsf = {
     });
     if (!data) throw vsfError(error, response.status, 'Could not read the platform status.');
     return data;
+  },
+
+  /** The platform's own /health: readiness and the playback clock (time, paused, speed, data end). Not enveloped. */
+  async health(persona: string, signal?: AbortSignal): Promise<VsfHealth> {
+    let result;
+    try {
+      result = await api.GET('/api/vsf/health', { params: { query: { demo_persona_id: persona } }, signal, cache: 'no-store' });
+    } catch (reason) {
+      if (reason instanceof DOMException && reason.name === 'AbortError') throw reason;
+      throw new VsfError('Could not read the platform clock.', 'network', 0);
+    }
+    const { data, error, response } = result;
+    if (data) return data;
+    throw vsfError(error, response.status, 'Could not read the platform clock.');
   },
 
   plant(persona: string, plant_id: string, signal?: AbortSignal) {

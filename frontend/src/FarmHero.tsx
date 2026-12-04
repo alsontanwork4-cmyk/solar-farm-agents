@@ -231,7 +231,8 @@ export function PlatformHero({ plant, status, playback, inverters, strings, even
           <div><dt>Inverters</dt><dd>{inverters} <small>inverters</small></dd></div>
           <div><dt>Strings</dt><dd>{formatCount(strings)} <small>strings</small></dd></div>
           <div><dt>Irradiance</dt><dd>{formatMeasure(status?.irradiance_w_m2, 'W/m²', 0)}</dd></div>
-          <div><dt>Grid</dt><dd>{formatState(status?.grid_connection_state)}</dd></div>
+          {/* The label is visually hidden in this line, so the value names the grid: "Grid disconnected", not a bare state. */}
+          <div><dt>Grid</dt><dd><small>Grid</small> {formatState(status?.grid_connection_state).toLowerCase()}</dd></div>
         </dl>
       </div>
       <div className="hero-cards" ref={cardsRef}>

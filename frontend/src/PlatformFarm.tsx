@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { PlatformAssetDetails } from './AssetDetails';
+import { ClockPanel } from './ClockPanel';
 import { FarmMap } from './FarmMap';
 import { PlatformHero } from './FarmHero';
 import { platformAttention, platformMapView, plantLayout } from './platformMap';
@@ -108,9 +109,11 @@ function usePlatformFarm(persona: string, plantId: string, asset: string | undef
 }
 
 /** The farm overview on platform data: hero with plant card, schematic map, and inverter or string details. */
-export function PlatformFarm({ persona, personaLabel, plantId, asset, stream }: {
+export function PlatformFarm({ persona, personaLabel, plantId, asset, stream, operator = false }: {
   persona: string;
   personaLabel?: string;
+  /** The operator persona gets the platform clock controls. */
+  operator?: boolean;
   plantId: string;
   asset: string | undefined;
   stream: PlatformStream;
@@ -131,6 +134,8 @@ export function PlatformFarm({ persona, personaLabel, plantId, asset, stream }: 
       strings={plant?.device_counts?.string} events={stream.status} persona={personaLabel}
       map={(insets) => <FarmMap snapshot={view} attention={attention} schematic variant="hero" insets={insets} />} />
     <div className="farm-panels">
+      <ClockPanel persona={persona} operator={operator} revision={stream.revision}
+        changed={() => setRetry((value) => value + 1)} />
       {error && <div className="card error" role="alert">
         <p>{error}</p>
         <button type="button" onClick={() => setRetry((value) => value + 1)}>Retry</button>
