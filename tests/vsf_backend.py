@@ -62,9 +62,11 @@ def _free_port() -> int:
 
 
 def start_vsf_backend(tmp_path: Path) -> VsfHandle:
-    """A platform owned by one test; call stop() when done."""
+    """A platform owned by one test; call stop() when done. Starting again on the same folder restarts it."""
     _require_platform()
-    bundle = write_fixture_bundle(tmp_path / "bundle")
+    bundle = tmp_path / "bundle"
+    if not bundle.exists():  # rewriting the bundle would read as a changed dataset on restart
+        write_fixture_bundle(bundle)
     credentials = tmp_path / "credentials.json"
     credentials.write_text(json.dumps(TOKENS))
     credentials.chmod(0o600)

@@ -41,7 +41,7 @@ To upload JPEG frames or a short Y4M clip and select the evidence for a Field Op
 
 Field Ops fixture runs use static images and wall time in their own workspace activity. The replay clock runs independently. **Reset** creates a new simulation run and context epoch, and fixture observations stay with their original Field Ops run.
 
-For a shared demo, follow the [host runbook](docs/shared-demo.md) to start one persistent workspace on the team’s private network. The [SOL-28 acceptance report](docs/evidence/sol28/README.md) records verification and the remaining Windows check.
+For a demo against the platform, follow the [platform demo runbook](docs/vsf-demo.md). It starts the platform and the app, runs a rehearsal and saves a joint checkpoint. The v1 [shared-demo runbook](docs/shared-demo.md) still covers the built-in simulator until it is removed.
 
 ## Platform
 

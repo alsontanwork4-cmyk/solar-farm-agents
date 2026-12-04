@@ -23,6 +23,7 @@ from ..platform_config import DiagnosisHalt, PlatformLimits
 from ..seed import WORKSPACE_ID
 from ..storage import connect
 from .client import VsfClient, VsfError
+from .clock_hold import ClockHold
 from .config import AGENT_ROLES, Role, VsfSettings
 from .gateway import VsfGateway
 from .inbox import InboxItem, Wakeup, claim_key, finish
@@ -131,10 +132,12 @@ def default_provider(limits: PlatformLimits) -> AsyncOpenAI | None:
 
 class RoleRuntime:
     def __init__(self, db_path: Path, settings: VsfSettings, agent_id: str, *, provider: AsyncOpenAI | None = None,
-                 limits: PlatformLimits | None = None):
+                 limits: PlatformLimits | None = None, clock_hold: ClockHold | None = None):
         self.db_path = db_path
         self.settings = settings
         self.agent_id = agent_id
+        # One hold per process: VsfService shares it between the role runtimes.
+        self.clock_hold = clock_hold or ClockHold(settings)
         self.role: Role = AGENT_ROLES[agent_id]
         self.provider = provider
         self.limits = limits or PlatformLimits.configured()
@@ -168,7 +171,8 @@ class RoleRuntime:
         items = await asyncio.to_thread(self._claim)
         if not items:
             return False
-        await self._execute(items)
+        async with self.clock_hold.held():
+            await self._execute(items)
         return True
 
     def _claim(self) -> list[InboxItem]:
@@ -260,6 +264,7 @@ class VsfService:
         self.settings = settings
         self.limits = limits or PlatformLimits.configured()
         self.provider = provider if provider is not None else default_provider(self.limits)
+        self.clock_hold = ClockHold(settings)
 
     async def run(self) -> None:
         from .events import EventPump
@@ -280,7 +285,8 @@ class VsfService:
                 tasks.create_task(EventPump(self.db_path, self.settings, lambda event: route(event, index),
                                            on_commit=apply_event).run(stop))
                 for agent_id in AGENT_ROLES:
-                    runtime = RoleRuntime(self.db_path, self.settings, agent_id, provider=self.provider, limits=self.limits)
+                    runtime = RoleRuntime(self.db_path, self.settings, agent_id, provider=self.provider, limits=self.limits,
+                                          clock_hold=self.clock_hold)
                     tasks.create_task(runtime.run(stop))
         finally:
             stop.set()

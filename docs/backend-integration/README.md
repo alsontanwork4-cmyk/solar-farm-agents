@@ -193,6 +193,35 @@ the UI can act as the operator. The README states this; it is acceptable for a s
 Tokens are loaded into `SecretStr` and never logged, and they are never returned by any route. The
 credentials file stays outside git. AGENTS.md's hard rule already covers this.
 
+**Clock hold.** With `SOLAR_VSF_HOLD_CLOCK=1`, `backend/vsf/clock_hold.py` counts active agent runs
+across all three roles in the process. The first run to start posts `/admin/clock {"paused": true}`
+with the human token. The last run to finish resumes the clock, even if that run failed or was
+cancelled. The clock is the operator's, so the hold yields to them:
+
+- If the operator had already paused the clock, the hold leaves it paused.
+- If the operator changes the clock while the hold is active (resumes, steps or changes speed), the
+  hold neither resumes nor re-pauses it.
+
+If the pause call fails, the run goes ahead unheld and a warning is logged.
+
+**Joint checkpoints.** The platform's `checkpoint`/`restore` commands snapshot only its own
+database (the platform's `DUMMY-V2.md`, 完整检查点). Our inbox, SSE cursor and runs must be captured at the same moment, or a
+restore replays or skips events. `scripts/vsf-checkpoint.mjs` does both, with the app and the
+platform stopped:
+
+- `save <name>` copies `SOLAR_DB_PATH` with the SQLite backup API to `<dir>/<name>.agents.sqlite3`.
+  It then runs the platform's `checkpoint --runtime runtime.json --require-runtime` into
+  `<dir>/<name>/`. The runtime companion is the platform's hook for external agent runtimes. It
+  records the platform SHA, our commit and the digest of our copy. The platform checks it against
+  the snapshot's source identity and replay clock, and refuses any credential keys in it.
+- `restore <name> --yes` requires the operator's confirmation flag, like the platform's own
+  `restore --yes`. It refuses when the installed platform SHA differs from the checkpoint's or our
+  copy fails its digest. It refuses while the app still answers. Otherwise it runs the platform's
+  `restore --require-runtime --yes`, then copies our database back.
+
+The script reads no credentials and prints no tokens. [The demo runbook](../vsf-demo.md) walks through
+a rehearsal and a checkpoint.
+
 ## 4. Decisions taken by default (change any before execution)
 
 | # | Decision | Default | Why |
