@@ -1,4 +1,6 @@
-import { expect, test } from './server';
+import { expect, test, VSF } from './server';
+
+test.use({ serverEnv: VSF });
 
 const TOKEN = 'warehouse-browser-fixture-token';
 

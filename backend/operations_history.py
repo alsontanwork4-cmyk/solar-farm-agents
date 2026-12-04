@@ -2,7 +2,6 @@
 
 import re
 
-from .case_store import case_summary
 from .memory_context import bind_dependencies, fact_excerpt
 from .role_memory import facts
 
@@ -21,10 +20,6 @@ CREATE TRIGGER IF NOT EXISTS operations_history_turn_reply AFTER UPDATE OF reply
     INSERT INTO operations_history_fts VALUES (new.id, 'turn',
         substr(json_extract(new.request, '$.text'), 1, 16000) || ' ' ||
         substr(coalesce(json_extract(new.reply, '$.text'), ''), 1, 15000));
-END;
-CREATE TRIGGER IF NOT EXISTS operations_history_case_add AFTER INSERT ON operational_cases BEGIN
-    INSERT INTO operations_history_fts VALUES (new.id, 'case',
-        json_extract(new.record, '$.title') || ' ' || new.category || ' ' || new.asset_id);
 END;
 CREATE TRIGGER IF NOT EXISTS operations_history_fact_add AFTER INSERT ON role_memory BEGIN
     INSERT INTO operations_history_fts VALUES (new.id, 'fact',
@@ -46,10 +41,6 @@ def backfill(db):
            substr(coalesce(json_extract(reply, '$.text'), ''), 1, 15000) FROM conversation_turns
     """)
     db.execute("""
-        INSERT INTO operations_history_fts SELECT id, 'case',
-        json_extract(record, '$.title') || ' ' || category || ' ' || asset_id FROM operational_cases
-    """)
-    db.execute("""
         INSERT INTO operations_history_fts SELECT id, 'fact',
           json_extract(record, '$.asset_id') || ' ' || json_extract(record, '$.action') || ' ' ||
           json_extract(record, '$.result') || ' ' || json_extract(record, '$.cause_status')
@@ -66,7 +57,7 @@ def fts_query(query):
 
 def related(db, turn, scope, match):
     if not match:
-        return [], [], set()
+        return [], set()
     role_facts = facts(db, scope.workspace_id, scope.agent_id, scope.source_ids, asset_id=scope.asset_id)
     matched = {item[0] for item in db.execute("""
         SELECT f.id FROM operations_history_fts f JOIN role_memory m ON m.id = f.id
@@ -76,31 +67,4 @@ def related(db, turn, scope, match):
     selected = [item for item in role_facts if item.id in matched and item.status == "verified"][:3]
     bind_dependencies(db, turn["id"], scope.workspace_id, scope.agent_id, selected)
     dependencies = {source for item in selected for source in item.source_ids}
-    cases = []
-    if "synthetic-telemetry" in scope.source_ids:
-        rows = db.execute("""
-            WITH RECURSIVE descendants(id) AS (
-                SELECT id FROM assets WHERE id = ?
-                UNION ALL
-                SELECT a.id FROM assets a JOIN descendants d ON a.parent_id = d.id
-            )
-            SELECT c.* FROM operations_history_fts f JOIN operational_cases c ON c.id = f.id
-            WHERE operations_history_fts MATCH ? AND f.kind = 'case' AND c.workspace_id = ?
-              AND c.asset_id IN (SELECT id FROM descendants)
-            ORDER BY c.run_id = ? DESC, c.last_tick DESC, c.id LIMIT 4
-        """, (scope.asset_id, match, scope.workspace_id, scope.run_id))
-        for row in rows:
-            case = case_summary(row)
-            validity = "historical" if row["run_id"] != scope.run_id else (
-                "stale" if case.evidence_quality != "usable" else "current"
-            )
-            ids = [entry[0] for entry in db.execute("""
-                SELECT json_extract(record, '$.id') FROM case_evidence
-                WHERE case_id = ? ORDER BY tick DESC, asset_id LIMIT 3
-            """, (case.id,))]
-            cases.append({"case_id": case.id, "run_id": case.run_id, "asset_id": case.asset_id,
-                          "title": case.title[:200], "stage": case.stage, "validity": validity,
-                          "evidence_ids": ids})
-        if cases:
-            dependencies.add("synthetic-telemetry")
-    return cases, [fact_excerpt(item) for item in selected], dependencies
+    return [fact_excerpt(item) for item in selected], dependencies

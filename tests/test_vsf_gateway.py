@@ -6,6 +6,7 @@ import json
 import pytest
 
 from backend.agent_definitions import definitions
+from backend.agent_settings import LOCAL_TOOLS as CHAT_TOOLS
 from backend.platform_config import PlatformLimits
 from backend.vsf.client import VsfError
 from backend.vsf.config import AGENT_ROLES, VsfSettings
@@ -112,6 +113,6 @@ def test_tool_budget_and_repeats_stop_the_run(vsf_backend):
 def test_agent_json_tools_are_known():
     for agent_id, definition in definitions().items():
         role = AGENT_ROLES[agent_id]
-        assert set(definition.vsf_tools) <= PLATFORM_ROLE_TOOLS[role] | LOCAL_TOOLS, agent_id
-        assert PLATFORM_ROLE_TOOLS[role] <= set(definition.vsf_tools), agent_id
+        assert set(definition.tools) <= PLATFORM_ROLE_TOOLS[role] | LOCAL_TOOLS | set(CHAT_TOOLS), agent_id
+        assert PLATFORM_ROLE_TOOLS[role] <= set(definition.tools), agent_id
         assert "vsf-platform" in definition.sources, agent_id

@@ -1,17 +1,27 @@
 import { ChevronRight, Compass, Layers3, MapPinned } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { caseStages } from './caseLabels';
-import type { Asset, CaseSummary, FarmSnapshot } from './api';
 import type { FarmScene, Insets, Layout, Projection, Rect, SceneItem } from './farmScene';
 
-export const assetHref = (assetId: string, caseId?: string) =>
-  `#asset=${encodeURIComponent(assetId)}${caseId ? `&case=${encodeURIComponent(caseId)}` : ''}`;
+/** A link to an asset on the farm map; an incident link also names the incident (`&case=`, kept for old bookmarks). */
+export const assetHref = (assetId: string, incidentId?: string) =>
+  `#asset=${encodeURIComponent(assetId)}${incidentId ? `&case=${encodeURIComponent(incidentId)}` : ''}`;
+
+/** One drawable footprint: the plant, an inverter or a string, placed by platformMap from the electrical hierarchy. */
+export type Asset = {
+  id: string;
+  parent_id: string | null;
+  kind: 'farm' | 'block' | 'inverter' | 'mppt' | 'string' | 'module' | 'weather_station' | 'grid_meter' | 'plant_controller';
+  label: string;
+  position: { x: number; y: number; width: number; height: number; row_id: string | null };
+  dc_kw: number | null;
+  ac_kw: number | null;
+};
 
 const PV_AREAS = new Set(['block', 'inverter', 'mppt', 'string']);
 const knownAssets = new Map<string, Asset>();
 
 /** What the map draws: the current asset, its path down from the farm, and the footprints around it. */
-export type MapView = Pick<FarmSnapshot, 'asset' | 'ancestry' | 'children' | 'map_peers'>;
+export type MapView = { asset: Asset; ancestry: Asset[]; children: Asset[]; map_peers: Asset[] };
 
 /** Keep geometry the operator has already loaded so neighbouring areas render as context. */
 export function rememberAssets(snapshot: MapView) {
@@ -47,30 +57,21 @@ function prefersReducedMotion() {
 
 const cardInsets: Insets = { top: 20, right: 20, bottom: 20, left: 20 };
 
-export function FarmMap({ snapshot, selectedCase, affectedBlocks, attention, schematic, recordedNavigation, variant = 'card',
-  insets = cardInsets }: {
+export function FarmMap({ snapshot, attention, schematic, variant = 'card', insets = cardInsets }: {
   snapshot: MapView;
-  selectedCase?: CaseSummary;
-  affectedBlocks?: string[];
-  /** Assets that need attention outside a case, with a short reason for their pin, for example "low". */
+  /** Assets that need attention, with a short reason for their pin, for example "low". */
   attention?: Record<string, string>;
   /** The footprints are drawn from the electrical hierarchy, not surveyed positions. */
   schematic?: boolean;
-  recordedNavigation?: { assets: string[]; select: (id: string) => void };
   variant?: 'hero' | 'card';
   insets?: Insets;
 }) {
   const { asset, ancestry, children, map_peers: peers } = snapshot;
   const display = peers.length ? peers : children;
-  const isAffectedAsset = selectedCase?.asset_id === asset.id && selectedCase.category !== 'weather';
   const extent = peers.length ? ancestry.at(-1)?.position ?? asset.position : asset.position;
-  const canSelect = (id: string) => !recordedNavigation || recordedNavigation.assets.includes(id);
-  const navigate = (id: string) => recordedNavigation?.select(id);
-  const jump = display.filter(({ id }) => canSelect(id));
-  const inCase = (id: string) => !!selectedCase && (id === selectedCase.asset_id || !!affectedBlocks?.includes(id));
-  const isAffected = (id: string) => inCase(id) || !!attention?.[id];
-  // The pin and link name the case stage for case scope, otherwise the attention reason.
-  const reason = (id: string) => inCase(id) ? caseStages[selectedCase!.stage] : attention?.[id];
+  const jump = display;
+  const isAffected = (id: string) => !!attention?.[id];
+  const reason = (id: string) => attention?.[id];
 
   const stageRef = useRef<HTMLDivElement>(null);
   const dockRef = useRef<HTMLDivElement>(null);
@@ -129,7 +130,7 @@ export function FarmMap({ snapshot, selectedCase, affectedBlocks, attention, sch
       insets: variant === 'hero' ? { ...insets, bottom: insets.bottom + dockHeight } : insets,
     };
     // Keyed by content: a new snapshot object with the same layout must not restart the camera flight.
-  }, [JSON.stringify([display.map(({ id }) => id), extent, site, asset.id, selectedCase?.asset_id, affectedBlocks, attention, insets, dockHeight, variant])]);
+  }, [JSON.stringify([display.map(({ id }) => id), extent, site, asset.id, attention, insets, dockHeight, variant])]);
 
   const loaded = webgl !== undefined;
   useEffect(() => {
@@ -150,7 +151,7 @@ export function FarmMap({ snapshot, selectedCase, affectedBlocks, attention, sch
   return (
     <section className="farm-map" data-variant={variant} id="farm-map" aria-labelledby="map-title">
       <div className="farm-stage" ref={stageRef} data-webgl={webgl === undefined ? undefined : String(webgl && drawn)}
-        data-kind={asset.kind} data-case-boundary={isAffectedAsset ? 'true' : undefined}>
+        data-kind={asset.kind}>
         <div className="farm-stage-shade" aria-hidden="true" />
         <div className="map-north" aria-hidden="true"><Compass size={15} /> N</div>
         {display.length === 0 && <div className="map-terminal"><MapPinned size={26} />{asset.label}</div>}
@@ -164,11 +165,7 @@ export function FarmMap({ snapshot, selectedCase, affectedBlocks, attention, sch
               key={child.id}
               className="map-asset"
               data-kind={child.kind}
-              href={canSelect(child.id) ? assetHref(child.id, selectedCase?.id) : undefined}
-              aria-disabled={canSelect(child.id) ? undefined : true}
-              onClick={(event) => {
-                if (recordedNavigation) { event.preventDefault(); if (canSelect(child.id)) navigate(child.id); }
-              }}
+              href={assetHref(child.id)}
               onPointerEnter={() => setHovered(child.id)}
               onPointerLeave={() => setHovered((current) => current === child.id ? undefined : current)}
               onFocus={() => setHovered(child.id)}
@@ -213,31 +210,21 @@ export function FarmMap({ snapshot, selectedCase, affectedBlocks, attention, sch
           <nav className="breadcrumb" aria-label="Electrical path">
             {ancestry.map((parent) => (
               <span key={parent.id}>
-                <a href={assetHref(parent.id, selectedCase?.id)} title={parent.id} onClick={(event) => {
-                  if (recordedNavigation) { event.preventDefault(); navigate(parent.id); }
-                }}>{parent.label}</a><ChevronRight size={12} aria-hidden="true" />
+                <a href={assetHref(parent.id)} title={parent.id}>{parent.label}</a><ChevronRight size={12} aria-hidden="true" />
               </span>
             ))}
-            {isAffectedAsset ? (
-              <a className="scope-marker case-stage" href={recordedNavigation ? undefined : assetHref(asset.id, selectedCase.id)} aria-current="location">
-                {asset.label} · {asset.id} · {caseStages[selectedCase.stage]}
-              </a>
-            ) : <span aria-current="page">{asset.label}</span>}
+            <span aria-current="page">{asset.label}</span>
           </nav>
         </div>
         <div className="map-dock-row map-footer">
-          {selectedCase && !isAffectedAsset && <span className="map-case-scope"><MapPinned size={14} />{selectedCase.asset_id} · {caseStages[selectedCase.stage]}</span>}
-          <span className="legend"><span className="swatch" /> PV equipment{selectedCase && <><span className="swatch" data-state="affected" /> Case scope</>}
-            {!selectedCase && attention && Object.keys(attention).length > 0 && <><span className="swatch" data-state="affected" /> Needs attention</>}
+          <span className="legend"><span className="swatch" /> PV equipment
+            {attention && Object.keys(attention).length > 0 && <><span className="swatch" data-state="affected" /> Needs attention</>}
             {schematic && <span className="legend-note" title="The platform reports no positions, so rows follow the electrical hierarchy.">Schematic layout</span>}</span>
           {jump.length > 0 && (
             <label className="asset-jump">
               <Layers3 size={14} aria-hidden="true" />
               <span>Find on map</span>
-              <select value={peers.length ? asset.id : ''} onChange={(e) => {
-                if (recordedNavigation) navigate(e.target.value);
-                else window.location.hash = assetHref(e.target.value, selectedCase?.id);
-              }}>
+              <select value={peers.length ? asset.id : ''} onChange={(e) => { window.location.hash = assetHref(e.target.value); }}>
                 {peers.length === 0 && <option value="" disabled>Select asset</option>}
                 {jump.map((child) => <option key={child.id} value={child.id}>{child.label} · {child.id}</option>)}
               </select>

@@ -1,5 +1,6 @@
-import { expect, PLATFORM, test } from './server';
-import { navigate } from './navigation';
+import { expect, test, VSF } from './server';
+
+test.use({ serverEnv: VSF });
 
 test('opens the authored profile and records a private correction from chat', async ({ page }) => {
   await page.goto('/');
@@ -40,68 +41,29 @@ test('opens the authored profile and records a private correction from chat', as
   await expect(profile.getByText('Show energy in MWh.')).toHaveCount(0);
 });
 
-test.describe('with the Platform scenario', () => {
-  test.use({ serverEnv: PLATFORM });
-
-  test('keeps an open profile current through scoped task and case activity', async ({ page, baseURL }) => {
-    test.skip(process.env.SOLAR_LIVE_OPERATIONS === '1' || process.env.SOLAR_LIVE_PLATFORM === '1',
-      'Requires the controlled Responses fixtures');
-    const base = baseURL!;
-    const messages = base + '/api/conversations/solar-operations/messages';
-    const question = 'Hold the farm clock for this reply.';
-    const replay = async () => (await (await page.request.get(base + '/api/farm/snapshot')).json()).replay;
-    const act = async (action: string) => {
-      const state = await replay();
-      const response = await page.request.post(base + '/api/scenarios/' + state.scenario_id + '/' + action, {
-        data: { run_id: state.run_id, version: state.version },
-      });
-      expect(response.ok(), await response.text()).toBeTruthy();
-    };
-    const send = async (client_message_id: string, text: string, fields = {}) => {
-      const response = await page.request.post(messages, {
-        data: { client_message_id, text, context_epoch: (await replay()).context_epoch, ...fields },
-      });
-      expect(response.status(), await response.text()).toBe(202);
-      return response.json();
-    };
-
-    await page.goto(base);
-    await expect(page.getByRole('status', { name: 'Event connection' })).toHaveText('Connected');
-    await act('start');
-    await act('pause');
-    const opener = page.getByRole('button', { name: 'Farm Manager profile' });
-    await opener.click();
-    const profile = page.getByRole('complementary', { name: 'Farm Manager profile' });
-    await expect(profile.getByText('No active assignment in this view.')).toBeVisible();
-    const receipt = await send('profile-open-live', question);
-    await expect(profile.getByText(new RegExp('group chat · ready · ' + receipt.task_id))).toBeVisible();
-    await act('resume');
-    await expect(profile.getByText(new RegExp('group chat · running · ' + receipt.task_id))).toBeVisible();
-    await profile.getByText('Stop and limits', { exact: true }).click();
-    await expect(profile.getByText('12 turns · 24 tools · 300s')).toBeVisible();
-    const release = await page.request.post(base + '/__test__/operations/release', { params: { question } });
-    expect(release.ok()).toBeTruthy();
-    await expect(profile.getByText('No active assignment in this view.')).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(opener).toBeFocused();
-
-    await act('reset');
-    const linked = await send('profile-case-live', 'Investigate this monitored block.', { intent: 'investigate', asset_id: 'B03' });
-    const detail = async () => (await (await page.request.get(base + '/api/cases/' + linked.case_id)).json());
-    const initial = await detail();
-    await page.goto(base + '/#asset=B03&case=' + linked.case_id);
-    await expect(page.getByRole('status', { name: 'Event connection' })).toHaveText('Connected');
-    const timeline = page.getByRole('region', { name: 'Case timeline' });
-    await expect(timeline.getByText('Solar Demo Farm › Southwest block · B03', { exact: true })).toBeVisible();
-    await navigate(page, 'Conversation');
-    await opener.click();
-    await profile.getByText('Case checkpoint', { exact: true }).click();
-    await expect(profile.getByText(new RegExp('B03 · triage · revision ' + initial.revision))).toBeVisible();
-    await act('start');
-    await expect.poll(async () => (await detail()).revision).toBeGreaterThan(initial.revision);
-    await expect(profile.getByText(/B03 · (investigating|decision ready) · revision/)).toBeVisible();
-    await expect(profile.getByRole('button', { name: 'Close profile' })).toBeVisible();
+test('keeps an open profile current through scoped task activity', async ({ page }) => {
+  test.skip(process.env.SOLAR_LIVE_OPERATIONS === '1', 'Requires the controlled Responses fixtures');
+  const question = 'Hold this reply while the profile is open.';
+  await page.goto('/');
+  await expect(page.getByRole('status', { name: 'Event connection' })).toHaveText('Connected');
+  const opener = page.getByRole('button', { name: 'Farm Manager profile' });
+  await opener.click();
+  const profile = page.getByRole('complementary', { name: 'Farm Manager profile' });
+  await expect(profile.getByText('No active assignment in this view.')).toBeVisible();
+  const { context_epoch } = await (await page.request.get('/api/bootstrap')).json();
+  const sent = await page.request.post('/api/conversations/solar-operations/messages', {
+    data: { client_message_id: 'profile-open-live', text: question, context_epoch },
   });
+  expect(sent.status(), await sent.text()).toBe(202);
+  const receipt = await sent.json();
+  await expect(profile.getByText(new RegExp('group chat · running · ' + receipt.task_id))).toBeVisible();
+  await profile.getByText('Stop and limits', { exact: true }).click();
+  await expect(profile.getByText('12 turns · 24 tools · 300s')).toBeVisible();
+  const release = await page.request.post('/__test__/operations/release', { params: { question } });
+  expect(release.ok()).toBeTruthy();
+  await expect(profile.getByText('No active assignment in this view.')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(opener).toBeFocused();
 });
 
 test('typing into a new preference is not moved to another field by the delayed focus', async ({ page }) => {

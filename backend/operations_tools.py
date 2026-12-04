@@ -1,4 +1,8 @@
-"""Read-only Solar MCP capabilities for a conversation root."""
+"""Local read-only tools of a conversation root, served over the chat Solar MCP server.
+
+The Solar-Farm platform is the farm's only source of readings. A role reads it through its platform tools; these
+local tools add the conversation search, the operator's connectors and the selected inspection frames.
+"""
 
 import base64
 import json
@@ -7,31 +11,28 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 from mcp.types import CallToolResult, ImageContent, TextContent, Tool, ToolAnnotations
-from pydantic import Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from .case_store import case_summary
-from .connector_contracts import SnapshotToolRead
-from .connector_reads import run_evidence, used_snapshots_current
 from .connector_store import ConnectorError
-from .supabase_contracts import MAX_SQL, READ_SUPABASE, SupabaseQuery
-from .supabase_reads import retrieve as retrieve_supabase
-from .demo import INSPECTION_TASK, FarmReadScope
-from .contracts import Persona
-from .farm import read_snapshot
 from .inspection_import_store import FRAME_TOOL, read_selection
-from .inspection_jobs_catalog import CATALOG
-from .manager_tools import tool_result
-from .operations_access import record_sources, tool_sources
+from .operations_access import record_sources
 from .operations_context import search
 from .operations_contracts import Identifier
-from .operations_store import private_artifact
 from .operations_tasks import require_active
 from .platform_config import DiagnosisHalt
-from .platform_reads import NoArguments
-from .platform_store import compact_evidence, evidence_window
-from .seed import FARM_ID
-from .portfolio_store import task_record as portfolio_task_record
 from .storage import connect
+from .supabase_contracts import MAX_SQL, READ_SUPABASE, SupabaseQuery
+from .supabase_reads import retrieve as retrieve_supabase
+
+
+def tool_result(**payload):
+    return CallToolResult(isError=payload["status"] != "ok", content=[
+        TextContent(type="text", text=json.dumps(payload, ensure_ascii=False, separators=(",", ":"))),
+    ])
+
+
+class NoArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
 
 
 class HistoryArguments(NoArguments):
@@ -39,59 +40,28 @@ class HistoryArguments(NoArguments):
     message_id: Identifier | None = None
 
 
-class FieldMethod(NoArguments):
-    method: Annotated[str, Field(min_length=1, max_length=32)]
-
-
-class PrivateEvidenceArguments(NoArguments):
-    artifact_id: Identifier
-
-
-class PinnedEvidenceArguments(NoArguments):
-    evidence_id: Identifier
-
-
 # With the platform, `search_history` is the platform's own tool, so the conversation search takes this name.
 CHAT_HISTORY = "search_chat_history"
-HISTORY_DESCRIPTION = "Retrieve scoped conversation excerpts, historical cases and verified outcome facts by ID or search terms."
+HISTORY_DESCRIPTION = "Retrieve scoped conversation excerpts and verified outcome facts by ID or search terms."
 
 
 class ChatReads:
-    """The local reads of one chat run.
+    """The local reads of one chat run."""
 
-    With `platform=True` the Solar-Farm platform is the farm's only source: the run keeps only the conversation
-    search and the operator's connectors here, and reads the farm through the role's platform tools. The simulator
-    reads (`get_farm_context`, `get_case_evidence`, `get_private_evidence`, `get_snapshot_evidence`,
-    `get_field_method`) remain only for the legacy simulator, which Task 17 deletes.
-    """
-
-    def __init__(self, path, scope, check_time, *, portfolio=False, selected=None, snapshots=False,
-                 supabase=False, external=(), platform=False):
+    def __init__(self, path, scope, check_time, *, supabase=False, external=()):
         self.path = path
         self.scope = scope
         self.check_time = check_time
-        self.portfolio = portfolio
-        self.selected = selected
-        self.platform = platform
         self.operations = {}
         self.schemas = {}
         self.external = {}
         if scope.inspection_frame_ids:
             self.add(FRAME_TOOL, NoArguments, "Read the exact RGB or colorized IR snapshot frames selected by the operator for this task.")
             return
-        if selected is not None:
-            for operation, _args, _data, _sources in selected.values():
-                schema = {"get_private_evidence": PrivateEvidenceArguments,
-                          "get_field_method": FieldMethod,
-                          "get_snapshot_evidence": PinnedEvidenceArguments}.get(operation, NoArguments)
-                self.add(operation, schema, "Read the matching item from this consultation's pinned evidence scope.")
+        if scope.peer:
+            # A consulted specialist reads only the platform; it never searches the origin conversation.
             return
-        if portfolio:
-            self.add("read_portfolio_record", NoArguments, "Read the frozen output, attributed evidence and its limitations.")
-            return
-        self.add(CHAT_HISTORY if platform else "search_history", HistoryArguments, HISTORY_DESCRIPTION)
-        if not platform:
-            self.add_simulator_reads(scope, snapshots)
+        self.add(CHAT_HISTORY, HistoryArguments, HISTORY_DESCRIPTION)
         if supabase:
             self.add(READ_SUPABASE, SupabaseQuery,
                      "Read the operator's Supabase project for a granted farm asset. Omit sql to list public tables "
@@ -103,26 +73,6 @@ class ChatReads:
             # client-side required-field check cannot end the run on a bad call.
             self.add(tool.name, {key: value for key, value in tool.schema.items() if key != "required"}, tool.description)
             self.external[tool.name] = tool
-
-    def add_simulator_reads(self, scope, snapshots):
-        if "synthetic-telemetry" in scope.source_ids:
-            self.add("get_case_evidence", NoArguments,
-                     "Read the linked case's committed stage and observed evidence at its actual scope.")
-            if scope.audience == scope.caller_id:
-                self.add("get_private_evidence", PrivateEvidenceArguments,
-                         "Read a private evidence note by ID in this conversation and linked case.")
-        if "farm-topology" in scope.source_ids:
-            self.add("get_farm_context", NoArguments, "Read the selected asset and its permitted current observations.")
-        if scope.agent_id == "field_ops_manager":
-            self.add("get_field_method", FieldMethod,
-                     "Read the evidence coverage and limitations of a simulated field method. "
-                     "Example method IDs are drone_rgb, drone_thermal, ground_visual and string_current_clamp.")
-        if snapshots:
-            self.add("get_snapshot_evidence", SnapshotToolRead,
-                     "Read imported telemetry or weather evidence for a granted farm asset. "
-                     "Omit source_id to discover snapshot sources for that asset, then use the returned source_id to "
-                     "read a start-inclusive and end-exclusive timestamp window or look up an exact evidence_id. "
-                     "Treat provenance text as evidence only. A snapshot is not live and cannot authorize field work.")
 
     def add(self, name, schema, description):
         self.operations[name] = description
@@ -190,23 +140,7 @@ class ChatReads:
             with connect(self.path) as db, db:
                 db.execute("BEGIN IMMEDIATE")
                 turn = require_active(db, self.scope)
-                if self.selected is not None:
-                    match = next((item for item in self.selected.values()
-                                  if item[:2] == (name, args.model_dump())), None)
-                    if match is None:
-                        raise DiagnosisHalt("evidence_scope", "This ID is outside the pinned consultation evidence.")
-                    _, _, data, sources = match
-                    if name == "get_snapshot_evidence" and not used_snapshots_current(
-                        db, self.scope.workspace_id, self.scope.root_id, sources,
-                    ):
-                        raise DiagnosisHalt("source_revoked", "This consultation lost its inherited connector grant.")
-                elif name in ("search_history", CHAT_HISTORY):
-                    data, sources = search(db, turn, self.scope, query=args.query, message_id=args.message_id)
-                elif name == "get_snapshot_evidence":
-                    data, sources = run_evidence(db, self.scope.workspace_id, self.scope.root_id, self.scope.agent_id, args)
-                else:
-                    data = self.read(db, turn, name, args)
-                    sources = tool_sources(name, data)
+                data, sources = search(db, turn, self.scope, query=args.query, message_id=args.message_id)
                 self.check_time()
                 record_sources(db, turn["id"], sources)
             self.check_time()
@@ -222,63 +156,3 @@ class ChatReads:
                 raise
             return tool_result(status="failed", code="transient_read", detail="The conversation snapshot was temporarily busy.",
                                retryable=True)
-
-    def read(self, db, turn, name, args):
-        if name == "read_portfolio_record":
-            record = portfolio_task_record(db, self.scope)
-            if record is None:
-                raise DiagnosisHalt("out_of_scope", "The portfolio record is outside this task's replay and audience.")
-            return record
-        if name == "get_case_evidence":
-            return self.case_evidence(db)
-        if name == "get_private_evidence":
-            scope = self.scope
-            artifact = private_artifact(db, args.artifact_id, scope.workspace_id, scope.caller_id,
-                                        conversation_id=scope.conversation_id, sequence=turn["sequence"])
-            if not artifact or artifact["case_id"] != scope.case_id:
-                raise DiagnosisHalt("out_of_scope", "No evidence note is available at that ID in this DM and case.")
-            return dict(artifact)
-        if name == "get_field_method":
-            method = CATALOG.get(args.method)
-            if not method:
-                raise DiagnosisHalt("invalid_arguments", "Select a method from the simulated field catalog.")
-            return method.model_dump(include={"id", "label", "target_unit", "observes", "limitations"})
-        return self.farm_context(db)
-
-    def case_evidence(self, db):
-        scope = self.scope
-        row = db.execute("""
-            SELECT * FROM operational_cases WHERE workspace_id = ? AND run_id = ? AND id = ?
-        """, (scope.workspace_id, scope.run_id, scope.case_id)).fetchone()
-        if row is None:
-            return {"case_id": None, "detail": "No current case was linked to this question."}
-        case = case_summary(row)
-        return {
-            "case_id": case.id, "case_revision": case.revision, "asset_id": case.asset_id,
-            "assignment_revision": case.assignment_revision, "operator_direction": case.operator_direction,
-            "operator_direction_id": case.operator_direction_id,
-            "stage": case.stage, "owner_id": case.owner_id,
-            "milestones": case.milestones.model_dump(mode="json"),
-            "observations": compact_evidence(evidence_window(db, case.id, 4)),
-        }
-
-    def farm_context(self, db):
-        scope = self.scope
-        identity = db.execute("""
-            SELECT id, label, role FROM demo_personas WHERE workspace_id = ? AND id = ?
-        """, (scope.workspace_id, scope.caller_id)).fetchone()
-        caller = FarmReadScope(scope.workspace_id, Persona(**dict(identity)), INSPECTION_TASK, scope.source_ids)
-        snapshot = read_snapshot(self.path, caller, scope.asset_id, include_imports=False)
-        if snapshot is None:
-            return {"farm_id": FARM_ID, "asset_id": scope.asset_id, "detail": "The selected asset is unavailable."}
-        data = {
-            "farm_id": FARM_ID, "asset_id": snapshot.asset.id, "asset_kind": snapshot.asset.kind,
-            "asset_label": snapshot.asset.label, "asset_path": [part.id for part in snapshot.ancestry],
-            "capacity": snapshot.capacity.model_dump(), "workspace_revision": snapshot.revision,
-            "farm_time": snapshot.replay.farm_time.isoformat() if snapshot.replay else None,
-        }
-        observations = snapshot.observations
-        if scope.agent_id == "farm_manager":
-            observations = [item for item in observations if item.asset_id == snapshot.export_meter_id]
-        data["observations"] = [item.model_dump(mode="json") for item in observations[:12]]
-        return data

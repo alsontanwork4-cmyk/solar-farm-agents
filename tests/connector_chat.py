@@ -4,13 +4,13 @@ import httpx
 from fastapi.testclient import TestClient
 
 from backend.api import create_app
-from tests.test_inspection_jobs import eventually
+from tests.model_proxy_fakes import eventually
 from tests.test_operations import decode_prompt
 from tests.test_persona_dms import path, send
 
 
 def app_for(tmp_path, proxy=None, *, limits=None):
-    return create_app(tmp_path / 'farm.sqlite', platform_enabled=False, platform_limits=limits,
+    return create_app(tmp_path / 'farm.sqlite', platform_limits=limits,
                       operations_transport=httpx.MockTransport(proxy) if proxy else None)
 
 
@@ -31,7 +31,7 @@ def edit(client, source, **data):
 
 
 def submit(client, persona, thread, key, question, **kwargs):
-    response = send(client, persona, thread, key, question, **{'asset_id': 'GRID-01', **kwargs})
+    response = send(client, persona, thread, key, question, **{'asset_id': 'INV-09', **kwargs})
     assert response.status_code == 202, response.text
     return response.json()
 

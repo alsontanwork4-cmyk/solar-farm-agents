@@ -3,23 +3,9 @@
   "label": "Farm Manager",
   "sources": [
     "operations-group",
-    "farm-topology",
-    "synthetic-telemetry",
     "vsf-platform"
   ],
   "tools": [
-    "search_history",
-    "get_farm_context",
-    "get_case_evidence",
-    "get_private_evidence",
-    "get_snapshot_evidence",
-    "query_supabase",
-    "read_portfolio_record",
-    "consult_peer",
-    "compare_action_options",
-    "get_inspection_catalog"
-  ],
-  "vsf_tools": [
     "create_incident",
     "decide_approval",
     "decide_isolation",
@@ -49,14 +35,10 @@
     "update_incident",
     "consult_peer",
     "query_supabase",
-    "schedule_recheck"
+    "schedule_recheck",
+    "search_chat_history"
   ],
   "skills": [
-    "decisions/visual-survey",
-    "decisions/cleaning",
-    "decisions/string-mppt",
-    "decisions/inverter",
-    "decisions/coverage",
     "scenarios/soiling",
     "scenarios/soiling-partial",
     "scenarios/module-repair",

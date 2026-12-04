@@ -1,5 +1,6 @@
 import asyncio
 import os
+from collections.abc import Callable
 from contextlib import contextmanager
 from typing import Annotated
 
@@ -11,17 +12,14 @@ from fastapi.routing import APIRoute
 from pydantic import Field
 
 from . import connector_secrets, connector_store, inspection_import_store as media, remote_mcp_store, supabase_oauth, supabase_store
-from .connector_contracts import (
-    MAX_BYTES, MAX_RESOURCES, AssetID, ConnectorApiError, ConnectorInput, PreviewIssue,
-    SimulatorConnector, SnapshotConfig, SnapshotConnector, SnapshotEvidence, SnapshotGrant, SnapshotPreview, SnapshotRead,
-)
-from .connector_reads import read_for_persona
+from .connector_contracts import MAX_RESOURCES, AssetID, ConnectorApiError, ConnectorInput, PreviewIssue, SnapshotGrant
 from .connector_store import ConnectorError
 from .mcp_wire import LOOPBACK
 from .remote_mcp_contracts import MAX_APPROVED, RemoteMCPConnector, RemoteMCPSetup, RemoteMCPTest, ToolName
 from .demo import FarmReadScope
 from .inspection_import_contracts import (
-    MAX_UPLOAD_BYTES, UPLOAD_SECONDS, InspectionImportConfig, InspectionImportConnector, InspectionImportPreview,
+    MAX_UPLOAD_BYTES, UPLOAD_SECONDS, ImportedCapture, InspectionImportConfig, InspectionImportConnector,
+    InspectionImportPreview,
 )
 from .storage import connect
 from .supabase_contracts import SupabaseConnector, SupabaseProject, SupabaseSetup, SupabaseSignIn, SupabaseTest
@@ -30,7 +28,7 @@ from .supabase_protocol import base_url as supabase_base_url
 
 class ConnectorEdit(ConnectorInput):
     revision: int = Field(ge=1)
-    config: SnapshotConfig | InspectionImportConfig | SupabaseSetup | RemoteMCPSetup | None = None
+    config: InspectionImportConfig | SupabaseSetup | RemoteMCPSetup | None = None
     replace_snapshot: bool = False
     enabled: bool | None = None
     resources: list[AssetID] | None = Field(default=None, max_length=MAX_RESOURCES)
@@ -41,7 +39,7 @@ class ConnectorEdit(ConnectorInput):
 MEDIA_RADIOMETRY_ERROR = "Radiometry is unavailable for JPEG and Y4M uploads. Leave numeric temperatures and emissivity empty."
 MEDIA_FIELD_ERRORS = {
     "captured_at": "Use an ISO 8601 capture civil time with an explicit UTC offset or leave it unknown.",
-    "asset_id": "Use the ID of an existing solar string.",
+    "asset_id": "Use a platform string ID such as INV-09.PV07.",
     "radiometry_provenance": MEDIA_RADIOMETRY_ERROR,
     "t_min_c": MEDIA_RADIOMETRY_ERROR,
     "t_max_c": MEDIA_RADIOMETRY_ERROR,
@@ -118,19 +116,29 @@ def connector_router(path, persona_scope, cancel_stale):
             raise error_response(exc) from None
 
     @router.get("/connectors")
-    def connectors(response: Response, scope: Annotated[FarmReadScope, Depends(persona_scope)]) -> list[SnapshotConnector | InspectionImportConnector | SupabaseConnector | RemoteMCPConnector | SimulatorConnector]:
+    def connectors(response: Response, scope: Annotated[FarmReadScope, Depends(persona_scope)]) -> list[InspectionImportConnector | SupabaseConnector | RemoteMCPConnector]:
         response.headers["Cache-Control"] = "no-store"
         with transaction(scope) as db:
             if scope.persona.id == "alice" and scope.persona.role == "operator":
-                return connector_store.registry(db, scope.workspace_id, {
-                    "media": media.serialize, "supabase": supabase_store.serialize, "tool": remote_mcp_store.serialize,
-                }, exclude=("mcp",) if "inspection-media" in scope.source_ids else ("mcp", "media"))
-            return [connector_store.SIMULATOR]
+                serializers: dict[str, Callable[..., InspectionImportConnector | SupabaseConnector | RemoteMCPConnector]] = {
+                    "supabase": supabase_store.serialize, "tool": remote_mcp_store.serialize}
+                if "inspection-media" in scope.source_ids:
+                    serializers["media"] = media.serialize
+                return connector_store.registry(db, scope.workspace_id, serializers)
+            return []
+
+    @router.get("/inspection-media/imports")
+    def inspection_imports(asset_id: AssetID, response: Response,
+                           scope: Annotated[FarmReadScope, Depends(persona_scope)]) -> list[ImportedCapture]:
+        """The enabled imported captures of a string the persona may read (the simulator catalog captures are gone)."""
+        response.headers["Cache-Control"] = "no-store"
+        with transaction(scope) as db:
+            return media.listing(db, scope, asset_id)
 
     @router.post("/connectors", status_code=201)
-    def create(command: SnapshotConfig | InspectionImportConfig | SupabaseSetup | RemoteMCPSetup, request: Request,
+    def create(command: InspectionImportConfig | SupabaseSetup | RemoteMCPSetup, request: Request,
                response: Response, scope: Annotated[FarmReadScope, Depends(persona_scope)],
-               ) -> SnapshotConnector | InspectionImportConnector | SupabaseConnector | RemoteMCPConnector:
+               ) -> InspectionImportConnector | SupabaseConnector | RemoteMCPConnector:
         response.headers["Cache-Control"] = "no-store"
         with connector_secrets.secret_changes(path) as secrets, transaction(scope, write=True, setup=True) as db:
             if isinstance(command, SupabaseSetup):
@@ -139,17 +147,15 @@ def connector_router(path, persona_scope, cancel_stale):
             if isinstance(command, RemoteMCPSetup):
                 setup_transport(request, remote_mcp_store.config_for(command).endpoint)
                 return remote_mcp_store.create(db, scope.workspace_id, command, secrets)
-            if isinstance(command, InspectionImportConfig):
-                media.assert_persona(scope)
-                media.footprint(db, command)
-                source_id = connector_store.create_row(db, scope.workspace_id, command, "media")
-                return media.serialize(db, connector_store.require_source(db, scope.workspace_id, source_id))
-            return connector_store.create(db, scope.workspace_id, command)
+            media.assert_persona(scope)
+            media.footprint(command)
+            source_id = connector_store.create_row(db, scope.workspace_id, command, "media")
+            return media.serialize(db, connector_store.require_source(db, scope.workspace_id, source_id))
 
     @router.patch("/connectors/{source_id}")
     async def edit(source_id: str, command: ConnectorEdit, request: Request, response: Response,
                    scope: Annotated[FarmReadScope, Depends(persona_scope)],
-                   ) -> SnapshotConnector | InspectionImportConnector | SupabaseConnector | RemoteMCPConnector:
+                   ) -> InspectionImportConnector | SupabaseConnector | RemoteMCPConnector:
         response.headers["Cache-Control"] = "no-store"
         def save():
             with connector_secrets.secret_changes(path) as secrets, transaction(scope, write=True, setup=True) as db:
@@ -170,7 +176,7 @@ def connector_router(path, persona_scope, cancel_stale):
                     if command.config is not None and not isinstance(command.config, InspectionImportConfig):
                         raise ConnectorError(422, "invalid_source_type", "Use an inspection media configuration.")
                     if command.config:
-                        media.footprint(db, command.config)
+                        media.footprint(command.config)
                     if command.grants and any(grant.role != media.ROLE for grant in command.grants):
                         raise ConnectorError(422, "invalid_role", "Inspection pixels are available to Field Ops only.")
                     if command.grants and not media.people_can_read(
@@ -181,10 +187,7 @@ def connector_router(path, persona_scope, cancel_stale):
                         raise ConnectorError(422, "invalid_capability", "Inspection media supports selected frame reads only.")
                     return connector_store.edit(db, scope.workspace_id, source_id, command,
                                                 serializer=media.serialize, commit=media.commit, discard=media.discard_staged)
-                if (isinstance(command.config, (SupabaseSetup, InspectionImportConfig, RemoteMCPSetup))
-                        or command.capabilities is not None):
-                    raise ConnectorError(422, "invalid_source_type", "Use a snapshot configuration for this connector.")
-                return connector_store.edit(db, scope.workspace_id, source_id, command)
+                raise ConnectorError(404, "source_unavailable", "Select a configured connector.")
         result = await run_in_threadpool(save)
         cancel_stale()
         return result
@@ -201,7 +204,7 @@ def connector_router(path, persona_scope, cancel_stale):
                 if source_id.startswith(media.PREFIX):
                     media.assert_persona(scope)
                     return connector_store.remove(db, scope.workspace_id, source_id, revision, discard=media.discard_staged)
-                connector_store.remove(db, scope.workspace_id, source_id, revision)
+                raise ConnectorError(404, "source_unavailable", "Select a configured connector.")
         await run_in_threadpool(delete)
         cancel_stale()
         return Response(status_code=204)
@@ -211,7 +214,7 @@ def connector_router(path, persona_scope, cancel_stale):
     }})
     async def test(source_id: str, config_revision: Annotated[int, Query(ge=1)], request: Request, response: Response,
                    scope: Annotated[FarmReadScope, Depends(persona_scope)],
-                   ) -> SnapshotPreview | InspectionImportPreview | SupabaseTest | RemoteMCPTest:
+                   ) -> InspectionImportPreview | SupabaseTest | RemoteMCPTest:
         response.headers["Cache-Control"] = "no-store"
         if source_id.startswith("supabase-"):
             def load_project():
@@ -250,25 +253,24 @@ def connector_router(path, persona_scope, cancel_stale):
             await run_in_threadpool(commit_remote)
             cancel_stale()
             return result
-        is_media = source_id.startswith(media.PREFIX)
+        if not source_id.startswith(media.PREFIX):
+            raise error_response(ConnectorError(404, "source_unavailable", "Select a configured connector."))
 
         def validate():
             with transaction(scope, setup=True) as db:
                 row = connector_store.require_source(db, scope.workspace_id, source_id)
                 connector_store.expect_revision(row, config_revision, "configuration_revision")
-                if is_media:
-                    media.assert_persona(scope)
-                    config = InspectionImportConfig.model_validate_json(row["config"])
-                    return row, config, media.footprint(db, config)
-                return row, None, None
+                media.assert_persona(scope)
+                config = InspectionImportConfig.model_validate_json(row["config"])
+                return row, config, media.footprint(config)
         row, config, footprint = await run_in_threadpool(validate)
         revision = row["revision"]
-        limit = MAX_UPLOAD_BYTES if is_media else MAX_BYTES
+        limit = MAX_UPLOAD_BYTES
         payload = bytearray()
         failure = None
         transport_status = None
         try:
-            async with asyncio.timeout(UPLOAD_SECONDS if is_media else None):
+            async with asyncio.timeout(UPLOAD_SECONDS):
                 async for chunk in request.stream():
                     if len(payload) + len(chunk) > limit:
                         failure = PreviewIssue(code="upload_limit", detail=f"Choose a file no larger than {limit // 1024} KiB.")
@@ -280,7 +282,7 @@ def connector_router(path, persona_scope, cancel_stale):
             transport_status = 408
 
         prepared = None
-        if is_media and payload and not failure:
+        if payload and not failure:
             try:
                 prepared = await run_in_threadpool(media.prepare, row, config, footprint, payload)
             except ConnectorError as exc:
@@ -288,17 +290,13 @@ def connector_router(path, persona_scope, cancel_stale):
 
         def save():
             with transaction(scope, write=True, setup=True) as db:
-                if is_media:
-                    current = connector_store.require_source(db, scope.workspace_id, source_id)
-                    connector_store.expect_revision(current, revision)
-                    return media.stage(db, current, prepared, failure)
-                return connector_store.test_snapshot(db, scope.workspace_id, source_id, revision,
-                                                     payload, failure=failure)
+                current = connector_store.require_source(db, scope.workspace_id, source_id)
+                connector_store.expect_revision(current, revision)
+                return media.stage(db, current, prepared, failure)
         result = await run_in_threadpool(save)
         if transport_status:
             raise error_response(ConnectorError(transport_status, failure.code, failure.detail))
-        if is_media or not result.passed:
-            cancel_stale()
+        cancel_stale()
         return result
 
     @router.get("/connectors/{source_id}/preview/{artifact_id}", response_class=Response, responses={
@@ -382,12 +380,5 @@ def connector_router(path, persona_scope, cancel_stale):
         if pending:
             target += "#source=" + pending.source_id
         return RedirectResponse(target, status_code=303, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
-
-    @router.get("/farm/observations")
-    def observations(request: Annotated[SnapshotRead, Query()], response: Response,
-                     scope: Annotated[FarmReadScope, Depends(persona_scope)]) -> SnapshotEvidence:
-        response.headers["Cache-Control"] = "no-store"
-        with transaction(scope) as db:
-            return read_for_persona(db, scope, request)
 
     return router

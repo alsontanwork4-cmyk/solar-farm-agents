@@ -3,11 +3,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .contracts import Bootstrap, Persona, Role, Scope, SourceID, Workspace
-from .seed import FARM_ID
+from .seed import INSPECTION_TASK
 from .storage import connect
-
-INSPECTION_TASK = "farm-inspection"
-CASE_SOURCES = frozenset({"synthetic-telemetry", "farm-topology"})
+from .workspace_context import read_clock
 
 
 @dataclass(frozen=True)
@@ -57,8 +55,7 @@ def inspect_bootstrap(db: sqlite3.Connection, scope: FarmReadScope, event_cursor
         roles=[Role(**dict(row)) for row in db.execute("SELECT * FROM agent_roles ORDER BY rowid")],
         conversations=list_conversations(db, scope.workspace_id, scope.persona.id),
         scope=Scope(task_id=scope.task_id, source_ids=sorted(scope.source_ids)),
-        execution="inactive",
-        farm_id=FARM_ID,
+        context_epoch=read_clock(db, scope.workspace_id).context_epoch,
         revision=db.execute("SELECT revision FROM farm_state WHERE workspace_id = ?", (scope.workspace_id,)).fetchone()[0],
         event_cursor=event_cursor,
     )

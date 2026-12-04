@@ -3,27 +3,9 @@
   "label": "Field Ops Manager",
   "sources": [
     "operations-group",
-    "synthetic-telemetry",
     "vsf-platform"
   ],
   "tools": [
-    "search_history",
-    "get_farm_context",
-    "get_case_evidence",
-    "get_private_evidence",
-    "get_snapshot_evidence",
-    "query_supabase",
-    "read_portfolio_record",
-    "consult_peer",
-    "get_field_method",
-    "get_selected_frames",
-    "request_inspection",
-    "get_job",
-    "read_inspection_evidence",
-    "get_recovery_inputs",
-    "register_recovery_contract"
-  ],
-  "vsf_tools": [
     "complete_module_replacement",
     "create_incident",
     "create_task",
@@ -50,10 +32,11 @@
     "update_incident",
     "consult_peer",
     "query_supabase",
-    "schedule_recheck"
+    "schedule_recheck",
+    "search_chat_history",
+    "get_selected_frames"
   ],
   "skills": [
-    "inspection",
     "scenarios/soiling",
     "scenarios/soiling-partial",
     "scenarios/module-repair",

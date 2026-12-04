@@ -1,31 +1,24 @@
 import { ArrowDown, ArrowUp, ArrowUpRight, SendHorizontal, Settings2, SlidersHorizontal } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
 import { AgentProfilePanel } from './AgentProfilePanel';
 import { AgentAvatar } from './AgentAvatar';
 import type { SettingsTab } from './AgentSettingsEditor';
 import type { CorrectionSelection } from './AgentProfilePanel';
-import { caseVersion, loadConversation, loadPrivateEvidence, sendMessage, stopReply } from './api';
-import type { AgentID, CaseSummary, ChatCommand, ChatMessage, ChatTurn, OperationalFact, OperationsGroup, ReplayClock } from './api';
-import type { ImportedObservation, ImportedSelection } from './connectorApi';
+import { loadConversation, sendMessage, stopReply } from './api';
+import type { AgentID, ChatCommand, ChatMessage, ChatTurn, OperationsGroup } from './api';
+import type { ImportedSelection } from './connectorApi';
 import { ImportedInspectionObservations, InspectionFrameChoices, useInspectionImports } from './ImportedInspection';
-import { SnapshotEvidence } from './SnapshotEvidence';
-import { assetHref } from './FarmMap';
 import type { SubscribeConversation } from './useWorkspaceEvents';
 import './operations.css';
 
 const MAX_MESSAGE_IDS = 30;
 
 const toolLabels: Record<string, string> = {
-  read_portfolio_record: 'Read portfolio record',
   consult_peer: 'Consult specialist',
-  get_farm_context: 'Read farm context',
-  get_case_evidence: 'Read case evidence',
-  get_field_method: 'Read field method',
-  get_private_evidence: 'Read private evidence',
-  get_snapshot_evidence: 'Read snapshot evidence',
+  get_plant_status: 'Read plant status',
+  query_supabase: 'Query Supabase',
   get_selected_frames: 'Read selected inspection frames',
-  search_history: 'Search history',
+  search_history: 'Search platform history',
   search_chat_history: 'Search conversation history',
 };
 
@@ -33,24 +26,16 @@ type Props = {
   group: OperationsGroup;
   persona: string;
   epoch: number;
-  farmTime: string;
-  factRevision: number;
-  caseProgressRevision: number;
   roles?: Array<{ id: string; label: string }>;
   subscribeConversation: SubscribeConversation;
   reconnects: number;
   scopeChanges: number;
   connected: boolean;
   epochConfirmed: boolean;
-  selectedCase?: CaseSummary;
-  replay: ReplayClock;
-  assetId: string;
-  canStartCase: boolean;
+  /** The platform device the operator selected on the farm map, or the plant. */
+  assetId?: string;
   canSelectInspection: boolean;
   operator: boolean;
-  portfolio?: ReactNode;
-  openCase: (id: string, assetId: string) => void;
-  openReplay: () => void;
   settingsOpen: boolean;
   setSettingsOpen: (open: boolean) => void;
 };
@@ -67,8 +52,8 @@ type CachedTurn = ChatTurn & { verifiedAt?: number };
 type ToolActivity = NonNullable<ChatTurn['runtime_observed']>['tools'][number];
 
 export function SolarOperations({
-  group, persona, epoch, farmTime, factRevision, caseProgressRevision, roles, subscribeConversation, reconnects,
-  scopeChanges, connected, epochConfirmed, selectedCase, replay, assetId, canStartCase, canSelectInspection, operator, openCase, openReplay, portfolio,
+  group, persona, epoch, roles, subscribeConversation, reconnects,
+  scopeChanges, connected, epochConfirmed, assetId, canSelectInspection, operator,
   settingsOpen, setSettingsOpen,
 }: Props) {
   const [turns, setTurns] = useState<CachedTurn[]>([]);
@@ -84,13 +69,7 @@ export function SolarOperations({
   const [loaded, setLoaded] = useState(false);
   const [problem, setProblem] = useState('');
   const [text, setText] = useState('');
-  const [attachment, setAttachment] = useState('');
-  const [sharedFacts, setSharedFacts] = useState<OperationalFact[]>([]);
-  const [report, setReport] = useState<{ revision?: number; availability: string }>();
   const [mentions, setMentions] = useState<AgentID[]>([]);
-  const [purpose, setPurpose] = useState<NonNullable<ChatCommand['intent']> | 'steer'>('question');
-  const [direction, setDirection] = useState<NonNullable<ChatCommand['steering']>['direction'] | ''>('');
-  const [linkedCaseId, setLinkedCaseId] = useState<string>();
   const [correction, setCorrection] = useState(false);
   const [resolution, setResolution] = useState<string>();
   const [failed, setFailed] = useState<ChatCommand>();
@@ -109,18 +88,16 @@ export function SolarOperations({
   const composer = useRef<HTMLTextAreaElement>(null);
   const olderHeight = useRef<number | undefined>(undefined);
   const knownTasks = useRef(new Map<string, string>());
-  const linkedCase = selectedCase?.id === linkedCaseId ? selectedCase : undefined;
   const labels = Object.fromEntries([...(roles ?? []), ...group.members].map(({ id, label }) => [id, label]));
   const isDM = group.audience !== 'workspace';
   const fieldOpsDM = isDM && group.members.some((member) => member.id === 'field_ops_manager' && member.kind === 'agent');
-  const canAttachFrames = canSelectInspection && fieldOpsDM && purpose === 'question' && !correction && !resolution && !attachment.trim();
+  const canAttachFrames = canSelectInspection && fieldOpsDM && !correction && !resolution;
   const frameScope = `${assetId}:${generation}:${epoch}`;
   const [frameSelection, setFrameSelection] = useState<{ scope: string; ids: string[] }>();
   const captures = useInspectionImports(persona, canAttachFrames ? assetId : undefined, generation);
   const selectedFrames = canAttachFrames && frameSelection?.scope === frameScope
     ? frameSelection.ids.filter((id) => captures.some((capture) => capture.frames.some((frame) => frame.id === id))) : [];
   const staleFrames = !!frameSelection?.ids.length && selectedFrames.length !== frameSelection.ids.length;
-  const today = farmTime.slice(0, 10);
   const agentId = group.members.find((member) => member.kind === 'agent')?.id;
   const agentDescription = !isDM ? 'One conversation. Three specialists.' : agentId === 'platform_engineer'
     ? 'Production analysis & recovery verification' : agentId === 'field_ops_manager'
@@ -128,9 +105,7 @@ export function SolarOperations({
   const suggestions = !isDM ? ['Where are we losing output?', 'What should we investigate next?', 'Explain how the team works']
     : agentId === 'platform_engineer' ? ['Compare output with expected production', 'What evidence would confirm recovery?']
       : agentId === 'field_ops_manager' ? ['What can a drone inspection tell us?', 'Which cleaning method fits this farm?']
-        : ['Summarize the current farm situation', 'Help me prioritize the open cases'];
-  const currentFact = !connected || epochConfirmed
-    ? sharedFacts.find((fact) => fact.valid_from.slice(0, 10) === today) : undefined;
+        : ['Summarize the current farm situation', 'Help me prioritize the open incidents'];
 
   const merge = useCallback((items: ChatTurn[], reconciledIds: string[] = [], verifiedAt?: number) => {
     const byId = loadedTurns.current;
@@ -197,15 +172,13 @@ export function SolarOperations({
     loadConversation(persona, group.id, { signal: controller.signal }).then((page) => {
       if (controller.signal.aborted || page.context_epoch !== epoch || generation !== accessGeneration.current) return;
       mergeTranscriptPage(page.turns, generation);
-      setSharedFacts((current) => (page.shared_facts?.[0]?.revision ?? 0) >= (current[0]?.revision ?? 0)
-        ? page.shared_facts ?? [] : current);
       setBefore((current) => current === undefined ? page.next_before_message_id ?? null : current);
       setLoaded(true);
     }).catch((error: Error) => {
       if (!controller.signal.aborted && generation === accessGeneration.current) setProblem(error.message);
     });
     return () => controller.abort();
-  }, [persona, group.id, epoch, generation, reload, mergeTranscriptPage, factRevision]);
+  }, [persona, group.id, epoch, generation, reload, mergeTranscriptPage]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -278,14 +251,6 @@ export function SolarOperations({
     };
   }, [persona, group.id, epoch, generation, merge, subscribeConversation]);
 
-  useEffect(() => {
-    if (caseProgressRevision) refreshLoaded.current((turn) => turn.case_progress || turn.steering);
-  }, [caseProgressRevision]);
-
-  useEffect(() => {
-    if (factRevision) refreshLoaded.current((turn) => turn.task);
-  }, [factRevision]);
-
   useLayoutEffect(() => {
     const list = scroll.current;
     if (!list) return;
@@ -334,18 +299,13 @@ export function SolarOperations({
         merge([...loadedTurns.current.values()].filter((turn) => command.resolves?.includes(turn.request.id))
           .map((turn) => ({ ...turn, unresolved_correction: false })));
       }
-      if (command.crew_report) {
-        setReport(undefined);
-      } else if (command.memory_correction) {
+      if (command.memory_correction) {
         setMemoryCorrection(undefined);
         setAnnouncement('Memory correction recorded.');
       } else {
         setText('');
-        setAttachment('');
         setFrameSelection(undefined);
         setMentions([]);
-        setPurpose('question');
-        setDirection('');
         setCorrection(false);
         setResolution(undefined);
       }
@@ -355,7 +315,6 @@ export function SolarOperations({
     } catch (error) {
       setFailed(command);
       setProblem(error instanceof Error ? error.message : 'Could not confirm this message.');
-      if (command.crew_report) setReload((count) => count + 1);
     } finally {
       setSending(false);
       if (command.memory_correction && memoryInput.current) memoryInput.current.focus();
@@ -393,21 +352,8 @@ export function SolarOperations({
           </ul>
         </details>
       </header>
-      {portfolio && <details className="conversation-actions"><summary><SlidersHorizontal size={13} /> Farm reports & priorities</summary>{portfolio}</details>}
       <div className="operations-thread" ref={scroll} aria-label="Conversation messages" tabIndex={0}
         onScroll={({ currentTarget: list }) => setFollow(list.scrollHeight - list.clientHeight - list.scrollTop < 24)}>
-        {!!sharedFacts.length && <details className="operations-facts" open>
-          <summary>Shared crew availability</summary>
-          {sharedFacts.map((fact) => <div key={fact.id}>
-            <strong>{fact.statement}</strong>
-            <p className="operations-note">
-              Operator-reported by Operator Alice · {fact.resource_id} · {fact.valid_from.slice(0, 10)} farm day · revision {fact.revision}
-              {sharedFacts.some((entry) => entry.supersedes_id === fact.id) ? ' · Superseded'
-                : fact.valid_from.slice(0, 10) !== today ? ' · Expired' : ''}
-              {fact.supersedes_id ? ' · Correction' : ''}
-            </p>
-          </div>)}
-        </details>}
         {before && <button className="operations-load" type="button" disabled={loadingOlder} onClick={loadOlder}>
           <ArrowUp size={14} aria-hidden="true" /> Earlier messages
         </button>}
@@ -423,9 +369,8 @@ export function SolarOperations({
         </div>}
         {visibleTurns.map((turn) => (
           <Turn key={turn.request.id} turn={turn} labels={labels} persona={persona}
-            scopeChanges={generation} stop={stop} openCase={openCase}
+            stop={stop}
             resolve={turn.unresolved_correction && turn.request.actor_id === persona ? () => {
-              setPurpose('question');
               setResolution(turn.request.id);
               setMentions(turn.request.mentions ?? []);
               composer.current?.focus();
@@ -450,30 +395,16 @@ export function SolarOperations({
           return;
         }
         if (sending || failed || staleFrames || !text.trim()) return;
-        if (purpose === 'steer') {
-          if (!selectedCase || !direction) return;
-          void submit({
-            text, intent: 'question', correction: false, case_id: selectedCase.id,
-            context_epoch: epoch, client_message_id: clientMessageId(),
-            steering: { direction, ...caseVersion(selectedCase, replay) },
-          });
-          return;
-        }
         void submit({
-          text, mentions: purpose === 'investigate' ? [] : mentions, intent: purpose, correction,
-          case_id: linkedCase?.id, asset_id: linkedCase?.asset_id ?? assetId,
-          attachment: isDM && (linkedCase || purpose === 'investigate') ? attachment.trim() || undefined : undefined,
+          text, mentions, intent: 'question', correction, asset_id: assetId,
           inspection_frame_ids: selectedFrames.length ? selectedFrames : undefined,
           resolves: resolution ? [resolution] : [], context_epoch: epoch, client_message_id: clientMessageId(),
         });
       }}>
         {problem && <p role="alert" className="operations-problem">{problem}</p>}
-        {replay.state === 'paused' && <div className="conversation-paused"><span>Farm paused · New replies wait for Resume.</span>
-          <button type="button" onClick={openReplay}>Replay controls <ArrowUpRight size={12} /></button></div>}
         {failed && <div className="operations-controls">
           <button type="button" disabled={sending} onClick={() => void submit(failed)}>Retry same message</button>
           <button type="button" disabled={sending} onClick={() => {
-            if (failed.crew_report) setReport(undefined);
             setFailed(undefined);
             setProblem('');
           }}>Edit draft</button>
@@ -504,12 +435,12 @@ export function SolarOperations({
           {!isDM && <div className="operations-mentions" role="group" aria-label="Mention agents">
             {group.members.filter((member) => member.kind === 'agent').map((member) => {
               const id = member.id as AgentID;
-              return <button key={id} type="button" disabled={purpose !== 'question'} aria-pressed={mentions.includes(id)} onClick={() =>
+              return <button key={id} type="button" aria-pressed={mentions.includes(id)} onClick={() =>
                 setMentions((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id])
               }>@{member.label}</button>;
             })}
           </div>}
-          <textarea ref={composer} aria-label="Message" placeholder={purpose === 'investigate' ? 'What should the case investigate?' : `Message ${group.label.replace(/ DM$/, '')}…`}
+          <textarea ref={composer} aria-label="Message" placeholder={`Message ${group.label.replace(/ DM$/, '')}…`}
             value={text} maxLength={16000} rows={2} onChange={(event) => setText(event.target.value)} required
             onKeyDown={(event) => {
               if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.nativeEvent.isComposing) return;
@@ -520,104 +451,48 @@ export function SolarOperations({
             <button type="button" onClick={() => setFrameSelection(undefined)}>Clear selected frames</button></p>}
           {canAttachFrames && <InspectionFrameChoices captures={captures} selected={selectedFrames}
             setSelected={(ids) => setFrameSelection({ scope: frameScope, ids })} />}
-          {isDM && purpose !== 'steer' && (linkedCase || purpose === 'investigate') && <details className="operations-tools">
-            <summary>Attach private evidence note</summary>
-            <textarea aria-label="Private evidence note" maxLength={800} rows={2} value={attachment}
-              onChange={(event) => setAttachment(event.target.value)} />
-          </details>}
           <div className="operations-controls">
-            <label>
-              <span className="operations-sr">Message purpose</span>
-              <select value={purpose} onChange={(event) => {
-                const next = event.target.value as typeof purpose;
-                setPurpose(next);
-                if (next !== 'question') { setMentions([]); setCorrection(false); setResolution(undefined); }
-              }}>
-                <option value="question">Question</option>
-                {(canStartCase || selectedCase) && <option value="investigate">Investigate</option>}
-                {selectedCase && <option value="steer">Steer case</option>}
-              </select>
-            </label>
-            {purpose === 'steer' && <label>Direction for {selectedCase?.asset_id}
-              <select aria-label="Case direction" required value={direction}
-                onChange={(event) => setDirection(event.target.value as typeof direction)}>
-                <option value="">Select a direction</option>
-                <option value="clean">Consider cleaning</option>
-                <option value="wait">Wait</option>
-                <option value="clarify">Needs clarification</option>
-              </select>
-            </label>}
-            {selectedCase && purpose !== 'steer' && <label><input type="checkbox" checked={!!linkedCase} onChange={(event) =>
-              setLinkedCaseId(event.target.checked ? selectedCase.id : undefined)} /> Link selected case</label>}
             <details className="composer-options"><summary><SlidersHorizontal size={14} /> Options</summary><div>
               {isDM && <button className="operations-inline operations-preference" type="button" onClick={() =>
                 selectMemory({ role: group.members.find((member) => member.kind === 'agent')!.id as AgentID,
                   scope: 'private', id: '', revision: 0, text: '' })
               }>Private preference</button>}
-              {purpose === 'question' && <label><input type="checkbox" checked={correction}
+              {<label><input type="checkbox" checked={correction}
                 onChange={(event) => setCorrection(event.target.checked)} /> Keep as correction</label>}
             {resolution && <button type="button" onClick={() => setResolution(undefined)}>Clear correction resolution</button>}
-            {isDM && persona === 'alice' && <button type="button" aria-expanded={!!report}
-              onClick={() => setReport((active) => active ? undefined : { revision: currentFact?.revision, availability: '' })}>
-              Report crew availability
-            </button>}
             </div></details>
             <button className="operations-send" type="submit"
-              disabled={!text.trim() || staleFrames || (purpose === 'steer' && (!direction || !selectedCase))}>
+              disabled={!text.trim() || staleFrames}>
               <SendHorizontal size={14} aria-hidden="true" /> Send
             </button>
           </div>
-          {report && <div className="operations-controls">
-            <label>Cleaning crew availability
-              <select value={report.availability} onChange={(event) =>
-                setReport({ ...report, availability: event.target.value })}>
-                <option value="">Select for this farm day</option>
-                <option value="available">Available</option>
-                <option value="unavailable">Unavailable</option>
-              </select>
-            </label>
-            <button type="button" disabled={!report.availability} onClick={() => void submit({
-              crew_report: { available: report.availability === 'available', expected_revision: report.revision },
-              context_epoch: epoch, client_message_id: clientMessageId(), intent: 'question', correction: false,
-            })}>{report.revision ? 'Share correction' : 'Share report'}</button>
-          </div>}
         </fieldset>}
       </form>
       <p className="composer-caption">{isDM ? 'Private to your demo persona' : 'Farm Manager coordinates · @mention a specialist for a direct reply'}</p>
     </section>
-      {settingsOpen && panelRole && <AgentProfilePanel key={`${panelRole}:${profileRequest}:${persona}:${selectedCase?.id ?? ''}:${assetId}`}
+      {settingsOpen && panelRole && <AgentProfilePanel key={`${panelRole}:${profileRequest}:${persona}:${assetId}`}
         role={panelRole} label={labels[panelRole] ?? panelRole} persona={persona} conversationId={group.id}
         initialTab={profileTab} selectRole={setProfileRole} agents={group.members.filter((member) => member.kind === 'agent').map((member) => ({ id: member.id as AgentID, label: member.label }))}
-        caseId={selectedCase?.id} assetId={assetId} connected={connected} accessGeneration={generation} epoch={epoch} operator={operator} close={closeProfile}
-        caseRevision={selectedCase?.revision} caseProgressRevision={caseProgressRevision} subscribeConversation={subscribeConversation}
-        correct={selectMemory} openCase={openCase} />}
+        assetId={assetId} connected={connected} accessGeneration={generation} epoch={epoch} operator={operator} close={closeProfile}
+        subscribeConversation={subscribeConversation} correct={selectMemory} />}
     </div>
   );
 }
 
-function Turn({ turn, labels, persona, scopeChanges, stop, resolve, openCase }: {
+function Turn({ turn, labels, persona, stop, resolve }: {
   turn: ChatTurn;
   labels: Record<string, string>;
   persona: string;
-  scopeChanges: number;
   stop: (taskId: string) => Promise<void>;
   resolve?: () => void;
-  openCase: Props['openCase'];
 }) {
   const { request, accepted, reply, task, runtime_observed: observed } = turn;
-  const { case_id: caseId, case_asset_id: caseAssetId } = accepted;
   const active = task?.state === 'ready' || task?.state === 'running';
   const partial = !active && task?.state !== 'done' ? observed?.partial_output : undefined;
   const tools = observed?.tools ?? [];
   return (
     <article className="operations-turn" aria-label={`Message from ${labels[request.actor_id]}`}>
       <Message message={request} label={labels[request.actor_id]} />
-      {turn.steering && <p className="operations-note" role="status">
-        {turn.steering.state === 'pending' ? 'Queued for next step' : turn.steering.state === 'applied' ? 'Applied' :
-          turn.steering.state === 'acknowledged' ? 'Recorded' :
-          turn.steering.state === 'rejected' ? 'Needs clarification' : 'Superseded'} · {turn.steering.detail}
-      </p>}
-      {request.attachment && <EvidenceNote key={scopeChanges} persona={persona} id={request.attachment.id} />}
       {accepted.shared_fact && <p className="operations-note">Shared with Solar Operations</p>}
       {accepted.memory_clarification && <p className="operations-note">{accepted.memory_clarification}</p>}
       {accepted.memory_correction && <details className="operations-tools">
@@ -630,17 +505,6 @@ function Turn({ turn, labels, persona, scopeChanges, stop, resolve, openCase }: 
         {accepted.memory_correction.reason && <p>{accepted.memory_correction.reason}</p>}
       </details>}
       {resolve && <button className="operations-inline" type="button" onClick={resolve}>Resolve correction</button>}
-      {caseId && caseAssetId && <p className="operations-note">
-        <a href={assetHref(caseAssetId, caseId)} onClick={(event) => {
-          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-          event.preventDefault();
-          openCase(caseId, caseAssetId);
-        }}>Case · {caseAssetId}</a>
-        {accepted.case_task_recipient_id && <>
-          {' · '}{labels[accepted.case_task_recipient_id]} case task <code>{accepted.task_id}</code>
-        </>}
-        {turn.case_progress && <> · {turn.case_progress.stage.replaceAll('_', ' ')} · task {turn.case_progress.task_state}</>}
-      </p>}
       {active && task && <div className="operations-note operations-turn-control">
         <span>{labels[task.recipient_id]} · {task.state === 'ready' ? 'Queued' : 'Replying'}</span>
         <button type="button" className="operations-inline" onClick={() => void stop(task.id)}>Stop reply</button>
@@ -652,7 +516,6 @@ function Turn({ turn, labels, persona, scopeChanges, stop, resolve, openCase }: 
       {!reply && partial && <div className="operations-message">
         <p className="operations-note">Partial, unvalidated reply</p><p>{partial}</p>
       </div>}
-      {task?.checkpoint_invalidated_by && <p className="operations-note">A later crew report superseded this reply’s context.</p>}
       {task?.detail && (task.state === 'blocked' || task.state === 'cancelled') &&
         <p className="operations-problem">{labels[task.recipient_id]} · {task.detail}</p>}
       <ToolCalls tools={tools} persona={persona} />
@@ -733,44 +596,18 @@ function ToolCalls({ tools, persona }: { tools: ToolActivity[]; persona: string 
     <details className="operations-tools">
       <summary>{tools.length} tool {tools.length === 1 ? 'call' : 'calls'}</summary>
       <ul>{tools.map((tool) => {
-        const snapshots = tool.operation === 'get_snapshot_evidence' && Array.isArray(tool.evidence?.observations)
-          ? tool.evidence.observations as ImportedObservation[] : undefined;
         const media = tool.operation === 'get_selected_frames' && Array.isArray(tool.evidence?.selection)
           ? tool.evidence.selection as ImportedSelection[] : undefined;
         return <li key={tool.number}>
           <div>{toolLabels[tool.operation] ?? tool.operation} · {tool.status}</div>
           {tool.evidence_id && <code>{tool.evidence_id}</code>}
           {tool.detail && <p>{tool.detail}</p>}
-          {snapshots?.length ? <SnapshotEvidence rows={snapshots} persona={persona} />
-            : media?.length ? <ImportedInspectionObservations selected={media} persona={persona} />
+          {media?.length ? <ImportedInspectionObservations selected={media} persona={persona} />
             : tool.evidence && <pre>{JSON.stringify(tool.evidence, null, 2)}</pre>}
         </li>;
       })}</ul>
     </details>
   );
-}
-
-function EvidenceNote({ persona, id }: { persona: string; id: string }) {
-  const [open, setOpen] = useState(false);
-  const [note, setNote] = useState<string>();
-  const [error, setError] = useState(false);
-  useEffect(() => {
-    if (!open || note !== undefined) return;
-    const controller = new AbortController();
-    setError(false);
-    loadPrivateEvidence(persona, id, controller.signal).then((content) => {
-      if (!controller.signal.aborted) setNote(content);
-    }).catch(() => {
-      if (!controller.signal.aborted) setError(true);
-    });
-    return () => controller.abort();
-  }, [persona, id, note, open]);
-
-  return <div className="operations-tools">
-    <button type="button" aria-expanded={open} onClick={() => setOpen((shown) => !shown)}>{open ? 'Hide' : 'View'} private evidence</button>
-    {open && (error ? <p role="alert">Private evidence is unavailable.</p>
-      : note === undefined ? <p role="status">Loading evidence…</p> : <pre>{note}</pre>)}
-  </div>;
 }
 
 function Message({ message, label, partial }: { message: ChatMessage; label?: string; partial?: boolean }) {

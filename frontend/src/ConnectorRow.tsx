@@ -1,12 +1,12 @@
-import { Camera, ChevronDown, CloudSun, Database, Server, Sun } from 'lucide-react';
+import { Camera, ChevronDown, Server } from 'lucide-react';
 import type { ReactNode } from 'react';
 
-export type ConnectorKind = 'simulator' | 'supabase' | 'remote_mcp' | 'telemetry' | 'weather' | 'inspection_media';
-export type ConnectorCategory = 'builtin' | 'mcp' | 'files' | 'media';
+export type ConnectorKind = 'supabase' | 'remote_mcp' | 'inspection_media';
+export type ConnectorCategory = 'mcp' | 'media';
 
-export const kindIcons = { simulator: Sun, supabase: SupabaseMark, remote_mcp: Server, inspection_media: Camera, weather: CloudSun, telemetry: Database };
+export const kindIcons = { supabase: SupabaseMark, remote_mcp: Server, inspection_media: Camera };
 export const kindCategory: Record<ConnectorKind, ConnectorCategory> = {
-  simulator: 'builtin', supabase: 'mcp', remote_mcp: 'mcp', telemetry: 'files', weather: 'files', inspection_media: 'media',
+  supabase: 'mcp', remote_mcp: 'mcp', inspection_media: 'media',
 };
 
 /** Supabase's brand mark (Simple Icons, CC0), drawn in its brand green on a dark tile. */
@@ -37,7 +37,7 @@ export function ConnectorRow({ name, id, kind, subtitle, description, enabled, h
         <span className="connector-identity"><strong>{name}</strong><span>{subtitle}</span></span>
         {status ? <span className="connector-status" data-tone={status.tone}>{status.label}</span>
           : <span className="connector-row-status">
-            <span className="connector-state" data-enabled={enabled}>{kind === 'simulator' ? 'Built in' : enabled ? 'Enabled' : 'Disabled'}</span>
+            <span className="connector-state" data-enabled={enabled}>{enabled ? 'Enabled' : 'Disabled'}</span>
             {health === 'failed' && <span className="connector-attention">Needs attention</span>}
           </span>}
         <ChevronDown className="connector-chevron" size={16} aria-hidden="true" />

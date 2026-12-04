@@ -1,21 +1,23 @@
-import { expect, test } from './server';
+import { expect, test, VSF } from './server';
+
+test.use({ serverEnv: VSF });
 
 test('operator edits one agent and reconnects its sources without changing another agent', async ({ page }) => {
   const route = '/api/agents/platform_engineer/settings';
   const original = await (await page.request.get(route)).json();
+  // A shared source: the local MCP server tests/serve_browser.py runs, granted to two agents.
+  const { endpoint } = await (await page.request.get('/__test__/remote-mcp')).json();
   const created = await page.request.post('/api/connectors', { data: {
-    name: 'Agent settings sample', kind: 'telemetry', format: 'csv', provenance: 'synthetic', source_reference: 'Settings workflow fixture',
-    mapping: { asset: 'asset_id', measured_at: 'measured_at', value: 'value', unit: 'unit', metric: 'power_ac' },
+    name: 'Agent settings sample', kind: 'remote_mcp', endpoint, auth: 'bearer', secret: 'warehouse-browser-fixture-token',
   } });
   expect(created.ok()).toBeTruthy();
   const source = (await created.json()).id;
   const base = `/api/connectors/${source}`;
-  const preview = await (await page.request.post(`${base}/test?config_revision=1`, {
-    data: 'asset_id,measured_at,value,unit\nGRID-01,2026-12-02T05:00:00Z,2750,W\n',
-  })).json();
-  expect((await page.request.patch(base, { data: { revision: preview.revision, enabled: true, resources: ['GRID-01'],
-    grants: [{ role: 'farm_manager', identities: ['alice'] }, { role: 'platform_engineer', identities: ['alice'] }],
-  } })).ok()).toBeTruthy();
+  const probe = await (await page.request.post(`${base}/test?config_revision=1`)).json();
+  const granted = await page.request.patch(base, { data: { revision: probe.revision, capabilities: ['list_tables'],
+    grants: [{ role: 'farm_manager', identities: ['alice'] }, { role: 'platform_engineer', identities: ['alice'] }] } });
+  expect(granted.ok()).toBeTruthy();
+  expect((await page.request.patch(base, { data: { revision: (await granted.json()).revision, enabled: true } })).ok()).toBeTruthy();
   try {
     await page.goto('/');
     await page.getByRole('button', { name: 'Platform Engineer DM', exact: true }).click();
@@ -25,7 +27,7 @@ test('operator edits one agent and reconnects its sources without changing anoth
     await settings.getByRole('button', { name: 'MEMORY.md', exact: true }).click();
     await settings.getByRole('textbox', { name: 'MEMORY.md', exact: true }).fill('Use the east weather station as a cross-check.');
     await settings.getByRole('button', { name: 'Tools', exact: true }).click();
-    await settings.getByRole('checkbox', { name: 'search_history', exact: true }).uncheck();
+    await settings.getByRole('checkbox', { name: 'search_chat_history', exact: true }).uncheck();
     await settings.getByRole('button', { name: 'Save settings', exact: true }).click();
     await expect(settings.getByRole('status', { name: 'Settings save' })).toContainText('Saved.');
     await page.reload();
@@ -34,13 +36,14 @@ test('operator edits one agent and reconnects its sources without changing anoth
     await settings.getByRole('button', { name: 'MEMORY.md', exact: true }).click();
     await expect(settings.getByRole('textbox', { name: 'MEMORY.md', exact: true })).toHaveValue('Use the east weather station as a cross-check.');
     await settings.getByRole('button', { name: 'Tools', exact: true }).click();
-    await expect(settings.getByRole('checkbox', { name: 'search_history', exact: true })).not.toBeChecked();
+    await expect(settings.getByRole('checkbox', { name: 'search_chat_history', exact: true })).not.toBeChecked();
     await settings.getByRole('button', { name: 'Connectors', exact: true }).click();
     const connector = settings.getByRole('article', { name: 'Agent settings sample' });
     await connector.getByLabel('Manage Agent settings sample', { exact: true }).click();
-    await connector.getByRole('button', { name: 'Agent access', exact: true }).click();
+    await connector.getByRole('button', { name: 'Tools and access', exact: true }).click();
     await expect(connector.getByRole('checkbox', { name: 'Farm Manager · Operator Alice', exact: true })).toHaveCount(0);
-    await expect(connector.getByRole('checkbox', { name: 'GRID-01', exact: true })).toBeDisabled();
+    // Another agent uses this source, so its approved tools change only from the main Connectors page.
+    await expect(connector.getByRole('checkbox', { name: 'list_tables', exact: true })).toBeDisabled();
     await connector.getByRole('button', { name: 'Cancel', exact: true }).click();
     await connector.getByRole('button', { name: 'Disconnect agent', exact: true }).click();
     await expect(connector).toHaveCount(0);
@@ -48,7 +51,7 @@ test('operator edits one agent and reconnects its sources without changing anoth
     expect(sources.find((item: { id: string }) => item.id === source).grants).toEqual([{ role: 'farm_manager', identities: ['alice'] }]);
     await settings.getByRole('checkbox', { name: 'Show other workspace connectors to assign' }).check();
     await connector.getByLabel('Manage Agent settings sample', { exact: true }).click();
-    await connector.getByRole('button', { name: 'Agent access', exact: true }).click();
+    await connector.getByRole('button', { name: 'Tools and access', exact: true }).click();
     await connector.getByRole('checkbox', { name: 'Platform Engineer · Operator Alice', exact: true }).check();
     await connector.getByRole('button', { name: 'Save access', exact: true }).click();
     await settings.getByRole('checkbox', { name: 'Show other workspace connectors to assign' }).uncheck();

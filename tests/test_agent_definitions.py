@@ -4,13 +4,14 @@ import pytest
 
 from backend import agent_definitions
 from backend.agent_definitions import AGENTS_DIR, AgentDefinition, definitions, memory, skill, soul
-from backend.agent_settings import documents, tool_catalog
+from backend.agent_settings import LOCAL_TOOLS, documents, tool_catalog
 from backend.operations_store import CHAT_SOURCE, ROLE_IDS
 from backend.operations_tasks import ROLE_SOURCES, ROLES
 from backend.peer_contracts import AgentID
-from backend.platform_reads import PlaybookArguments, playbook_text
+from backend.vsf.config import AGENT_ROLES
+from backend.vsf.tools import PLATFORM_ROLE_TOOLS
 
-KNOWN_SOURCES = {CHAT_SOURCE, "farm-topology", "synthetic-telemetry", "field-resources", "vsf-platform"}
+KNOWN_SOURCES = {CHAT_SOURCE, "vsf-platform"}
 
 
 def test_each_agent_folder_holds_a_profile_soul_memory_and_skills():
@@ -26,7 +27,11 @@ def test_each_agent_folder_holds_a_profile_soul_memory_and_skills():
 
 def test_agent_json_names_only_real_tools_sources_and_skills():
     for role, definition in definitions().items():
-        assert set(definition.tools) == set(tool_catalog(role)), role
+        platform = PLATFORM_ROLE_TOOLS[AGENT_ROLES[role]]
+        # Every platform tool of the role is listed, plus only the local tools its runs add.
+        assert platform <= set(definition.tools) <= platform | set(LOCAL_TOOLS), role
+        assert set(tool_catalog(role)) == set(definition.tools), role
+        assert all(tool_catalog(role).values()), role
         assert len(definition.tools) == len(set(definition.tools)), role
         assert set(definition.sources) <= KNOWN_SOURCES, role
         listed = {f"{name}.md" for name in definition.skills}
@@ -41,9 +46,9 @@ def test_runtime_reads_labels_sources_prompts_and_skills_from_the_folders():
         defaults = documents_without_edits(role)
         assert defaults["soul"] == soul(role)
         assert defaults["memory"] == memory(role)
-    playbooks = PlaybookArguments.model_json_schema()["properties"]["id"]["enum"]
-    for name in playbooks:
-        assert playbook_text(name) == skill("platform_engineer", f"playbooks/{name}").strip()
+        # Skills are the platform scenarios each role follows; the simulator playbooks are gone.
+        for name in definitions()[role].skills:
+            assert name.startswith("scenarios/") and skill(role, name).strip(), (role, name)
 
 
 @pytest.mark.parametrize("change", [

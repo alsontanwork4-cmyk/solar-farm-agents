@@ -1,18 +1,20 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import { expect, test, type Locator, type Page } from './server';
+import { expect, test, VSF, type Locator, type Page } from './server';
 import type { ChatTurn, FarmEvent } from '../../frontend/src/api';
 
 type Peer = NonNullable<ChatTurn['consultations']>[number];
 
+test.use({ serverEnv: VSF });
+
 const groupId = 'solar-operations';
 const dmId = 'dm-alice-field_ops_manager';
 const groupQuestion = 'Lead a real specialist discussion. First use consult_peer for platform_engineer, purpose diagnosis, '
-  + 'with farm_context to check what the committed snapshot can establish. Then use consult_peer for field_ops_manager, '
-  + 'purpose field_evidence, with field_method:drone_rgb for its limits. Set rework to null and request '
-  + 'specialist_finding_v1. Ask each specialist to call its pinned read. After both findings, give your own synthesis.';
-const dmQuestion = 'Private operator question • B03. Use consult_peer once for platform_engineer, purpose diagnosis, '
-  + 'with case_evidence and result contract specialist_finding_v1, no rework. The specialist should call get_case_evidence '
-  + 'and cite the returned evidence_id. Based on that finding, does this case justify a cleaning visit yet?';
+  + 'with evidence_ids ["platform"], to check what INV-09 strings show. Then use consult_peer for field_ops_manager, '
+  + 'purpose field_evidence, with evidence_ids ["platform"], for what a site visit could add. Set rework to null and request '
+  + 'specialist_finding_v1. Ask each specialist to read the platform once. After both findings, give your own synthesis.';
+const dmQuestion = 'Private operator question • INV-09. Use consult_peer once for platform_engineer, purpose diagnosis, '
+  + 'with evidence_ids ["platform"] and result contract specialist_finding_v1, no rework. The specialist should read '
+  + 'INV-09 strings and cite the returned evidence_id. Based on that finding, does INV-09 justify a cleaning visit yet?';
 
 async function start(page: Page) {
   await page.addInitScript(() => {
@@ -67,7 +69,8 @@ async function archive(page: Page, pane: Locator, turn: ChatTurn, label: string)
   return events;
 }
 
-async function assertFinding(pane: Locator, child: Peer, name: string, operation: string) {
+/** A validated finding with at least one successful platform read (`operation`, when the test pins one). */
+async function assertFinding(pane: Locator, child: Peer, name: string, operation?: string) {
   expect(child.task.code).toBe('validated');
   const summary = child.assignee_account?.summary ?? '';
   expect(summary).toBeTruthy();
@@ -75,7 +78,7 @@ async function assertFinding(pane: Locator, child: Peer, name: string, operation
   await expect(card.getByText(name, { exact: true })).toBeVisible();
   await expect(card.getByText(summary, { exact: true })).toBeVisible();
   expect(child.runtime_observed?.tools.some((tool) =>
-    tool.operation === operation && tool.status === 'ok' && !!tool.evidence_id)).toBe(true);
+    (!operation || tool.operation === operation) && tool.status === 'ok' && !!tool.evidence_id)).toBe(true);
 }
 
 function assertReceipts(turn: ChatTurn) {
@@ -100,11 +103,11 @@ test('renders and reconnects one attributed specialist finding before the Manage
   expect(turn.reply?.actor_id).toBe('farm_manager');
   const child = turn.consultations?.[0];
   expect(child).toBeTruthy();
-  await assertFinding(pane, child!, 'Platform Engineer', 'get_farm_context');
+  await assertFinding(pane, child!, 'Platform Engineer', 'get_plant_status');
   const card = pane.getByRole('region', { name: 'Platform Engineer consultation' });
   await card.getByText('Consultation details').click();
   await card.getByText('1 tool call').click();
-  await expect(card.getByText('Read farm context · ok')).toBeVisible();
+  await expect(card.getByText('Read plant status · ok')).toBeVisible();
   const events = await eventsFor(page, turn);
   expect(events.some((event) => 'consultation' in event.payload && event.payload.assignee_account
     && event.payload.actor_id === 'platform_engineer')).toBe(true);
@@ -133,10 +136,8 @@ test('CLI Proxy runs a Manager-led group discussion with both real specialists',
   expect(turn.accepted.consultation).toBe('available');
   const peers = turn.consultations ?? [];
   expect(peers).toHaveLength(2);
-  await assertFinding(pane, peers.find((child) => child.task.recipient_id === 'platform_engineer')!,
-    'Platform Engineer', 'get_farm_context');
-  await assertFinding(pane, peers.find((child) => child.task.recipient_id === 'field_ops_manager')!,
-    'Field Ops Manager', 'get_field_method');
+  await assertFinding(pane, peers.find((child) => child.task.recipient_id === 'platform_engineer')!, 'Platform Engineer');
+  await assertFinding(pane, peers.find((child) => child.task.recipient_id === 'field_ops_manager')!, 'Field Ops Manager');
   expect(events.filter((event) => 'assignee_account' in event.payload && event.payload.assignee_account)
     .map((event) => 'actor_id' in event.payload && event.payload.actor_id).sort())
     .toEqual(['field_ops_manager', 'platform_engineer']);
@@ -144,21 +145,12 @@ test('CLI Proxy runs a Manager-led group discussion with both real specialists',
   assertReceipts(turn);
 });
 
-test('CLI Proxy runs Field Ops to Platform in Alice’s DM with scoped case evidence', async ({ page }) => {
+test('CLI Proxy runs Field Ops to Platform in Alice’s DM on platform evidence', async ({ page }) => {
   test.skip(process.env.SOLAR_LIVE_OPERATIONS !== '1', 'Opt in to actual local CLI Proxy usage');
   test.setTimeout(330_000);
   await start(page);
-  const snapshot = await (await page.request.get('/api/farm/snapshot')).json();
-  const created = await page.request.post(`/api/conversations/${dmId}/messages`, { data: {
-    client_message_id: 'sol19-case', text: 'Investigate the selected B03 output.', intent: 'investigate',
-    context_epoch: snapshot.replay.context_epoch, asset_id: 'B03',
-  } });
-  expect(created.status()).toBe(202);
-  const { case_id } = await created.json();
   await page.getByRole('button', { name: 'Field Ops Manager DM', exact: true }).click();
   const pane = page.getByRole('region', { name: 'Field Ops Manager DM', exact: true });
-  await pane.getByRole('link', { name: 'Case · B03', exact: true }).click();
-  await pane.getByRole('checkbox', { name: 'Link selected case' }).check();
   const turn = await ask(page, pane, dmId, dmQuestion, 310_000);
   const events = await archive(page, pane, turn, 'dm');
   expect(turn.reply?.actor_id).toBe('field_ops_manager');
@@ -166,9 +158,8 @@ test('CLI Proxy runs Field Ops to Platform in Alice’s DM with scoped case evid
   expect(turn.consultations).toHaveLength(1);
   const child = turn.consultations?.[0];
   if (!child) throw new Error("The Platform Engineer consultation receipt is missing.");
-  expect(child.task.case_id).toBe(case_id);
   expect(child.task.audience).toBe('alice');
-  await assertFinding(pane, child, 'Platform Engineer', 'get_case_evidence');
+  await assertFinding(pane, child, 'Platform Engineer');
   const directory = process.env.SOLAR_PEER_EVIDENCE_DIR ?? '.scratch/sol19';
   await pane.getByRole('region', { name: 'Platform Engineer consultation', exact: true })
     .screenshot({ path: `${directory}/dm/platform-finding.png` });

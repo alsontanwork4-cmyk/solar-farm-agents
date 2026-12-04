@@ -2,7 +2,8 @@
 
 This runbook runs the three agents against the [Solar-Farm platform](https://github.com/khkam/Solar-Farm) on the
 out-v3 `main` scenario. It covers a rehearsal and a joint checkpoint, so a demo can restart from a known moment.
-It replaces the v1 [shared-demo runbook](shared-demo.md), which drives the built-in simulator. The
+It replaces the v1 shared-demo runbook, which drove the built-in simulator and was removed with it
+(`docs/shared-demo.md` at commit e924677). The
 [integration design](backend-integration/README.md) explains how the app and the platform connect.
 
 The platform and this app each keep a SQLite database. The platform holds events, incidents, tasks, approvals and the

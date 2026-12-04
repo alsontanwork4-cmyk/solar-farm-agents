@@ -134,7 +134,7 @@ def exact(db, workspace, persona, evidence_id):
         FROM supabase_evidence e JOIN conversation_turns origin ON origin.id = e.message_id
         JOIN snapshot_run_receipts receipt ON receipt.root_id = origin.task_id
           AND receipt.source_key = e.source_key AND receipt.role = origin.recipient_id
-        JOIN replay_clock clock ON clock.workspace_id = origin.workspace_id
+        JOIN workspace_context clock ON clock.workspace_id = origin.workspace_id
           AND clock.run_id = origin.run_id AND clock.context_epoch = origin.context_epoch
         JOIN conversation_members member ON member.workspace_id = origin.workspace_id
           AND member.conversation_id = origin.conversation_id AND member.kind = 'human'

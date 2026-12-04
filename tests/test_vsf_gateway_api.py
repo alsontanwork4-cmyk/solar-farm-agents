@@ -10,7 +10,7 @@ import pytest
 
 from backend.api import create_app
 from backend.vsf.runtime import VsfService
-from tests.test_events import serve
+from tests.sse import serve
 from tests.vsf_backend import TOKENS, VENDOR, PIN, VsfHandle, start_vsf_backend
 
 TARGETS = [f"INV-09.PV{pv:02d}" for pv in range(7, 13)]
@@ -73,7 +73,7 @@ def gateway(tmp_path_factory):
             patch.setenv("SOLAR_VSF_URL", platform.url)
             patch.setenv("SOLAR_VSF_CREDENTIALS_FILE", str(platform.credentials_file))
             patch.setattr(VsfService, "run", _no_agents)
-            app = create_app(tmp_path / "app.sqlite3", platform_enabled=False)
+            app = create_app(tmp_path / "app.sqlite3")
         with serve(app) as port:
             yield Gateway(port, platform, incident["incident_id"], task["task_id"], command["command_id"],
                           command["approval_id"])
@@ -241,7 +241,7 @@ def test_events_relay_resumes_since(gateway):
 def test_status_reports_disabled_without_platform(tmp_path, monkeypatch):
     monkeypatch.delenv("SOLAR_VSF_CREDENTIALS_FILE", raising=False)
     from fastapi.testclient import TestClient
-    with TestClient(create_app(tmp_path / "app.sqlite3", platform_enabled=False)) as client:
+    with TestClient(create_app(tmp_path / "app.sqlite3")) as client:
         assert client.get("/api/vsf/status").json()["platform"] == "disabled"
         response = client.get("/api/vsf/incidents")
         assert response.status_code == 503

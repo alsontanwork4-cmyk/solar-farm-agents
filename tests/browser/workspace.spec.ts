@@ -1,4 +1,6 @@
-import { expect, test } from './server';
+import { expect, test, VSF } from './server';
+
+test.use({ serverEnv: VSF });
 
 test('opens an agent workspace and preserves a DM draft while moving between farm and sources', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });

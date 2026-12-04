@@ -46,6 +46,12 @@ CREATE TABLE IF NOT EXISTS platform_tool_attempts (
     record TEXT NOT NULL,
     PRIMARY KEY (root_id, number)
 );
+CREATE TABLE IF NOT EXISTS case_policy_caps (
+    budget_id TEXT NOT NULL,
+    ceiling TEXT NOT NULL,
+    amount INTEGER NOT NULL,
+    PRIMARY KEY (budget_id, ceiling)
+);
 """ + CLOCK_HOLD_SCHEMA
 
 
@@ -339,4 +345,17 @@ def end_open_tools(db, task_id, code):
             tool.detail = "The grant changed before the connector read returned. Its result is unconfirmed."
         update_tool(db, row["root_id"], tool)
         cancelled.append(tool)
+    return cancelled
+
+
+def save_task(db, task):
+    db.execute("UPDATE case_tasks SET state = ?, record = ? WHERE id = ?",
+               (task.state, task.model_dump_json(), task.id))
+
+
+def terminate_root(db, task_id, code):
+    cancelled = end_open_tools(db, task_id, code)
+    db.execute("DELETE FROM platform_clock_hold WHERE root_id IN (SELECT id FROM platform_roots WHERE task_id = ?)",
+               (task_id,))
+    db.execute("UPDATE platform_roots SET outcome = ? WHERE task_id = ? AND outcome IS NULL", (code, task_id))
     return cancelled

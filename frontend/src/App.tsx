@@ -1,37 +1,33 @@
 import { ArrowUpRight, Cable, Camera, ChevronDown, ChevronRight, ClipboardList, Menu, MessageSquare, PanelRight, Sun, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { AssetDetails } from './AssetDetails';
-import { CaseQueue } from './CaseQueue';
-import { CaseTimeline } from './CaseTimeline';
 import { Connectors } from './Connectors';
-import { FarmMap, assetHref } from './FarmMap';
+import { assetHref } from './FarmMap';
 import { ImportedInspectionGallery } from './ImportedInspection';
-import { FieldOps } from './FieldOps';
-import { Portfolio, usePortfolio } from './Portfolio';
-import { ReplayPanel } from './ReplayPanel';
 import { SolarOperations } from './SolarOperations';
-import { loadBootstrap, loadCase, loadCaseQueue, loadSnapshot, vsf } from './api';
-import type { Bootstrap, CaseDetail, CaseQueueData, FarmSnapshot, ReplayClock } from './api';
+import { loadBootstrap, vsf } from './api';
+import type { Bootstrap } from './api';
 import { PlatformFarm } from './PlatformFarm';
 import { useWorkspaceEvents } from './useWorkspaceEvents';
 import type { PlatformStatus } from './useWorkspaceEvents';
 import { AgentActivityTag, AgentStatusContext, useAgentStatuses } from './agentStatus';
-import { FarmHero } from './FarmHero';
 import { AgentAvatar } from './AgentAvatar';
 import type { AgentID } from './api';
 
 function selection() {
   const location = new URLSearchParams(window.location.hash.slice(1));
-  return { asset: location.get('asset') ?? undefined, caseId: location.get('case') ?? undefined };
+  return { asset: location.get('asset') ?? undefined };
 }
 
 type WorkspaceView = 'chat' | 'farm' | 'inspection' | 'connectors';
 
 /**
  * Where the farm view reads: the Solar-Farm platform when this server is configured for it
- * (/api/vsf/status is ready or unavailable), otherwise the legacy simulator until it is removed.
+ * (/api/vsf/status is ready or unavailable). Without it the farm view says so and chat still answers.
  */
-type FarmSource = { kind: 'legacy' } | { kind: 'platform'; plantId: string };
+type FarmSource = { kind: 'disabled' } | { kind: 'platform'; plantId: string };
+
+/** A platform string ID (INV-09.PV07): inspection frames are imported and selected per string. */
+const isString = (asset: string | undefined) => !!asset && /^[A-Z0-9-]+\.[A-Z0-9-]+$/.test(asset);
 
 /** Shown on every view while a platform-configured server reports the platform as anything but ready. */
 const PLATFORM_UNAVAILABLE = 'Platform unavailable — agents paused';
@@ -79,7 +75,7 @@ function initialView(): WorkspaceView {
 
 export function App() {
   const [persona, setPersona] = useState(() => new URLSearchParams(window.location.search).get('persona') ?? 'alice');
-  const [{ asset, caseId }, setSelection] = useState(selection);
+  const [{ asset }, setSelection] = useState(selection);
   useEffect(() => {
     const update = () => setSelection(selection());
     window.addEventListener('hashchange', update);
@@ -93,30 +89,18 @@ export function App() {
     setPersona(next);
   }
 
-  return <Workspace key={persona} persona={persona} asset={asset} caseId={caseId} changePersona={changePersona} />;
+  return <Workspace key={persona} persona={persona} asset={asset} changePersona={changePersona} />;
 }
 
-function Workspace({ persona, asset, caseId, changePersona }: {
+function Workspace({ persona, asset, changePersona }: {
   persona: string;
   asset: string | undefined;
-  caseId: string | undefined;
   changePersona: (id: string) => void;
 }) {
   const [bootstrap, setBootstrap] = useState<Bootstrap>();
   const [source, setSource] = useState<FarmSource>();
-  const [snapshot, setSnapshot] = useState<FarmSnapshot>();
-  const [snapshotScope, setSnapshotScope] = useState<string>();
-  const [snapshotConnection, setSnapshotConnection] = useState(-1);
-  const [confirmedClock, setConfirmedClock] = useState<ReplayClock>();
   const [bootstrapScope, setBootstrapScope] = useState(-1);
   const [bootstrapError, setBootstrapError] = useState<string>();
-  const [snapshotError, setSnapshotError] = useState<string>();
-  const [caseQueue, setCaseQueue] = useState<CaseQueueData>();
-  const [queueScope, setQueueScope] = useState(-1);
-  const [caseError, setCaseError] = useState<string>();
-  const [caseDetail, setCaseDetail] = useState<CaseDetail>();
-  const [caseScope, setCaseScope] = useState(-1);
-  const [detailError, setDetailError] = useState<{ caseId: string; message: string }>();
   const [request, retry] = useState(0);
   const [platformIncidents, setPlatformIncidents] = useState<number>();
   const [view, setView] = useState<WorkspaceView>(initialView);
@@ -147,7 +131,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
   }, []);
   const platform = source?.kind === 'platform' ? source : undefined;
   const stream = useWorkspaceEvents(persona, !!bootstrap, !!platform);
-  const { reconnects, revision, scopeChanges } = stream;
+  const { reconnects, scopeChanges } = stream;
   const platformReady = usePlatformReady(persona, !!platform, stream.platform.status);
   const agentStatuses = useAgentStatuses(stream.platform);
   const agentBoard = useMemo(() => platform ? { statuses: agentStatuses, platformReady: platformReady !== false } : undefined,
@@ -156,14 +140,12 @@ function Workspace({ persona, asset, caseId, changePersona }: {
   const shownConnection = platform && view === 'farm' ? stream.platform.status : stream.status;
   const accessGeneration = reconnects + scopeChanges;
   const connected = stream.status === 'Connected';
-  const canInspectFrames = connected && bootstrapScope === accessGeneration && bootstrap?.scope.source_ids.includes('field-ops-fixtures');
-  const canBrowseCatalog = connected && bootstrapScope === accessGeneration && bootstrap?.scope.source_ids.includes('inspection-media');
-  const latestReplay = stream.events.flatMap(({ payload }) => 'farm_id' in payload && payload.replay ? [payload.replay] : []).at(-1);
-  const replay = [snapshot?.replay, latestReplay, confirmedClock].reduce<ReplayClock | undefined>((current, candidate) =>
-    candidate && (!current || candidate.version > current.version) ? candidate : current, undefined);
-  const runId = replay?.run_id;
-  const epochConfirmed = snapshotConnection === reconnects && snapshot?.replay?.run_id === runId;
-  const importScope = `${asset ?? ''}:${runId ?? ''}:${accessGeneration}:${request}`;
+  // The bootstrap is re-read after every reconnect and access change, so its context epoch is current once it matches.
+  const epochConfirmed = bootstrapScope === accessGeneration;
+  // The sidebar keeps the last known access while an access change is revalidated, so its entry does not flicker;
+  // the inspection content itself waits for the current access.
+  const hasInspectionSource = !!bootstrap?.scope.source_ids.includes('inspection-media');
+  const canBrowseCatalog = connected && epochConfirmed && hasInspectionSource;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -182,54 +164,17 @@ function Workspace({ persona, asset, caseId, changePersona }: {
     const controller = new AbortController();
     vsf.status(persona, controller.signal).then((status) => {
       if (controller.signal.aborted) return;
-      setSource(status.platform !== 'disabled' && status.plant_id ? { kind: 'platform', plantId: status.plant_id } : { kind: 'legacy' });
+      setSource(status.platform !== 'disabled' && status.plant_id ? { kind: 'platform', plantId: status.plant_id } : { kind: 'disabled' });
     }).catch(() => {
-      // A server without the gateway, or a refused persona, keeps the simulator view.
-      if (!controller.signal.aborted) setSource({ kind: 'legacy' });
+      // A server without the gateway, or a refused persona, has no farm view.
+      if (!controller.signal.aborted) setSource({ kind: 'disabled' });
     });
     return () => controller.abort();
   }, [persona]);
 
-  // On the platform, the hash names a platform device; the simulator's snapshot stays at farm level for the other views.
-  const snapshotAsset = platform ? undefined : asset;
-  useEffect(() => {
-    if (!source) return;
-    const controller = new AbortController();
-    setSnapshotError(undefined);
-    loadSnapshot(persona, snapshotAsset, controller.signal)
-      .then((data) => {
-        if (!controller.signal.aborted) {
-          setSnapshot(data);
-          setSnapshotScope(importScope);
-          setSnapshotConnection(reconnects);
-        }
-      })
-      .catch((error: Error) => { if (!controller.signal.aborted) setSnapshotError(error.message); });
-    return () => controller.abort();
-  }, [persona, snapshotAsset, source, importScope, revision, reconnects]);
-
-  const queue = queueScope === accessGeneration && caseQueue?.run_id === runId ? caseQueue : undefined;
-  const selectedCase = queue?.cases.find((item) => item.id === caseId);
-  const selectedRevision = selectedCase?.revision;
-  const caseActivity = stream.events.reduce((last, { id, kind, payload }) =>
-    (kind === 'case.diagnostic_activity' || kind === 'case.inspection_changed'
-      || kind === 'case.manager_decision' || kind === 'case.steering_changed' || kind === 'case.operator_request'
-      || kind.startsWith('case.verification_'))
-      && 'farm_id' in payload && payload.run_id === runId && payload.case_id === caseId
-      ? id : last, 0);
-  const affectedBlocks = selectedCase?.category === 'weather'
-    ? queue?.weather_episodes.find((episode) => episode.id === selectedCase.weather_episode_id)?.affected_blocks
-    : undefined;
-  const detail = caseScope === accessGeneration && caseDetail?.run_id === runId && caseDetail?.id === caseId
-    ? caseDetail : undefined;
   const conversations = bootstrap?.conversations ?? [];
   const group = conversations.find((item) => item.audience === 'workspace');
   const visibleThread = conversations.some((item) => item.id === activeThread) ? activeThread : group?.id;
-  const portfolioActivity = stream.events.reduce((last, { id, kind, payload }) =>
-    ((kind === 'portfolio.changed' || kind === 'case.inspection_changed')
-      && 'run_id' in payload && payload.run_id === runId) ? id : last, 0);
-  const portfolio = usePortfolio(persona, group ? runId : undefined, portfolioActivity, reconnects + scopeChanges);
-
   function visit(id: string) {
     const next: WorkspaceView = id === 'solar-operations' ? 'chat' : id === 'connectors' ? 'connectors'
       : id === 'field-ops' || id === 'inspection-media' ? 'inspection' : 'farm';
@@ -250,35 +195,8 @@ function Workspace({ persona, asset, caseId, changePersona }: {
     window.history.replaceState(null, '', url);
   }
 
-  useEffect(() => {
-    if (!runId) return;
-    const controller = new AbortController();
-    loadCaseQueue(persona, controller.signal).then((data) => {
-      if (controller.signal.aborted) return;
-      setCaseQueue(data);
-      setQueueScope(accessGeneration);
-      setCaseError(undefined);
-    }).catch((reason: Error) => {
-      if (!controller.signal.aborted) setCaseError(reason.message);
-    });
-    return () => controller.abort();
-  }, [persona, runId, revision, accessGeneration, request]);
-
-  useEffect(() => {
-    if (!caseId || !runId || selectedRevision === undefined) return;
-    const controller = new AbortController();
-    loadCase(persona, caseId, controller.signal).then((data) => {
-      if (controller.signal.aborted) return;
-      setCaseDetail(data);
-      setCaseScope(accessGeneration);
-      setDetailError(undefined);
-    }).catch((reason: Error) => {
-      if (!controller.signal.aborted) setDetailError({ caseId, message: reason.message });
-    });
-    return () => controller.abort();
-  }, [persona, runId, caseId, selectedRevision, caseActivity, accessGeneration, request, stream.factRevision]);
-
-  const error = bootstrapError ?? snapshotError;
+  const error = bootstrapError;
+  const operator = bootstrap?.selected.role === 'operator';
 
   return (
     <AgentStatusContext.Provider value={agentBoard}>
@@ -294,7 +212,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
             <Sun size={17} /> Farm overview
           </button>
           {<button type="button" aria-label="Case queue" onClick={() => visit('case-queue')}>
-            <ClipboardList size={17} /> Cases <span className="nav-count">{platform ? platformIncidents ?? 0 : queue?.cases.length ?? 0}</span>
+            <ClipboardList size={17} /> Cases <span className="nav-count">{platformIncidents ?? 0}</span>
           </button>}
           {<span className="nav-label nav-label-agents">Your agents <span>3</span></span>}
           {conversations.filter((item) => item.audience === persona).map((item) => {
@@ -307,13 +225,13 @@ function Workspace({ persona, asset, caseId, changePersona }: {
             </button>;
           })}
           {<span className="nav-label nav-label-agents">Resources</span>}
-          {(canInspectFrames || canBrowseCatalog) && <button type="button" aria-label="Field Ops" aria-pressed={view === 'inspection'} onClick={() => visit('field-ops')}>
+          {hasInspectionSource && <button type="button" aria-label="Field Ops" aria-pressed={view === 'inspection'} onClick={() => visit('field-ops')}>
             <Camera size={17} /> Inspections
           </button>}
           {<button type="button" aria-pressed={view === 'connectors'} onClick={() => visit('connectors')}><Cable size={17} /> Connectors</button>}
         </nav>
         <div className="sidebar-footer">
-          <div className="sidebar-farm"><span className="farm-dot" /><span>Solar Demo Farm<small>Utility-scale · Simulation</small></span><ArrowUpRight size={14} /></div>
+          <div className="sidebar-farm"><span className="farm-dot" /><span>Solar Demo Farm<small>Utility-scale · Solar-Farm platform</small></span><ArrowUpRight size={14} /></div>
           {bootstrap && <label className="persona persona-footer"><span className="persona-avatar">{persona === 'alice' ? 'AL' : 'BO'}</span>
             <span className="operations-sr">Demo persona</span>
             <select value={persona} aria-label="Demo persona" aria-describedby="demo-identity-disclosure" onChange={(event) => {
@@ -347,95 +265,42 @@ function Workspace({ persona, asset, caseId, changePersona }: {
             <p>{error}</p>
             {bootstrapError && <button onClick={() => changePersona('alice')}>Use Operator Alice</button>}
             <button onClick={() => { setBootstrapError(undefined); retry(request + 1); }}>Retry</button>
-            {asset && <a href={assetHref(platform?.plantId ?? bootstrap?.farm_id ?? 'FARM-01')}>Return to farm</a>}
+            {asset && platform && <a href={assetHref(platform.plantId)}>Return to farm</a>}
           </div>
         )}
-        {!snapshot && !error && <p role="status" className="loading">Loading the canonical farm…</p>}
-        {snapshot && (!snapshotError || snapshot.asset.id === (snapshotAsset ?? bootstrap?.farm_id)) && (
+        {!bootstrap && !error && <p role="status" className="loading">Loading the workspace…</p>}
+        {bootstrap && (
           <div className="workspace-body">
-            {platform && <div className="farm-workflow surface-scroll" hidden={view !== 'farm'}>
-              <PlatformFarm persona={persona} plantId={platform.plantId} asset={asset} stream={stream.platform}
-                operator={bootstrap?.selected.role === 'operator'}
-                onOpenIncidents={setPlatformIncidents}
-                personaLabel={bootstrap?.personas.find((option) => option.id === persona)?.label} />
-            </div>}
-            {!platform && <div className="farm-workflow surface-scroll" hidden={view !== 'farm'}>
-              <FarmHero snapshot={snapshot} replay={replay} cases={queue?.cases.length ?? 0}
-                persona={bootstrap?.personas.find((option) => option.id === persona)?.label}
-                map={(insets) => <FarmMap snapshot={snapshot} selectedCase={selectedCase} affectedBlocks={affectedBlocks}
-                  variant="hero" insets={insets} />} />
-              <div className="farm-panels">
-                {replay && (
-                  <ReplayPanel
-                    clock={replay}
-                    persona={persona}
-                    operator={bootstrap?.selected.role === 'operator'}
-                    connection={stream.status}
-                    onChange={(clock) => {
-                      if (clock) setConfirmedClock(clock);
-                      retry((version) => version + 1);
-                    }}
-                    authorization={accessGeneration + revision}
-                    civilZone={snapshot.site.timezone === 'Asia/Kuala_Lumpur' ? 'MYT' : replay.farm_time.slice(-6)}
-                  />
-                )}
-                <div className="inspector-grid">
-                  <AssetDetails snapshot={snapshot} persona={persona} showImports={connected && snapshotScope === importScope} />
-                  {replay && <CaseQueue key={runId} queue={queue} selected={caseId} persona={persona}
-                    operator={bootstrap?.selected.role === 'operator'} clock={replay}
-                    connected={connected} error={caseError}
-                    portfolio={group && <Portfolio key={persona} {...portfolio} mode="queue"
-                      persona={persona} clock={replay} connected={connected} />}
-                    selectCase={(item) => {
-                      window.location.hash = assetHref(item.asset_id, item.id);
-                      retry((version) => version + 1);
-                    }} />}
-                </div>
-                <CaseTimeline
-                  events={stream.events} revision={snapshot.revision} detail={detail} runId={runId}
-                  hasCases={!!queue?.cases.length} error={detailError?.caseId === caseId ? detailError?.message : undefined}
-                  persona={persona} refresh={() => retry((version) => version + 1)}
-                  clock={replay ?? undefined} canBrowse={!!canBrowseCatalog}
-                  operator={bootstrap?.selected.role === 'operator'} inspectionActivity={caseActivity + reconnects}
-                />
-              </div>
-            </div>}
+            <div className="farm-workflow surface-scroll" hidden={view !== 'farm'}>
+              {platform ? <PlatformFarm persona={persona} plantId={platform.plantId} asset={asset} stream={stream.platform}
+                operator={operator} onOpenIncidents={setPlatformIncidents}
+                personaLabel={bootstrap.personas.find((option) => option.id === persona)?.label} />
+                : source && <div className="view-empty"><Sun size={26} strokeWidth={1.3} /><h2>No farm connected</h2>
+                  <p>This server is not connected to the Solar-Farm platform. The agents still answer in chat from their own tools.</p></div>}
+            </div>
             <div className="inspection-workflow surface-scroll" hidden={view !== 'inspection'}>
-                {connected && bootstrapScope === accessGeneration && !canInspectFrames && !canBrowseCatalog &&
-                  <div className="view-empty"><Camera size={26} strokeWidth={1.3} /><h2>No inspection sources available</h2>
-                    <p>This demo persona has no inspection source access. Select another workspace view from the sidebar.</p></div>}
-                {(canInspectFrames || canBrowseCatalog) && <FieldOps
-                  persona={persona} events={stream.events} showFixture={!!canInspectFrames}
-                  clock={canBrowseCatalog ? replay ?? undefined : undefined} asset={snapshot.asset} reconnects={reconnects}
-                />}
-                {canBrowseCatalog && (snapshot.asset.kind === 'string' || selectedCase) &&
-                  <ImportedInspectionGallery persona={persona} asset={snapshot.asset.id} generation={accessGeneration} />}
+              {connected && epochConfirmed && !canBrowseCatalog &&
+                <div className="view-empty"><Camera size={26} strokeWidth={1.3} /><h2>No inspection sources available</h2>
+                  <p>This demo persona has no inspection source access. Select another workspace view from the sidebar.</p></div>}
+              {canBrowseCatalog && (isString(asset)
+                ? <ImportedInspectionGallery persona={persona} asset={asset!} generation={accessGeneration} />
+                : <div className="view-empty" id="field-ops"><Camera size={26} strokeWidth={1.3} /><h2>Select a string</h2>
+                  <p>Open a string on the farm map to see its imported inspection frames.</p></div>)}
             </div>
             <div className="connectors-workflow surface-scroll" hidden={view !== 'connectors'}>
-                {bootstrap && <Connectors persona={persona} connected={connected} operator={bootstrap.selected.role === 'operator'}
-                  scopeChanges={scopeChanges + reconnects} refreshFarm={() => retry((version) => version + 1)} />}
-              </div>
-              {group && replay && <div className="operations-column" id="solar-operations" hidden={view !== 'chat'}>
-                {conversations.filter((item) => visitedThreads.has(item.id)).map((item) =>
-                  <div key={item.id} hidden={item.id !== visibleThread}>
-                    <SolarOperations key={replay.context_epoch} group={item} persona={persona} epoch={replay.context_epoch}
-                      roles={bootstrap?.roles} scopeChanges={scopeChanges} connected={connected}
-                      epochConfirmed={epochConfirmed}
-                      portfolio={item.id === group.id ? <Portfolio key={persona} {...portfolio} mode="group"
-                        persona={persona} clock={replay} connected={connected} /> : undefined}
-                      farmTime={replay.farm_time} factRevision={stream.factRevision} caseProgressRevision={stream.caseProgressRevision}
-                      subscribeConversation={stream.subscribeConversation} reconnects={reconnects}
-                      selectedCase={detail ?? selectedCase} replay={replay}
-                      assetId={snapshot.asset.id} canSelectInspection={!!canBrowseCatalog && (snapshot.asset.kind === 'string' || !!selectedCase)} operator={bootstrap?.selected.role === 'operator'}
-                      canStartCase={bootstrap?.selected.role === 'operator'
-                        && ['block', 'inverter', 'mppt'].includes(snapshot.asset.kind)}
-                      openCase={(id, assetId) => {
-                        window.location.hash = assetHref(assetId, id);
-                        visit('case-timeline');
-                      }} openReplay={() => visit('healthy-replay')}
-                      settingsOpen={settingsOpen} setSettingsOpen={setSettingsOpen} />
-                  </div>)}
-              </div>}
+              <Connectors persona={persona} connected={connected} operator={operator}
+                scopeChanges={scopeChanges + reconnects} refreshFarm={() => retry((version) => version + 1)} />
+            </div>
+            {group && <div className="operations-column" id="solar-operations" hidden={view !== 'chat'}>
+              {conversations.filter((item) => visitedThreads.has(item.id)).map((item) =>
+                <div key={item.id} hidden={item.id !== visibleThread}>
+                  <SolarOperations key={bootstrap.context_epoch} group={item} persona={persona} epoch={bootstrap.context_epoch}
+                    roles={bootstrap.roles} scopeChanges={scopeChanges} connected={connected} epochConfirmed={epochConfirmed}
+                    subscribeConversation={stream.subscribeConversation} reconnects={reconnects}
+                    assetId={asset} canSelectInspection={canBrowseCatalog && isString(asset)} operator={operator}
+                    settingsOpen={settingsOpen} setSettingsOpen={setSettingsOpen} />
+                </div>)}
+            </div>}
           </div>
         )}
       </main>

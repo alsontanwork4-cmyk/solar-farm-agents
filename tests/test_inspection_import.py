@@ -1,12 +1,29 @@
-from pathlib import Path
+"""Imported inspection media: the setup boundary, exact bytes, grants and selected-frame chat reads."""
+
+from functools import cache
+from io import BytesIO
 from struct import pack
 
 from fastapi.testclient import TestClient
+from PIL import Image, ImageDraw
 
 from backend.api import create_app
 
-ASSET = "B02-I03-M04-S01"
-JPEG = Path("backend/media/inspection_catalog/img_07586dca95151ed8.jpg")
+ASSET = "INV-09.PV07"
+OTHER_STRING = "INV-09.PV08"
+
+
+@cache
+def jpeg_bytes():
+    """A small operator photo: a module row with one warm band, encoded once per test session."""
+    image = Image.new("RGB", (320, 240), (32, 48, 96))
+    draw = ImageDraw.Draw(image)
+    for column in range(0, 320, 40):
+        draw.rectangle([column + 2, 60, column + 36, 180], fill=(40, 70, 140))
+    draw.rectangle([82, 60, 116, 180], fill=(230, 150, 40))
+    out = BytesIO()
+    image.save(out, "JPEG", quality=90)
+    return out.getvalue()
 
 
 def config(**overrides):
@@ -19,7 +36,7 @@ def config(**overrides):
         "media_provenance": "generated",
         "radiometry_provenance": "unavailable",
         "frames": [{"view": "ir_detail", "target_roi": [5, 5, 40, 40],
-                    "target_module_ids": [ASSET + "-P01"]}],
+                    "target_module_ids": [ASSET + ".M01"]}],
         **overrides,
     }
 
@@ -49,8 +66,8 @@ def enable(client, url, tested, assets=(ASSET,), identities=("alice",)):
 
 
 def test_selected_inspection_frames_have_a_setup_boundary_and_keep_their_exact_bytes(tmp_path):
-    original = JPEG.read_bytes()
-    with TestClient(create_app(tmp_path / "farm.sqlite", platform_enabled=False)) as client:
+    original = jpeg_bytes()
+    with TestClient(create_app(tmp_path / "farm.sqlite")) as client:
         source, url = make_source(client)
         assert not source["enabled"]
         tested = stage(client, url, packet(original))
@@ -72,7 +89,7 @@ def test_selected_inspection_frames_have_a_setup_boundary_and_keep_their_exact_b
         assert client.get(artifact_url, params={"demo_persona_id": "bob"}).status_code == 404
         listing = "/api/inspection-media/imports"
         assert client.get(listing, params={"asset_id": ASSET}).json() == [capture]
-        assert client.get(listing, params={"asset_id": "B02-I03-M04-S02"}).json() == []
+        assert client.get(listing, params={"asset_id": OTHER_STRING}).json() == []
         assert client.get(listing, params={"asset_id": ASSET, "demo_persona_id": "bob"}).json() == []
         assert client.patch(url, json={"revision": enabled["revision"], "enabled": False}).status_code == 200
         assert client.get(artifact_url).status_code == 404
@@ -86,18 +103,14 @@ def clip(*levels):
 
 def video_config():
     return {"format": "y4m", "frames": [
-        {"view": "rgb_wide", "target_roi": [0, 0, 16, 16], "target_module_ids": [ASSET + "-P01"], "offset_ms": 500},
-        {"view": "rgb_detail", "target_roi": [0, 0, 8, 8], "target_module_ids": [ASSET + "-P01"], "offset_ms": 0},
+        {"view": "rgb_wide", "target_roi": [0, 0, 16, 16], "target_module_ids": [ASSET + ".M01"], "offset_ms": 500},
+        {"view": "rgb_detail", "target_roi": [0, 0, 8, 8], "target_module_ids": [ASSET + ".M01"], "offset_ms": 0},
     ]}
 
 
 def test_video_keeps_original_and_exact_offsets_and_rejects_corruption(tmp_path):
-    from io import BytesIO
-
-    from PIL import Image
-
     original = clip(16, 90, 235)
-    with TestClient(create_app(tmp_path / "farm.sqlite", platform_enabled=False)) as client:
+    with TestClient(create_app(tmp_path / "farm.sqlite")) as client:
         _, url = make_source(client, **video_config())
         for payload, code in ((original[:-1], "truncated_video"), (clip(90), "invalid_offset"),
                               (b"\x00\x00\x00\x18ftypmp42", "unsupported_video"), (clip(*([90] * 17)), "video_duration")):
@@ -127,11 +140,9 @@ def test_bound_private_field_ops_selection_reaches_sdk_and_keeps_receipts(tmp_pa
 
     import httpx
 
-    from tests.test_inspection_jobs import eventually
+    from tests.model_proxy_fakes import eventually, scope_proxy, tool_response
     from tests.test_operations import answer
     from tests.test_persona_dms import dm, path, send
-    from tests.test_platform_diagnosis import scope_proxy, tool_response
-    from tests.test_replay import clock, command
 
     scope_proxy(monkeypatch)
     requests = []
@@ -145,16 +156,15 @@ def test_bound_private_field_ops_selection_reaches_sdk_and_keeps_receipts(tmp_pa
             return tool_response(1, "get_selected_frames")
         return answer(2, f"The uploaded IR view has a contrasting band. {selection[0]} is colorized snapshot evidence with no numeric temperature.")
 
-    app = create_app(tmp_path / "farm.sqlite", platform_enabled=False, operations_transport=httpx.MockTransport(proxy))
+    app = create_app(tmp_path / "farm.sqlite", operations_transport=httpx.MockTransport(proxy))
     with TestClient(app) as client:
         _, jpeg_url = make_source(client)
-        jpeg = stage(client, jpeg_url, packet(JPEG.read_bytes()))
+        jpeg = stage(client, jpeg_url, packet(jpeg_bytes()))
         enable(client, jpeg_url, jpeg)
         _, clip_url = make_source(client, **video_config())
         video = stage(client, clip_url, packet(clip(16, 90, 235)))
         enable(client, clip_url, video)
         selection.extend([jpeg["capture"]["frames"][0]["id"], video["capture"]["frames"][0]["id"]])
-        before = client.get("/api/inspection-media/captures").json()
         thread = dm(client, "alice", "field_ops_manager")
         profile = client.get("/api/agents/field_ops_manager/profile",
                              params={"conversation_id": thread["id"], "asset_id": ASSET}).json()
@@ -165,8 +175,8 @@ def test_bound_private_field_ops_selection_reaches_sdk_and_keeps_receipts(tmp_pa
         platform = dm(client, "alice", "platform_engineer")
         bob = dm(client, "bob", "field_ops_manager")
         for persona, conversation, asset in (("alice", platform, ASSET), ("bob", bob, ASSET),
-                                             ("alice", thread, "B02-I03-M04-S02")):
-            refused = send(client, persona, conversation, f"wrong-{persona}-{asset}", "Inspect these views.",
+                                             ("alice", thread, OTHER_STRING)):
+            refused = send(client, persona, conversation, f"wrong-{persona}-{asset.replace('.', '-')}", "Inspect these views.",
                            asset_id=asset, inspection_frame_ids=selection)
             assert refused.status_code == 403, refused.text
         reply = send(client, "alice", thread, "select-media", "Describe the two visible textures.",
@@ -189,30 +199,21 @@ def test_bound_private_field_ops_selection_reaches_sdk_and_keeps_receipts(tmp_pa
         assert [item["evidence_id"] for item in receipts] == selection
         assert [item["sha256"] for item in receipts] == [sha256(data).hexdigest() for data in served]
         assert client.get(path(thread), params={**params, "demo_persona_id": "bob"}).status_code == 404
-        assert client.get("/api/cases").json()["cases"] == []
-        assert client.get("/api/inspection-media/captures").json() == before
-        assert command(client, "reset", clock(client)).status_code == 200
-        assert client.get(path(thread), params=params).json()["turns"] == []
-        assert [client.get(f"/api/evidence/{item}/content").content for item in selection] == served
-        assert client.get("/api/inspection-media/captures").json() == []
 
 
 def test_invalid_mappings_and_unavailable_uploads_are_actionable(tmp_path):
-    from io import BytesIO
-
-    from PIL import Image
-
-    jpeg = JPEG.read_bytes()
-    with TestClient(create_app(tmp_path / "farm.sqlite", platform_enabled=False)) as client:
+    jpeg = jpeg_bytes()
+    with TestClient(create_app(tmp_path / "farm.sqlite")) as client:
         for overrides, status, explanation in (
-            ({"asset_id": "B99-I99-M99-S99"}, 422, "existing string"),
+            ({"asset_id": "INV-09"}, 422, "platform string ID"),
+            ({"asset_id": "PLANT"}, 422, "platform string ID"),
             ({"captured_at": "2026-11-23T13:14:15+00:60"}, 422, "UTC offset"),
             ({"captured_at": 1_764_000_000}, 422, "UTC offset"),
             ({"radiometry_provenance": "measured", "t_max_c": 57}, 422, "unavailable"),
             ({"wind_m_s": -1}, 422, "wind_m_s"),
             ({"viewing_angle_deg": 99}, 422, "viewing_angle_deg"),
             ({"frames": [{"view": "ir_detail", "target_roi": [0, 0, 30, 30],
-                          "target_module_ids": ["B02-I03-M04-S02-P01"]}]}, 422, "modules within the string"),
+                          "target_module_ids": [OTHER_STRING + ".M01"]}]}, 422, "module IDs within the string"),
         ):
             refused = client.post("/api/connectors", json=config(**overrides))
             assert refused.status_code == status, refused.text
@@ -231,7 +232,7 @@ def test_invalid_mappings_and_unavailable_uploads_are_actionable(tmp_path):
             result = stage(client, url, payload)
             assert not result["passed"] and result["capture"] is None and result["issues"][0]["code"] == code
         _, out_of_bounds = make_source(client, frames=[
-            {"view": "ir_detail", "target_roi": [0, 0, 10000, 10000], "target_module_ids": [ASSET + "-P01"]},
+            {"view": "ir_detail", "target_roi": [0, 0, 10000, 10000], "target_module_ids": [ASSET + ".M01"]},
         ])
         assert stage(client, out_of_bounds, packet(jpeg))["issues"][0]["code"] == "invalid_geometry"
 
@@ -242,9 +243,9 @@ def test_streamed_upload_can_neither_approve_new_mapping_nor_replace_its_preview
 
     import httpx
 
-    from tests.test_events import serve
+    from tests.sse import serve
 
-    app = create_app(tmp_path / "farm.sqlite", platform_enabled=False)
+    app = create_app(tmp_path / "farm.sqlite")
     received, release = Event(), Event()
 
     async def watch(scope, receive, send):
@@ -256,7 +257,7 @@ def test_streamed_upload_can_neither_approve_new_mapping_nor_replace_its_preview
         marked = scope["type"] == "http" and (b"x-test-stream", b"held") in scope["headers"]
         await app(scope, body if marked else receive, send)
 
-    original = packet(JPEG.read_bytes())
+    original = packet(jpeg_bytes())
 
     def delayed_body():
         yield original[:4]
@@ -277,7 +278,8 @@ def test_streamed_upload_can_neither_approve_new_mapping_nor_replace_its_preview
             release.set()
         stale = delayed.result(timeout=8)
         assert stale.status_code == 409 and stale.json()["detail"]["code"] == "stale_configuration"
-        assert client.get("/api/connectors").json()[1]["last_test"] == current
+        connector, = client.get("/api/connectors").json()
+        assert connector["last_test"] == current
         enable(client, url, current)
 
 
@@ -288,9 +290,8 @@ def test_changed_source_revision_cancels_vision_and_keeps_unconfirmed_charge(tmp
 
     import httpx
 
-    from tests.test_inspection_jobs import eventually
+    from tests.model_proxy_fakes import eventually, scope_proxy, tool_response
     from tests.test_persona_dms import dm, path, send
-    from tests.test_platform_diagnosis import scope_proxy, tool_response
 
     scope_proxy(monkeypatch)
     delivered, cancelled = Event(), Event()
@@ -309,10 +310,10 @@ def test_changed_source_revision_cancels_vision_and_keeps_unconfirmed_charge(tmp
         finally:
             cancelled.set()
 
-    with TestClient(create_app(tmp_path / "farm.sqlite", platform_enabled=False,
+    with TestClient(create_app(tmp_path / "farm.sqlite",
                                operations_transport=httpx.MockTransport(proxy))) as client:
         _, url = make_source(client)
-        staged = stage(client, url, packet(JPEG.read_bytes()))
+        staged = stage(client, url, packet(jpeg_bytes()))
         active = enable(client, url, staged)
         frame_id = staged["capture"]["frames"][0]["id"]
         thread = dm(client, "alice", "field_ops_manager")
@@ -340,8 +341,8 @@ def test_revoked_grant_blocks_pixels_and_hides_transcript_even_after_reenable(tm
 
     import httpx
 
+    from tests.model_proxy_fakes import scope_proxy
     from tests.test_persona_dms import dm, path, send
-    from tests.test_platform_diagnosis import scope_proxy
 
     scope_proxy(monkeypatch)
     requested, cancelled = Event(), Event()
@@ -355,7 +356,7 @@ def test_revoked_grant_blocks_pixels_and_hides_transcript_even_after_reenable(tm
         finally:
             cancelled.set()
 
-    with TestClient(create_app(tmp_path / "farm.sqlite", platform_enabled=False,
+    with TestClient(create_app(tmp_path / "farm.sqlite",
                                operations_transport=httpx.MockTransport(proxy))) as client:
         _, url = make_source(client, **video_config())
         staged = stage(client, url, packet(clip(16, 90, 235)))

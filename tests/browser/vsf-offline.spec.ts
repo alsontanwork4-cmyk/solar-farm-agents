@@ -67,13 +67,13 @@ test('agent.status events reach the agent avatar and profile', async ({ page, vs
 });
 
 test.describe('without the platform', () => {
-  // Default e2e mode: /api/vsf/status is disabled and the legacy simulator owns the farm.
-  test.use({ serverEnv: { SOLAR_E2E_SUPABASE: '1' } });
+  // Default e2e mode: /api/vsf/status is disabled and the farm view says no farm is connected.
+  test.use({ serverEnv: {} });
 
   test('a server without the platform never shows the banner', async ({ page }) => {
     await page.goto('/?view=farm');
     await expect(page.getByRole('status', { name: 'Event connection' })).toHaveText('Connected');
-    await expect(page.getByRole('status', { name: 'Replay state' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'No farm connected' })).toBeVisible();
     await expect(page.getByText(BANNER)).toHaveCount(0);
   });
 });

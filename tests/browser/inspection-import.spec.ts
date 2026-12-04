@@ -1,25 +1,45 @@
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import { expect, test } from './server';
+import { expect, test, VSF, type Page } from './server';
 import { navigate } from './navigation';
 
-const asset = 'B02-I03-M04-S01';
-const fixture = 'backend/media/inspection_catalog/img_07586dca95151ed8.jpg';
+test.use({ serverEnv: VSF });
 
-test('a mapped import previews and analyzes the selected image, then disappears on disable', async ({ page }) => {
-  const original = await readFile(fixture);
-  const digest = createHash('sha256').update(original).digest('hex');
-  await page.goto(`/#asset=${asset}`);
-  await expect(page.getByRole('status', { name: 'Event connection' })).toHaveText('Connected');
+/** A soiled string of the pinned platform fixture; inspection frames are imported per string. */
+const asset = 'INV-09.PV07';
+
+/** A 320x240 JPEG drawn by the browser, so the test needs no checked-in photo. */
+async function jpeg(page: Page) {
+  const bytes = await page.evaluate(async () => {
+    const canvas = new OffscreenCanvas(320, 240);
+    const context = canvas.getContext('2d')!;
+    context.fillStyle = '#204060';
+    context.fillRect(0, 0, 320, 240);
+    context.fillStyle = '#f0c040';
+    context.fillRect(40, 40, 120, 60);
+    const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.9 });
+    return [...new Uint8Array(await blob.arrayBuffer())];
+  });
+  return Buffer.from(bytes);
+}
+
+async function addInspectionMedia(page: Page) {
   const registry = page.getByRole('region', { name: 'Connectors' });
   await navigate(page, 'Connectors');
-  await registry.getByRole('button', { name: '+ Add connector' }).click();
-  await registry.getByLabel('Connector type').selectOption('inspection_media');
+  await registry.getByRole('button', { name: 'Connect Inspection media', exact: true }).click();
+  return registry;
+}
+
+test('a mapped import previews and analyzes the selected image, then disappears on disable', async ({ page }) => {
+  await page.goto(`/?view=chat#asset=${asset}`);
+  await expect(page.getByRole('status', { name: 'Event connection' })).toHaveText('Connected');
+  const original = await jpeg(page);
+  const digest = createHash('sha256').update(original).digest('hex');
+  const registry = await addInspectionMedia(page);
   await registry.getByLabel('Connector name').fill('Inspection sample');
   await registry.getByLabel('String asset ID').fill(asset);
   await registry.getByLabel('Capture civil time').fill('2026-11-23T13:14:15+08:00');
   await registry.getByLabel('View role').selectOption('ir_detail');
-  await registry.getByLabel('Target modules').fill(`${asset}-P01`);
+  await registry.getByLabel('Target modules').fill(`${asset}.M01`);
   await registry.getByLabel('Target ROI').fill('5, 5, 40, 40');
   await registry.getByRole('button', { name: 'Save disabled' }).click();
   const card = registry.getByRole('article', { name: 'Inspection sample' });
@@ -28,7 +48,7 @@ test('a mapped import previews and analyzes the selected image, then disappears 
   await file.setInputFiles({ name: 'frame.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('not an image') });
   await card.getByRole('button', { name: 'Test media' }).click();
   await expect(card.getByText(/Select a JPEG image/)).toBeVisible();
-  await file.setInputFiles(fixture);
+  await file.setInputFiles({ name: 'frame.jpg', mimeType: 'image/jpeg', buffer: original });
   await card.getByRole('button', { name: 'Test media' }).click();
 
   const image = card.getByRole('img', { name: 'Colorized IR detail' });
@@ -91,12 +111,9 @@ test('video setup previews only the selected source offsets and retains the orig
     Buffer.from('YUV4MPEG2 W16 H16 F4:1 Ip A1:1 C420jpeg XYSCSS=420JPEG\n'),
     ...[16, 90, 235].flatMap((level) => [Buffer.from('FRAME\n'), Buffer.alloc(256, level), Buffer.alloc(128, 128)]),
   ]);
-  await page.goto(`/#asset=${asset}`);
+  await page.goto(`/?view=chat#asset=${asset}`);
   await expect(page.getByRole('status', { name: 'Event connection' })).toHaveText('Connected');
-  const registry = page.getByRole('region', { name: 'Connectors' });
-  await navigate(page, 'Connectors');
-  await registry.getByRole('button', { name: '+ Add connector' }).click();
-  await registry.getByLabel('Connector type').selectOption('inspection_media');
+  const registry = await addInspectionMedia(page);
   await registry.getByLabel('Connector name').fill('Three-frame video');
   await registry.getByLabel('Media format').selectOption('y4m');
   await registry.getByLabel('String asset ID').fill(asset);
@@ -106,7 +123,7 @@ test('video setup previews only the selected source offsets and retains the orig
   await first.getByLabel('Source offset').fill('500');
   await second.getByLabel('Source offset').fill('0');
   for (const fieldset of [first, second]) {
-    await fieldset.getByLabel('Target modules').fill(`${asset}-P01`);
+    await fieldset.getByLabel('Target modules').fill(`${asset}.M01`);
     await fieldset.getByLabel('Target ROI').fill('0, 0, 16, 16');
   }
   await registry.getByRole('button', { name: 'Save disabled' }).click();

@@ -19,9 +19,8 @@ class AgentDefinition(BaseModel):
     id: AgentID
     label: str = Field(min_length=1, max_length=64)
     sources: tuple[str, ...]
+    # The role's platform tools (backend/vsf/tools.py) and the local tools its runs add (agent_settings.LOCAL_TOOLS).
     tools: tuple[str, ...]
-    # The platform tools this agent may call (backend/vsf/tools.py); replaces `tools` when the simulator goes.
-    vsf_tools: tuple[str, ...] = ()
     skills: tuple[str, ...] = ()
 
 
