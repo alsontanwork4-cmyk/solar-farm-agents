@@ -8,6 +8,7 @@ import { createWeatherFx, fxFromWeather } from '../shared/weatherfx.js';
 import { store, startStore, refreshers, invState, stringRatio, STATE_LABEL, fmt, money, AGENT_META, agentKey, N_INV, N_STR, AUX } from '../shared/store.js';
 import { init as init3d } from './dash3d.js';
 import { profileHTML } from './agentCard.js';
+import { hotspotList, hotspotCount } from './droneResult.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -462,7 +463,7 @@ async function drawDrone() {
   if (!t) { $('vMeta').textContent = 'no flight yet'; $('vFind').textContent = ''; paintCanvas(null); return; }
   const r = t.result || {};
   $('vMeta').textContent = `${t.task_id} · ${t.asset_id || ''} · ${tsHHMM(t.started_at)}${t.completed_at ? '–' + tsHHMM(t.completed_at) : ''}`;
-  $('vFind').textContent = t.status !== 'completed' ? 'In the air…' : `Finding: ${String(r.finding || '—').replace('_', ' ')}${r.coverage != null ? ` · ${Math.round(r.coverage * 100)}% coverage` : ''}${(r.hotspots || []).length ? ` · ${r.hotspots.length} hotspot(s)` : ''}`;
+  $('vFind').textContent = t.status !== 'completed' ? 'In the air…' : `Finding: ${String(r.finding || '—').replace('_', ' ')}${r.coverage != null ? ` · ${Math.round(r.coverage * 100)}% coverage` : ''}${hotspotCount(r) ? ` · ${hotspotCount(r)} hotspot(s)` : ''}`;
   const media = (r.media || []).find((m) => m.url && (vMode === 'ir' ? /ir|therm/i.test(m.kind || m.media_id || '') || m.type === 'image' : true));
   vid.hidden = img.hidden = true; cv.hidden = false;
   if (media) {
@@ -486,7 +487,7 @@ function paintCanvas(ctx) {
   const { r, str } = ctx;
   const rows = Math.max(1, Math.min(6, str.length || 1)), cols = 22;
   const gx = 74, cw = (w - gx - 10) / cols, rh = Math.min(28, (h - 30) / rows);
-  const hot = new Set((r.hotspots || []).map((x) => `${normId(x.string_id)}|${x.module_idx}`));
+  const hot = new Set(hotspotList(r).map((x) => `${normId(x.string_id)}|${x.module_idx}`));
   for (let i = 0; i < rows; i++) {
     const p = str[i] || { inv: 0, pv: 0 }, sid = p.inv ? strId(p.inv, p.pv) : '';
     for (let m = 1; m <= cols; m++) {
