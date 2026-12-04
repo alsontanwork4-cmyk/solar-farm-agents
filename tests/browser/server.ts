@@ -50,29 +50,66 @@ export type VsfPlatform = {
   clock: (body: VsfClock) => Promise<{ time: string; paused: boolean; speed: number }>;
   /** Stop the platform process, for example to test the offline state. */
   stop: () => Promise<void>;
+  /** Stage an outage: stop the platform but keep its data, so up() can restart it. */
+  down: () => Promise<void>;
+  /** Restart the platform after down(), on the same address and data, once it reports ready. */
+  up: () => Promise<void>;
 };
+
+/** Each line a child prints, in order, without losing lines that arrive before anyone waits. */
+function lineReader(child: ReturnType<typeof spawn>) {
+  const buffered: string[] = [];
+  const waiting: ((line: string | undefined) => void)[] = [];
+  createInterface({ input: child.stdout! }).on('line', (line) => {
+    const next = waiting.shift();
+    if (next) next(line);
+    else buffered.push(line);
+  });
+  child.once('exit', () => { for (const next of waiting.splice(0)) next(undefined); });
+  return (timeout: number) => {
+    if (buffered.length) return Promise.resolve(buffered.shift());
+    if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve(undefined);
+    return new Promise<string | undefined>((resolve) => {
+      const timer = setTimeout(() => {
+        waiting.splice(waiting.indexOf(settle), 1);
+        resolve(undefined);
+      }, timeout);
+      const settle = (line: string | undefined) => {
+        clearTimeout(timer);
+        resolve(line);
+      };
+      waiting.push(settle);
+    });
+  };
+}
 
 /** Start the pinned platform (tests/serve_vsf_platform.py) with the fixture bundle. */
 export async function startVsfPlatform(): Promise<VsfPlatform> {
   const child = spawn('uv', ['run', '--locked', 'python', '-m', 'tests.serve_vsf_platform'], {
-    stdio: ['ignore', 'pipe', 'inherit'],
+    stdio: ['pipe', 'pipe', 'inherit'],
     env: Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('VSF_'))),
   });
   const stop = stopper(child);
-  const lines = createInterface({ input: child.stdout! });
-  const first = await Promise.race([
-    once(lines, 'line').then(([line]) => String(line)),
-    once(child, 'exit').then(() => undefined),
-    new Promise<undefined>((resolve) => setTimeout(resolve, READY_MS)),
-  ]);
+  const nextLine = lineReader(child);
+  const first = await nextLine(READY_MS);
   if (!first) {
     await stop();
     throw new Error('The platform did not start: run `npm run vsf:setup` and check its log above.');
   }
   const { url, credentials_file: credentialsFile } = JSON.parse(first) as { url: string; credentials_file: string };
   const { human } = JSON.parse(await readFile(credentialsFile, 'utf8')) as { human: string };
+  /** Send an outage command to tests/serve_vsf_platform.py and wait for its acknowledgement. */
+  const command = async (state: 'down' | 'up') => {
+    child.stdin!.write(`${state}\n`);
+    const reply = await nextLine(READY_MS);
+    if (!reply || (JSON.parse(reply) as { state?: string }).state !== state) {
+      throw new Error(`The platform did not acknowledge "${state}" (${reply ?? 'no reply'}).`);
+    }
+  };
   return {
     url, credentialsFile, stop,
+    down: () => command('down'),
+    up: () => command('up'),
     clock: async (body) => {
       const response = await fetch(`${url}/admin/clock`, {
         method: 'POST', body: JSON.stringify(body),

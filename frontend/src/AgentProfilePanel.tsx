@@ -4,6 +4,8 @@ import type { AgentID, AgentProfile } from './api';
 import { assetHref } from './FarmMap';
 import type { SubscribeConversation } from './useWorkspaceEvents';
 import { AgentAvatar } from './AgentAvatar';
+import { activityLabels, useAgentStatus } from './agentStatus';
+import { platformTime } from './vsfFormat';
 import { AgentSettingsEditor } from './AgentSettingsEditor';
 import type { SettingsTab } from './AgentSettingsEditor';
 import { Connectors } from './Connectors';
@@ -40,6 +42,21 @@ type Props = {
 
 function display(value: string) {
   return value.replaceAll('_', ' ');
+}
+
+/** On the platform: what the agent's runtime last published, or paused while the platform is unavailable. */
+function PlatformAgentStatus({ role }: { role: AgentID }) {
+  const status = useAgentStatus(role);
+  if (!status) return null;
+  const since = status.activity === 'paused' ? undefined : platformTime(status.time);
+  return <p className="agent-status-line" role="status" aria-label="Agent status" data-activity={status.activity}>
+    <span className="agent-status-dot" aria-hidden="true" />
+    {status.activity === 'paused' ? 'Paused · platform unavailable' : status.activity === 'unknown' ? activityLabels.unknown : <>
+      {activityLabels[status.activity]}
+      {status.incidentId && <> · <code>{status.incidentId}</code></>}
+      {since && <> · since <time dateTime={status.time}>{since.time} {since.zone}</time></>}
+    </>}
+  </p>;
 }
 
 export function AgentProfilePanel({ role, label, persona, conversationId, caseId, assetId, connected, accessGeneration, epoch, operator, close, correct,
@@ -88,7 +105,8 @@ export function AgentProfilePanel({ role, label, persona, conversationId, caseId
 
   return <aside ref={panel} className="agent-profile agent-settings-panel" aria-label={`${label} profile`}>
     <header>
-      <div className="settings-agent-identity"><AgentAvatar role={role} size={44} /><div><span>Agent settings</span><h2>{label}</h2></div></div>
+      <div className="settings-agent-identity"><AgentAvatar role={role} size={44} showStatus /><div><span>Agent settings</span><h2>{label}</h2>
+        <PlatformAgentStatus role={role} /></div></div>
       <button type="button" onClick={close}>Close profile</button>
     </header>
     {agents && agents.length > 1 && <label className="settings-agent-picker">Agent

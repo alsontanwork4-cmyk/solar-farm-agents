@@ -1,7 +1,25 @@
 import type { AgentID } from './api';
+import { useAgentStatus } from './agentStatus';
 
-/** Small, distinct teammates. Labels live on the adjacent controls. */
-export function AgentAvatar({ role = 'farm_manager', size = 32 }: { role?: AgentID; size?: number }) {
+/**
+ * Small, distinct teammates. Labels live on the adjacent controls. With `showStatus`, on the platform
+ * a dot marks the agent's last published agent.status (or paused while the platform is unavailable);
+ * the status word itself sits beside the avatar.
+ */
+export function AgentAvatar({ role = 'farm_manager', size = 32, showStatus = false }: {
+  role?: AgentID;
+  size?: number;
+  showStatus?: boolean;
+}) {
+  const status = useAgentStatus(showStatus ? role : undefined);
+  const avatar = <AgentFace role={role} size={size} />;
+  if (!status || status.activity === 'unknown') return avatar;
+  return <span className="agent-avatar-status" data-activity={status.activity}>
+    {avatar}<span className="agent-status-dot" aria-hidden="true" />
+  </span>;
+}
+
+function AgentFace({ role, size }: { role: AgentID; size: number }) {
   const engineer = role === 'platform_engineer';
   const field = role === 'field_ops_manager';
   const color = engineer ? '#7171a2' : field ? '#568774' : '#ab8549';

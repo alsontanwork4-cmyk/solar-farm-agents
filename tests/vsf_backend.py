@@ -61,8 +61,9 @@ def _free_port() -> int:
         return probe.getsockname()[1]
 
 
-def start_vsf_backend(tmp_path: Path) -> VsfHandle:
-    """A platform owned by one test; call stop() when done. Starting again on the same folder restarts it."""
+def start_vsf_backend(tmp_path: Path, port: int | None = None) -> VsfHandle:
+    """A platform owned by one test; call stop() when done. Starting again on the same folder restarts it,
+    at the same address when `port` repeats the first start's port."""
     _require_platform()
     bundle = tmp_path / "bundle"
     if not bundle.exists():  # rewriting the bundle would read as a changed dataset on restart
@@ -70,7 +71,7 @@ def start_vsf_backend(tmp_path: Path) -> VsfHandle:
     credentials = tmp_path / "credentials.json"
     credentials.write_text(json.dumps(TOKENS))
     credentials.chmod(0o600)
-    port = _free_port()
+    port = port or _free_port()
     env = {key: value for key, value in os.environ.items() if not key.startswith("VSF_")}
     env.update(VSF_DATA_DIR=str(bundle), VSF_DATABASE=str(tmp_path / "platform.sqlite"),
                VSF_CREDENTIALS_FILE=str(credentials), VSF_CLOCK_START=CLOCK_START, VSF_PAUSED="1",

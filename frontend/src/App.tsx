@@ -1,5 +1,5 @@
-import { ArrowUpRight, Cable, Camera, ChevronDown, ChevronRight, ClipboardList, Menu, MessageSquare, PanelRight, Sun, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { ArrowUpRight, Cable, Camera, ChevronDown, ChevronRight, ClipboardList, Menu, MessageSquare, PanelRight, Sun, TriangleAlert, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import { AssetDetails } from './AssetDetails';
 import { CaseQueue } from './CaseQueue';
 import { CaseTimeline } from './CaseTimeline';
@@ -14,6 +14,8 @@ import { loadBootstrap, loadCase, loadCaseQueue, loadSnapshot, vsf } from './api
 import type { Bootstrap, CaseDetail, CaseQueueData, FarmSnapshot, ReplayClock } from './api';
 import { PlatformFarm } from './PlatformFarm';
 import { useWorkspaceEvents } from './useWorkspaceEvents';
+import type { PlatformStatus } from './useWorkspaceEvents';
+import { AgentActivityTag, AgentStatusContext, useAgentStatuses } from './agentStatus';
 import { FarmHero } from './FarmHero';
 import { AgentAvatar } from './AgentAvatar';
 import type { AgentID } from './api';
@@ -30,6 +32,44 @@ type WorkspaceView = 'chat' | 'farm' | 'inspection' | 'connectors';
  * (/api/vsf/status is ready or unavailable), otherwise the legacy simulator until it is removed.
  */
 type FarmSource = { kind: 'legacy' } | { kind: 'platform'; plantId: string };
+
+/** Shown on every view while a platform-configured server reports the platform as anything but ready. */
+const PLATFORM_UNAVAILABLE = 'Platform unavailable — agents paused';
+/** How often /api/vsf/status is re-read on the platform, besides every change of the platform event stream. */
+const PLATFORM_STATUS_MS = 5_000;
+
+/**
+ * Whether the platform is ready, from /api/vsf/status (the same health check the role runtimes wait
+ * on before they run). Re-read periodically and whenever the platform event stream changes state, so
+ * an outage and a recovery both show within seconds. Undefined until the first answer or when disabled.
+ */
+function usePlatformReady(persona: string, enabled: boolean, streamStatus: PlatformStatus) {
+  const [ready, setReady] = useState<boolean>();
+  useEffect(() => {
+    if (!enabled) {
+      setReady(undefined);
+      return;
+    }
+    let controller: AbortController | undefined;
+    const check = () => {
+      controller?.abort();
+      const current = new AbortController();
+      controller = current;
+      vsf.status(persona, current.signal).then((status) => {
+        if (!current.signal.aborted) setReady(status.platform === 'ready');
+      }).catch((reason: unknown) => {
+        if (!(reason instanceof DOMException && reason.name === 'AbortError')) setReady(false);
+      });
+    };
+    check();
+    const timer = setInterval(check, PLATFORM_STATUS_MS);
+    return () => {
+      clearInterval(timer);
+      controller?.abort();
+    };
+  }, [persona, enabled, streamStatus]);
+  return ready;
+}
 
 function initialView(): WorkspaceView {
   const view = new URLSearchParams(window.location.search).get('view');
@@ -107,6 +147,12 @@ function Workspace({ persona, asset, caseId, changePersona }: {
   const platform = source?.kind === 'platform' ? source : undefined;
   const stream = useWorkspaceEvents(persona, !!bootstrap, !!platform);
   const { reconnects, revision, scopeChanges } = stream;
+  const platformReady = usePlatformReady(persona, !!platform, stream.platform.status);
+  const agentStatuses = useAgentStatuses(stream.platform);
+  const agentBoard = useMemo(() => platform ? { statuses: agentStatuses, platformReady: platformReady !== false } : undefined,
+    [platform, agentStatuses, platformReady]);
+  // On the platform farm view the header reports the platform's event stream; elsewhere the workspace stream.
+  const shownConnection = platform && view === 'farm' ? stream.platform.status : stream.status;
   const accessGeneration = reconnects + scopeChanges;
   const connected = stream.status === 'Connected';
   const canInspectFrames = connected && bootstrapScope === accessGeneration && bootstrap?.scope.source_ids.includes('field-ops-fixtures');
@@ -234,6 +280,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
   const error = bootstrapError ?? snapshotError;
 
   return (
+    <AgentStatusContext.Provider value={agentBoard}>
     <div className="app-shell" data-view={view} data-navigation-open={navigationOpen}>
       {navigationOpen && <button className="navigation-scrim" aria-label="Close navigation" onClick={() => setNavigationOpen(false)} />}
       <aside className="sidebar" aria-label="Workspace sidebar">
@@ -249,12 +296,15 @@ function Workspace({ persona, asset, caseId, changePersona }: {
             <ClipboardList size={17} /> Cases <span className="nav-count">{queue?.cases.length ?? 0}</span>
           </button>}
           {<span className="nav-label nav-label-agents">Your agents <span>3</span></span>}
-          {conversations.filter((item) => item.audience === persona).map((item) =>
-            <button className="workspace-dm" key={item.id} type="button" aria-label={item.label} aria-pressed={view === 'chat' && visibleThread === item.id}
+          {conversations.filter((item) => item.audience === persona).map((item) => {
+            const agent = item.members.find((member) => member.kind === 'agent')?.id as AgentID;
+            return <button className="workspace-dm" key={item.id} type="button" aria-label={item.label} aria-pressed={view === 'chat' && visibleThread === item.id}
               onClick={() => openConversation(item.id)}>
-              <AgentAvatar role={item.members.find((member) => member.kind === 'agent')?.id as AgentID} size={27} />
+              <AgentAvatar role={agent} size={27} showStatus />
               {item.label.replace(/ DM$/, '')}
-            </button>)}
+              <AgentActivityTag role={agent} />
+            </button>;
+          })}
           {<span className="nav-label nav-label-agents">Resources</span>}
           {(canInspectFrames || canBrowseCatalog) && <button type="button" aria-label="Field Ops" aria-pressed={view === 'inspection'} onClick={() => visit('field-ops')}>
             <Camera size={17} /> Inspections
@@ -283,11 +333,14 @@ function Workspace({ persona, asset, caseId, changePersona }: {
             <h1>{view === 'chat' ? 'Agent workspace' : view === 'farm' ? 'Farm inspector' : view === 'inspection' ? 'Inspections' : 'Connectors'}</h1>
           </div>
           <div className="workspace-actions">
-            {bootstrap && <span className="connection" role="status" aria-label="Event connection" data-status={stream.status}>{stream.status}</span>}
+            {bootstrap && <span className="connection" role="status" aria-label="Event connection" data-status={shownConnection}>{shownConnection}</span>}
             {view === 'chat' && <button className="icon-button context-toggle" type="button" aria-label="Agent settings panel" aria-pressed={settingsOpen}
               onClick={() => setSettingsOpen((open) => !open)}><PanelRight size={17} /></button>}
           </div>
         </header>
+        {platform && platformReady === false && <div className="platform-banner" role="alert">
+          <TriangleAlert size={16} aria-hidden="true" /><span>{PLATFORM_UNAVAILABLE}</span>
+        </div>}
         {error && (
           <div className="card error" role="alert">
             <p>{error}</p>
@@ -301,6 +354,7 @@ function Workspace({ persona, asset, caseId, changePersona }: {
           <div className="workspace-body">
             {platform && <div className="farm-workflow surface-scroll" hidden={view !== 'farm'}>
               <PlatformFarm persona={persona} plantId={platform.plantId} asset={asset} stream={stream.platform}
+                operator={bootstrap?.selected.role === 'operator'}
                 personaLabel={bootstrap?.personas.find((option) => option.id === persona)?.label} />
             </div>}
             {!platform && <div className="farm-workflow surface-scroll" hidden={view !== 'farm'}>
@@ -384,5 +438,6 @@ function Workspace({ persona, asset, caseId, changePersona }: {
         )}
       </main>
     </div>
+    </AgentStatusContext.Provider>
   );
 }

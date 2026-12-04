@@ -1,0 +1,57 @@
+/* Platform state: the outage banner, agent status from agent.status events and the platform clock. */
+
+.platform-banner {
+  display: flex; align-items: center; gap: 9px; margin: 12px 18px 0; padding: 10px 14px;
+  border: 1px solid var(--warning-line); border-radius: 12px; background: var(--warning-wash);
+  color: var(--warning-ink); font-size: 13px; font-weight: 550;
+}
+.platform-banner svg { flex-shrink: 0; }
+
+.connection[data-status="Live"]::before { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+.connection[data-status="Connecting"]::before { background: var(--subtle); }
+
+/* A dot on the avatar and a word beside the name; colour always comes with the word. */
+.agent-avatar-status { position: relative; display: inline-flex; flex-shrink: 0; }
+.agent-status-dot {
+  display: inline-block; width: 9px; height: 9px; border-radius: 50%;
+  background: var(--subtle); box-shadow: 0 0 0 2px var(--surface-1);
+}
+.agent-avatar-status > .agent-status-dot { position: absolute; right: -1px; bottom: -1px; }
+[data-activity="thinking"] > .agent-status-dot { background: var(--accent); box-shadow: 0 0 0 2px var(--surface-1), 0 0 8px var(--accent); }
+[data-activity="walking"] > .agent-status-dot,
+[data-activity="waiting"] > .agent-status-dot { background: var(--ink-2); }
+[data-activity="paused"] > .agent-status-dot { background: var(--warning); }
+@media (prefers-reduced-motion: no-preference) {
+  [data-activity="thinking"] > .agent-status-dot { animation: agent-thinking 1.6s var(--ease-out) infinite; }
+}
+@keyframes agent-thinking { 50% { opacity: .45; } }
+
+.agent-activity-tag {
+  margin-left: auto; padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 500;
+  color: var(--ink-2); background: var(--surface-3);
+}
+.agent-activity-tag[data-activity="thinking"] { color: var(--accent-ink); background: var(--accent-wash); }
+.agent-activity-tag[data-activity="paused"] { color: var(--warning-ink); background: var(--warning-wash); }
+
+.agent-status-line { display: flex; align-items: center; gap: 6px; margin: 5px 0 0; font-size: 11px; color: var(--muted); }
+.agent-status-line > .agent-status-dot { width: 7px; height: 7px; box-shadow: none; }
+.agent-status-line[data-activity="thinking"] { color: var(--accent-ink); }
+.agent-status-line[data-activity="paused"] { color: var(--warning-ink); }
+.agent-status-line code { font-size: 11px; }
+
+/* Platform clock: speed choices read as one segmented control beside the clock actions. */
+.clock-speeds { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 999px; overflow: hidden; }
+.clock-speeds > button {
+  min-width: 38px; padding: 5px 10px; border: 0; border-radius: 0; background: var(--surface-2);
+  color: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums;
+}
+.clock-speeds > button + button { border-left: 1px solid var(--line-strong); }
+.clock-speeds > button:hover:not(:disabled) { background: var(--surface-3); color: var(--ink); }
+.clock-speeds > button[aria-pressed="true"] { background: var(--accent-wash); color: var(--accent-ink); }
+.clock-speeds > button:disabled { opacity: .6; cursor: default; }
+.replay-state[data-state="unavailable"] { background: var(--warning-wash); color: var(--warning-ink); }
+.replay-state[data-state="finished"] { background: rgb(255 255 255 / 0.07); color: var(--ink-2); }
+.clock-panel .replay-readouts dd.clock-data-end { font-family: inherit; font-size: 14px; font-weight: 500; letter-spacing: 0; }
+.clock-panel .case-rule-note { margin: 0; font-size: 12px; color: var(--muted); }
+.clock-panel .replay-error { margin: 8px 0 0; }
+.clock-read-error { margin: 8px 0 0; font-size: 12px; color: var(--warning-ink); }

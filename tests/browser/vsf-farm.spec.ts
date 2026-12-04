@@ -69,6 +69,9 @@ test('unknown stays unknown', async ({ page }) => {
   // The platform reports plant AC and export power as null: unknown, never 0.
   await expect(reading(plant, 'AC power')).toHaveText('unknown');
   await expect(reading(plant, 'Export power')).toHaveText('unknown');
+  // The fixture's meter is offline, so the platform derives grid_connection_state "disconnected". The
+  // hero line hides its labels, so the value itself must say that it is the grid, not the event stream.
+  await expect(reading(page.getByLabel('Plant at a glance'), 'Grid')).toHaveText('Grid disconnected');
 
   const inverters = page.getByRole('table', { name: 'Inverters' });
   await expect(await cell(inverters, 'INV-09', 'AC power')).toHaveText('110 kW');
