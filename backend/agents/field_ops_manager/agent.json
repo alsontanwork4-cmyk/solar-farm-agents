@@ -3,7 +3,8 @@
   "label": "Field Ops Manager",
   "sources": [
     "operations-group",
-    "synthetic-telemetry"
+    "synthetic-telemetry",
+    "vsf-platform"
   ],
   "tools": [
     "search_history",
@@ -21,6 +22,35 @@
     "read_inspection_evidence",
     "get_recovery_inputs",
     "register_recovery_contract"
+  ],
+  "vsf_tools": [
+    "complete_module_replacement",
+    "create_incident",
+    "create_task",
+    "create_vendor_ticket",
+    "get_device_realtime",
+    "get_incident",
+    "get_isolation",
+    "get_optimizer_findings",
+    "get_optimizers",
+    "get_plant_status",
+    "get_task",
+    "get_vendor_ticket",
+    "get_weather_forecast",
+    "handoff",
+    "list_alarms",
+    "list_anomalies",
+    "list_assets",
+    "list_devices",
+    "list_reports",
+    "log_step",
+    "rank_optimizers",
+    "request_isolation",
+    "search_history",
+    "update_incident",
+    "consult_peer",
+    "query_supabase",
+    "schedule_recheck"
   ],
   "skills": [
     "inspection"

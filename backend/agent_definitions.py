@@ -20,6 +20,8 @@ class AgentDefinition(BaseModel):
     label: str = Field(min_length=1, max_length=64)
     sources: tuple[str, ...]
     tools: tuple[str, ...]
+    # The platform tools this agent may call (backend/vsf/tools.py); replaces `tools` when the simulator goes.
+    vsf_tools: tuple[str, ...] = ()
     skills: tuple[str, ...] = ()
 
 

@@ -4,7 +4,8 @@
   "sources": [
     "operations-group",
     "farm-topology",
-    "synthetic-telemetry"
+    "synthetic-telemetry",
+    "vsf-platform"
   ],
   "tools": [
     "search_history",
@@ -17,6 +18,38 @@
     "consult_peer",
     "compare_action_options",
     "get_inspection_catalog"
+  ],
+  "vsf_tools": [
+    "create_incident",
+    "decide_approval",
+    "decide_isolation",
+    "estimate_loss",
+    "get_command",
+    "get_device_realtime",
+    "get_energy_report",
+    "get_incident",
+    "get_isolation",
+    "get_optimizer_findings",
+    "get_optimizers",
+    "get_plant_status",
+    "get_task",
+    "get_vendor_ticket",
+    "get_weather_forecast",
+    "handoff",
+    "list_alarms",
+    "list_anomalies",
+    "list_approvals",
+    "list_assets",
+    "list_reports",
+    "log_step",
+    "query_history",
+    "rank_optimizers",
+    "search_history",
+    "submit_report",
+    "update_incident",
+    "consult_peer",
+    "query_supabase",
+    "schedule_recheck"
   ],
   "skills": [
     "decisions/visual-survey",

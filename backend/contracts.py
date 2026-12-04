@@ -57,6 +57,7 @@ class Resource(BaseModel):
 
 SourceID = Literal[
     "farm-topology", "synthetic-telemetry", "field-resources", "field-ops-fixtures", "inspection-media", "operations-group",
+    "vsf-platform",
 ]
 
 

@@ -10,7 +10,7 @@ from backend.operations_tasks import ROLE_SOURCES, ROLES
 from backend.peer_contracts import AgentID
 from backend.platform_reads import PlaybookArguments, playbook_text
 
-KNOWN_SOURCES = {CHAT_SOURCE, "farm-topology", "synthetic-telemetry", "field-resources"}
+KNOWN_SOURCES = {CHAT_SOURCE, "farm-topology", "synthetic-telemetry", "field-resources", "vsf-platform"}
 
 
 def test_each_agent_folder_holds_a_profile_soul_memory_and_skills():

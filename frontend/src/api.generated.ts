@@ -2098,7 +2098,7 @@ export interface components {
              * Source Id
              * @enum {string}
              */
-            source_id: "farm-topology" | "synthetic-telemetry" | "field-resources" | "field-ops-fixtures" | "inspection-media" | "operations-group";
+            source_id: "farm-topology" | "synthetic-telemetry" | "field-resources" | "field-ops-fixtures" | "inspection-media" | "operations-group" | "vsf-platform";
             /** Entity Id */
             entity_id: string;
             /** Entity Revision */
@@ -5491,7 +5491,7 @@ export interface components {
             /** Task Id */
             task_id: string;
             /** Source Ids */
-            source_ids: ("farm-topology" | "synthetic-telemetry" | "field-resources" | "field-ops-fixtures" | "inspection-media" | "operations-group")[];
+            source_ids: ("farm-topology" | "synthetic-telemetry" | "field-resources" | "field-ops-fixtures" | "inspection-media" | "operations-group" | "vsf-platform")[];
         };
         /** ServiceComparison */
         ServiceComparison: {
