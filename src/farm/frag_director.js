@@ -91,6 +91,11 @@ function openCard(a) {
   cardAgent = a; cardInfo = null; focus = { agent: a, t: 0 }; homeAnim = null;
   card.classList.add('open'); card.classList.remove('info'); card.setAttribute('aria-hidden', 'false');
   renderCard();
+  api.agentProfile(a.id).then((p) => {
+    const soul = String((p.soul && p.soul.text) || '').split(/\n\s*\n/).map((x) => x.trim()).filter((x) => x && !/^#\s/.test(x));
+    a.blurb = soul[0] || ''; a.tools = p.tools || [];
+  }).catch((e) => { a.blurb = `Profile unavailable: ${e.message}`; a.tools = []; })
+    .finally(() => { if (cardAgent === a) renderCard(); });
   $('cClose').focus({ preventScroll: true });
   $('hint').classList.add('gone');
 }
@@ -118,13 +123,14 @@ function renderCard() {
   $('cAvatar').innerHTML = clay(a.id);
   $('cName').textContent = a.name;
   $('cRole').textContent = a.role;
-  $('cBlurb').textContent = a.blurb;
+  // who the agent is and its tools come from solar-agents (SOUL.md, agent.json), read when the card opens
+  $('cBlurb').textContent = a.blurb || 'Loading this agent\'s profile from solar-agents…';
   const k = KIND[a.kind] || KIND.idle;
   $('cStatus').innerHTML = `<span class="pill" style="--p:${k[1]}"><span></span>${k[0]}</span><span class="task">${esc(a.task)}</span>`;
   $('cTools').innerHTML = a.tools.map((t) => `<code>${esc(t)}</code>`).join('');
   const list = $('cTrace');
   if (!a.trace.length) {
-    list.innerHTML = `<p class="empty">Nothing to reason about yet. ${a.id === 'pe' ? 'A platform rule wakes me when a string stays below 0.85 of its own baseline for 30 minutes.' : 'I act when another agent hands me something.'}</p>`;
+    list.innerHTML = '<p class="empty">No steps yet. My steps appear here as I work.</p>';
   } else {
     list.innerHTML = a.trace.map((e) => {
       const who = e.from && e.from !== a.id ? `<span class="from">from ${esc(AGENTS[e.from] ? AGENTS[e.from].name : e.from)}</span>` : (e.to ? `<span class="from">to ${esc(AGENTS[e.to] ? AGENTS[e.to].name : e.to)}</span>` : '');

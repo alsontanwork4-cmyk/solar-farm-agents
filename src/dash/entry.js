@@ -7,6 +7,7 @@ import { clay } from '../shared/avatar.js';
 import { createWeatherFx, fxFromWeather } from '../shared/weatherfx.js';
 import { store, startStore, refreshers, invState, stringRatio, STATE_LABEL, fmt, money, AGENT_META, agentKey, N_INV, N_STR, AUX } from '../shared/store.js';
 import { init as init3d } from './dash3d.js';
+import { profileHTML } from './agentCard.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -163,14 +164,9 @@ function renderCrew() {
 }
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-agent]'); if (b) { e.preventDefault(); openAgentCard(b.dataset.agent); } });
 let openAgent = null;
-const TOOLS = {
-  pe: ['get_inverter_strings', 'rank_strings', 'get_optimizers', 'rank_optimizers', 'query_history', 'estimate_loss', 'search_history', 'log_step', 'handoff'],
-  ops: ['list_assets', 'get_weather_current', 'get_weather_forecast', 'create_task', 'get_task', 'create_vendor_ticket', 'request_isolation', 'handoff'],
-  mgr: ['list_approvals', 'decide_approval', 'approve_isolation', 'get_incident', 'estimate_loss', 'get_energy_report', 'get_vendor_ticket'],
-};
 const KCOL = { TRIGGER: '#e09a1a', THOUGHT: '#8a94a3', ACTION: '#1aa3c4', OBSERVATION: '#3f7fe0', HANDOFF: '#7c5ce0', DECISION: '#2fb36b', RESULT: '#2fb36b' };
 function openAgentCard(k) {
-  openAgent = k; renderAgentCard();
+  openAgent = k; renderAgentCard(); loadProfile(k);
   $('agCard').classList.add('open'); $('agCard').setAttribute('aria-hidden', 'false'); $('scrim').classList.add('on');
 }
 function closeAgentCard() { openAgent = null; $('agCard').classList.remove('open'); $('agCard').setAttribute('aria-hidden', 'true'); $('scrim').classList.remove('on'); }
@@ -186,9 +182,23 @@ function renderAgentCard() {
   $('agBody').innerHTML = `<h4 style="margin:14px 0 10px;font-size:12px;color:var(--mute)">Reasoning and actions (ReAct)</h4>` +
     (tr.length ? `<ol class="trace">${tr.map((e) => `<li style="--k:${KCOL[e.kind] || '#8a94a3'}"><div class="mt"><time>${esc(e.t)}</time><span class="k">${esc(e.kind)}</span>${e.inc ? `<span class="fr">${esc(e.inc)}</span>` : ''}${e.to ? `<span class="fr">to ${esc((AGENT_META[agentKey(e.to)] || {}).name || e.to)}</span>` : ''}</div><p>${esc(e.text)}</p>${e.code ? `<pre class="tool">${esc(e.code)}</pre>` : ''}</li>`).join('')}</ol>`
       : '<p class="empty">No steps yet. The platform event stream will fill this in.</p>') +
-    `<h4 style="margin:16px 0 8px;font-size:12px;color:var(--mute)">Tools</h4><div style="display:flex;flex-wrap:wrap;gap:6px">${TOOLS[k].map((t) => `<code style="padding:4px 8px;border-radius:7px;background:rgba(255,255,255,.07);font:12px 'JetBrains Mono',monospace">${t}</code>`).join('')}</div>`;
+    `<div id="agProfile">${PROFILES[k] ? profileHTML(PROFILES[k]) : '<p class="empty">Loading this agent\'s profile from solar-agents…</p>'}</div>`;
   const b = $('agBody'); b.scrollTop = b.scrollHeight;
 }
+// the agent's definition lives in solar-agents (SOUL.md, skills, tools, memory); re-read it each time the card opens
+function loadProfile(k) {
+  if (!profileLoading[k]) {
+    profileLoading[k] = api.agentProfile(k)
+      .then((p) => { PROFILES[k] = p; })
+      .catch((e) => { PROFILES[k] = null; profileError[k] = e.message; })
+      .finally(() => {
+        profileLoading[k] = null;
+        if (openAgent !== k || !$('agProfile')) return;
+        $('agProfile').innerHTML = PROFILES[k] ? profileHTML(PROFILES[k]) : `<p class="empty">Profile unavailable: ${esc(profileError[k] || 'no answer')}</p>`;
+      });
+  }
+}
+const PROFILES = {}, profileLoading = {}, profileError = {};
 const STEP_KIND = { trigger: 'TRIGGER', thought: 'THOUGHT', action: 'ACTION', observation: 'OBSERVATION', decision: 'DECISION', result: 'RESULT', handoff: 'HANDOFF' };
 const toolText = (tc) => (!tc ? '' : typeof tc === 'string' ? tc : `${tc.method || ''} ${tc.path || tc.tool || ''}${tc.params ? '\n' + JSON.stringify(tc.params) : ''}${tc.response_summary ? '\n→ ' + tc.response_summary : ''}`.trim());
 async function loadTimelines() {
@@ -626,7 +636,7 @@ bus.on('ev:chat.message', (ev) => {
   if (typing) { typing.remove(); typing = null; }
   bubble(d.text || '', false);
 });
-bubble('Hi, I’m the Farm Manager. Ask me about the plant, losses or the battery. I answer with the same tools the agents use.', false);
+bubble('Chat with the Farm Manager agent from solar-agents. It answers from the live platform.', false);
 
 /* ---------------- wiring ---------------- */
 function refreshAllViews() { paintPower(); paintBattery(); paintSky(); paintForecast(); paintEvents(); paintTickets(); paintApprovals(); renderCrew(); headerStatus(); paintMap(); drawChart(); if (bView === 'day') drawBatteryDay(); }

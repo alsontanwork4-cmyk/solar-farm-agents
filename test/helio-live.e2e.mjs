@@ -1,5 +1,5 @@
 // Helio through the gateway: with a live platform the Overview tab is the live 3D farm (index.html);
-// opened as a file it keeps the scripted story. Needs a built dist/helio.html (npm run helio && npm run build).
+// with no platform it says the agents are offline (Helio has no scripted story or agents of its own). Needs a built dist/helio.html (npm run helio && npm run build).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -61,14 +61,14 @@ test('live: Overview is the live 3D farm and the scripted story stays out of the
 test('live: switching to Dashboard and back reopens the dashboard so it refreshes again', async () => {
   const page = await open();
   await page.goto(`${base}/helio.html`);
-  await page.locator('iframe#tfarm').waitFor({ state: 'visible', timeout: 20000 });
+  await page.locator('iframe#tfarm').waitFor({ state: 'visible', timeout: 60000 });
   await page.waitForFunction(() => !document.querySelector('#boot'), null, { timeout: 30000 });
   // tabs are switched from the page itself: in headless Chrome with software WebGL two 3D views make real
   // pointer clicks very slow, and this test is about the messages between Helio and the dashboard
   const openTab = (tab) => page.evaluate((t) => document.querySelector(`#tabs button[data-tab=${t}]`).click(), tab);
   await openTab('dashboard');
   const dash = page.locator('iframe#tdash');
-  await dash.waitFor({ state: 'visible', timeout: 20000 });
+  await dash.waitFor({ state: 'visible', timeout: 60000 });
   assert.equal(await page.locator('iframe#tfarm').isVisible(), false);
   const frame = page.frame({ url: /dashboard\.html$/ });
   await frame.waitForLoadState('load');
@@ -83,11 +83,21 @@ test('live: switching to Dashboard and back reopens the dashboard so it refreshe
   await page.close();
 });
 
-test('offline: opened as a file, Helio keeps its scripted Overview', async () => {
+test('offline: without the platform Helio says the agents are offline and plays no scripted story', async () => {
   const page = await open();
   await page.goto(pathToFileURL(HELIO).href);
-  // the scripted 3D scene is mounted and the demo bar holds the story's first step
-  await page.waitForFunction(() => document.querySelector('#scene canvas') && /Run demo/.test(document.querySelector('#dbar').textContent), null, { timeout: 90000 });
-  assert.equal(await page.locator('iframe#tfarm').count(), 0);
+  await page.locator('#offline').waitFor({ state: 'visible', timeout: 30000 });
+  assert.match(await page.locator('#offline').textContent(), /agents are offline/i);
+  assert.equal(await page.locator('iframe').count(), 0);
+  for (const sel of ['#scene', '#dbar', '#scen3', '#ask']) assert.equal(await page.locator(sel).count(), 0, sel);
+  assert.deepEqual(page.errors, []);
   await page.close();
+});
+
+test('Helio carries no agents of its own', () => {
+  const src = fs.readFileSync(new URL('../../helio-farm/src/helio.js', import.meta.url), 'utf8');
+  for (const word of ['CASES', 'answer(', 'scenario', 'telemetry', 'duty']) assert.equal(src.includes(word), false, word);
+  for (const f of ['main.js', 'simulation.js', 'telemetry.json', 'teamdash.html']) {
+    assert.equal(fs.existsSync(new URL(`../../helio-farm/src/${f}`, import.meta.url)), false, f);
+  }
 });

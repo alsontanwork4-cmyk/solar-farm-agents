@@ -30,18 +30,21 @@ npm run build
 VSF_CREDENTIALS=<backend>/var/credentials.json npm run gateway
 ```
 
-Open http://127.0.0.1:8080/ (3D farm), http://127.0.0.1:8080/dashboard.html, or http://127.0.0.1:8080/helio.html
-(Helio: its Dashboard tab shows this dashboard on the live backend). `public/helio.html` is Helio's built
-`out/index.html`; copy the new one there and run `npm run build` when Helio changes.
+Open http://127.0.0.1:8080/helio.html: Helio's Overview is the live 3D farm (`index.html`) and its Dashboard tab
+the live dashboard (`dashboard.html`). The pages also open on their own at http://127.0.0.1:8080/ and /dashboard.html.
+`npm run helio` builds `../helio-farm` and copies its `out/index.html` to `public/helio.html`; run `npm run build` after it.
 
-Helio opened as a file (no backend) shows the same dashboard on recorded backend data, and it follows Helio's 3D Soiling case:
-when the 3D case is at 10:32, the dashboard shows the backend's answers at 10:32. `scripts/snapshot-data.json` holds this backend's
-answers on 5 Dec 09:45–11:30 (every 5 min plus 10:26/10:31/10:32/10:38, scenario main) and `scripts/snapshot-events.json` its SSE events.
-They were recorded with `scripts/record/` on a fresh database: the platform opened INC-0001 by itself at 10:25, then scripted MCP calls
-(no model) played the story: PE handoff → Ops drone T-0001 (finding: soiling) → cleaning T-0002 + APR-0001 → Mgr approve →
-recovery measured by the platform → PE resolve at 11:15. `node scripts/make_offline_dash.mjs` (after `npm run build`) packs dashboard.html,
-config.js, dashboard.js, that data and `scripts/offline_shim.js` (stands in for fetch / EventSource) into `../helio-farm/src/teamdash.html`;
-Helio's build adds it to its page. The older 13:00–17:00 recording is kept as `scripts/snapshot-data-1300-1700.json`.
+## The agents are solar-agents
+
+The agents on these pages are the ones in solar-agents (Farm Manager, Platform Engineer, Field Ops Manager), driven by
+the platform's events. Nothing here plays a scripted story: with no platform behind the gateway, Helio says the agents
+are offline. The gateway also forwards, to solar-agents on `SOLAR_API` (default http://127.0.0.1:8000), only:
+
+- `GET/POST /agent/chat/<pe|ops|mgr>/messages`: the operator's (Alice's) direct messages with that agent;
+- `GET /agent/profile/<pe|ops|mgr>`: the agent's profile (SOUL, skills, tools, memory, current task) shown on its card.
+
+Tests: `npm test` (gateway, chat, profile card, names, clock speeds) and `npm run test:e2e` (Helio in a browser; needs
+`npm run helio && npm run build` first).
 
 Gateway settings: `VSF_BACKEND` (default `http://127.0.0.1:8001`), `PORT` (8080), `HOST` (127.0.0.1),
 `VSF_TOKEN` (instead of the credentials file).
@@ -90,4 +93,4 @@ which sent hundreds of requests at once. Play / Pause / speed update the button 
 The platform records and replays what agents do; it does not run them. Without the runtime:
 - the platform opens the incident itself (anomaly rule), but nobody works it: no drone or robot task, no approval, no handoff; the 3D agents stay idle
 - telemetry, string status, alarms, anomalies, weather and the clock all work
-- the Aisyah chat cannot answer
+- the Farm Manager chat cannot answer

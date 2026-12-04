@@ -7,7 +7,7 @@ export const CFG = Object.assign({
   apiBase: '/api/v1', eventsPath: '/events', plantId: 'plant-a', currency: 'RM',
   clockSyncMs: 10000, fallbackRefreshMs: 60000, operatorParam: 'op',
   // chat goes to the agents' backend through the gateway (/agent/chat/<role>/messages)
-  chatBase: '/agent/chat', chatPollMs: 1500, chatTimeoutMs: 180000,
+  chatBase: '/agent/chat', chatPollMs: 1500, chatTimeoutMs: 180000, agentProfileBase: '/agent/profile',
   speedPresets: [{ label: '1×', speed: 1 }, { label: '2×', speed: 2 }, { label: '4×', speed: 4 }],
 }, window.VSF_CONFIG || {});
 
@@ -126,6 +126,8 @@ export const api = {
   // the platform has no chat route: chat is a direct message to the agent in the agents' backend.
   // The reply is emitted on the bus as a chat.message event, as the views expect.
   chat: (agent, text) => chat(agent, text),
+  // the agent's own definition in the agents' backend: soul, skills (playbooks), tools, memory, current task
+  agentProfile: (agent) => get('', undefined, `${CFG.agentProfileBase}/${E(agent)}`),
 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

@@ -734,24 +734,24 @@ function makeCharacter(cfg) {
 const AGENTS = {
   mgr: {
     id: 'mgr', name: 'Farm Manager', role: 'AI agent', color: '#7c5ce0',
-    blurb: 'Owns the plant numbers. Approves anything that costs money, weighing it against lost yield.',
-    tools: ['list_approvals', 'decide_approval', 'get_incident', 'estimate_loss', 'get_energy_report', 'get_vendor_ticket', '+10 more'],
+    blurb: '',
+    tools: [],
     home: new V3(-37, 0, 30.5), yaw: 0.35,
     cfg: { style: 'hijab', skin: '#e3ad86', hair: '#9b7cf0', hijabDark: '#8a6ae6', top: '#7c5ce0', pants: '#2d2840', shoes: '#1d1e22', prop: 'tablet' },
     holdL: [-0.25, 0.12, -1.55], holdR: null,
   },
   pe: {
     id: 'pe', name: 'Platform Engineer', role: 'AI agent', color: '#1aa3c4',
-    blurb: 'Watches the telemetry, finds the root cause, and asks for help when the data cannot settle it.',
-    tools: ['get_inverter_strings', 'rank_strings', 'query_history', 'estimate_loss', 'get_optimizers', 'rank_optimizers', 'handoff', '+11 more'],
+    blurb: '',
+    tools: [],
     home: new V3(-27, 0, 30.5), yaw: -0.25,
     cfg: { style: 'short', skin: '#f2c9a2', hair: '#2a2420', top: '#1aa3c4', pants: '#2c3440', shoes: '#ecebe6', prop: 'laptop' },
     holdL: [-0.32, 0.2, -1.3], holdR: [-0.32, -0.2, -1.3],
   },
   ops: {
     id: 'ops', name: 'Field Ops Manager', role: 'AI agent', color: '#f08a24',
-    blurb: 'Runs the field: sends drones to look, then decides whether a cleaning robot or a crew is worth sending.',
-    tools: ['list_assets', 'get_weather_current', 'get_weather_forecast', 'create_task', 'create_vendor_ticket', 'handoff', '+7 more'],
+    blurb: '',
+    tools: [],
     home: new V3(35, 0, 27), yaw: -0.5,
     cfg: { style: 'helmet', skin: '#b0734b', hair: '#221a15', top: '#f08a24', pants: '#4a4f5a', shoes: '#4b3a2a', prop: 'remote', vest: '#ffd23d', helmet: '#ffc23d', mus: true },
     holdL: [-0.3, 0.18, -1.2], holdR: [-0.3, -0.18, -1.2],
@@ -908,6 +908,11 @@ function openCard(a) {
   cardAgent = a; cardInfo = null; focus = { agent: a, t: 0 }; homeAnim = null;
   card.classList.add('open'); card.classList.remove('info'); card.setAttribute('aria-hidden', 'false');
   renderCard();
+  api.agentProfile(a.id).then((p) => {
+    const soul = String((p.soul && p.soul.text) || '').split(/\n\s*\n/).map((x) => x.trim()).filter((x) => x && !/^#\s/.test(x));
+    a.blurb = soul[0] || ''; a.tools = p.tools || [];
+  }).catch((e) => { a.blurb = `Profile unavailable: ${e.message}`; a.tools = []; })
+    .finally(() => { if (cardAgent === a) renderCard(); });
   $('cClose').focus({ preventScroll: true });
   $('hint').classList.add('gone');
 }
@@ -935,13 +940,14 @@ function renderCard() {
   $('cAvatar').innerHTML = clay(a.id);
   $('cName').textContent = a.name;
   $('cRole').textContent = a.role;
-  $('cBlurb').textContent = a.blurb;
+  // who the agent is and its tools come from solar-agents (SOUL.md, agent.json), read when the card opens
+  $('cBlurb').textContent = a.blurb || 'Loading this agent\'s profile from solar-agents…';
   const k = KIND[a.kind] || KIND.idle;
   $('cStatus').innerHTML = `<span class="pill" style="--p:${k[1]}"><span></span>${k[0]}</span><span class="task">${esc(a.task)}</span>`;
   $('cTools').innerHTML = a.tools.map((t) => `<code>${esc(t)}</code>`).join('');
   const list = $('cTrace');
   if (!a.trace.length) {
-    list.innerHTML = `<p class="empty">Nothing to reason about yet. ${a.id === 'pe' ? 'A platform rule wakes me when a string stays below 0.85 of its own baseline for 30 minutes.' : 'I act when another agent hands me something.'}</p>`;
+    list.innerHTML = '<p class="empty">No steps yet. My steps appear here as I work.</p>';
   } else {
     list.innerHTML = a.trace.map((e) => {
       const who = e.from && e.from !== a.id ? `<span class="from">from ${esc(AGENTS[e.from] ? AGENTS[e.from].name : e.from)}</span>` : (e.to ? `<span class="from">to ${esc(AGENTS[e.to] ? AGENTS[e.to].name : e.to)}</span>` : '');

@@ -74,9 +74,25 @@ test('the page cannot pick another persona', async () => {
   assert.equal(seen.agents[0].url, '/api/conversations/dm-alice-field_ops_manager/messages?demo_persona_id=alice');
 });
 
+test("reading an agent's profile goes to the agents backend as operator Alice", async () => {
+  reset();
+  const r = await fetch(`${base}/agent/profile/ops?demo_persona_id=bob`);
+  assert.equal(r.status, 200);
+  assert.equal(seen.agents[0].method, 'GET');
+  assert.equal(seen.agents[0].url, '/api/agents/field_ops_manager/profile?demo_persona_id=alice');
+  assert.equal(seen.agents[0].auth, undefined);
+});
+
+test('profiles are read-only', async () => {
+  reset();
+  const r = await fetch(`${base}/agent/profile/mgr`, { method: 'POST', body: '{}' });
+  assert.equal(r.status, 404);
+  assert.equal(seen.agents.length, 0);
+});
+
 test('only the chat routes reach the agents backend', async () => {
   reset();
-  for (const p of ['/agent/vsf/admin/clock', '/agent/chat/boss/messages', '/agent/chat/mgr/messages/../tasks', '/agent/conversations/solar-operations/messages']) {
+  for (const p of ['/agent/vsf/admin/clock', '/agent/agents/farm_manager/settings', '/agent/profile/boss', '/agent/chat/boss/messages', '/agent/chat/mgr/messages/../tasks', '/agent/conversations/solar-operations/messages']) {
     const r = await fetch(`${base}${p}`, { method: 'POST', body: '{}' });
     assert.equal(r.status, 404, p);
   }

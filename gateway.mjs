@@ -20,8 +20,9 @@
 // The injected token is the operator ("human") token, so anyone who can open the gateway can approve
 // work and move the clock. Keep HOST=127.0.0.1 unless the whole network is trusted.
 //
-// Chat: /agent/chat/<pe|ops|mgr>/messages goes to the agents' backend as the operator's direct message to
-// that agent (GET reads, POST sends). Nothing else reaches the agents' backend, and the platform token is not sent there.
+// Agents: /agent/chat/<pe|ops|mgr>/messages goes to the agents' backend as the operator's direct message to
+// that agent (GET reads, POST sends); GET /agent/profile/<pe|ops|mgr> reads that agent's profile (soul, skills, tools,
+// memory). Nothing else reaches the agents' backend, and the platform token is not sent there.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -45,15 +46,17 @@ const TYPES = {
 };
 const proxied = (p) => p.startsWith('/api/v1/') || p === '/health' || p === '/admin/clock';
 
-// The agents' direct-message threads for operator Alice, by platform role.
-const CHAT_THREAD = { pe: 'dm-alice-platform_engineer', ops: 'dm-alice-field_ops_manager', mgr: 'dm-alice-farm_manager' };
-const CHAT_PATH = /^\/agent\/chat\/([a-z]+)\/messages$/;
-function chatTarget(reqUrl) {
+// solar-agents' agent ids by platform role; chat is the operator Alice's direct-message thread with the agent.
+const AGENT_ID = { pe: 'platform_engineer', ops: 'field_ops_manager', mgr: 'farm_manager' };
+const CHAT_PATH = /^\/agent\/chat\/([a-z]+)\/messages$/, PROFILE_PATH = /^\/agent\/profile\/([a-z]+)$/;
+function agentTarget(method, reqUrl) {
   const u = new URL(reqUrl, 'http://x');
-  const m = CHAT_PATH.exec(u.pathname), thread = m && Object.hasOwn(CHAT_THREAD, m[1]) && CHAT_THREAD[m[1]];
-  if (!thread) return null;
+  const chat = CHAT_PATH.exec(u.pathname), profile = PROFILE_PATH.exec(u.pathname);
+  const role = (chat || profile) && Object.hasOwn(AGENT_ID, (chat || profile)[1]) && AGENT_ID[(chat || profile)[1]];
+  if (!role || (profile && method !== 'GET') || (chat && method !== 'GET' && method !== 'POST')) return null;
+  if (profile) return `/api/agents/${role}/profile?demo_persona_id=alice`;
   u.searchParams.set('demo_persona_id', 'alice');
-  return `/api/conversations/${thread}/messages?${u.searchParams}`;
+  return `/api/conversations/dm-alice-${role}/messages?${u.searchParams}`;
 }
 
 function forward(req, res, upstream, upPath, headers, failure) {
@@ -100,8 +103,8 @@ export function createGateway({ backend, agents, token, dist = path.join(HERE, '
         { code: 'upstream_unavailable', message: 'Platform backend is not reachable.' });
     }
     if (p.startsWith('/agent/')) {
-      const target = (req.method === 'GET' || req.method === 'POST') && chatTarget(req.url);
-      if (!target) { res.writeHead(404, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ ok: false, error: { code: 'not_found', message: 'Not a chat route.' } })); }
+      const target = agentTarget(req.method, req.url);
+      if (!target) { res.writeHead(404, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ ok: false, error: { code: 'not_found', message: 'Not an agent route.' } })); }
       const headers = { ...req.headers, host: solar.host };
       delete headers.cookie; delete headers.authorization;
       return forward(req, res, solar, target, headers,
