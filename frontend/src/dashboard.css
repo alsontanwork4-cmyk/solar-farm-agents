@@ -451,6 +451,37 @@
 .agent-tool input { accent-color: var(--accent); }
 .navigation-scrim { background: rgb(0 0 0 / 0.6); }
 
+/* ---------- Platform farm ---------- */
+.plant-card .readings-headline dt { order: 2; }
+.plant-card .readings-headline dd:not(.readings-caption) { display: flex; align-items: baseline; gap: 6px; }
+.plant-card .readings-headline dd.readings-caption { order: 3; margin-top: 2px; }
+.plant-card .readings-empty { font-size: 22px; color: var(--muted); }
+.plant-card .plant-as-of { grid-column: 1 / -1; }
+.plant-card .state-chip:not([data-state]) { color: var(--warning-ink); background: var(--warning-wash); }
+.legend-note { margin-left: 8px; padding-left: 8px; border-left: 1px solid var(--line-strong); color: var(--subtle); }
+.platform-details .section-top { gap: 12px; }
+.detail-back { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--ink-2); text-decoration: none; }
+.detail-back:hover { color: var(--ink); }
+.detail-problem { margin-top: 10px; padding: 8px 10px; border-radius: 6px; font-size: 12px; color: var(--warning-ink);
+  background: var(--warning-wash); border: 1px solid var(--warning-line); }
+.platform-table-wrap { margin-top: 14px; overflow-x: auto; }
+.platform-table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.platform-table caption { text-align: left; font-size: 13px; font-weight: 500; color: var(--ink); padding-bottom: 8px; }
+.platform-table th, .platform-table td { padding: 7px 12px 7px 0; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line); }
+.platform-table th:first-child { text-align: left; }
+.platform-table thead th { font-weight: 500; font-size: 11px; color: var(--muted); }
+.platform-table tbody th { font-weight: 500; }
+.platform-table tbody th a { color: var(--ink); text-decoration: none; }
+.platform-table tbody th a:hover { color: var(--accent-ink); text-decoration: underline; }
+.platform-table td { color: var(--ink-2); }
+.platform-table tr[data-attention="true"] th a::before {
+  content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 7px; border-radius: 50%;
+  background: var(--warning); vertical-align: middle;
+}
+.platform-table tr[data-attention="true"] .attention-cell { color: var(--warning-ink); }
+.platform-table tr[aria-current="true"] { background: var(--surface-2); }
+.platform-table tr[aria-current="true"] th a { color: var(--ink); }
+
 /* ---------- Responsive ---------- */
 @media (max-width: 1100px) {
   .farm-hero { height: auto; min-height: 0; overflow: visible; display: flex; flex-direction: column; }

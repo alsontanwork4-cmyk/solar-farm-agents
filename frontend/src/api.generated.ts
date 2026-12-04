@@ -677,6 +677,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/vsf/plants/{plant_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Vsf Plant */
+        get: operations["vsf_plant_api_vsf_plants__plant_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/vsf/plants/{plant_id}/realtime": {
         parameters: {
             query?: never;
@@ -723,6 +740,23 @@ export interface paths {
          * @description Typed for type=inverter, the platform's default; other types carry other fields.
          */
         get: operations["vsf_devices_realtime_api_vsf_plants__plant_id__devices_realtime_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vsf/devices/{device_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Vsf Device */
+        get: operations["vsf_device_api_vsf_devices__device_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6650,6 +6684,45 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /**
+         * VsfDeviceMeta
+         * @description One device's metadata; a string also names its inverter, MPPT and module count.
+         */
+        VsfDeviceMeta: {
+            /** Device Id */
+            device_id: string;
+            /** Type */
+            type: string;
+            /** Plant Id */
+            plant_id: string | null;
+            /** Parent Id */
+            parent_id: string | null;
+            /** Name */
+            name?: string | null;
+            /** Inverter Id */
+            inverter_id?: string | null;
+            /** Mppt */
+            mppt?: number | null;
+            /** Modules */
+            modules?: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfDeviceMetaReply */
+        VsfDeviceMetaReply: {
+            /**
+             * Ok
+             * @constant
+             */
+            ok: true;
+            /** Summary */
+            summary: string;
+            /** As Of */
+            as_of: string | null;
+            data: components["schemas"]["VsfDeviceMeta"];
+        } & {
+            [key: string]: unknown;
+        };
         /** VsfDevicePageReply */
         VsfDevicePageReply: {
             /**
@@ -6955,6 +7028,45 @@ export interface components {
             total: number;
             /** Truncated */
             truncated: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * VsfPlant
+         * @description Plant metadata: name, capacity and the currency revenue is reported in.
+         */
+        VsfPlant: {
+            /** Plant Id */
+            plant_id: string;
+            /** Name */
+            name: string | null;
+            /** Capacity Kwp */
+            capacity_kwp: number | null;
+            /** Timezone */
+            timezone: string | null;
+            /** Currency */
+            currency: string | null;
+            /** Tariff Per Kwh */
+            tariff_per_kwh?: number | null;
+            /** Device Counts */
+            device_counts?: {
+                [key: string]: number;
+            } | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** VsfPlantReply */
+        VsfPlantReply: {
+            /**
+             * Ok
+             * @constant
+             */
+            ok: true;
+            /** Summary */
+            summary: string;
+            /** As Of */
+            as_of: string | null;
+            data: components["schemas"]["VsfPlant"];
         } & {
             [key: string]: unknown;
         };
@@ -10181,6 +10293,75 @@ export interface operations {
             };
         };
     };
+    vsf_plant_api_vsf_plants__plant_id__get: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                plant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfPlantReply"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+        };
+    };
     vsf_plant_status_api_vsf_plants__plant_id__realtime_get: {
         parameters: {
             query?: {
@@ -10344,6 +10525,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VsfInverterRealtimeListReply"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfFailure"];
+                };
+            };
+        };
+    };
+    vsf_device_api_vsf_devices__device_id__get: {
+        parameters: {
+            query?: {
+                demo_persona_id?: string;
+            };
+            header?: never;
+            path: {
+                device_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VsfDeviceMetaReply"];
                 };
             };
             /** @description Bad Request */

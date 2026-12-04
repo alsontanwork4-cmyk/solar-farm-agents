@@ -45,6 +45,18 @@ class VsfItems[T](VsfModel):
 
 # Plant and devices (manual M01-M04).
 
+class VsfPlant(VsfModel):
+    """Plant metadata: name, capacity and the currency revenue is reported in."""
+
+    plant_id: str
+    name: str | None
+    capacity_kwp: float | None
+    timezone: str | None
+    currency: str | None
+    tariff_per_kwh: float | None = None
+    device_counts: dict[str, int] | None = None
+
+
 class VsfPlantStatus(VsfModel):
     plant_id: str
     as_of: str | None
@@ -71,6 +83,19 @@ class VsfDevice(VsfModel):
     rated_power_kw: float | None
     string_count: int | None
     optimizer_count: int | None
+
+
+class VsfDeviceMeta(VsfModel):
+    """One device's metadata; a string also names its inverter, MPPT and module count."""
+
+    device_id: str
+    type: str
+    plant_id: str | None
+    parent_id: str | None
+    name: str | None = None
+    inverter_id: str | None = None
+    mppt: int | None = None
+    modules: int | None = None
 
 
 class VsfStringsSummary(VsfModel):
@@ -294,7 +319,15 @@ class VsfClockInput(BaseModel):
     paused: bool | None = None
 
 
+class VsfPlantReply(VsfReply[VsfPlant]):
+    pass
+
+
 class VsfPlantStatusReply(VsfReply[VsfPlantStatus]):
+    pass
+
+
+class VsfDeviceMetaReply(VsfReply[VsfDeviceMeta]):
     pass
 
 

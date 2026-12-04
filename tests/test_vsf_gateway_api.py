@@ -253,7 +253,10 @@ def test_typed_models_match_platform(gateway):
 
     with gateway.http() as client:
         live = {
+            "plants/plant-a": ui.VsfPlantReply,
             "plants/plant-a/realtime": ui.VsfPlantStatusReply,
+            "devices/INV-09": ui.VsfDeviceMetaReply,
+            "devices/INV-09.PV07": ui.VsfDeviceMetaReply,
             "plants/plant-a/devices?type=inverter": ui.VsfDevicePageReply,
             "plants/plant-a/devices/realtime?type=inverter": ui.VsfInverterRealtimeListReply,
             "devices/INV-09/strings": ui.VsfStringListReply,

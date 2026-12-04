@@ -23,8 +23,9 @@ from .client import TIMEOUT_SECONDS
 from .config import VsfSettings
 from .ui_contracts import (
     VsfAnyReply, VsfApprovalDecisionInput, VsfApprovalPageReply, VsfApprovalReply, VsfClockInput, VsfClockReply,
-    VsfCommandReply, VsfDevicePageReply, VsfFailure, VsfHealth, VsfIncidentDetailReply, VsfIncidentPageReply,
-    VsfInverterRealtimeListReply, VsfIsolationDecisionInput, VsfIsolationReply, VsfPlantStatusReply, VsfStatus,
+    VsfCommandReply, VsfDeviceMetaReply, VsfDevicePageReply, VsfFailure, VsfHealth, VsfIncidentDetailReply, VsfIncidentPageReply,
+    VsfInverterRealtimeListReply, VsfIsolationDecisionInput, VsfIsolationReply, VsfPlantReply, VsfPlantStatusReply,
+    VsfStatus,
     VsfStringListReply, VsfTaskReply, VsfVendorTicketReply,
 )
 
@@ -191,6 +192,10 @@ def vsf_router(settings: VsfSettings | None, inspection_scope: ScopeDependency,
         return StreamingResponse(stream(), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
+    @router.get("/plants/{plant_id}", responses={200: {"model": VsfPlantReply}, **READ_ERRORS})
+    async def vsf_plant(request: Request, plant_id: str) -> Response:
+        return await read(request, f"plants/{plant_id}")
+
     @router.get("/plants/{plant_id}/realtime", responses={200: {"model": VsfPlantStatusReply}, **READ_ERRORS})
     async def vsf_plant_status(request: Request, plant_id: str) -> Response:
         return await read(request, f"plants/{plant_id}/realtime")
@@ -206,6 +211,10 @@ def vsf_router(settings: VsfSettings | None, inspection_scope: ScopeDependency,
                 description="Typed for type=inverter, the platform's default; other types carry other fields.")
     async def vsf_devices_realtime(request: Request, plant_id: str, type: str | None = None) -> Response:
         return await read(request, f"plants/{plant_id}/devices/realtime")
+
+    @router.get("/devices/{device_id}", responses={200: {"model": VsfDeviceMetaReply}, **READ_ERRORS})
+    async def vsf_device(request: Request, device_id: str) -> Response:
+        return await read(request, f"devices/{device_id}")
 
     @router.get("/devices/{device_id}/strings", responses={200: {"model": VsfStringListReply}, **READ_ERRORS})
     async def vsf_inverter_strings(request: Request, device_id: str) -> Response:
