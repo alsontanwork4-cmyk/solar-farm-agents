@@ -54,7 +54,7 @@ The platform starts paused. The first start on a new database can take several m
 
 ### Model proxy
 
-Agent runs and chat need the local CLI Proxy. Set `OPENAI_BASE_URL` to the proxy's `/v1` endpoint and `OPENAI_API_KEY` in the backend environment or in an ignored `.env` at the repository root. Without them the app starts, but agents do not run and `/api/vsf/status` reports the model as `missing`.
+Agent runs and chat need the local CLI Proxy. Copy `.env.example` to `.env` (git-ignored) and fill in your own values: `OPENAI_BASE_URL` (the proxy's `/v1` endpoint on localhost) and `OPENAI_API_KEY`, plus the platform settings. The gateway has its own `command-centre/.env.example`. Without them the app starts, but agents do not run and `/api/vsf/status` reports the model as `missing`.
 
 ### Start the app
 
