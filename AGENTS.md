@@ -1,6 +1,6 @@
 # Solar Farm Agents
 
-[Section H of the architecture](docs/architecture.md#h-hackathon-v1-build-cut-and-deferred-hardening) defines v1. Section G is background research. H.2 is deferred.
+[Section J of the architecture](docs/architecture.md#j-platform-integration) defines the current build on the Virtual Solar Farm platform. [Section H](docs/architecture.md#h-hackathon-v1-build-cut-and-deferred-hardening) is the v1 history, and H.2 is deferred. Section G is background research.
 
 ## Hard rules
 
