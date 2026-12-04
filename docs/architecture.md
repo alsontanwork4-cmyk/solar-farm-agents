@@ -34,7 +34,7 @@ The same role can respond in a DM, lead the operations group, or execute a persi
 
 | Component | Planned location or content |
 | --- | --- |
-| SOUL.md | backend/agents/farm_manager/SOUL.md (agent.json lists its label, sources, tools and skills) |
+| SOUL.md | backend/agents/farm_manager/SOUL.md (agent.json holds its label, platform role, sources, tool grants and skills) |
 | memory.md | data/workspaces/{workspace_id}/agents/farm_manager/memory.md |
 | Agent definition | Python configuration for model, instructions, tools, output schema, and budgets |
 | Current context | The request, case state, affected assets, specialist findings, pending jobs, priorities, and relevant scoped history |
@@ -147,7 +147,7 @@ Platform does not book physical work or declare a whole case closed. It returns 
 
 | Component | Planned location or content |
 | --- | --- |
-| SOUL.md | backend/agents/platform_engineer/SOUL.md (agent.json lists its label, sources, tools and skills) |
+| SOUL.md | backend/agents/platform_engineer/SOUL.md (agent.json holds its label, platform role, sources, tool grants and skills) |
 | memory.md | data/workspaces/{workspace_id}/agents/platform_engineer/memory.md |
 | Agent definition | Analytical tool set, model, output/verification schemas, and run limits |
 | Current context | Assignment, electrical topology, relevant measurement interval, quality flags, operating limits, prior analysis, and requested outcome |
@@ -251,7 +251,7 @@ It distinguishes a visible deposit from measured energy loss, a hotspot from a u
 
 | Component | Planned location or content |
 | --- | --- |
-| SOUL.md | backend/agents/field_ops_manager/SOUL.md (agent.json lists its label, sources, tools and skills) |
+| SOUL.md | backend/agents/field_ops_manager/SOUL.md (agent.json holds its label, platform role, sources, tool grants and skills) |
 | memory.md | data/workspaces/{workspace_id}/agents/field_ops_manager/memory.md |
 | Agent definition | Vision-capable model/configuration, evidence tools, assignment-scoped action tools, and output schema |
 | Current context | Diagnostic question, asset mapping, capture conditions, images/tests, previous visits, applicable procedures, and assigned action scope |
@@ -883,7 +883,8 @@ flowchart TB
 ~~~text
 frontend/src/                 Farm map, case timeline, group/DMs, profiles, connectors
 backend/api/                  HTTP commands, demo personas, queries and SSE
-backend/agents/{role}/        agent.json (label, sources, tools, skills), SOUL.md, MEMORY.md default, skills/*.md
+backend/agents/{role}/        agent.json (label, platform role, sources, tool grants, skills), SOUL.md, MEMORY.md default, skills/*.md
+backend/agents/shared/        standing rules all three agents read: platform, chat, consultation and memory rules
 backend/runtime/              Scoped prompts, SDK loops, consultation and scheduler
 backend/services/             Cases, jobs, numerical gates, memory facts and media binding
 backend/connectors/           Source configuration, credentials, discovery and grants
@@ -1139,7 +1140,7 @@ The design is [backend-integration/README.md](backend-integration/README.md) and
 | Farm Manager | `mgr` | all `mgr` tools | `mgr` read tools |
 | Operator (Alice) | `human` | — | UI only, through the gateway (J.7) |
 
-The role tool lists are a copy of the platform's `roles.json` at the pinned SHA (`backend/vsf/tools.py`). `test_contract_pin` compares them with the running platform, so the pin and the copy are bumped together.
+Each agent's `agent.json` names its platform role and lists its tools. That list is the grant: `backend/vsf/tools.py` reads it, and removing a tool there removes it from the agent's runs. The lists copy the platform's `roles.json` at the pinned SHA. `test_contract_pin` compares them with the running platform, so the pin and the copy are bumped together.
 
 The platform token decides the role. `SOLAR_VSF_CREDENTIALS_FILE` points at the platform's `credentials.json` (`{role: token}` for `pe`, `ops`, `mgr` and `human`). The app refuses a file with a missing role or a token shared by two roles. Tokens are held as `SecretStr`. They never appear in logs, API responses, the browser, prompts or SQLite. Each agent run gets only its own role's token. The `human` token stays on the server. The UI gateway, the event pump, the clock hold, the runtime guards' reads and the status check use it. The file lives in the git-ignored vendor tree or another ignored location and is never committed.
 

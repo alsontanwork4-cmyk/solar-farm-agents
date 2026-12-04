@@ -1,96 +1,22 @@
-"""The platform's role tool contract, copied from agent-tools/roles.json at the pinned SHA (scripts/vsf-platform.json).
+"""The platform's role tool contract, read from each agent's agent.json (backend/agents/<id>/).
 
-test_contract_pin checks this copy against the running platform; bump both together.
+The lists there copy agent-tools/roles.json at the pinned SHA (scripts/vsf-platform.json). test_contract_pin checks
+them against the running platform; bump both together.
 """
 
-from .config import Role
+from collections.abc import Mapping
 
-PLATFORM_ROLE_TOOLS: dict[Role, frozenset[str]] = {
-    "pe": frozenset({
-        "create_incident",
-        "estimate_loss",
-        "get_command",
-        "get_device_realtime",
-        "get_energy_report",
-        "get_incident",
-        "get_inverter_strings",
-        "get_isolation",
-        "get_optimizer_findings",
-        "get_optimizers",
-        "get_plant_status",
-        "get_task",
-        "get_vendor_ticket",
-        "get_weather_forecast",
-        "handoff",
-        "list_alarms",
-        "list_anomalies",
-        "list_assets",
-        "list_devices",
-        "list_reports",
-        "log_step",
-        "propose_command",
-        "query_history",
-        "rank_optimizers",
-        "rank_strings",
-        "search_history",
-        "update_incident",
-    }),
-    "ops": frozenset({
-        "complete_module_replacement",
-        "create_incident",
-        "create_task",
-        "create_vendor_ticket",
-        "get_device_realtime",
-        "get_incident",
-        "get_isolation",
-        "get_optimizer_findings",
-        "get_optimizers",
-        "get_plant_status",
-        "get_task",
-        "get_vendor_ticket",
-        "get_weather_forecast",
-        "handoff",
-        "list_alarms",
-        "list_anomalies",
-        "list_assets",
-        "list_devices",
-        "list_reports",
-        "log_step",
-        "rank_optimizers",
-        "request_isolation",
-        "search_history",
-        "update_incident",
-    }),
-    "mgr": frozenset({
-        "create_incident",
-        "decide_approval",
-        "decide_isolation",
-        "estimate_loss",
-        "get_command",
-        "get_device_realtime",
-        "get_energy_report",
-        "get_incident",
-        "get_isolation",
-        "get_optimizer_findings",
-        "get_optimizers",
-        "get_plant_status",
-        "get_task",
-        "get_vendor_ticket",
-        "get_weather_forecast",
-        "handoff",
-        "list_alarms",
-        "list_anomalies",
-        "list_approvals",
-        "list_assets",
-        "list_reports",
-        "log_step",
-        "query_history",
-        "rank_optimizers",
-        "search_history",
-        "submit_report",
-        "update_incident",
-    }),
-}
+from ..agent_definitions import AgentDefinition, definitions
+from ..agent_settings import LOCAL_TOOLS as SERVED_LOCALLY
+from .config import AGENT_ROLES, Role
+
+
+def platform_role_tools(agents: Mapping[str, AgentDefinition]) -> dict[Role, frozenset[str]]:
+    """Each platform role's grant: its agent's listed tools, less the ones this app serves itself."""
+    return {AGENT_ROLES[agent_id]: frozenset(agents[agent_id].tools) - SERVED_LOCALLY.keys() for agent_id in AGENT_ROLES}
+
+
+PLATFORM_ROLE_TOOLS: dict[Role, frozenset[str]] = platform_role_tools(definitions())
 
 # Manual §4: the tools that change platform state. Everything else a role holds is a read.
 WRITE_TOOLS: frozenset[str] = frozenset({
