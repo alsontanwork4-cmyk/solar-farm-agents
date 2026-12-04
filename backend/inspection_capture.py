@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .field_ops_media import MissingFrame
 from .inspection_catalog import VisualState, catalog
 from .inspection_contracts import (
-    CaptureMetadata, CaptureRequest, FootprintBounds, Geometry, RADIOMETRY_FIELDS, ThermalOperatingPoint, VIEW_NAMES, Views,
+    CaptureMetadata, CaptureRequest, FootprintBounds, Geometry, ThermalOperatingPoint, VIEW_NAMES, Views,
 )
 from .replay import read_clock, site_for_replay
 from .replay_measurements import replay_model
@@ -227,28 +227,6 @@ class InspectionCaptureService:
     def initialize(self):
         with connect(self.path) as db:
             db.executescript(SCHEMA)
-
-    def restrict_legacy_rgb_jobs(self):
-        """Remove links to IR from RGB job captures written before instrument filtering."""
-        with connect(self.path) as db, db:
-            db.execute("BEGIN IMMEDIATE")
-            rows = db.execute("""
-                SELECT c.id, c.metadata FROM inspection_jobs j JOIN inspection_captures c
-                  ON c.id = json_extract(j.record, '$.evidence.capture.capture_id')
-                WHERE json_extract(j.record, '$.quote.inspection_type') IN ('drone_rgb', 'ground_visual')
-                  AND json_extract(c.metadata, '$.views.ir_wide') IS NOT NULL
-            """).fetchall()
-            for row in rows:
-                capture = CaptureMetadata.model_validate_json(row["metadata"])
-                record = capture.model_dump()
-                for field in ("views", "frame_geometry"):
-                    record[field] = {name: record[field][name] for name in VIEW_NAMES[:2]}
-                record.update(dict.fromkeys(RADIOMETRY_FIELDS))
-                record.update(radiometry_provenance="unavailable", quality_caveats=rgb_caveats(capture.quality))
-                restricted = CaptureMetadata.model_validate(record)
-                db.execute("UPDATE inspection_captures SET metadata = ? WHERE id = ?", (restricted.model_dump_json(), row["id"]))
-                db.execute("DELETE FROM inspection_frames WHERE capture_id = ? AND id IN (?, ?)",
-                           (row["id"], capture.views.ir_wide, capture.views.ir_detail))
 
     def is_current(self, workspace_id: str, run_id: str, context_epoch: int) -> bool:
         with connect(self.path) as db:

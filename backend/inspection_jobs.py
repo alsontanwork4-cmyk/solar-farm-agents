@@ -26,6 +26,8 @@ CREATE TABLE IF NOT EXISTS inspection_reservations (
     resource TEXT NOT NULL,
     job_id TEXT PRIMARY KEY REFERENCES inspection_jobs(id)
 );
+CREATE INDEX IF NOT EXISTS inspection_reservations_by_resource
+    ON inspection_reservations(workspace_id, run_id, resource);
 '''
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS inspection_assignments (
@@ -117,17 +119,6 @@ class InspectionRefusal(Exception):
 def initialize(path):
     with connect(path) as db:
         db.executescript(SCHEMA)
-        with db:
-            db.execute("BEGIN IMMEDIATE")
-            if any(row["name"] == "resource" and row["pk"] for row in db.execute(
-                "PRAGMA table_info(inspection_reservations)"
-            )):
-                db.execute("ALTER TABLE inspection_reservations RENAME TO single_inspection_reservations")
-                db.execute(RESERVATION_TABLE)
-                db.execute("INSERT INTO inspection_reservations SELECT * FROM single_inspection_reservations")
-                db.execute("DROP TABLE single_inspection_reservations")
-            db.execute("""CREATE INDEX IF NOT EXISTS inspection_reservations_by_resource
-                          ON inspection_reservations(workspace_id, run_id, resource)""")
 
 
 def calendar_revision(db, clock, resource):
@@ -524,7 +515,7 @@ def cleaning_contract(db, clock, case, contract_id, target, *, committed=False):
 
 
 def persist_assignment(db, clock, case, command_id, payload, assignment, predecessor):
-    # The legacy row's unique key is now generated internally. User and
+    # The assignment ID is the row's unique key. User and
     # Manager command IDs live only in their trusted origin namespaces.
     db.execute('INSERT INTO inspection_assignments VALUES (?, ?, ?, ?, ?, ?, ?)',
                (assignment.id, WORKSPACE_ID, clock.run_id, case.id, assignment.id, payload, assignment.model_dump_json()))

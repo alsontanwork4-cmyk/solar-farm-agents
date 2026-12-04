@@ -4,7 +4,6 @@ import json
 
 from .memory_context import inherit_dependencies, valid_dependencies_sql
 from .portfolio_scope import SHARED_SOURCES
-from .storage import connect
 
 PRIVATE_EVIDENCE_SOURCES = frozenset({"operations-group", "synthetic-telemetry", "farm-topology"})
 
@@ -173,56 +172,6 @@ def tool_sources(operation, data):
     if operation == "get_farm_context":
         return {"farm-topology", *(item["source_id"] for item in data.get("observations", []))}
     return set()
-
-
-def backfill(path):
-    """Protect old outputs using archived tool results and possible prior context.
-
-    Earlier provider receipts did not retain the selected prompt tail. For those
-    turns only, inherit earlier dependencies in the same role and replay.
-    """
-    with connect(path) as db, db:
-        db.execute("BEGIN IMMEDIATE")
-        # Earlier consultation receipts already identified their original task.
-        db.execute("""
-            INSERT OR IGNORE INTO conversation_source_origins
-            SELECT consumer.id, origin.origin_message_id FROM platform_tool_attempts attempt
-            JOIN platform_roots root ON root.id = attempt.root_id
-            LEFT JOIN peer_consultations owner ON owner.task_id = root.task_id
-            JOIN conversation_turns consumer ON consumer.task_id = coalesce(owner.root_task_id, root.task_id)
-            JOIN peer_consultations origin ON origin.task_id = json_extract(attempt.record, '$.evidence.task_id')
-            WHERE root.playbook IN ('group_chat', 'peer_consultation')
-              AND json_extract(attempt.record, '$.operation') = 'consult_peer'
-              AND consumer.id <> origin.origin_message_id
-        """)
-        rows = db.execute("""
-            SELECT c.rowid AS sequence, c.* FROM conversation_turns c
-            JOIN case_tasks t ON t.id = c.task_id AND t.kind = 'group_chat'
-            WHERE NOT EXISTS (SELECT 1 FROM conversation_source_uses u WHERE u.message_id = c.id)
-            ORDER BY c.rowid
-        """).fetchall()
-        for row in rows:
-            if db.execute("SELECT 1 FROM portfolio_records WHERE task_id = ?", (row["task_id"],)).fetchone():
-                record_sources(db, row["id"], set(SHARED_SOURCES))
-                continue
-            sources = set()
-            receipts = db.execute("""
-                SELECT a.record FROM platform_roots r JOIN platform_tool_attempts a ON a.root_id = r.id
-                WHERE r.task_id = ? AND json_extract(a.record, '$.status') = 'ok'
-            """, (row["task_id"],)).fetchall()
-            if row["reply"] or receipts:
-                sources.update(item[0] for item in db.execute("""
-                    SELECT DISTINCT source.value FROM conversation_turns prior
-                    JOIN conversation_source_uses used ON used.message_id = prior.id JOIN json_each(used.sources) source
-                    WHERE prior.workspace_id = ? AND prior.conversation_id = ? AND prior.audience = ?
-                      AND prior.run_id = ? AND prior.context_epoch = ? AND prior.recipient_id = ? AND prior.rowid < ?
-                """, tuple(row[key] for key in (
-                    "workspace_id", "conversation_id", "audience", "run_id", "context_epoch", "recipient_id", "sequence",
-                ))))
-            for receipt in receipts:
-                tool = json.loads(receipt[0])
-                sources.update(tool_sources(tool["operation"], tool.get("evidence") or {}))
-            record_sources(db, row["id"], sources)
 
 
 def group_access_stamp(db, scope):

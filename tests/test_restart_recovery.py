@@ -285,7 +285,7 @@ def test_conflicting_action_payloads_and_missing_reservation_remain_visible_afte
         assert len(requests(tmp_path)) == 7
 
 
-def test_resume_reads_unconsumed_legacy_terminal_event_once(tmp_path):
+def test_resume_consumes_an_unconsumed_terminal_event_once(tmp_path):
     control(tmp_path, 'clock', 0)
     control(tmp_path, 'crash', 'after-consumption')
     with backend(tmp_path) as (client, _):
@@ -297,7 +297,7 @@ def test_resume_reads_unconsumed_legacy_terminal_event_once(tmp_path):
         control(tmp_path, 'clock', 35)
         eventually(lambda: (tmp_path / 'checkpoint').exists(), bool)
     (tmp_path / 'crash').unlink()
-    # A legacy database retains the terminal job and event without a consumption receipt.
+    # Remove the consumption receipt while retaining the terminal job and event.
     # Model the unconsumed predecessor without changing the job, charge or event.
     with sqlite3.connect(tmp_path / 'farm.sqlite3') as db:
         db.execute('DELETE FROM inspection_terminal_consumptions WHERE job_id = ?', (job['id'],))

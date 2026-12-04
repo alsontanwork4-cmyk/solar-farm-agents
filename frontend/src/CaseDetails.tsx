@@ -146,7 +146,6 @@ function TaskActivity({ task, persona, refresh, managerCanStop }: {
   const manager = task.kind === 'decision';
   const canStop = (platform && task.state === 'running') ||
     (manager && managerCanStop && ['ready', 'running', 'waiting'].includes(task.state));
-  const reviewSourceId = task.manager_trigger === 'operator_review' ? task.manager_review_source_id : undefined;
   const taskLabel = diagnostic ? 'Diagnostic assessment' : interpretation ? 'Recovery interpretation'
     : task.kind === 'verification_wait' ? 'Verification window' : 'Case decision';
   const taskName = diagnostic ? 'Platform Engineer diagnosis' : interpretation ? 'Platform Engineer interpretation'
@@ -182,13 +181,7 @@ function TaskActivity({ task, persona, refresh, managerCanStop }: {
       {task.last_outcome && <p role="status" className={task.last_outcome.status === 'validated_success' ? undefined : 'case-problem'}>
         {task.last_outcome.detail}
       </p>}
-      {task.wait_condition && <p className="case-problem">{task.wait_condition}
-        {reviewSourceId &&
-          <> <button type="button" className="capture-link"
-            onClick={() => document.getElementById(reviewSourceId)?.scrollIntoView()}>
-            View original failed prerequisite
-          </button></>}
-      </p>}
+      {task.wait_condition && <p className="case-problem">{task.wait_condition}</p>}
       {account && <p><strong>{account.disposition === 'inconclusive' ? 'Inconclusive' : 'Assessment'}</strong> · {account.findings}</p>}
       {!!partialOutputs.length && <details className="case-hypothesis">
         <summary>Partial, unvalidated output</summary>

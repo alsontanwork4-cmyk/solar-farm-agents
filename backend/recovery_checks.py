@@ -152,10 +152,6 @@ def resolve_window_evidence(db, clock, contract, window_start, post, receipts, s
         return weather_observation_rejection(sample, committed_minute(sample.farm_time))
 
     reject_observation = weather_rejection if contract.draft.measurement == "weather_consistency" else None
-    if contract.draft.calibration == "cleaning-public-nameplate-v1":
-        def reject_observation(sample):
-            if sample.poa_origin is None:
-                return replay_irradiance(sample, committed_minute(sample.farm_time))[0]
     if contract.draft.calibration == INVERTER_CALIBRATION:
         from .inverter_replay import observation
 

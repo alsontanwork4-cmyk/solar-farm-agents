@@ -2294,14 +2294,6 @@
                 }
             },
             {
-                "code": "reportRedeclaration",
-                "range": {
-                    "startColumn": 12,
-                    "endColumn": 30,
-                    "lineCount": 1
-                }
-            },
-            {
                 "code": "reportArgumentType",
                 "range": {
                     "startColumn": 87,
@@ -4418,14 +4410,6 @@
                 "range": {
                     "startColumn": 63,
                     "endColumn": 67,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportOptionalSubscript",
-                "range": {
-                    "startColumn": 15,
-                    "endColumn": 55,
                     "lineCount": 1
                 }
             },

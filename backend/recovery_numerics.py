@@ -266,16 +266,9 @@ def observation_interval(contract, window_start):
 def post_eligibility(contract, window_start, samples, *, observation_rejection=None):
     draft, criteria = contract.draft, contract.criteria
     start, deadline = observation_interval(contract, window_start)
-    anchor = contract.poa_anchor_wm2
-    if contract.calculation_version == "d4-matched-mean-v1":
-        # Older records retain their original calculation recipe.
-        pre = eligible(contract.pre_evidence)
-        baseline = [row.sample.poa_wm2 for row in pre if row.phase == "baseline"]
-        support = baseline or [row.sample.poa_wm2 for row in pre if row.phase == "reference"]
-        anchor = median(support) if support else None
     post = eligibility(
         samples, {s.id: s for s in contract.sources if s.kind == "follow_up"}, contract.run_id,
-        draft, criteria, "post", start, deadline, anchor, observation_rejection=observation_rejection,
+        draft, criteria, "post", start, deadline, contract.poa_anchor_wm2, observation_rejection=observation_rejection,
     )
     candidates = eligible(post)
     if draft.measurement == SENSOR_MEASUREMENT:

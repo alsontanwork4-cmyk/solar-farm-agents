@@ -144,27 +144,6 @@ def queue_escalation(db, clock, case, task_id, detail):
     enqueue(db, clock, case, "escalation", task_id, detail, parent=task_id)
 
 
-def reconcile_legacy_timer(db, clock, case, task):
-    # Before failed escalations started recording operator_review, their timers
-    # inherited the Manager decision as a validated parent, not the failed task.
-    source = task
-    seen = set()
-    while source.manager_trigger == "reconsideration" and source.parent_id and source.id not in seen:
-        seen.add(source.id)
-        source = task_record(db, source.parent_id)
-        if source is None or source.case_id != case.id or source.run_id != clock.run_id:
-            return False
-    if source.manager_trigger != "escalation" or not source.parent_id or validated(db, source.parent_id):
-        return False
-    save_task(db, task.model_copy(update={
-        "state": "waiting", "deadline": None, "manager_trigger": "operator_review",
-        "manager_review_source_id": source.parent_id,
-        "wait_condition": "Waiting for operator review of the original failed prerequisite.",
-    }))
-    publish(db, clock, case, task.id)
-    return True
-
-
 def request_decision(db, clock, case, request, actor):
     if request.run_id != clock.run_id:
         raise DiagnosisHalt("superseded", "Refresh the replay before requesting a decision.")
@@ -183,16 +162,7 @@ def request_decision(db, clock, case, request, actor):
         raise DiagnosisHalt("missing_input", "Operator Alice must resolve the pending human instruction conflict.")
     if case.category == "weather" and case.stage == "awaiting_verification":
         raise DiagnosisHalt("missing_input", "The weather follow-up and Platform interpretation must finish first.")
-    legacy_row = db.execute("""
-        SELECT record FROM case_tasks WHERE case_id = ? AND state = 'waiting'
-          AND json_extract(record, '$.manager_trigger') = 'operator_review'
-          AND json_extract(record, '$.manager_resume_pending') IS NOT 1
-        ORDER BY rowid DESC LIMIT 1
-    """, (case.id,)).fetchone()
-    legacy_review = read_record(CaseTask, legacy_row) if legacy_row else None
-    reviewing_failure = review_source(latest_decision(db, case.id)) or (
-        legacy_review.manager_review_source_id if legacy_review else None
-    )
+    reviewing_failure = review_source(latest_decision(db, case.id))
     if (not validated(db, f"{case.id}:diagnostic") and not reviewing_failure) or case.stage not in OPEN_STAGES:
         raise DiagnosisHalt("missing_input", "A validated open case assessment is required before a decision.")
     if request.repeat_assignment_id:
@@ -203,12 +173,6 @@ def request_decision(db, clock, case, request, actor):
     brief = f"Case decision requested by demo operator {actor}."
     if pending:
         task = read_record(CaseTask, pending)
-    elif legacy_review:
-        task = legacy_review.model_copy(update={
-            "state": "ready", "wait_condition": None, "brief": brief, "manager_repeat_assignment_id": request.repeat_assignment_id,
-        })
-        save_task(db, task)
-        publish(db, clock, case, task.id)
     else:
         task = enqueue(db, clock, case, "operator_request", request.command_id, brief,
                        repeat_assignment=request.repeat_assignment_id)
@@ -231,8 +195,7 @@ def advance_due(db, clock, *, case_id=None):
         task = CaseTask.model_validate_json(row["task_record"])
         if case.stage not in OPEN_STAGES:
             _complete(db, clock, case, task, "superseded", "The decision is no longer open.")
-        elif (not reconcile_legacy_timer(db, clock, case, task)
-              and case.stage not in ("awaiting_work", "work_in_progress", "awaiting_verification")
+        elif (case.stage not in ("awaiting_work", "work_in_progress", "awaiting_verification")
               and not manager_stopped(db, case) and not execution_held(db, case.id)
               and not _pending(db, case) and not open_manager_inspection(db, case.id)):
             save_task(db, task.model_copy(update={"state": "ready", "wait_condition": None}))
@@ -303,7 +266,7 @@ def claim(db, clock, limits):
                (root, task.id, WORKSPACE_ID, case.budget_id, now.isoformat(), "manager_decision", controls))
     db.execute("INSERT INTO platform_clock_hold VALUES (?, ?, ?)", (WORKSPACE_ID, clock.run_id, root))
     diagnostic = task_record(db, f"{case.id}:diagnostic")
-    source_id = task.manager_review_source_id or task.parent_id
+    source_id = task.parent_id
     source = task_record(db, source_id) if source_id else None
     evidence = evidence_window(db, case.id, 4)
     latest = records(db, case.id)
@@ -512,10 +475,11 @@ def resume_stopped(db, clock, case, request):
     ))
     case = update_case(db, case, case.stage, case.milestones)
     if task and task.state == "cancelled" and task.last_outcome and task.last_outcome.code == "stopped":
-        legacy_timer = task.manager_trigger == "reconsideration" and task.checkpoint is None and task.deadline
-        paused = clock.state == "paused" and not legacy_timer
+        # A stopped reconsideration timer that never started keeps its deadline.
+        timer = task.manager_trigger == "reconsideration" and task.checkpoint is None and task.deadline
+        paused = clock.state == "paused" and not timer
         delay = None
-        if legacy_timer:
+        if timer:
             delay = f"Reconsider at {task.deadline.isoformat()} farm time."
         elif paused:
             delay = "Replay paused. Resume the replay to continue this Manager decision."
@@ -524,8 +488,6 @@ def resume_stopped(db, clock, case, request):
             "manager_resume_pending": paused,
         })
         save_task(db, task)
-        if legacy_timer:
-            reconcile_legacy_timer(db, clock, case, task)
     if clock.state in ("running", "finished"):
         resume_paused(db, clock, case_id=case.id)
         advance_due(db, clock, case_id=case.id)
@@ -579,13 +541,6 @@ def resume_paused(db, clock, *, case_id=None):
 def recover(db, clock):
     from .replay_recovery import RESTART_DETAIL
 
-    db.execute("""
-        UPDATE case_holds AS h SET record = json_set(record, '$.stop_generation', lower(hex(randomblob(16))))
-        WHERE h.case_id IN (SELECT id FROM operational_cases WHERE workspace_id = ? AND run_id = ?)
-          AND h.id = h.case_id || ':manager-stop'
-          AND json_extract(h.record, '$.released_at') IS NULL
-          AND json_extract(h.record, '$.stop_generation') IS NULL
-    """, (WORKSPACE_ID, clock.run_id))
     for row in db.execute("""
         SELECT c.*, t.record AS task_record FROM case_tasks t JOIN operational_cases c ON c.id = t.case_id
         WHERE c.workspace_id = ? AND c.run_id = ? AND t.state = 'running'
@@ -595,13 +550,6 @@ def recover(db, clock):
         _complete(db, clock, case_summary(row), task, 'interrupted', RESTART_DETAIL)
         task = task_record(db, task.id)
         save_task(db, task.model_copy(update={'manager_resume_pending': True, 'wait_condition': RESTART_DETAIL}))
-    for row in db.execute("""
-        SELECT c.*, t.record AS task_record FROM case_tasks t JOIN operational_cases c ON c.id = t.case_id
-        WHERE c.workspace_id = ? AND c.run_id = ? AND t.state IN ('ready', 'waiting')
-          AND json_extract(t.record, '$.manager_trigger') = 'reconsideration'
-          AND json_extract(t.record, '$.manager_resume_pending') IS NOT 1
-    """, (WORKSPACE_ID, clock.run_id)).fetchall():
-        reconcile_legacy_timer(db, clock, case_summary(row), CaseTask.model_validate_json(row["task_record"]))
 
 
 def select(proposal, estimates):
@@ -661,7 +609,7 @@ def commit(db, clock, case, task, result, policy, limits):
     proposal, estimate, choice = result
     if not isinstance(estimate, DecisionEstimate) or estimate.case_revision != case.revision:
         raise InspectionRefusal("superseded", "The estimate belongs to a superseded case revision.")
-    failed_source = task.parent_id if task.manager_trigger == "escalation" else task.manager_review_source_id
+    failed_source = task.parent_id if task.manager_trigger == "escalation" else None
     if task.manager_trigger == "operator_request":
         previous = review_source(latest_decision(db, case.id))
         if previous and not validated(db, previous):

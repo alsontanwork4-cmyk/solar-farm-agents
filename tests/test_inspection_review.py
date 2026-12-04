@@ -6,7 +6,6 @@ from contextlib import contextmanager
 from pathlib import Path
 from threading import Event
 from time import sleep
-from uuid import uuid4
 
 import httpx
 import pytest
@@ -19,7 +18,6 @@ from backend.inspection_capture import InspectionCaptureService
 from backend.platform_config import PlatformLimits
 from backend.replay_fixture import CloudWindow, InverterWindow, IrradianceReference, ReplayFixture
 from backend.solar_mcp import FRAME_TOOL, FieldOpsScope, SolarMCP
-from backend.storage import connect
 from tests.serve_browser import with_catalog_evaluation
 from tests.test_case_queue import replay_to
 from tests.test_inspection_jobs import case_ready, demo_request, eventually, function_output, intent, read_step, workflow_proxy
@@ -110,47 +108,6 @@ def test_rgb_job_capture_stays_rgb_in_catalog_frames_and_media_mcp(tmp_path, mon
                     assert denied.isError and all(part.type != "image" for part in denied.content)
 
         asyncio.run(scoped_catalog_mcp())
-
-
-def test_restart_removes_legacy_ir_links_from_an_rgb_job(tmp_path, monkeypatch):
-    scope_proxy(monkeypatch)
-    wall = WallClock()
-    with TestClient(hotspot_app(tmp_path, wall)) as client:
-        case, base = case_ready(client, wall)
-        current = clock(client)
-        paired = client.post("/api/inspection-media/captures", json={
-            "asset_id": STRING, "simulation_run_id": current["run_id"], "context_epoch": current["context_epoch"],
-        }).json()
-        assignment = book(client, case, base, "drone_rgb", "B02")
-        replay_to(client, wall, 540)
-        capture = job_for(client, base, assignment)["evidence"]["capture"]
-        assert wait_synthesis(client, case, assignment)["state"] == "done"
-        rgb_path = capture_path(capture) + "/frames/" + capture["views"]["rgb_wide"]
-        rgb = client.get(rgb_path).content
-
-    # Restore the pre-fix shape of a deployed RGB job's capture for the restart.
-    view_ids = {}
-    with connect(tmp_path / "farm.sqlite3") as db, db:
-        record = json.loads(db.execute("SELECT metadata FROM inspection_captures WHERE id = ?", (capture["capture_id"],)).fetchone()[0])
-        for view in ("ir_wide", "ir_detail"):
-            frame_id = f"img_{uuid4().hex}"
-            view_ids[view] = frame_id
-            db.execute("""INSERT INTO inspection_frames SELECT ?, ?, sha256 FROM inspection_frames WHERE id = ?""",
-                       (frame_id, capture["capture_id"], paired["views"][view]))
-            record["views"][view] = frame_id
-            record["frame_geometry"][view] = paired["frame_geometry"][view]
-        for field in ("radiometry_provenance", "radiometry_scope", "radiometry_roi", "radiometry_asset_ids",
-                      "t_min_c", "t_max_c", "t_ref_median_c", "delta_t_c"):
-            record[field] = paired[field]
-        db.execute("UPDATE inspection_captures SET metadata = ? WHERE id = ?", (json.dumps(record), capture["capture_id"]))
-
-    with TestClient(app_for(tmp_path, wall, workflow_proxy)) as client:
-        restricted = client.get(capture_path(capture)).json()
-        assert restricted["views"]["ir_wide"] is None and restricted["delta_t_c"] is None
-        assert client.get(rgb_path).content == rgb
-        for frame_id in view_ids.values():
-            assert client.get(capture_path(capture) + "/frames/" + frame_id).status_code == 404
-        assert client.get(capture_path(paired) + "/frames/" + paired["views"]["ir_wide"]).status_code == 200
 
 
 def test_thermal_capture_requires_both_strings_to_be_loaded_at_capture(tmp_path, monkeypatch):

@@ -324,14 +324,6 @@ def recover_interrupted(db, clock):
     from .case_contracts import TaskOutcome
     from .replay_recovery import RESTART_DETAIL
 
-    db.execute("""
-        UPDATE case_holds AS h SET record = json_set(record, '$.stop_generation', lower(hex(randomblob(16))))
-        WHERE EXISTS (SELECT 1 FROM operational_cases c
-                      WHERE c.id = h.case_id AND c.workspace_id = ? AND c.run_id = ?)
-          AND h.id = h.case_id || ':inspection-stop'
-          AND json_extract(h.record, '$.released_at') IS NULL
-          AND json_extract(h.record, '$.stop_generation') IS NULL
-    """, (WORKSPACE_ID, clock.run_id))
     rows = db.execute('''
         SELECT t.record, s.assignment_id, p.id AS root_id, p.started_at, p.controls
         FROM inspection_steps s JOIN case_tasks t ON t.id = s.task_id

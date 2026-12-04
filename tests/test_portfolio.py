@@ -591,17 +591,6 @@ def test_derived_history_and_context_follow_current_group_grants(tmp_path, monke
             assert visible() == [direct, follow, by_context, plain]
             assert any(marker in json.dumps(event) for event in replay(port, 'bob', last_id=before_derived))
 
-    # Restore the ledger as it existed before source dependencies were stored.
-    with connect(path) as db, db:
-        db.execute("DROP TABLE conversation_source_uses")
-    grant(False)
-    with serve(create_app(path, platform_enabled=False)) as port:
-        with httpx.Client(base_url=f'http://127.0.0.1:{port}') as client:
-            assert client.get(MESSAGES, params=params).json()['turns'] == [plain]
-            assert not any(marker in json.dumps(event) for event in replay(port, 'bob', last_id=before_derived))
-            grant(True)
-            assert client.get(MESSAGES, params=params).json()['turns'] == [direct, follow, by_context, plain]
-
 
 def test_current_priority_quarantines_expired_restored_authorization(tmp_path, monkeypatch):
     from backend.replay_fixture import InverterWindow, ReplayFixture
@@ -634,8 +623,8 @@ def test_current_priority_quarantines_expired_restored_authorization(tmp_path, m
         prior = client.get(PORTFOLIO).json()
         assert [item['option_id'] for item in prior['priority']['ranked_reservations']] == [future['id']]
 
-        # Restore a legacy pending reservation whose grant expires before its
-        # stored future slot. Normal booking refuses this inconsistency.
+        # Corrupt a pending reservation so its grant expires before its stored
+        # future slot. Normal booking refuses this inconsistency.
         with connect(path) as db, db:
             db.execute("""
                 UPDATE inspection_assignments SET record = json_set(record, '$.expires_at_farm', ?) WHERE id = ?

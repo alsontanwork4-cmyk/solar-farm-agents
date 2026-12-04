@@ -8,11 +8,10 @@ let url: string;
 test.beforeEach(({ baseURL }) => { url = baseURL!; });
 const waiting = process.env.SOLAR_MANAGER_FIXTURE === 'wait';
 const stopControl = process.env.SOLAR_MANAGER_FIXTURE === 'stop';
-const legacyControl = process.env.SOLAR_MANAGER_FIXTURE === 'legacy';
 const live = process.env.SOLAR_LIVE_MANAGER === '1';
 
 test('shows the attributed Manager decision, economics and actual inspection outcome', async ({ page }) => {
-  test.skip(stopControl || legacyControl, 'This fixture exercises Manager workflow controls.');
+  test.skip(stopControl, 'This fixture exercises Manager workflow controls.');
   test.setTimeout(live ? 460_000 : 85_000);
   await page.setViewportSize({ width: 1440, height: 1050 });
   await page.goto(url + '/?view=farm');
@@ -120,28 +119,4 @@ test('Bob can stop Manager and only Alice can explicitly resume the case', async
   await resume.click();
   await expect(page.getByText(/Operator Alice must explicitly resume the case decision/)).toHaveCount(0);
   await expect(deadline).toHaveText(originalDeadline);
-});
-
-test('upgraded failed-prerequisite wait exposes the original diagnosis and operator action', async ({ page }) => {
-  test.skip(!legacyControl, 'Run with SOLAR_MANAGER_FIXTURE=legacy.');
-  await page.goto(url + '/?view=farm');
-  await page.getByRole('link', { name: /Production concern.*B02-I03/ }).first().click();
-  const historical = page.getByRole('article', { name: 'Farm Manager decision record' });
-  await expect(historical).toContainText('Wait');
-  const review = page.getByRole('button', { name: 'View original failed prerequisite' });
-  await expect(review).toBeVisible();
-  await review.click();
-  await expect(page.getByRole('article', { name: 'Platform Engineer diagnosis' }))
-    .toContainText('The assigned role has no grant for this operation.');
-  const request = page.getByRole('button', { name: 'Request Manager decision' });
-  await expect(request).toHaveCount(0);
-  await page.getByRole('button', { name: 'Resume', exact: true }).click();
-  const role = page.getByLabel('Demo persona');
-  await role.selectOption('bob');
-  await expect(request).toHaveCount(0);
-  await role.selectOption('alice');
-  await expect(request).toBeVisible();
-  await request.click();
-  await expect(historical.first()).toContainText('Waiting for an operator review of the failed prerequisite.');
-  await expect(page.getByText(/Operator review and a validated diagnostic are required to proceed/)).toBeVisible();
 });

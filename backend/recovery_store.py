@@ -577,12 +577,6 @@ def evaluate(db, clock, case, record, *, expires=False, evidence_changed=False, 
                                     (record.service.id,)).fetchone():
         return
     contract = record.contract
-    if record.pre_effect is None:
-        from .cleaning_replay import legacy_pre_effect
-
-        if evidence := legacy_pre_effect(db, clock, record):
-            save_pre_effect(db, contract.id, evidence)
-            record = record.model_copy(update={"pre_effect": evidence})
     post = samples_for_window(db, contract.id)
     related = related_weather_faults(db, clock, case, record)
     qualified, checks = resolved_window_evidence(db, clock, case, record, post)
@@ -737,7 +731,6 @@ def closure_gate(db, clock, decision):
     if record is None or record.contract.id != decision.contract_id or record.verdict is None:
         return ClosureGate(allowed=False, reasons=("A current immutable recovery verdict is required.",))
     contract, verdict = record.contract, record.verdict
-    from .cleaning_replay import LEGACY_CALIBRATION, legacy_pre_effect
     from .inverter_replay import post_return_trip
     from .sensor_observations import SENSOR_MEASUREMENT
     from .sensor_recovery import original_check
@@ -751,7 +744,7 @@ def closure_gate(db, clock, decision):
     required_status = "consistent" if contract.draft.measurement in CONSISTENCY_CHECKS else "recovered"
     if verdict.trigger != "ready" or verdict.window.status != required_status:
         reasons.append("The recovery or non-fault gate did not pass.")
-    pre_effect = record.pre_effect or legacy_pre_effect(db, clock, record)
+    pre_effect = record.pre_effect
     if pre_effect and pre_effect.material_rebound:
         service = "repair" if contract.draft.service_target else "cleaning"
         reasons.append(f"Comparable production improved before the {service} effect. Investigate the earlier rebound.")
@@ -791,10 +784,6 @@ def closure_gate(db, clock, decision):
             reasons.append("The channel verdict needs its original independent check and verified follow-up minutes.")
         if sensor_counterevidence(db, case.id, evidence_cutoff):
             reasons.append("Later observations still show an unresolved reference disagreement.")
-    if contract.draft.calibration == LEGACY_CALIBRATION:
-        credited = {row.sample.id for row in verdict.window.post_evidence if row.pi is not None}
-        if not credited <= {row.sample.id for row in qualified if row.pi is not None}:
-            reasons.append("Previously credited cleaning samples fail the committed irradiance-source check.")
     if contract.draft.measurement == "weather_consistency" and verdict.window.status == "consistent":
         saved_post = tuple(row.sample for row in verdict.window.post_evidence if row.pi is not None)
         qualified, current_checks = resolved_window_evidence(db, clock, case, record, saved_post)

@@ -5,8 +5,8 @@ from pathlib import Path
 
 from .ai_spend import AI_SPEND_SCHEMA
 from .agent_settings import SCHEMA as AGENT_SETTINGS_SCHEMA
-from .case_store import CASE_SCHEMA, CASE_TASKS_SCHEMA
-from .platform_ledger import CLOCK_HOLD_SCHEMA, PLATFORM_SCHEMA
+from .case_store import CASE_SCHEMA
+from .platform_ledger import PLATFORM_SCHEMA
 from .contracts import EventPayload
 from .recovery_store import RECOVERY_SCHEMA
 from .observations import SAMPLE_FARM_TIME, seed_observations
@@ -154,8 +154,6 @@ def initialize(path: Path) -> None:
 
         db.executescript(SCHEMA + CASE_SCHEMA + WEATHER_SCHEMA + PLATFORM_SCHEMA + AI_SPEND_SCHEMA + RECOVERY_SCHEMA
                          + MEMORY_SCHEMA + STEERING_SCHEMA + AGENT_SETTINGS_SCHEMA)
-        allow_conversation_tasks(db)
-        allow_parallel_conversation_holds(db)
         with db:
             db.execute("BEGIN IMMEDIATE")
             if db.execute("SELECT 1 FROM farm_state WHERE workspace_id = ?", (WORKSPACE_ID,)).fetchone() is None:
@@ -164,45 +162,8 @@ def initialize(path: Path) -> None:
                 seed_observations(db)
                 db.execute("INSERT INTO farm_state VALUES (?, 1)", (WORKSPACE_ID,))
                 seed_events(db)
-            else:
-                # Repair the three IDs written by the original SOL-01 demo seed.
-                db.executemany("UPDATE agent_roles SET id = ? WHERE id = ?", [
-                    ("farm_manager", "farm-manager"),
-                    ("platform_engineer", "platform-engineer"),
-                    ("field_ops_manager", "field-ops-manager"),
-                ])
             ensure_projections(db)
         flush_projections(db, path.parent)
-
-
-def allow_parallel_conversation_holds(db: sqlite3.Connection) -> None:
-    if any(column["name"] == "root_id" and column["pk"]
-           for column in db.execute("PRAGMA table_info(platform_clock_hold)")):
-        return
-    with db:
-        db.execute("BEGIN IMMEDIATE")
-        db.execute("ALTER TABLE platform_clock_hold RENAME TO single_platform_clock_hold")
-        db.execute(CLOCK_HOLD_SCHEMA)
-        db.execute("INSERT INTO platform_clock_hold SELECT * FROM single_platform_clock_hold")
-        db.execute("DROP TABLE single_platform_clock_hold")
-
-
-def allow_conversation_tasks(db: sqlite3.Connection) -> None:
-    if not any(column["name"] == "case_id" and column["notnull"]
-               for column in db.execute("PRAGMA table_info(case_tasks)")):
-        return
-    # Preserve the task IDs, insertion order, and references from the existing ledgers.
-    replacement = CASE_TASKS_SCHEMA.replace("case_tasks", "case_tasks_upgrade", 1)
-    db.execute("PRAGMA foreign_keys = OFF")
-    try:
-        with db:
-            db.execute("BEGIN IMMEDIATE")
-            db.execute(replacement)
-            db.execute("INSERT INTO case_tasks_upgrade SELECT * FROM case_tasks ORDER BY rowid")
-            db.execute("DROP TABLE case_tasks")
-            db.execute("ALTER TABLE case_tasks_upgrade RENAME TO case_tasks")
-    finally:
-        db.execute("PRAGMA foreign_keys = ON")
 
 
 def seed_events(db: sqlite3.Connection) -> None:

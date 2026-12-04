@@ -21,11 +21,9 @@ def attention_since(db, cursor) -> list[SkipReason]:
             reasons.append(reason)
     if 'case.manager_decision' in kinds and db.execute('''
         SELECT 1 FROM farm_events e
-        LEFT JOIN case_tasks t ON t.id = json_extract(e.payload, '$.manager_task_id')
-        LEFT JOIN manager_decisions m ON m.id = json_extract(e.payload, '$.manager_decision_id')
+        JOIN manager_decisions m ON m.id = json_extract(e.payload, '$.manager_decision_id')
         WHERE e.id > ? AND e.kind = 'case.manager_decision'
-          AND ((t.state = 'waiting' AND json_extract(t.record, '$.manager_trigger') = 'operator_review')
-               OR json_extract(m.record, '$.next_trigger.kind') = 'operator_review') LIMIT 1
+          AND json_extract(m.record, '$.next_trigger.kind') = 'operator_review' LIMIT 1
     ''', (cursor,)).fetchone():
         reasons.append('operator_decision')
     return reasons

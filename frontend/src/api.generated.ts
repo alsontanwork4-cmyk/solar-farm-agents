@@ -1741,8 +1741,6 @@ export interface components {
             inspection_account?: components["schemas"]["InspectionReport"] | null;
             /** Manager Trigger */
             manager_trigger?: ("reconsideration" | "operator_request" | "operator_review" | "escalation" | "inspection_synthesis") | null;
-            /** Manager Review Source Id */
-            manager_review_source_id?: string | null;
             /** Manager Repeat Assignment Id */
             manager_repeat_assignment_id?: string | null;
             /**
@@ -4826,10 +4824,10 @@ export interface components {
             criteria: components["schemas"]["RecoveryCriteria"];
             /**
              * Calculation Version
-             * @default d4-matched-mean-v1
-             * @enum {string}
+             * @default d4-matched-mean-v2
+             * @constant
              */
-            calculation_version: "d4-matched-mean-v1" | "d4-matched-mean-v2";
+            calculation_version: "d4-matched-mean-v2";
             /** Poa Anchor Wm2 */
             poa_anchor_wm2?: number | null;
             /** Episode Onset At */

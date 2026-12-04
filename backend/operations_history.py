@@ -10,7 +10,6 @@ SCHEMA = """
 CREATE VIRTUAL TABLE IF NOT EXISTS operations_history_fts USING fts5(
     id UNINDEXED, kind UNINDEXED, text, tokenize = 'unicode61'
 );
-CREATE TABLE IF NOT EXISTS operations_history_initialized (version INTEGER PRIMARY KEY);
 
 CREATE TRIGGER IF NOT EXISTS operations_history_turn_add AFTER INSERT ON conversation_turns BEGIN
     INSERT INTO operations_history_fts
@@ -34,27 +33,6 @@ CREATE TRIGGER IF NOT EXISTS operations_history_fact_add AFTER INSERT ON role_me
         json_extract(new.record, '$.cause_status'));
 END;
 """
-
-
-def backfill(db):
-    if not db.execute("INSERT OR IGNORE INTO operations_history_initialized VALUES (1)").rowcount:
-        return
-    db.execute("DELETE FROM operations_history_fts")
-    db.execute("""
-        INSERT INTO operations_history_fts
-        SELECT id, 'turn', substr(json_extract(request, '$.text'), 1, 16000) || ' ' ||
-           substr(coalesce(json_extract(reply, '$.text'), ''), 1, 15000) FROM conversation_turns
-    """)
-    db.execute("""
-        INSERT INTO operations_history_fts SELECT id, 'case',
-        json_extract(record, '$.title') || ' ' || category || ' ' || asset_id FROM operational_cases
-    """)
-    db.execute("""
-        INSERT INTO operations_history_fts SELECT id, 'fact',
-          json_extract(record, '$.asset_id') || ' ' || json_extract(record, '$.action') || ' ' ||
-          json_extract(record, '$.result') || ' ' || json_extract(record, '$.cause_status')
-        FROM role_memory
-    """)
 
 
 def fts_query(query):

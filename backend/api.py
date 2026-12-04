@@ -31,7 +31,6 @@ from .inspection_runtime import InspectionRuntime
 from .manager_contracts import PlanningPolicy
 from .manager_runtime import ManagerRuntime
 from .manager_store import SCHEMA as MANAGER_SCHEMA
-from .operations_access import backfill as backfill_operations_access
 from .operations_api import operations_router
 from .operations_cases import link_case
 from .operations_runtime import OperationsRuntime
@@ -112,8 +111,6 @@ def create_app(
         await run_in_threadpool(initialize_portfolio, db_path)
         await run_in_threadpool(initialize_connectors, db_path)
         await run_in_threadpool(initialize_inspection_imports, db_path)
-        await run_in_threadpool(backfill_operations_access, db_path)
-        await run_in_threadpool(captures.restrict_legacy_rgb_jobs)
         await run_in_threadpool(replay.recover)
         async with solar_mcp.lifespan():
             field_ops.initialize(WORKSPACE_ID)

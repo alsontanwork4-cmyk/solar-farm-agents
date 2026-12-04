@@ -1,8 +1,5 @@
 import asyncio
 import json
-import lzma
-from pathlib import Path
-from shutil import copyfileobj
 from threading import Event
 from time import sleep
 
@@ -311,67 +308,6 @@ def test_failed_platform_prerequisite_waits_for_operator_event_without_timer_red
         after_review = eventually(detail, lambda case: len(case["decisions"]) == 2)
         assert after_review["decisions"][-1]["next_trigger"]["kind"] == "operator_review"
         assert after_review["holds"] == first["holds"]
-
-
-def test_upgraded_abafe41_waits_only_redispatch_the_valid_ordinary_timer(tmp_path, monkeypatch):
-    scope_proxy(monkeypatch)
-    path = tmp_path / "legacy-waits.sqlite3"
-    archive = Path(__file__).parent / "fixtures" / "sol09_abafe41_waits.sqlite3.xz"
-    with lzma.open(archive) as snapshot, path.open("wb") as destination:
-        copyfileobj(snapshot, destination)
-    manager = use_manager(decision_reply)
-    started = []
-
-    async def proxy(request):
-        body = json.loads(request.content)
-        if body["instructions"].startswith("FARM MANAGER DECISION") and not final_manager_request(body):
-            started.append(json.loads(body["input"][0]["content"]))
-        return await manager(request)
-
-    wall = WallClock()
-    with TestClient(manager_app(path, wall, proxy)) as client:
-        failed_url, ordinary_url = case_url(client), case_url(client, "B04-I01")
-        failed = lambda: client.get(failed_url).json()
-        ordinary = lambda: client.get(ordinary_url).json()
-        original = failed()
-        failed_decision, = original["decisions"]
-        ordinary_decision, = ordinary()["decisions"]
-        assert failed_decision["next_trigger"]["due_at_farm"] == ordinary_decision["next_trigger"]["due_at_farm"]
-        assert failed_decision["next_trigger"]["kind"] == "reconsideration"
-        diagnostic = next(item for item in original["tasks"] if item["kind"] == "diagnostic")
-        assert diagnostic["last_outcome"]["code"] == "out_of_scope"
-        assert original["holds"][0]["released_at"] is None
-        now = clock(client)
-        assert now["state"] == "paused" and now["tick"] == 514
-        assert started == []
-        assert command(client, "resume", now).status_code == 200
-        for tick, deadline_count in ((519, 2), (524, 3)):
-            replay_to(client, wall, tick)
-            valid = eventually(ordinary, lambda case, deadline_count=deadline_count: len(case["decisions"]) == deadline_count)
-            assert valid["decisions"][-1]["decided_at_farm"] == clock(client)["farm_time"]
-            eventually(lambda: clock(client), lambda value: not value.get("diagnostic_hold_task_id"))
-            assert failed()["decisions"] == [failed_decision]
-        assert [entry["asset_id"] for entry in started] == ["B04-I01", "B04-I01"]
-
-        retained = failed()
-        pending, = [item for item in retained["tasks"] if item["state"] == "waiting"]
-        assert pending["manager_trigger"] == "operator_review" and pending["deadline"] is None
-        assert pending["manager_review_source_id"] == diagnostic["id"]
-        assert retained["holds"] == original["holds"]
-        assert next(item for item in retained["tasks"] if item["id"] == failed_decision["task_id"]) \
-            == next(item for item in original["tasks"] if item["id"] == failed_decision["task_id"])
-        request = review_request(client, failed_url, "review-upgraded-prerequisite")
-        assert client.post(failed_url + "/decisions", params={"demo_persona_id": "bob"}, json=request).status_code == 403
-        accepted = client.post(failed_url + "/decisions", json=request)
-        assert accepted.status_code == 202
-        assert client.post(failed_url + "/decisions", json=request).json()["id"] == accepted.json()["id"]
-        reviewed = eventually(failed, lambda case: len(case["decisions"]) == 2)
-        assert reviewed["decisions"][0] == failed_decision
-        trigger = reviewed["decisions"][-1]["next_trigger"]
-        assert trigger["kind"] == "operator_review" and trigger["source_task_id"] == diagnostic["id"]
-        assert trigger["due_at_farm"] is None
-        assert reviewed["holds"] == original["holds"]
-        assert [entry["asset_id"] for entry in started] == ["B04-I01", "B04-I01", "B02-I03"]
 
 
 @pytest.mark.parametrize("basis", ["unchanged", "operator", "irradiance"])

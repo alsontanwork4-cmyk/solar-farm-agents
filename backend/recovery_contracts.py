@@ -234,7 +234,7 @@ class RecoveryContract(FrozenRecord):
     registration_task_id: Identifier | None = None
     draft: RecoveryDraft
     criteria: RecoveryCriteria
-    calculation_version: Literal["d4-matched-mean-v1", "d4-matched-mean-v2"] = "d4-matched-mean-v1"
+    calculation_version: Literal["d4-matched-mean-v2"] = "d4-matched-mean-v2"
     poa_anchor_wm2: float | None = None
     episode_onset_at: AwareDatetime | None = None
     effective_sample_recipe: Literal["one-per-correlation-group-and-time-bucket-v1"] = "one-per-correlation-group-and-time-bucket-v1"

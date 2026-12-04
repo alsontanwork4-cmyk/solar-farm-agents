@@ -133,7 +133,6 @@ class CaseTask(BaseModel):
     manager_trigger: Literal[
         "reconsideration", "operator_request", "operator_review", "escalation", "inspection_synthesis",
     ] | None = None
-    manager_review_source_id: str | None = None
     manager_repeat_assignment_id: str | None = None
     manager_resume_pending: bool = False
     inspection_resume_pending: bool = False

@@ -18,8 +18,6 @@ from .seed import CONTROLLER_ID, WEATHER_ID
 from .solar_day import SUNRISE, SUNSET, minute_of_day
 
 CALIBRATION = 'cleaning-public-nameplate-v2'
-LEGACY_CALIBRATION = 'cleaning-public-nameplate-v1'
-CLEANING_CALIBRATIONS = frozenset((LEGACY_CALIBRATION, CALIBRATION))
 VOLTAGE = RecoveryComponentProtocol(check='mppt-operating-voltage', unit='V', lower=450, upper=850)
 EFFECT_FRACTIONS = {'complete': 1.0, 'partial': 0.25, 'ineffective': 0.0}
 
@@ -148,7 +146,7 @@ def committed_readings(db, model, run_id, tick):
 
 def pre_effect_evidence(db, site, clock, contract):
     sources = [source for source in contract.sources if source.id in contract.draft.post_source_ids
-               and source.calibration in CLEANING_CALIBRATIONS]
+               and source.calibration == CALIBRATION]
     if not sources:
         return None
     # Use the same committed pre-return minutes that the history API exposes.
@@ -164,20 +162,6 @@ def pre_effect_evidence(db, site, clock, contract):
         frame = committed_readings(db, model, clock.run_id, tick)
         samples.extend(observation(frame, source, boundary)[0] for source in sources)
     return assess_pre_effect(contract, clock.farm_time, samples)
-
-
-def legacy_pre_effect(db, clock, record):
-    """Rebuild the comparison for a service returned before provenance was stored."""
-    if record.service is None or record.contract.draft.calibration != LEGACY_CALIBRATION:
-        return None
-    effect = db.execute('SELECT effective_tick FROM cleaning_effects WHERE job_id = ? AND run_id = ?',
-                        (record.service.id, clock.run_id)).fetchone()
-    if effect is None:
-        return None
-    from .replay import site_for_replay
-
-    at_return = clock.model_copy(update={'tick': effect[0], 'farm_time': record.service.returned_to_service_at})
-    return pre_effect_evidence(db, site_for_replay(db), at_return, record.contract)
 
 
 def cleaning_drafts(db, site, clock, case, capture, criteria, task_id):
@@ -257,7 +241,7 @@ def collect_cleaning_samples(db, clock, model):
         boundary = public_boundary(db, model, contract.draft.asset_id)
         observations, checks, rejected = [], [], []
         for source in contract.sources:
-            if source.kind != 'follow_up' or source.calibration not in CLEANING_CALIBRATIONS:
+            if source.kind != 'follow_up' or source.calibration != CALIBRATION:
                 continue
             item, volts = observation(frame, source, boundary)
             items = post_eligibility(contract, record.window_start, (item,))
