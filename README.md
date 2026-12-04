@@ -1,64 +1,88 @@
 # Solar Farm Agents
 
-Three AI agents investigate production losses on a simulated utility-scale, grid-exporting solar farm: Farm Manager coordinates decisions, Platform Engineer diagnoses and verifies, and Field Ops Manager inspects evidence and executes authorized simulated work.
+Three AI agents run a utility-scale solar farm on the Virtual Solar Farm platform: Farm Manager coordinates decisions and approvals, Platform Engineer diagnoses and verifies, and Field Ops Manager runs field tasks.
 
-The intended stack is a React/TypeScript web app and a Python/FastAPI backend using the OpenAI Agents SDK. Model calls and selected-frame vision are real; farm telemetry, drone flights and maintenance effects are simulated.
+The farm is the [Solar-Farm platform](https://github.com/khkam/Solar-Farm), a separate service pinned by SHA in `scripts/vsf-platform.json`. It owns the farm data, detection, incidents, tasks, approvals and the simulated clock. This repo owns the agents, the operator UI, chat and DMs, and the read-only evidence connectors. It is a React/TypeScript web app and a Python/FastAPI backend using the OpenAI Agents SDK. Model calls are real and go through the local CLI Proxy.
 
 ## Project documents
 
+- [Platform integration (architecture section J)](docs/architecture.md#j-platform-integration)
+- [Integration design](docs/backend-integration/README.md) and [plan](docs/backend-integration/plan.md)
+- [Platform demo runbook](docs/vsf-demo.md)
 - [Project context and solar-farm research](docs/project.md)
-- [Three-agent architecture and hackathon v1 scope](docs/architecture.md)
-- [Implementation order and architecture coverage](docs/implementation-plan.md)
+- [Three-agent architecture and v1 history](docs/architecture.md)
+- [v1 implementation order](docs/implementation-plan.md)
 - [Implementation issues](https://github.com/alsontanwork4-cmyk/solar-farm-agents/issues)
 - [Issue tracker conventions](docs/agents/issue-tracker.md)
 
-## Current status
+## Set up with the platform
 
-The farm inspector shows the canonical fixed-tilt layout, a seeded one-minute farm replay, and committed workspace activity. Operator Alice can also run a standalone Field Ops inspection on either of two synthetic RGB/IR pairs. Field Ops streams real model observations through the local CLI Proxy.
-
-The [Hackathon v1 milestone](https://github.com/alsontanwork4-cmyk/solar-farm-agents/milestone/1) tracks the remaining scenarios and agent workflows. Architecture section H governs v1. Numerical thresholds, timings and costs remain proposed demo defaults.
-
-## Run the inspector locally
-
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and Node.js 22.12 or later. Run these commands from the repository root in PowerShell or a macOS shell. uv uses Python 3.12 from `.python-version` and installs it if needed.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/), Node.js 22.12 or later, and git. Run these commands from the repository root in a macOS or Linux shell. uv uses Python 3.12 from `.python-version` and installs it if needed.
 
 ```sh
 uv sync --locked
 npm ci
 npm run build
-uv run --locked uvicorn backend.api:app --host 127.0.0.1 --port 8000
+npm run vsf:setup    # clone the pinned platform SHA into .vendor/solar-farm and build its venv (no-op when current)
 ```
 
-Open [Solar Operations](http://127.0.0.1:8000) in a browser. **Team chat** is the landing view; the sidebar opens individual agents, **Farm overview**, cases, inspections and connectors. In **Farm overview**, select **Start** in **Healthy day replay**. FastAPI serves the built UI, [API docs](http://127.0.0.1:8000/docs) and the event stream on the same origin. The replay continues in the backend when the browser closes. See [replay controls, measurements and model assumptions](docs/healthy-replay.md).
+`.vendor/solar-farm` is git-ignored. Never change the platform there; bump the pin in `scripts/vsf-platform.json` instead.
 
-Open an agent chat and select **Agent settings** to edit its instructions (`soul.md`), shared memory notes (`memory.md`), tool permissions and connector access. Select Operator Alice to save shared settings. Settings persist per agent in the workspace database and apply to new runs. Verified outcome memory and private preferences remain separately scoped. See [agent settings and connector behavior](docs/design.md#agent-settings-and-connectors).
+### Platform data and credentials
 
-The first startup seeds `data/workspaces/solar-demo/farm.sqlite3`. Later startups reuse that file. Set `SOLAR_DB_PATH` in the server environment to choose a different SQLite file. The farm inspector and frame previews work without a provider key.
+The demo uses the platform's out-v3 dataset. Download and unpack it, then create the platform's role tokens, as described in [section 1 of the demo runbook](docs/vsf-demo.md#1-install-the-platform-and-its-data). `python -m vsf_platform init` writes `var/credentials.json` with one token each for `pe`, `ops`, `mgr` and `human`.
 
-For a live Field Ops run, supply `OPENAI_BASE_URL` pointing to the local CLI Proxy `/v1` endpoint and `OPENAI_API_KEY` in the backend environment or an ignored `.env` at the repository root. Select **Operator Alice**, open **Field Ops**, select a fixture and click **Run inspection**. **Stop** cancels an active stream and preserves the partial observation and reported usage. **Run evidence and usage** shows the associated run, trace, frames and Solar MCP call.
+The credentials file stays in the git-ignored vendor tree or another ignored location. Never commit it, and never paste a token into chat, the browser or a log. The app reads it from `SOLAR_VSF_CREDENTIALS_FILE`. Each agent gets only its own role's token, and the `human` token stays on the server.
 
-To upload JPEG frames or a short Y4M clip and select the evidence for a Field Ops observation, see [Import inspection snapshots](docs/inspection-snapshots.md).
-
-Field Ops fixture runs use static images and wall time in their own workspace activity. The replay clock runs independently. **Reset** creates a new simulation run and context epoch, and fixture observations stay with their original Field Ops run.
-
-For a demo against the platform, follow the [platform demo runbook](docs/vsf-demo.md). It starts the platform and the app, runs a rehearsal and saves a joint checkpoint. The v1 [shared-demo runbook](docs/shared-demo.md) still covers the built-in simulator until it is removed.
-
-## Platform
-
-The agents run against the [Solar-Farm platform](https://github.com/khkam/Solar-Farm), pinned in
-`scripts/vsf-platform.json`. [The integration design](docs/backend-integration/README.md) explains how they connect.
+### Start the platform
 
 ```sh
-npm run vsf:setup    # clone the pinned SHA into .vendor/solar-farm and build its venv (no-op when current)
-npm run vsf:serve -- --data-dir <bundle> --credentials <tokens.json> --port 8001   # starts paused
+VSF_CLOCK_START=2026-12-05T09:45:00+08:00 npm run vsf:serve -- \
+  --data-dir .vendor/solar-farm/vsf-dummy-data/out-v3 --scenario main \
+  --database .vendor/solar-farm/virtual-solar-farm/backend/var/team-main.sqlite \
+  --credentials .vendor/solar-farm/virtual-solar-farm/backend/var/credentials.json --port 8001
+curl -fsS http://127.0.0.1:8001/health
 ```
 
-Integration tests start their own paused platform on a free loopback port from a small fixture bundle
-(`tests/vsf_backend.py`). They skip locally when `.vendor/solar-farm` is missing and fail in CI.
+The platform starts paused. The first start on a new database can take several minutes; wait until `/health` reports `"status": "ready"`. Use a separate `--database` for each scenario. [Section 2 of the demo runbook](docs/vsf-demo.md#2-start-the-platform-on-main) has the details.
+
+### Model proxy
+
+Agent runs and chat need the local CLI Proxy. Set `OPENAI_BASE_URL` to the proxy's `/v1` endpoint and `OPENAI_API_KEY` in the backend environment or in an ignored `.env` at the repository root. Without them the app starts, but agents do not run and `/api/vsf/status` reports the model as `missing`.
+
+### Start the app
+
+```sh
+export SOLAR_VSF_URL=http://127.0.0.1:8001
+export SOLAR_VSF_CREDENTIALS_FILE="$PWD/.vendor/solar-farm/virtual-solar-farm/backend/var/credentials.json"
+export SOLAR_VSF_HOLD_CLOCK=1    # optional: pause the platform clock while an agent run is active
+uv run --locked uvicorn backend.api:app --host 127.0.0.1 --port 8000 --workers 1
+curl -fsS http://127.0.0.1:8000/api/vsf/status
+```
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `SOLAR_VSF_CREDENTIALS_FILE` | Path to the platform's `credentials.json` (`{role: token}`) | required; without it the platform runtime does not start and `/api/vsf/status` reports `disabled` |
+| `SOLAR_VSF_URL` | Platform base URL | `http://127.0.0.1:8001` |
+| `SOLAR_VSF_PLANT_ID` | Plant to follow | `plant-a` |
+| `SOLAR_VSF_HOLD_CLOCK` | `1` pauses the platform clock while any agent run is active and resumes it when the last one ends. It leaves the clock alone if you paused or changed it yourself. | `0` |
+| `SOLAR_DB_PATH` | The app's SQLite database (workspace, chat, agent inbox, SSE cursor, runs, spend) | `data/workspaces/solar-demo/farm.sqlite3` |
+
+Run one worker: the agent runtimes and the clock hold live in the app process.
+
+Open [Solar Operations](http://127.0.0.1:8000). FastAPI serves the built UI, the [API docs](http://127.0.0.1:8000/docs) and the same-origin platform gateway (`/api/vsf/*`). The browser never holds a platform token. As Operator Alice you can decide approvals that need the operator, and pause, resume, speed up or step the clock. The persona switch is a demo convenience, not authentication: anyone who can open the UI can act as the operator.
+
+If the platform goes down, the UI shows "Platform unavailable — agents paused". No agent run starts, and the agents resume from their stored event cursor when it is back.
+
+To rehearse a scenario and save a joint checkpoint of the platform and the app, follow the [platform demo runbook](docs/vsf-demo.md).
+
+### Agent settings and connectors
+
+Open an agent chat and select **Agent settings** to edit its instructions (`soul.md`), shared memory notes (`memory.md`), tool permissions and connector access. Select Operator Alice to save shared settings. Settings persist per agent in the workspace database and apply to new runs. See [agent settings and connector behavior](docs/design.md#agent-settings-and-connectors).
+
+Connectors add read-only evidence for chat: remote MCP servers, a [Supabase source](docs/supabase-connector.md) and [imported inspection snapshots](docs/inspection-snapshots.md).
 
 ## Development and verification
-
-For the authored string-fault demo, launch the API against a fresh database with `SOLAR_DEMO_SCENARIO=string-fault` and `SOLAR_PLATFORM_CASE_STARTS=22`. The latter sets the original agent-start allowance before the case opens, leaving room for multiple scoped tests and repair verification. The field budget remains USD 800 for the case and USD 2,400 for the replay. The replay opens at the affected MPPT and shows authorized string tests and any repair in the case timeline.
 
 For frontend development, run the API on port 8000 and `npm run dev` in a second terminal. Vite proxies `/api` from [the dev server](http://localhost:5173). Set `SOLAR_API_TARGET` in the Vite process environment if the API runs on another local address.
 
@@ -69,8 +93,6 @@ npm run typecheck
 npm run build
 ```
 
-`npm test` runs the HTTP/SSE integration tests and the Chromium browser tests, each against an isolated SQLite database. Each browser test starts its own server on a free port with a fresh database (`tests/browser/server.ts`); import `test` from there rather than from `@playwright/test`. After changing the FastAPI contracts, run `npm run api:generate`. The typecheck detects stale generated contracts.
+`npm test` runs the Python tests and the Chromium browser tests, each against an isolated SQLite database, then lint. Each browser test starts its own server on a free port with a fresh database (`tests/browser/server.ts`); import `test` from there rather than from `@playwright/test`. After changing the FastAPI contracts, run `npm run api:generate`. The typecheck detects stale generated contracts.
 
-To trace a module, open Northeast block → Inverter 03 → MPPT 04 → String 01 → Module 01. The asset pane shows `B02-I03-M04-S01-P01` and its physical row. The breadcrumb follows the electrical parents, and the input voltage/current retain the MPPT's scope. The timeline replays committed demo activity, and refresh restores the selected asset and persona from the URL.
-
-To repeat the live vision check, run `SOLAR_LIVE_VISION=1 npm run test:e2e -- tests/browser/field-ops-live.spec.ts` with the CLI Proxy running. The live check writes fresh evidence to `.scratch/sol02-live`. The [initial live captures and usage](docs/evidence/sol02/README.md) are versioned in the repo.
+Platform tests start their own paused platform on a free loopback port from a small fixture bundle (`tests/vsf_backend.py`) and drive its clock. They need `npm run vsf:setup` first. They skip locally when `.vendor/solar-farm` is missing and fail in CI.
