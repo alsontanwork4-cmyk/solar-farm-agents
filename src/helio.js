@@ -52,7 +52,7 @@ const caseKW=r=>V(r,{type:"case"});
 // Value for the case area, whatever the scenario
 const caseV=r=>soilLike()?caseKW(r):S.cs==="fault"?str(r,4,13):invs(r,ALL);
 const TARIFF=.22,PSH=4.5;
-// Approval (team story): Aisyah may approve alone only if the cost is at most RM300 AND the expected 30-day benefit covers it.
+// Approval (team story): the Farm Manager may approve alone only if the cost is at most RM300 AND the expected 30-day benefit covers it.
 const PER_STRING=50,QUOTE=6*PER_STRING,LIMIT=300,BENEFIT30=384.03,PAYBACK=23.4;   // benefit/payback: team's joint-run estimate
 
 // Backend alert rule (team): below 85% of expected for 6 consecutive five-minute samples (30 min) confirms a fault.
@@ -72,9 +72,9 @@ const strRatio=(r,p)=>{const v=str(r,8,p);return v.exp>0?v.act/v.exp:1};
 function upRun(cs,m){const list=rowsFor(cs).filter(r=>r.minute>=RECOVER.from&&r.minute<=m);let n=0;for(let k=list.length-1;k>=0&&SOIL_AREA.every(p=>strRatio(list[k],p)>=RECOVER.ratio);k--)n++;return n}
 function stringsUp(cs,m){const list=rowsFor(cs).filter(r=>r.minute>=RECOVER.from&&r.minute<=m);return SOIL_AREA.map(p=>{let n=0;for(let k=list.length-1;k>=0&&strRatio(list[k],p)>=RECOVER.ratio;k--)n++;return n})}
 const AG={
-  fm:{name:"Aisyah",role:"Farm Manager",short:"FM",c:"#a78bfa",duty:["Orchestrates the other agents","Approves spend up to RM300 when the 30-day benefit covers it; otherwise asks the owner","Informs the owner and sends the daily report","Escalates to an engineer with an investigation report"]},
-  pe:{name:"Wei Jie",role:"Platform Engineer",short:"PE",c:"#38bdf8",duty:["Reads all device data and history","Compares each string with its normal level","Rules out weather, curtailment and storage","Verifies recovery over six samples before a case closes"]},
-  ops:{name:"Ravi",role:"Field Ops Manager",short:"FO",c:"#f59e0b",duty:["Sends drone D-02 to inspect","Explains inspection results and proposes the fix","Dispatches cleaning robot R-09","Books an engineer when a case is escalated"]}
+  fm:{name:"Farm Manager",role:"AI agent",short:"FM",c:"#a78bfa",duty:["Orchestrates the other agents","Approves spend up to RM300 when the 30-day benefit covers it; otherwise asks the owner","Informs the owner and sends the daily report","Escalates to an engineer with an investigation report"]},
+  pe:{name:"Platform Engineer",role:"AI agent",short:"PE",c:"#38bdf8",duty:["Reads all device data and history","Compares each string with its normal level","Rules out weather, curtailment and storage","Verifies recovery over six samples before a case closes"]},
+  ops:{name:"Field Ops Manager",role:"AI agent",short:"FO",c:"#f59e0b",duty:["Sends drone D-02 to inspect","Explains inspection results and proposes the fix","Dispatches cleaning robot R-09","Books an engineer when a case is escalated"]}
 };
 const who=k=>AG[k].name+" · "+AG[k].role;
 const byName={"Platform Engineer":"pe","Farm Manager":"fm","Field Ops Manager":"ops"};
@@ -83,28 +83,28 @@ const lossOf=(kw,poa)=>{const kWh=kw*(1000/poa)*PSH;return{kWh,rm:kWh*TARIFF}};
 const r625=SOIL_ROWS.find(r=>r.minute===625),c625=V(r625,{type:"case"}),lossKW=c625.exp-c625.act;
 
 const SOIL_BASE=[
- {m:625,a:"pe",st:"Investigating",t:"Six strings below normal",x:()=>`INV-09 PV07–PV12 are at ${pct(c625.act/c625.exp)}% of normal, below 85% for ${lowRun("soil",625)} consecutive five-minute samples with enough sunlight. The alert rule (6 samples) is met and Wei Jie is woken.`,n:"Rule out weather, curtailment and storage",e:0},
- {m:625,a:"pe",st:"Investigating",t:"Local, not weather",x:`Irradiance is ${r625.poa} W/m² and the other 12 strings on INV-09 are normal. No farm-wide drop and no curtailment: the loss is local to PV07–PV12. It has grown day by day since 2 Dec (96.7% → 91% → 87%). Similar past case: INV-03 soiling, 2–6 Oct.`,n:"Ravi to inspect PV07–PV12",e:1},
- {m:626,a:"fm",st:"Investigating",t:"Owner informed",x:`For information: INV-09 PV07–12 is about ${f1(lossKW)} kW below normal. The agents are handling it; no action needed.`,n:"Ravi to send drone D-02",e:1,k:"notify"},
+ {m:625,a:"pe",st:"Investigating",t:"Six strings below normal",x:()=>`INV-09 PV07–PV12 are at ${pct(c625.act/c625.exp)}% of normal, below 85% for ${lowRun("soil",625)} consecutive five-minute samples with enough sunlight. The alert rule (6 samples) is met and the Platform Engineer is woken.`,n:"Rule out weather, curtailment and storage",e:0},
+ {m:625,a:"pe",st:"Investigating",t:"Local, not weather",x:`Irradiance is ${r625.poa} W/m² and the other 12 strings on INV-09 are normal. No farm-wide drop and no curtailment: the loss is local to PV07–PV12. It has grown day by day since 2 Dec (96.7% → 91% → 87%). Similar past case: INV-03 soiling, 2–6 Oct.`,n:"Field Ops Manager to inspect PV07–PV12",e:1},
+ {m:626,a:"fm",st:"Investigating",t:"Owner informed",x:`For information: INV-09 PV07–12 is about ${f1(lossKW)} kW below normal. The agents are handling it; no action needed.`,n:"Field Ops Manager to send drone D-02",e:1,k:"notify"},
  {m:626,a:"ops",st:"Inspecting",t:"Drone D-02 dispatched",x:"Telemetry alone cannot separate dust from shading or damage. D-02 is flying a six-minute inspection of PV07–PV12.",n:"Analyse the drone images",e:2,d:10000},
- {m:631,a:"ops",st:"Inspecting",t:"Soiling confirmed",x:`The vision model found an even dust film on all six strings (soiling, confidence 0.94). No hotspots, cracks or shading. Ravi proposes robot cleaning: 6 strings × RM${PER_STRING} = RM${QUOTE}.`,n:"Aisyah to weigh cost and benefit",e:3,k:"drone"},
+ {m:631,a:"ops",st:"Inspecting",t:"Soiling confirmed",x:`The vision model found an even dust film on all six strings (soiling, confidence 0.94). No hotspots, cracks or shading. The Field Ops Manager proposes robot cleaning: 6 strings × RM${PER_STRING} = RM${QUOTE}.`,n:"Farm Manager to weigh cost and benefit",e:3,k:"drone"},
  {m:632,a:"pe",st:"Investigating",t:"Export drop is the battery",x:"Grid export fell by about 250 kW from 10:30. The battery started charging (first full interval in the 10:35 data), so the energy went to storage. This is not a new fault.",n:"Continue with the soiling case",e:3},
- {m:632,a:"fm",st:"Approved",t:"Cleaning approved within authority",x:`RM${QUOTE} is within Aisyah's RM${LIMIT} limit, and the expected 30-day benefit (about RM${f0(BENEFIT30)}) covers it: payback about ${PAYBACK} days. Approved without asking the owner. This is an estimate, not guaranteed income.`,n:"Ravi to dispatch robot R-09",e:3,k:"notify"},
+ {m:632,a:"fm",st:"Approved",t:"Cleaning approved within authority",x:`RM${QUOTE} is within the Farm Manager's RM${LIMIT} limit, and the expected 30-day benefit (about RM${f0(BENEFIT30)}) covers it: payback about ${PAYBACK} days. Approved without asking the owner. This is an estimate, not guaranteed income.`,n:"Field Ops Manager to dispatch robot R-09",e:3,k:"notify"},
  {m:632,a:"ops",st:"Scheduled",t:"Cleaning robot dispatched",x:"Cleaning order JB-2291 issued to robot R-09 for PV07–PV12: about 13 minutes, no crew needed.",n:"R-09 to clean PV07–PV12",e:3,k:"booking"},
  {m:638,a:"ops",st:"Cleaning",t:"Cleaning in progress",x:"R-09 is cleaning PV07–PV12 on its own. Energy lost before the cleaning finishes is not recovered.",n:"Wait for the cleaning to finish",e:4,d:7500},
- {m:645,a:"ops",st:"Verifying",t:"Cleaning complete",x:"R-09 finished at 10:45. The 10:40–10:45 reading cannot change, so the first full post-cleaning interval ends at 10:50.",n:"Wei Jie to verify six samples at 90% or more",e:5}
+ {m:645,a:"ops",st:"Verifying",t:"Cleaning complete",x:"R-09 finished at 10:45. The 10:40–10:45 reading cannot change, so the first full post-cleaning interval ends at 10:50.",n:"Platform Engineer to verify six samples at 90% or more",e:5}
 ];
 const SOIL=SOIL_BASE.concat([
  {m:650,a:"pe",st:"Verifying",t:"Recovery sample 1 of 6",x:"10:50: all six strings are at 90% of normal or more. Six consecutive samples are needed before the case can close.",n:"Keep checking until 11:15",e:5},
  {m:665,a:"pe",st:"Verifying",t:"Recovery sample 4 of 6",x:()=>`${upRun("soil",665)} consecutive samples at 90% or more so far. Two more to go.`,n:"Check the 11:10 and 11:15 samples",e:5},
- {m:675,a:"pe",st:"Resolved",t:"Recovery verified",x:()=>`Six consecutive samples from 10:50 to 11:15 at 90% or more: PV07–PV12 now at ${pct(caseRatio("soil",SOIL_ROWS.find(r=>r.minute===675)))}% of normal. The case may close.`,n:"Aisyah to close the case",e:7},
- {m:676,a:"fm",st:"Resolved",t:"Case closed",x:`Report sent to Daniel Ong: soiling on INV-09 PV07–12 cleaned by robot for RM${QUOTE}, recovery verified 10:50–11:15. Case F-0109 closed with no human input needed.`,n:"No further field work",e:7,k:"notify"}
+ {m:675,a:"pe",st:"Resolved",t:"Recovery verified",x:()=>`Six consecutive samples from 10:50 to 11:15 at 90% or more: PV07–PV12 now at ${pct(caseRatio("soil",SOIL_ROWS.find(r=>r.minute===675)))}% of normal. The case may close.`,n:"Farm Manager to close the case",e:7},
+ {m:676,a:"fm",st:"Resolved",t:"Case closed",x:`Report sent to Operator Alice: soiling on INV-09 PV07–12 cleaned by robot for RM${QUOTE}, recovery verified 10:50–11:15. Case F-0109 closed with no human input needed.`,n:"No further field work",e:7,k:"notify"}
 ]);
 const PARTIAL=SOIL_BASE.concat([
  {m:650,a:"pe",st:"Verifying",t:"Two strings did not recover",x:()=>{const r=PARTIAL_ROWS.find(r=>r.minute===650);return `10:50: PV07, PV09, PV10 and PV12 are back to about 100%. PV08 is still at ${pct(strRatio(r,7))}% and PV11 at ${pct(strRatio(r,10))}%.`},n:"Keep checking until 11:15",e:5},
- {m:675,a:"pe",st:"Partly recovered",t:"4 of 6 strings verified",x:"Six samples from 10:50 to 11:15: PV07, PV09, PV10 and PV12 passed (90% or more). PV08 and PV11 stayed at about 79–80%: the cleaning did not fix them.",n:"Aisyah to decide on the open strings",e:5},
- {m:676,a:"fm",st:"Open",t:"Case kept open",x:"Four strings are recorded as recovered. Case F-0109 stays open for PV08 and PV11: a finished cleaning order does not mean the problem is solved. Owner informed.",n:"Ravi to inspect PV08 and PV11",e:5,k:"notify"},
- {m:677,a:"ops",st:"Investigating",t:"Follow-up inspection",x:"Ravi schedules a close-up drone pass on PV08 and PV11 to look for shading, damage or a fault that cleaning cannot remove.",n:"Continue the investigation",e:5}
+ {m:675,a:"pe",st:"Partly recovered",t:"4 of 6 strings verified",x:"Six samples from 10:50 to 11:15: PV07, PV09, PV10 and PV12 passed (90% or more). PV08 and PV11 stayed at about 79–80%: the cleaning did not fix them.",n:"Farm Manager to decide on the open strings",e:5},
+ {m:676,a:"fm",st:"Open",t:"Case kept open",x:"Four strings are recorded as recovered. Case F-0109 stays open for PV08 and PV11: a finished cleaning order does not mean the problem is solved. Owner informed.",n:"Field Ops Manager to inspect PV08 and PV11",e:5,k:"notify"},
+ {m:677,a:"ops",st:"Investigating",t:"Follow-up inspection",x:"The Field Ops Manager schedules a close-up drone pass on PV08 and PV11 to look for shading, damage or a fault that cleaning cannot remove.",n:"Continue the investigation",e:5}
 ]);
 const WEATHER=cases.weather.map((s,i)=>({m:s.minute,a:byName[s.actor],st:s.status,t:s.title,
   x:i===2?()=>`${s.reason} The farm has been below 85% of the 12:00 reference for ${lowRun("weather",s.minute)} samples; the alert rule needs ${RULE.samples}, so no case for an engineer.`
@@ -145,7 +145,7 @@ const escalated=()=>S.cs==="fault"&&S.i>=6;
 const txt=x=>typeof x==="function"?x():x;
 
 // Where each agent stands for the current step (x, z in farm metres). They stand on the grass strip by the road,
-// Wei Jie walks to the inverter of the case, Ravi walks to the drone pad or to the cleaning robot.
+// The Platform Engineer walks to the inverter of the case, the Field Ops Manager walks to the drone pad or to the cleaning robot.
 const PLACES={B:{pe:[51,-14],fm:[53,-6.6],ops:[51,1.8]},A:{pe:[-51,-14],fm:[-53,-6.6],ops:[-51,1.8]},mid:{pe:[-1.2,-26],fm:[1.4,-19],ops:[-1.2,-12]}};
 const firstSentence=t=>{const p=String(t).split(/(?<=\.)\s/);let s=p[0];if(s.length<40&&p[1])s+=" "+p[1];return s.length>130?s.slice(0,127)+"…":s};
 // Plain-language line for each step: shown in the 3D speech bubble and as the headline of the case card,
@@ -154,7 +154,7 @@ const PLAIN={
   // soiling
   "Six strings below normal":"Six rows of panels on inverter 9 are making less power than usual. I'm looking into it.",
   "Local, not weather":"It's sunny and the panels next to them are fine, so this isn't the weather.",
-  "Owner informed":"Daniel, just so you know: we found a problem and we're handling it. Nothing for you to do.",
+  "Owner informed":"Alice, just so you know: we found a problem and we're handling it. Nothing for you to do.",
   "Drone D-02 dispatched":"I'm sending the drone to take a close look at those panels.",
   "Soiling confirmed":"The photos show the panels are covered in dust. A clean should fix it.",
   "Export drop is the battery":"Less power is going to the grid because the battery is charging. That's normal, not a new problem.",
@@ -165,7 +165,7 @@ const PLAIN={
   "Recovery sample 1 of 6":"First check: all six rows are back to normal power.",
   "Recovery sample 4 of 6":"Still good. I check for half an hour to be sure.",
   "Recovery verified":"Power has stayed normal for half an hour. The fix worked.",
-  "Case closed":"Problem solved and the case is closed. Daniel gets a short report.",
+  "Case closed":"Problem solved and the case is closed. Alice gets a short report.",
   // soiling, partial ending
   "Two strings did not recover":"Four rows are back to normal, but two are still low after cleaning.",
   "4 of 6 strings verified":"Four rows are fixed. Two still need attention.",
@@ -526,7 +526,7 @@ function render(){
   layout();
 }
 function renderNotes(){
-  $("notes").innerHTML=`<div class="hd">Notifications<button class="chip sm" data-act="readall">Mark all read</button></div>`+(S.notes.length?S.notes.map(n=>`<div class="nt" data-k="${n.k}"><div class="meta"><time class="num">${hm(n.m)}</time><b>${n.k==="report"?"Escalated to engineer":"Aisyah · Farm Manager"}</b></div><b>${esc(n.t)}</b><p>${esc(n.x)}</p>${n.k==="report"&&n.cs===S.cs?'<div class="row"><button class="btn" data-act="report">Open report IR-0111</button></div>':""}</div>`).join(""):'<p class="fine">No notifications yet.</p>');
+  $("notes").innerHTML=`<div class="hd">Notifications<button class="chip sm" data-act="readall">Mark all read</button></div>`+(S.notes.length?S.notes.map(n=>`<div class="nt" data-k="${n.k}"><div class="meta"><time class="num">${hm(n.m)}</time><b>${n.k==="report"?"Escalated to engineer":"Farm Manager · AI agent"}</b></div><b>${esc(n.t)}</b><p>${esc(n.x)}</p>${n.k==="report"&&n.cs===S.cs?'<div class="row"><button class="btn" data-act="report">Open report IR-0111</button></div>':""}</div>`).join(""):'<p class="fine">No notifications yet.</p>');
 }
 function toast(t,k="info"){const e=document.createElement("div");e.className="toast";e.dataset.t=k;e.textContent=t;$("toasts").append(e);setTimeout(()=>{e.classList.add("out");setTimeout(()=>e.remove(),400)},3600)}
 
@@ -567,7 +567,7 @@ document.body.insertAdjacentHTML("beforeend",`<div id="vig"></div>
 <div id="crumb" aria-live="polite"></div>
 <div id="topbar"><div class="simpill"><i></i>Sim · <span id="clock" class="num"></span> MYT<button type="button" class="demo-tgl" data-demo aria-pressed="true" title="Demo mode: hide the side cards until the case finishes">Demo<span class="sw" aria-hidden="true"></span></button></div>
 <button id="bell" type="button" aria-haspopup="true"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15z M10 20a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button>
-<span class="uav" title="Daniel Ong · Farm Owner">D</span></div>
+<span class="uav" title="Operator Alice · Operator">A</span></div>
 <div id="dock"><div id="mscen" class="card"><span>Scenario</span><span id="scen2" style="display:flex;gap:4px;flex-wrap:wrap">${SCEN.map(([k,v])=>`<button type="button" class="chip sm" data-cs="${k}">${v.label}</button>`).join("")}<button type="button" class="chip sm" data-demo aria-pressed="true">Demo mode</button></span></div>
 <div id="rcol"><section class="card" id="log" aria-label="Maintenance log"></section><section class="card" id="matrix" aria-label="String health matrix"></section><section class="card" id="alert" aria-label="Active alert"></section></div>
 <div id="brow"><section class="card" id="zone" aria-label="Active zone"></section><section class="card" id="agent" aria-label="Helio Agent"></section></div>
