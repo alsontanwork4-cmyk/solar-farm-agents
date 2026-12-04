@@ -1,10 +1,13 @@
 // REST client for the VSF platform API (REST API v1 draft + spec §11).
 // Every response uses the envelope {ok, summary, as_of, data, ...}; this client returns `data`
 // (or the whole body when a server answers without the envelope).
+import { bus } from './bus.js';
 
 export const CFG = Object.assign({
   apiBase: '/api/v1', eventsPath: '/events', plantId: 'plant-a', currency: 'RM',
   clockSyncMs: 10000, fallbackRefreshMs: 60000, operatorParam: 'op',
+  // chat goes to the agents' backend through the gateway (/agent/chat/<role>/messages)
+  chatBase: '/agent/chat', chatPollMs: 1500, chatTimeoutMs: 180000,
   speedPresets: [{ label: '1×', speed: 60 }, { label: '2×', speed: 120 }, { label: '4×', speed: 240 }],
 }, window.VSF_CONFIG || {});
 
@@ -30,7 +33,10 @@ async function call(method, path, { params, body, role, base = CFG.apiBase } = {
   try { json = await res.json(); } catch (e) { /* empty body */ }
   if (!res.ok || (json && json.ok === false)) {
     const err = (json && json.error) || {};
-    throw new ApiError(res.status, err.code, err.message, err.hint);
+    // the agents' backend (FastAPI) answers errors as {detail: "..."} or {detail: {message: ...}}
+    const detail = json && json.detail;
+    const message = err.message || (typeof detail === 'string' ? detail : detail && detail.message);
+    throw new ApiError(res.status, err.code, message, err.hint);
   }
   if (json && typeof json === 'object' && 'ok' in json && 'data' in json) return json.data;
   return json;
@@ -117,9 +123,31 @@ export const api = {
   vendorTicket: (id) => get(`/vendor-tickets/${E(id)}`),
   asset: (id) => get(`/assets/${E(id)}`),
 
-  // the platform has no chat route; Aisyah's chat needs the agent runtime
-  chat: async () => { throw new ApiError(501, 'not_supported', 'Chat needs the agent runtime; the platform has no chat route.'); },
+  // the platform has no chat route: chat is a direct message to the agent in the agents' backend.
+  // The reply is emitted on the bus as a chat.message event, as the views expect.
+  chat: (agent, text) => chat(agent, text),
 };
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const messageId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+async function chat(agent, text) {
+  const base = `${CFG.chatBase}/${E(agent)}`;
+  const { context_epoch } = await get('/messages', { limit: 1 }, base);
+  const sent = await post('/messages', { client_message_id: messageId(), context_epoch, text }, 'human', base);
+  const until = Date.now() + CFG.chatTimeoutMs;
+  while (Date.now() < until) {
+    await sleep(CFG.chatPollMs);
+    const turn = ((await get('/messages', { message_ids: sent.message_id }, base)).turns || [])[0] || {};
+    if (turn.reply) {
+      const ev = { seq: null, type: 'chat.message', time: turn.reply.farm_time || null, incident_id: null, data: { agent, text: turn.reply.text } };
+      bus.emit('ev:chat.message', ev);
+      return turn.reply;
+    }
+    const state = turn.task && turn.task.state;
+    if (state === 'blocked' || state === 'cancelled') throw new ApiError(409, state, turn.task.detail || `The reply was ${state}.`);
+  }
+  throw new ApiError(504, 'timeout', 'No reply from the agent yet. It may still answer in the chat app.');
+}
 
 // metrics each device kind keeps in history (from the platform's realtime fields)
 const HISTORY_METRICS = {

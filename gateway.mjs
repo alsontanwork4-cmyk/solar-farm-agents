@@ -13,31 +13,30 @@
 //   VSF_BACKEND     backend base URL               default http://127.0.0.1:8001
 //   VSF_TOKEN       Bearer token to inject          default: "human" entry of VSF_CREDENTIALS
 //   VSF_CREDENTIALS path to the backend's credentials.json
+//   SOLAR_API       agents' backend (solar-agents)  default http://127.0.0.1:8000
 //   PORT            gateway port                    default 8080
 //   HOST            interface to listen on          default 127.0.0.1 (this laptop only)
 //
 // The injected token is the operator ("human") token, so anyone who can open the gateway can approve
 // work and move the clock. Keep HOST=127.0.0.1 unless the whole network is trusted.
+//
+// Chat: /agent/chat/<pe|ops|mgr>/messages goes to the agents' backend as the operator's direct message to
+// that agent (GET reads, POST sends). Nothing else reaches the agents' backend, and the platform token is not sent there.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const DIST = path.join(HERE, 'dist');
-const BACKEND = new URL(process.env.VSF_BACKEND || 'http://127.0.0.1:8001');
-const PORT = Number(process.env.PORT || 8080);
-const HOST = process.env.HOST || '127.0.0.1';
 
-function readToken() {
-  if (process.env.VSF_TOKEN) return process.env.VSF_TOKEN;
-  const file = process.env.VSF_CREDENTIALS;
+function readToken(env = process.env) {
+  if (env.VSF_TOKEN) return env.VSF_TOKEN;
+  const file = env.VSF_CREDENTIALS;
   if (!file) throw new Error('Set VSF_TOKEN or VSF_CREDENTIALS (path to the backend var/credentials.json).');
   const creds = JSON.parse(fs.readFileSync(file, 'utf8'));
   if (!creds.human) throw new Error(`No "human" token in ${file}.`);
   return creds.human;
 }
-const TOKEN = readToken();
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -46,10 +45,19 @@ const TYPES = {
 };
 const proxied = (p) => p.startsWith('/api/v1/') || p === '/health' || p === '/admin/clock';
 
-function proxy(req, res) {
-  const headers = { ...req.headers, host: BACKEND.host, authorization: `Bearer ${TOKEN}` };
-  delete headers.cookie; // nothing from the browser's own session should reach the backend
-  const up = http.request({ hostname: BACKEND.hostname, port: BACKEND.port, method: req.method, path: req.url, headers }, (r) => {
+// The agents' direct-message threads for operator Alice, by platform role.
+const CHAT_THREAD = { pe: 'dm-alice-platform_engineer', ops: 'dm-alice-field_ops_manager', mgr: 'dm-alice-farm_manager' };
+const CHAT_PATH = /^\/agent\/chat\/([a-z]+)\/messages$/;
+function chatTarget(reqUrl) {
+  const u = new URL(reqUrl, 'http://x');
+  const m = CHAT_PATH.exec(u.pathname), thread = m && Object.hasOwn(CHAT_THREAD, m[1]) && CHAT_THREAD[m[1]];
+  if (!thread) return null;
+  u.searchParams.set('demo_persona_id', 'alice');
+  return `/api/conversations/${thread}/messages?${u.searchParams}`;
+}
+
+function forward(req, res, upstream, upPath, headers, failure) {
+  const up = http.request({ hostname: upstream.hostname, port: upstream.port, method: req.method, path: upPath, headers }, (r) => {
     const out = { ...r.headers };
     if (String(out['content-type'] || '').startsWith('text/event-stream')) {
       out['cache-control'] = 'no-cache'; out['x-accel-buffering'] = 'no';
@@ -58,9 +66,9 @@ function proxy(req, res) {
     r.pipe(res);
   });
   up.on('error', (err) => {
-    console.error(`upstream ${req.method} ${req.url}: ${err.code || err.message}`);
+    console.error(`upstream ${req.method} ${upPath}: ${err.code || err.message}`);
     if (!res.headersSent) res.writeHead(502, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ ok: false, error: { code: 'upstream_unavailable', message: 'Platform backend is not reachable.' } }));
+    res.end(JSON.stringify({ ok: false, error: failure }));
   });
   // stop the upstream call (e.g. the SSE stream) when the browser goes away before the response ends.
   // (req 'close' fires as soon as the request body is read, so it must not be used for this)
@@ -68,12 +76,12 @@ function proxy(req, res) {
   req.pipe(up);
 }
 
-function serveFile(req, res) {
+function serveFile(dist, req, res) {
   let p;
   try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400); return res.end(); }
   if (p === '/') p = '/index.html';
-  const file = path.normalize(path.join(DIST, p));
-  if (!file.startsWith(DIST + path.sep)) { res.writeHead(403); return res.end(); }
+  const file = path.normalize(path.join(dist, p));
+  if (!file.startsWith(dist + path.sep)) { res.writeHead(403); return res.end(); }
   fs.stat(file, (err, st) => {
     if (err || !st.isFile()) { res.writeHead(404, { 'content-type': 'text/plain' }); return res.end('Not found'); }
     res.writeHead(200, { 'content-type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream', 'content-length': st.size });
@@ -81,11 +89,34 @@ function serveFile(req, res) {
   });
 }
 
-http.createServer((req, res) => {
-  const p = req.url.split('?')[0];
-  if (proxied(p)) return proxy(req, res);
-  if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); return res.end(); }
-  serveFile(req, res);
-}).listen(PORT, HOST, () => {
-  console.log(`Command Centre on http://${HOST}:${PORT}  →  backend ${BACKEND.origin}`);
-});
+export function createGateway({ backend, agents, token, dist = path.join(HERE, 'dist') }) {
+  const platform = new URL(backend), solar = new URL(agents);
+  return http.createServer((req, res) => {
+    const p = req.url.split('?')[0];
+    if (proxied(p)) {
+      const headers = { ...req.headers, host: platform.host, authorization: `Bearer ${token}` };
+      delete headers.cookie; // nothing from the browser's own session should reach the backend
+      return forward(req, res, platform, req.url, headers,
+        { code: 'upstream_unavailable', message: 'Platform backend is not reachable.' });
+    }
+    if (p.startsWith('/agent/')) {
+      const target = (req.method === 'GET' || req.method === 'POST') && chatTarget(req.url);
+      if (!target) { res.writeHead(404, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ ok: false, error: { code: 'not_found', message: 'Not a chat route.' } })); }
+      const headers = { ...req.headers, host: solar.host };
+      delete headers.cookie; delete headers.authorization;
+      return forward(req, res, solar, target, headers,
+        { code: 'agents_unavailable', message: 'The agents backend is not reachable.' });
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); return res.end(); }
+    serveFile(dist, req, res);
+  });
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const backend = process.env.VSF_BACKEND || 'http://127.0.0.1:8001';
+  const agents = process.env.SOLAR_API || 'http://127.0.0.1:8000';
+  const PORT = Number(process.env.PORT || 8080), HOST = process.env.HOST || '127.0.0.1';
+  createGateway({ backend, agents, token: readToken() }).listen(PORT, HOST, () => {
+    console.log(`Command Centre on http://${HOST}:${PORT}  →  backend ${new URL(backend).origin} · agents ${new URL(agents).origin}`);
+  });
+}

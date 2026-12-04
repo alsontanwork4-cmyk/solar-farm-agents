@@ -1,0 +1,93 @@
+// Helio through the gateway: with a live platform the Overview tab is the live 3D farm (index.html);
+// opened as a file it keeps the scripted story. Needs a built dist/helio.html (npm run helio && npm run build).
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { chromium } from 'playwright';
+import { createGateway } from '../gateway.mjs';
+
+const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
+const HELIO = path.join(DIST, 'helio.html');
+
+let platform, gateway, base, browser;
+before(async () => {
+  assert.ok(fs.existsSync(HELIO), 'dist/helio.html missing: run npm run helio && npm run build');
+  // a stand-in platform: ready, paused, and an event stream that stays open
+  platform = http.createServer((req, res) => {
+    if (req.url.startsWith('/health')) {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ ok: true, status: 'ready', playback: { time: '2026-12-05T09:45:00+08:00', paused: true, speed: 1 } }));
+    }
+    if (req.url.startsWith('/api/v1/events')) { res.writeHead(200, { 'content-type': 'text/event-stream' }); return res.write(': heartbeat\n\n'); }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, data: { items: [] } }));
+  });
+  await new Promise((r) => platform.listen(0, '127.0.0.1', r));
+  gateway = createGateway({ backend: `http://127.0.0.1:${platform.address().port}`, agents: 'http://127.0.0.1:9', token: 't', dist: DIST });
+  await new Promise((r) => gateway.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${gateway.address().port}`;
+  browser = await chromium.launch();
+});
+// a page in this suite records its uncaught errors; each test asserts there were none
+function open() {
+  return browser.newPage({ viewport: { width: 1440, height: 900 } }).then((page) => {
+    page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
+    return page;
+  });
+}
+after(async () => { await browser?.close(); gateway?.closeAllConnections?.(); gateway?.close(); platform?.closeAllConnections?.(); platform?.close(); });
+
+test('live: Overview is the live 3D farm and the scripted story stays out of the way', async () => {
+  const page = await open();
+  await page.goto(`${base}/helio.html`);
+  const farm = page.locator('iframe#tfarm');
+  await farm.waitFor({ state: 'visible', timeout: 20000 });
+  assert.equal(await farm.getAttribute('src'), 'index.html');
+  // no scripted 3D scene, no scripted demo bar, scenarios or simulated clock
+  assert.equal(await page.locator('#scene canvas').count(), 0);
+  for (const sel of ['#dbar', '#dock', '#scen3', '#topbar']) assert.equal(await page.locator(sel).isVisible(), false, sel);
+  // the farm page's own dashboard shortcut is hidden: Helio's Dashboard tab is the dashboard
+  await page.waitForFunction(() => {
+    const d = document.querySelector('#tfarm').contentDocument, card = d && d.querySelector('#dashCard');
+    return card && getComputedStyle(card).display === 'none';
+  }, null, { timeout: 30000 });
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+test('live: switching to Dashboard and back reopens the dashboard so it refreshes again', async () => {
+  const page = await open();
+  await page.goto(`${base}/helio.html`);
+  await page.locator('iframe#tfarm').waitFor({ state: 'visible', timeout: 20000 });
+  await page.waitForFunction(() => !document.querySelector('#boot'), null, { timeout: 30000 });
+  // tabs are switched from the page itself: in headless Chrome with software WebGL two 3D views make real
+  // pointer clicks very slow, and this test is about the messages between Helio and the dashboard
+  const openTab = (tab) => page.evaluate((t) => document.querySelector(`#tabs button[data-tab=${t}]`).click(), tab);
+  await openTab('dashboard');
+  const dash = page.locator('iframe#tdash');
+  await dash.waitFor({ state: 'visible', timeout: 20000 });
+  assert.equal(await page.locator('iframe#tfarm').isVisible(), false);
+  const frame = page.frame({ url: /dashboard\.html$/ });
+  await frame.waitForLoadState('load');
+  await frame.evaluate(() => { window.__got = []; addEventListener('message', (e) => window.__got.push(e.data && e.data.type)); });
+  // the dashboard's "3D farm" button returns to Helio's Overview
+  await frame.evaluate(() => document.querySelector('#closeDash').click());
+  await page.locator('iframe#tfarm').waitFor({ state: 'visible' });
+  await openTab('dashboard');
+  await dash.waitFor({ state: 'visible' });
+  await page.waitForFunction(() => document.querySelector('#tdash').contentWindow.__got.includes('vsf:dashboard-open'));
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+test('offline: opened as a file, Helio keeps its scripted Overview', async () => {
+  const page = await open();
+  await page.goto(pathToFileURL(HELIO).href);
+  // the scripted 3D scene is mounted and the demo bar holds the story's first step
+  await page.waitForFunction(() => document.querySelector('#scene canvas') && /Run demo/.test(document.querySelector('#dbar').textContent), null, { timeout: 90000 });
+  assert.equal(await page.locator('iframe#tfarm').count(), 0);
+  await page.close();
+});
