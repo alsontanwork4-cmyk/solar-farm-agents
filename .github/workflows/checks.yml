@@ -36,6 +36,11 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: npm ci
       - run: uv sync --locked
+      - uses: actions/cache@v4
+        with:
+          path: .vendor
+          key: vsf-${{ runner.os }}-${{ hashFiles('scripts/vsf-platform.json') }}
+      - run: npm run vsf:setup
       - run: npm run test:api
 
   browser:
@@ -49,6 +54,11 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: npm ci
       - run: uv sync --locked
+      - uses: actions/cache@v4
+        with:
+          path: .vendor
+          key: vsf-${{ runner.os }}-${{ hashFiles('scripts/vsf-platform.json') }}
+      - run: npm run vsf:setup
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
       - if: failure()

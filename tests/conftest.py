@@ -1,5 +1,7 @@
 import pytest
 
+pytest_plugins = ["tests.vsf_backend"]
+
 
 @pytest.fixture(autouse=True)
 def controlled_provider(monkeypatch):

@@ -43,6 +43,19 @@ Field Ops fixture runs use static images and wall time in their own workspace ac
 
 For a shared demo, follow the [host runbook](docs/shared-demo.md) to start one persistent workspace on the team’s private network. The [SOL-28 acceptance report](docs/evidence/sol28/README.md) records verification and the remaining Windows check.
 
+## Platform
+
+The agents run against the [Solar-Farm platform](https://github.com/khkam/Solar-Farm), pinned in
+`scripts/vsf-platform.json`. [The integration design](docs/backend-integration/README.md) explains how they connect.
+
+```sh
+npm run vsf:setup    # clone the pinned SHA into .vendor/solar-farm and build its venv (no-op when current)
+npm run vsf:serve -- --data-dir <bundle> --credentials <tokens.json> --port 8001   # starts paused
+```
+
+Integration tests start their own paused platform on a free loopback port from a small fixture bundle
+(`tests/vsf_backend.py`). They skip locally when `.vendor/solar-farm` is missing and fail in CI.
+
 ## Development and verification
 
 For the authored string-fault demo, launch the API against a fresh database with `SOLAR_DEMO_SCENARIO=string-fault` and `SOLAR_PLATFORM_CASE_STARTS=22`. The latter sets the original agent-start allowance before the case opens, leaving room for multiple scoped tests and repair verification. The field budget remains USD 800 for the case and USD 2,400 for the replay. The replay opens at the affected MPPT and shows authorized string tests and any repair in the case timeline.
