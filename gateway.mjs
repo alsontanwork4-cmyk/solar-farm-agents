@@ -22,7 +22,7 @@
 //
 // Agents: /agent/chat/<pe|ops|mgr>/messages goes to the agents' backend as the operator's direct message to
 // that agent (GET reads, POST sends); GET /agent/profile/<pe|ops|mgr> reads that agent's profile (soul, skills, tools,
-// memory). Nothing else reaches the agents' backend, and the platform token is not sent there.
+// memory) and GET /agent/runs/<pe|ops|mgr>?limit=<n> its run history. Nothing else reaches the agents' backend, and the platform token is not sent there.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -48,13 +48,20 @@ const proxied = (p) => p.startsWith('/api/v1/') || p === '/health' || p === '/ad
 
 // solar-agents' agent ids by platform role; chat is the operator Alice's direct-message thread with the agent.
 const AGENT_ID = { pe: 'platform_engineer', ops: 'field_ops_manager', mgr: 'farm_manager' };
-const CHAT_PATH = /^\/agent\/chat\/([a-z]+)\/messages$/, PROFILE_PATH = /^\/agent\/profile\/([a-z]+)$/;
+const CHAT_PATH = /^\/agent\/chat\/([a-z]+)\/messages$/, READ_PATH = /^\/agent\/(profile|runs)\/([a-z]+)$/;
 function agentTarget(method, reqUrl) {
   const u = new URL(reqUrl, 'http://x');
-  const chat = CHAT_PATH.exec(u.pathname), profile = PROFILE_PATH.exec(u.pathname);
-  const role = (chat || profile) && Object.hasOwn(AGENT_ID, (chat || profile)[1]) && AGENT_ID[(chat || profile)[1]];
-  if (!role || (profile && method !== 'GET') || (chat && method !== 'GET' && method !== 'POST')) return null;
-  if (profile) return `/api/agents/${role}/profile?demo_persona_id=alice`;
+  const chat = CHAT_PATH.exec(u.pathname), read = READ_PATH.exec(u.pathname);
+  const key = chat ? chat[1] : read && read[2];
+  const role = key && Object.hasOwn(AGENT_ID, key) && AGENT_ID[key];
+  if (!role || (read && method !== 'GET') || (chat && method !== 'GET' && method !== 'POST')) return null;
+  if (read && read[1] === 'profile') return `/api/agents/${role}/profile?demo_persona_id=alice`;
+  if (read) {
+    // run history: only a numeric limit passes through
+    const limit = u.searchParams.get('limit');
+    if (limit !== null && !/^\d{1,4}$/.test(limit)) return null;
+    return `/api/agents/${role}/runs?${limit !== null ? `limit=${limit}&` : ''}demo_persona_id=alice`;
+  }
   u.searchParams.set('demo_persona_id', 'alice');
   return `/api/conversations/dm-alice-${role}/messages?${u.searchParams}`;
 }

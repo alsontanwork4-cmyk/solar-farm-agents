@@ -55,3 +55,10 @@ test('the 3D farm has no hard-coded agent descriptions or tool lists, and reads 
   }
   assert.match(fs.readFileSync(new URL('../src/farm/main.js', import.meta.url), 'utf8'), /api\.agentProfile\(/);
 });
+
+test('api.agentRuns reads the run history through the gateway', async () => {
+  const calls = [];
+  globalThis.fetch = async (url) => { calls.push(url); return { ok: true, status: 200, json: async () => ({ runs: [] }) }; };
+  assert.deepEqual(await api.agentRuns('pe', 5), { runs: [] });
+  assert.deepEqual(calls, ['/agent/runs/pe?limit=5']);
+});

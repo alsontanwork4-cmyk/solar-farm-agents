@@ -83,6 +83,23 @@ test("reading an agent's profile goes to the agents backend as operator Alice", 
   assert.equal(seen.agents[0].auth, undefined);
 });
 
+test("an agent's run history goes to the agents backend, read-only, with only the limit passed on", async () => {
+  reset();
+  const r = await fetch(`${base}/agent/runs/pe?limit=20&demo_persona_id=bob&role_id=farm_manager`);
+  assert.equal(r.status, 200);
+  assert.equal(seen.agents[0].method, 'GET');
+  assert.equal(seen.agents[0].url, '/api/agents/platform_engineer/runs?limit=20&demo_persona_id=alice');
+  assert.equal(seen.agents[0].auth, undefined);
+  reset();
+  await fetch(`${base}/agent/runs/mgr`);
+  assert.equal(seen.agents[0].url, '/api/agents/farm_manager/runs?demo_persona_id=alice');
+  reset();
+  for (const [p, m] of [['/agent/runs/mgr', 'POST'], ['/agent/runs/boss', 'GET'], ['/agent/runs/mgr?limit=abc', 'GET']]) {
+    assert.equal((await fetch(`${base}${p}`, { method: m, body: m === 'POST' ? '{}' : undefined })).status, 404, `${m} ${p}`);
+  }
+  assert.equal(seen.agents.length, 0);
+});
+
 test('profiles are read-only', async () => {
   reset();
   const r = await fetch(`${base}/agent/profile/mgr`, { method: 'POST', body: '{}' });
