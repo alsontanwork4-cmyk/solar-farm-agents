@@ -82,8 +82,6 @@ test('the Agents tab lists the three agents and shows a run that stopped', async
   assert.equal(await page.locator('#tabs button[data-tab=agents]').getAttribute('aria-current'), 'page');
   await page.getByText('Stopped · repeat guard').first().waitFor();
   assert.match(await page.locator('.ag-runs').innerText(), /Startup review[\s\S]*17 tool calls[\s\S]*Approval requested · INC-0002/);
-  await page.click('.ag-tabs button[data-side=settings]');
-  assert.match(await page.locator('.ag-set').innerText(), /You coordinate the investigation\.[\s\S]*soiling[\s\S]*12 turns · 24 tools · 300 s/);
   assert.deepEqual(page.errors, []);
   await page.close();
 });
@@ -160,5 +158,35 @@ test('with the sidebar open the agent list moves aside instead of hiding under i
   assert.equal(list.x, 280);
   await page.click('#agList button[data-agent=ops]');
   assert.equal(await page.locator('#agList button[aria-current=true] b').innerText(), 'Field Ops Manager');
+  await page.close();
+});
+
+test('Settings is a grouped list whose rows open the soul, memory, tools and playbooks', async () => {
+  runsRoute = true;
+  const page = await openAgents();
+  await page.click('.ag-tabs button[data-side=settings]');
+  const set = page.locator('.ag-set');
+  assert.deepEqual(await set.locator('h3').allTextContents(), ['Agent', 'Wakes up on', 'Limits', 'Soul and memory', 'Access']);
+  const value = async (label) => (await set.locator(`.ag-row:has(.ag-row-l:text-is("${label}")) .ag-row-v`).innerText()).trim();
+  assert.equal(await value('Chat'), 'Read-only');
+  assert.equal(await value('Last run'), 'Stopped · 14:27');
+  assert.equal(await value('Chat reply'), '12 turns · 24 tools');
+  assert.equal(await value('Memory'), '0 notes');
+  assert.equal(await value('Tools'), '2');
+  assert.equal(await value('Playbooks'), '1');
+  assert.ok((await set.locator('.ag-row-l').allTextContents()).includes('Approval requested'));
+  // rows with more behind them open a page in the panel, with a way back
+  await set.locator('button.ag-row:has-text("Soul")').click();
+  assert.equal(await page.locator('.ag-sub-h').innerText(), 'Farm Manager / Soul');
+  assert.match(await page.locator('.ag-sub').innerText(), /You coordinate the investigation\./);
+  await page.click('.ag-back');
+  await set.locator('button.ag-row:has-text("Tools")').click();
+  assert.deepEqual(await page.locator('.ag-sub .ag-row-l').allTextContents(), ['get_incident', 'list_approvals']);
+  await page.click('.ag-back');
+  await set.locator('button.ag-row:has-text("Playbooks")').click();
+  assert.deepEqual(await page.locator('.ag-sub .ag-row-l').allTextContents(), ['Soiling']);
+  await page.click('.ag-back');
+  assert.equal(await set.locator('h3').count(), 5);
+  assert.deepEqual(page.errors, []);
   await page.close();
 });

@@ -7,11 +7,14 @@ import {clay} from './avatar.js';
 
 export const AGENTS = [
   {key: 'mgr', name: 'Farm Manager', role: 'Coordinator · approvals and case closure', color: '#7c5ce0',
-    asks: ['What did you approve today?', 'What are you waiting on?', 'What is it costing us?']},
+    asks: ['What did you approve today?', 'What are you waiting on?', 'What is it costing us?'],
+    wakes: ['Approval requested', 'Isolation requested', 'Stale incident', 'Handoff from a teammate']},
   {key: 'pe', name: 'Platform Engineer', role: 'Telemetry, anomalies and incidents', color: '#1aa3c4',
-    asks: ['Why is a string low?', 'Anything abnormal right now?', 'How is the plant doing vs expected?']},
+    asks: ['Why is a string low?', 'Anything abnormal right now?', 'How is the plant doing vs expected?'],
+    wakes: ['New anomaly', 'Recovery progress', 'Module replaced', 'Handoff from a teammate']},
   {key: 'ops', name: 'Field Ops Manager', role: 'Field tasks, crews and vendors', color: '#f08a24',
-    asks: ['What field work is open?', 'Any reply from the vendor?', 'Who is on site?']},
+    asks: ['What field work is open?', 'Any reply from the vendor?', 'Who is on site?'],
+    wakes: ['Field task update', 'Isolation decided', 'Handoff from a teammate']},
 ];
 const POLL_MS = 1500, REPLY_TIMEOUT_MS = 180000, REFRESH_MS = 15000;
 const REASONS = {'routine.hourly': 'Hourly check', 'routine.startup': 'Startup review', 'routine.daily': 'Daily review',
@@ -20,13 +23,38 @@ const REASONS = {'routine.hourly': 'Hourly check', 'routine.startup': 'Startup r
 const STOPS = {MaxTurnsExceeded: 'ran out of turns', repeat_limit: 'repeat guard', UserError: 'stopped by a guard',
   workspace_limit: 'spend cap', timeout: 'time limit', tool_limit: 'tool budget'};
 
-const S = {who: 'mgr', tab: 'activity', mounted: false, data: {}, sending: false, timer: null};
+const S = {who: 'mgr', tab: 'activity', sub: null, mounted: false, data: {}, sending: false, timer: null};
 const $ = (id) => document.getElementById(id);
 const agent = (key) => AGENTS.find((a) => a.key === key);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const time = (iso) => iso ? new Date(iso).toLocaleTimeString('en-GB', {timeZone: 'Asia/Kuala_Lumpur', hour: '2-digit', minute: '2-digit'}) : '';
 const oneLine = (s, n = 90) => { const t = String(s || '').replace(/\s+/g, ' ').replace(/\*\*/g, '').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 const ID = /\b(?:INC|T|APR|VT|ISO|CMD|RPT|ALM|ANO)-\d{3,}\b|\bINV-\d{2}(?:\.PV\d{2}(?:\.M\d{2})?)?\b/g;
+
+const ICONS = {
+  shield: '<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/>',
+  users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.5a3.5 3.5 0 010 7M21.5 20c-.5-2.6-1.8-4.3-3.5-5"/>',
+  pulse: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
+  bell: '<path d="M6 16v-5a6 6 0 0112 0v5l2 2H4zM10 21h4"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  gauge: '<path d="M4 18a8 8 0 1116 0M12 18l4-6"/>',
+  hourglass: '<path d="M6 3h12M6 21h12M7 3v3l5 6-5 6v3M17 3v3l-5 6 5 6v3"/>',
+  smile: '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c1 1.2 2.1 1.8 3.5 1.8s2.5-.6 3.5-1.8M9 9.5h.01M15 9.5h.01"/>',
+  brain: '<path d="M9 4a3 3 0 00-3 3 3 3 0 00-2 5 3 3 0 002 5 3 3 0 006 0V7a3 3 0 00-3-3zM15 4a3 3 0 013 3 3 3 0 012 5 3 3 0 01-2 5 3 3 0 01-6 0"/>',
+  wrench: '<path d="M15 4a5 5 0 00-4.6 7L4 17.4 6.6 20l6.4-6.4A5 5 0 0020 9l-3 1-2-2 1-3z"/>',
+  book: '<path d="M4 19V5a2 2 0 012-2h13v16H6a2 2 0 00-2 2 2 2 0 002 2h13"/>',
+  link: '<path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/>',
+  dot: '<circle cx="12" cy="12" r="2.5"/>',
+  chev: '<path d="M9 6l6 6-6 6"/>', back: '<path d="M15 6l-6 6 6 6"/>',
+};
+const icon = (k, cls = 'ag-ic') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[k]}</svg>`;
+// one settings row: a button with a chevron when it opens a page (sub), otherwise plain
+const row = (ic, label, value = '', sub = null) => {
+  const body = `${icon(ic)}<span class="ag-row-b"><span class="ag-row-l">${esc(label)}</span>${value !== '' ? `<span class="ag-row-v">${esc(value)}</span>` : ''}${sub ? icon('chev', 'ag-chev') : ''}</span>`;
+  return sub ? `<button type="button" class="ag-row" data-sub="${sub}">${body}</button>` : `<div class="ag-row">${body}</div>`;
+};
+const group = (title, rows) => `${title ? `<h3>${esc(title)}</h3>` : ''}<div class="ag-group">${rows.filter(Boolean).join('')}</div>`;
+const playbookName = (id) => { const t = String(id).replace(/^scenario:/, '').replace(/-/g, ' '); return t.charAt(0).toUpperCase() + t.slice(1); };
 
 // escaped text → paragraphs, bullet lists, **bold** and record-ID chips
 export function rich(text) {
@@ -158,6 +186,33 @@ function runHTML(r) {
   const bits = [how, `${r.tool_calls} tool calls`, secs != null ? `${secs} s` : null, r.cost_usd ? `$${r.cost_usd.toFixed(2)}` : null].filter(Boolean);
   return `<li class="ag-run ag-${esc(r.status)}"><time>${esc(time(r.started_at))}</time><span><b>${esc(what)}${r.incident_id ? ` · ${esc(r.incident_id)}` : ''}</b><small>${esc(bits.join(' · '))}</small></span><i></i></li>`;
 }
+function settingsList(a, p, last) {
+  const L = p.limits || {}, notes = p.memory?.usage?.entries ?? (p.memory?.facts || []).length;
+  const lastRun = !last ? '—' : last.status === 'running' ? 'Working now'
+    : `${last.status === 'failed' ? 'Stopped' : 'Done'} · ${time(last.finished_at || last.started_at)}`;
+  return `<div class="ag-set">
+    ${group('Agent', [row('shield', 'Chat', 'Read-only'), row('users', 'Who can ask', p.audience === 'workspace' ? 'Workspace' : (p.audience || '—')), row('pulse', 'Last run', lastRun)])}
+    ${group('Wakes up on', [...(a.wakes || []).map((w) => row('bell', w)), row('clock', 'Routines', 'Startup · hourly · daily')])}
+    ${group('Limits', [row('gauge', 'Chat reply', `${L.root_turns ?? '—'} turns · ${L.root_tools ?? '—'} tools`), row('clock', 'Reply time', L.root_seconds != null ? `${L.root_seconds} s` : '—'),
+      L.case_turns != null ? row('hourglass', 'Case budget', `${L.case_turns} turns · ${L.case_tools} tools`) : ''])}
+    ${group('Soul and memory', [row('smile', 'Soul', '', 'soul'), row('brain', 'Memory', `${notes} ${notes === 1 ? 'note' : 'notes'}`, 'memory')])}
+    ${group('Access', [row('wrench', 'Tools', String((p.tools || []).length), 'tools'), row('book', 'Playbooks', String((p.playbooks || []).length), 'playbooks'),
+      L.consultation_depth != null ? row('link', 'Consults teammates', `up to ${L.consultation_depth} deep`) : ''])}
+  </div>`;
+}
+const SUBS = {soul: 'Soul', memory: 'Memory', tools: 'Tools', playbooks: 'Playbooks'};
+function settingsPage(a, p) {
+  let inner;
+  if (S.sub === 'soul') inner = `<div class="ag-group ag-soul">${rich((p.soul?.text || '').replace(/^#+\s*(.+)$/gm, '**$1**'))}</div>`;
+  else if (S.sub === 'memory') {
+    const facts = p.memory?.facts || [], u = p.memory?.usage;
+    inner = (facts.length ? group('', facts.map((f) => row('dot', oneLine(f.text || f.value || JSON.stringify(f), 120)))) : '<p class="ag-note">Nothing remembered yet.</p>')
+      + (u ? `<p class="ag-foot">${u.entries} of ${u.max_entries} notes used</p>` : '');
+  } else if (S.sub === 'tools') inner = `<div class="ag-mono">${group('', (p.tools || []).map((t) => row('wrench', t)))}</div>`;
+  else inner = group('', (p.playbooks || []).map((x) => row('book', playbookName(x.id))));
+  return `<div class="ag-sub"><div class="ag-subbar"><button type="button" class="ag-back" aria-label="Back to settings">${icon('back')}</button>
+    <span class="ag-sub-h">${esc(a.name)} / <b>${SUBS[S.sub]}</b></span></div>${inner}</div>`;
+}
 function renderSide() {
   const a = agent(S.who), d = S.data[S.who] || {}, p = d.profile;
   const last = (d.runs || [])[0];
@@ -168,30 +223,17 @@ function renderSide() {
     body = d.runsError ? `<p class="ag-note">${esc(d.runsError)}</p>`
       : !d.runs ? '<p class="ag-note">Loading…</p>'
       : d.runs.length ? `<ul class="ag-runs">${d.runs.map(runHTML).join('')}</ul>` : '<p class="ag-note">No platform runs yet.</p>';
-  } else {
-    if (d.profileError) body = `<p class="ag-note">${esc(d.profileError)}</p>`;
-    else if (!p) body = '<p class="ag-note">Loading…</p>';
-    else {
-      const soul = (p.soul?.text || '').replace(/^#.*\n+/, '');
-      const facts = p.memory?.facts || [];
-      const limits = p.limits || {};
-      body = `<dl class="ag-set">
-        <dt>Instructions</dt><dd><p class="ag-soul">${esc(oneLine(soul, 420))}</p></dd>
-        <dt>Playbooks · ${(p.playbooks || []).length}</dt><dd>${(p.playbooks || []).map((x) => `<span class="ag-tag">${esc(x.id.replace(/^scenario:/, ''))}</span>`).join('') || '—'}</dd>
-        <dt>Tools · ${(p.tools || []).length}</dt><dd>${(p.tools || []).map((x) => `<span class="ag-tag">${esc(x)}</span>`).join('')}</dd>
-        <dt>Memory</dt><dd>${facts.length ? `<ul>${facts.map((f) => `<li>${esc(oneLine(f.text || f.value || JSON.stringify(f), 160))}</li>`).join('')}</ul>` : 'Nothing remembered yet.'}</dd>
-        <dt>Chat limits</dt><dd>${esc(`${limits.root_turns ?? '—'} turns · ${limits.root_tools ?? '—'} tools · ${limits.root_seconds ?? '—'} s per reply`)}</dd>
-      </dl>`;
-    }
-  }
-  $('agSide').innerHTML = `<div class="ag-who">${face(a.key, 92)}<h2>${a.name}</h2><p>${a.role}</p>${status}</div>
+  } else if (d.profileError) body = `<p class="ag-note">${esc(d.profileError)}</p>`;
+  else if (!p) body = '<p class="ag-note">Loading…</p>';
+  else body = S.sub ? settingsPage(a, p) : settingsList(a, p, last);
+  $('agSide').innerHTML = `<div class="ag-who">${face(a.key, 52)}<div><h2>${a.name}</h2><p>${a.role}</p>${status}</div></div>
     <div class="ag-tabs" role="tablist">${[['activity', 'Activity'], ['settings', 'Settings']].map(([k, l]) => `<button type="button" role="tab" data-side="${k}" aria-selected="${S.tab === k}">${l}</button>`).join('')}</div>
     <div class="ag-tabbody">${body}</div>`;
 }
 function renderAll() { renderList(); renderChat(); renderSide(); }
 
 async function select(key) {
-  S.who = key; renderAll();
+  S.who = key; S.sub = null; renderAll();
   await Promise.all([loadChat(key), loadProfile(key), loadRuns(key)]);
   if (S.who === key) renderAll();
 }
@@ -218,7 +260,9 @@ export function mountAgents() {
     $('agents').addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.agent) select(b.dataset.agent);
-      else if (b.dataset.side) { S.tab = b.dataset.side; renderSide(); }
+      else if (b.dataset.side) { S.tab = b.dataset.side; S.sub = null; renderSide(); }
+      else if (b.dataset.sub) { S.sub = b.dataset.sub; renderSide(); $('agSide').scrollTop = 0; }
+      else if (b.classList.contains('ag-back')) { S.sub = null; renderSide(); }
       else if (b.dataset.ask) send(b.dataset.ask);
     });
     $('agForm').addEventListener('submit', (e) => { e.preventDefault(); send($('agInput').value); });
