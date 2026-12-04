@@ -8,12 +8,10 @@ import { test as base } from '@playwright/test';
 export { expect } from '@playwright/test';
 export type { APIRequestContext, APIResponse, Locator, Page, Request } from '@playwright/test';
 
-/** Scenario switches read by tests/serve_browser.py, for example `{ SOLAR_E2E_PLATFORM: '1' }`. */
+/** Switches read by tests/serve_browser.py. Without VSF the server has no platform and chat uses local tools only. */
 export type ServerEnv = Record<string, string>;
 
-export const PLATFORM: ServerEnv = { SOLAR_E2E_PLATFORM: '1' };
-export const MANAGER: ServerEnv = { ...PLATFORM, SOLAR_E2E_MANAGER: '1' };
-/** Run the app on the pinned Solar-Farm platform (fixture bundle, clock paused at 09:45 MYT, no model). */
+/** Run the app on the pinned Solar-Farm platform (fixture bundle, clock paused at 09:45 MYT, scripted chat replies). */
 export const VSF: ServerEnv = { SOLAR_E2E_VSF: '1' };
 
 const READY_MS = 30_000;
@@ -150,7 +148,7 @@ export async function startServer(env: ServerEnv = {}, vsf?: VsfPlatform) {
 
 /** Every test gets a fresh server, so no test can observe another test's farm state. */
 export const test = base.extend<{ serverEnv: ServerEnv; vsf: VsfPlatform | undefined; server: string }>({
-  serverEnv: [{ SOLAR_E2E_SUPABASE: '1' }, { option: true }],
+  serverEnv: [{}, { option: true }],
   /** The test's own platform in VSF mode (`test.use({ serverEnv: VSF })`), otherwise undefined. */
   vsf: async ({ serverEnv }, use) => {
     if (serverEnv.SOLAR_E2E_VSF !== '1') return use(undefined);

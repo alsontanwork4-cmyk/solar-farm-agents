@@ -21,7 +21,7 @@ from backend.vsf.inbox import Wakeup, enqueue, release_stale
 from backend.vsf.routing import route
 from backend.vsf.runtime import RoleRuntime
 from tests.test_operations import answer
-from tests.test_platform_diagnosis import result_from, tool_response
+from tests.model_proxy_fakes import result_from, tool_response
 from tests.vsf_backend import start_vsf_backend
 
 TARGETS = [f"INV-09.PV{pv:02d}" for pv in range(7, 13)]
@@ -161,7 +161,7 @@ def test_runtime_pauses_when_platform_unhealthy(tmp_path, monkeypatch):
         assert db.execute("SELECT state FROM vsf_inbox").fetchone()[0] == "ready"
     monkeypatch.setenv("SOLAR_VSF_URL", platform.url)
     monkeypatch.setenv("SOLAR_VSF_CREDENTIALS_FILE", str(platform.credentials_file))
-    with TestClient(create_app(tmp_path / "app.sqlite3", platform_enabled=False)) as client:
+    with TestClient(create_app(tmp_path / "app.sqlite3")) as client:
         assert client.get("/api/vsf/status").json()["platform"] == "unavailable"
 
 

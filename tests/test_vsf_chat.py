@@ -1,6 +1,7 @@
 """Group chat and DMs read the platform through the speaking role's read-only tools."""
 
 import json
+import sqlite3
 
 import httpx
 from fastapi.testclient import TestClient
@@ -8,10 +9,9 @@ from fastapi.testclient import TestClient
 from backend.api import create_app
 from backend.vsf.runtime import VsfService
 from backend.vsf.tools import PLATFORM_ROLE_TOOLS, READ_TOOLS, WRITE_TOOLS
-from tests.test_inspection_jobs import eventually
+from tests.model_proxy_fakes import answer_response, eventually, result_from, scope_proxy, tool_response
 from tests.test_operations import answer
 from tests.test_persona_dms import dm, read_turn, send
-from tests.test_platform_diagnosis import answer_response, result_from, scope_proxy, tool_response
 from tests.test_vsf_runtime import rest, settings_for
 from tests.vsf_backend import start_vsf_backend
 
@@ -23,7 +23,6 @@ def platform_chat(monkeypatch, platform):
     scope_proxy(monkeypatch)
     monkeypatch.setenv("SOLAR_VSF_URL", platform.url)
     monkeypatch.setenv("SOLAR_VSF_CREDENTIALS_FILE", str(platform.credentials_file))
-    monkeypatch.delenv("SOLAR_LEGACY_SIMULATOR", raising=False)
 
     async def idle(_self):
         return None
@@ -31,7 +30,7 @@ def platform_chat(monkeypatch, platform):
 
 
 def app_for(tmp_path, proxy):
-    return create_app(tmp_path / "farm.sqlite3", platform_enabled=False, operations_transport=httpx.MockTransport(proxy))
+    return create_app(tmp_path / "farm.sqlite3", operations_transport=httpx.MockTransport(proxy))
 
 
 def settle(client, thread, receipt):
@@ -172,3 +171,35 @@ def test_chat_halts_when_the_platform_is_unreachable(tmp_path, monkeypatch):
         turn = settle(client, thread, receipt)
     assert turn["task"]["code"] == "provider_unavailable" and turn["reply"] is None
     assert requests == []
+
+
+def test_chat_answers_after_restart_over_a_paused_legacy_replay_clock(tmp_path, monkeypatch, vsf_backend):
+    """Live regression: a restarted backend whose old replay clock recovered as paused left every turn 'ready'."""
+    platform_chat(monkeypatch, vsf_backend)
+    database = tmp_path / "farm.sqlite3"
+    with sqlite3.connect(database) as db:
+        # The removed simulator's clock table, as a workspace written before the switch-over left it.
+        db.execute("""CREATE TABLE replay_clock (workspace_id TEXT PRIMARY KEY, run_id TEXT NOT NULL,
+            context_epoch INTEGER NOT NULL, state TEXT NOT NULL, farm_time TEXT NOT NULL)""")
+        db.execute("INSERT INTO replay_clock VALUES ('solar-demo', 'legacy-run', 4, 'paused', '2026-12-02T09:00:00+08:00')")
+    requests = []
+
+    async def proxy(request):
+        requests.append(request)
+        return answer(len(requests), "Aisyah is answering.")
+
+    def ask(key):
+        app = create_app(database, operations_transport=httpx.MockTransport(proxy))
+        with TestClient(app) as client:
+            thread = {"id": "dm-alice-farm_manager"}
+            receipt = send(client, "alice", thread, key, "How is the plant?").json()
+            return settle(client, thread, receipt)
+
+    first = ask("before-restart")
+    second = ask("after-restart")
+    for turn in (first, second):
+        assert turn["task"]["state"] == "done", turn["task"]
+        assert turn["reply"]["text"] == "Aisyah is answering."
+        # Turn times are wall-clock UTC now, never the paused replay's 2 December farm time.
+        assert not turn["request"]["farm_time"].startswith("2026-12-02T09:00"), turn["request"]
+        assert turn["request"]["farm_time"][:16] == turn["request"]["wall_time"][:16]

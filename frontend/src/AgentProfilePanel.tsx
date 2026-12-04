@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { loadAgentProfile } from './api';
 import type { AgentID, AgentProfile } from './api';
-import { assetHref } from './FarmMap';
 import type { SubscribeConversation } from './useWorkspaceEvents';
 import { AgentAvatar } from './AgentAvatar';
 import { activityLabels, useAgentStatus } from './agentStatus';
@@ -23,17 +22,13 @@ type Props = {
   label: string;
   persona: string;
   conversationId: string;
-  caseId?: string;
-  assetId: string;
+  assetId?: string;
   connected: boolean;
   epoch: number;
-  caseProgressRevision: number;
-  caseRevision?: number;
   subscribeConversation: SubscribeConversation;
   operator: boolean;
   close: () => void;
   correct: (selection: CorrectionSelection) => void;
-  openCase: (caseId: string, assetId: string) => void;
   initialTab?: SettingsTab;
   accessGeneration: number;
   agents?: { id: AgentID; label: string }[];
@@ -59,12 +54,12 @@ function PlatformAgentStatus({ role }: { role: AgentID }) {
   </p>;
 }
 
-export function AgentProfilePanel({ role, label, persona, conversationId, caseId, assetId, connected, accessGeneration, epoch, operator, close, correct,
-  openCase, caseProgressRevision, caseRevision, subscribeConversation, initialTab = 'activity', agents, selectRole }: Props) {
+export function AgentProfilePanel({ role, label, persona, conversationId, assetId, connected, accessGeneration, epoch, operator, close, correct,
+  subscribeConversation, initialTab = 'activity', agents, selectRole }: Props) {
   const panel = useRef<HTMLElement>(null);
   const [taskRevision, advanceTaskRevision] = useState(0);
   const [tab, setTab] = useState<SettingsTab>(initialTab);
-  const requestRevision = `${taskRevision}:${caseProgressRevision}:${caseRevision ?? ''}:${accessGeneration}`;
+  const requestRevision = `${taskRevision}:${accessGeneration}`;
   const [result, setResult] = useState<{ revision: string; profile?: AgentProfile; error?: string }>();
   const current = result?.revision === requestRevision;
   const profile = result?.profile;
@@ -93,7 +88,7 @@ export function AgentProfilePanel({ role, label, persona, conversationId, caseId
   useEffect(() => {
     if (!connected) return;
     const controller = new AbortController();
-    loadAgentProfile(persona, role, conversationId, caseId, assetId, controller.signal).then((value) => {
+    loadAgentProfile(persona, role, conversationId, assetId, controller.signal).then((value) => {
       if (!controller.signal.aborted && value.context_epoch === epoch) {
         setResult({ revision: requestRevision, profile: value });
       }
@@ -101,7 +96,7 @@ export function AgentProfilePanel({ role, label, persona, conversationId, caseId
       if (!controller.signal.aborted) setResult({ revision: requestRevision, error: error.message });
     });
     return () => controller.abort();
-  }, [persona, role, conversationId, caseId, assetId, connected, epoch, requestRevision]);
+  }, [persona, role, conversationId, assetId, connected, epoch, requestRevision]);
 
   return <aside ref={panel} className="agent-profile agent-settings-panel" aria-label={`${label} profile`}>
     <header>
@@ -191,15 +186,10 @@ export function AgentProfilePanel({ role, label, persona, conversationId, caseId
           <p><code>{fact.id}</code></p>
           <p>Footprint · {fact.affected_footprint.join(', ')}</p>
           {fact.service_target_id && <p>Service target · {fact.service_target_id}</p>}
-          <p>Comparable post samples · {fact.calculation.n_eff_post}
-            {fact.calculation.pi_after != null && <> · post-service performance index {fact.calculation.pi_after.toFixed(3)}</>}
-          </p>
+          <dl>{Object.entries(fact.calculation).map(([key, value]) =>
+            <div key={key}><dt>{display(key)}</dt><dd>{typeof value === 'number' || typeof value === 'string' ? value : JSON.stringify(value)}</dd></div>)}</dl>
           {fact.limitations.map((line) => <p key={line}>{line}</p>)}
-          {fact.run_id === profile.run_id ? <a href={assetHref(fact.asset_id, fact.case_id)} onClick={(event) => {
-            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-            event.preventDefault();
-            openCase(fact.case_id, fact.asset_id);
-          }}>Source case · {fact.case_id}</a> : <p>Historical source case · <code>{fact.case_id}</code></p>}
+          <p>Source · <code>{fact.case_id}</code></p>
           <details>
             <summary>Evidence and configuration</summary>
             <ul>{fact.evidence_ids.map((id) => {

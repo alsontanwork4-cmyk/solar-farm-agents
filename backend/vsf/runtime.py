@@ -18,7 +18,7 @@ from openai.types.shared import Reasoning, ReasoningEffort
 
 from ..agent_definitions import definitions
 from ..ai_spend import accounted_usage, reservation_charge, reserve_workspace, settle_workspace
-from ..field_ops_model import ProxySettings
+from ..model_proxy import ProxySettings
 from ..platform_config import DiagnosisHalt, PlatformLimits
 from ..seed import WORKSPACE_ID
 from ..storage import connect

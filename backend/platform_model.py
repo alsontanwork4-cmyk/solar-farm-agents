@@ -2,20 +2,16 @@ import asyncio
 import json
 from contextlib import aclosing
 from dataclasses import replace
-from datetime import UTC, datetime
 from time import monotonic
 
 import httpx
 from agents import OpenAIResponsesModel
 
 from .ai_spend import accounted_usage, reservation_charge
-from .case_store import publish_case_event
 from .memory_context import FACT_PREFIX
 from .platform_config import DiagnosisHalt
 from .platform_contracts import PlatformRequest, PlatformUsage
 from .platform_ledger import CaseReservationRefusal, check_next_tool, reserve_request, update_request
-from .platform_store import require_active
-from .replay import read_clock, site_for_replay
 from .storage import connect
 
 OPTIONAL_PREFIX = "Optional older case observations\n"
@@ -75,7 +71,8 @@ class TrimOptional(Exception):
 
 
 class PlatformTrace:
-    event_kind = 'case.diagnostic_activity'
+    """One model run's requests, deadlines and streamed output. A subclass binds it to its task ledger."""
+
     def __init__(self, path, assignment, limits):
         self.path = path
         self.scope = assignment.scope
@@ -95,7 +92,7 @@ class PlatformTrace:
         self.last_input = []
 
     def require_active(self, db):
-        return require_active(db, self.scope)
+        raise NotImplementedError
 
     def input_cost(self, body):
         return input_ceiling(body)
@@ -104,8 +101,7 @@ class PlatformTrace:
         return {}
 
     def publish_tools(self, db, owner, attempts):
-        clock = read_clock(db, site_for_replay(db))
-        publish_case_event(db, self.event_kind, owner, clock.farm_time, datetime.now(UTC))
+        raise NotImplementedError
 
     def fail(self, code, detail):
         if self.halt is None:
@@ -287,19 +283,7 @@ class PlatformTrace:
         self.persist_partial(output=output)
 
     def persist_partial(self, *, force=False, output=None):
-        self.check_time()
-        output = self.output if output is None else output
-        now = monotonic()
-        if output and (force or now - self.published >= 0.4):
-            with connect(self.path) as db, db:
-                db.execute("BEGIN IMMEDIATE")
-                case = self.require_active(db)
-                self.check_time()
-                db.execute("UPDATE platform_roots SET partial_output = ? WHERE id = ?", (output, self.scope.root_id))
-                clock = read_clock(db, site_for_replay(db))
-                publish_case_event(db, self.event_kind, case, clock.farm_time, datetime.now(UTC))
-            self.published = now
-        self.output = output
+        raise NotImplementedError
 
 
 class PlatformResponses(OpenAIResponsesModel):

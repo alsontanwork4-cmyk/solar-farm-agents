@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from . import connector_store as registry
 from .connector_contracts import ConnectorError, ConnectorFailure
 from .connector_secrets import secret_changes, secret_path, valid_secret
+from .seed import PLANT_SCOPE
 from .storage import connect
 from .supabase_contracts import PREFIX, SupabaseConfig, SupabaseConnector, SupabaseSetup, SupabaseTest
 from .supabase_oauth import needs_refresh, refresh
@@ -54,10 +55,8 @@ def display_endpoint(config):
 
 
 def grantable_assets(db):
-    return [row[0] for row in db.execute("""
-        SELECT id FROM assets WHERE parent_id IS NULL OR parent_id IN (SELECT id FROM assets WHERE parent_id IS NULL)
-        ORDER BY parent_id IS NOT NULL, rowid
-    """)]
+    """The whole plant is offered by default; the operator may also type a platform device ID (INV-09)."""
+    return [PLANT_SCOPE]
 
 
 def serialize(db, row):
@@ -102,10 +101,9 @@ def create(db, workspace, setup, secrets):
 
 
 def known_assets(db, resources):
-    found = {row[0] for row in db.execute("SELECT id FROM assets WHERE id IN (SELECT value FROM json_each(?))",
-                                          (json.dumps(resources),))}
-    if found != set(resources):
-        raise ConnectorError(422, "invalid_resources", "Select farm assets that exist in this workspace.")
+    # AssetID already holds each resource to the platform ID syntax. The platform owns the topology itself.
+    if PLANT_SCOPE in resources and len(resources) > 1:
+        raise ConnectorError(422, "invalid_resources", "Grant the whole plant or individual platform devices, not both.")
 
 
 def edit(db, workspace, source_id, command, secrets):

@@ -2,7 +2,6 @@
 
 import json
 
-from .platform_config import DiagnosisHalt
 from .role_memory import facts, private_preferences
 
 FACT_PREFIX = "Optional scoped factual data\n"
@@ -26,7 +25,7 @@ def fact_excerpt(fact):
         "id", "revision", "role_id", "case_id", "run_id", "asset_id", "affected_footprint", "action", "result",
         "service_target_id",
         "cause_status", "verified_at", "validity", "status", "configuration", "verdict_id", "contract_id",
-    }) | {"calculation_id": fact.calculation.id}
+    }) | {"calculation_id": fact.calculation.get("id")}
 
 
 def select_facts(db, workspace, role, asset, sources, run_id):
@@ -92,52 +91,3 @@ def valid_dependencies_sql(owner, *, conversation=False):
             OR (dep.persona_id <> '' AND (pref.text IS NULL OR pref.revision <> dep.revision {private_scope}))
         )
     )"""
-
-
-def operational_sources(db, workspace, role):
-    from .operations_tasks import shared_role_sources
-
-    return shared_role_sources(db, {"workspace_id": workspace, "conversation_id": "solar-operations", "recipient_id": role})
-
-
-def require_operational_dependencies(db, scope):
-    require_operational_owner(db, scope.root_id)
-
-
-def require_operational_owner(db, owner):
-    if not db.execute("SELECT " + valid_dependencies_sql("?"), (owner,)).fetchone()[0]:
-        raise DiagnosisHalt("superseded", "A corrected memory fact superseded this task's input.")
-    for row in db.execute("""
-        SELECT fact.record, dep.workspace_id, dep.role_id FROM memory_dependencies dep
-        JOIN role_memory fact ON fact.workspace_id = dep.workspace_id AND fact.role_id = dep.role_id AND fact.id = dep.fact_id
-        WHERE dep.owner_id = ?
-    """, (owner,)):
-        sources = operational_sources(db, row["workspace_id"], row["role_id"])
-        if not set(json.loads(row["record"])["source_ids"]) <= sources:
-            raise DiagnosisHalt("out_of_scope", "A source grant for the task's historical outcome changed.")
-
-
-def reuse_task_memory(db, task_id, consumer=None):
-    """Carry only the model input dependencies of a committed successful result."""
-    owners = [row[0] for row in db.execute("""
-        SELECT root.id FROM platform_roots root WHERE root.task_id = ? AND root.outcome = 'validated'
-            AND EXISTS (SELECT 1 FROM memory_dependencies d WHERE d.owner_id = root.id)
-    """, (task_id,))]
-    try:
-        for owner in owners:
-            require_operational_owner(db, owner)
-    except DiagnosisHalt:
-        return False
-    if consumer:
-        inherit_dependencies(db, consumer, owners)
-    return True
-
-
-def operational_prompt(path, scope, role, asset):
-    from .storage import connect
-
-    with connect(path) as db, db:
-        db.execute("BEGIN IMMEDIATE")
-        sources = operational_sources(db, scope.workspace_id, role)
-        prompt, _ = prompt_facts(db, scope.root_id, scope.workspace_id, role, asset, sources, scope.run_id)
-        return {"role": "user", "content": prompt} if prompt else None

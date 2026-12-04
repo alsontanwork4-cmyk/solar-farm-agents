@@ -3,10 +3,6 @@
 import json
 
 from .memory_context import inherit_dependencies, valid_dependencies_sql
-from .portfolio_scope import SHARED_SOURCES
-from .storage import connect
-
-PRIVATE_EVIDENCE_SOURCES = frozenset({"operations-group", "synthetic-telemetry", "farm-topology"})
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS conversation_source_uses (
@@ -33,8 +29,6 @@ def member_sources_sql(message, workspace, conversation):
               AND grant_row.source_id = source.value
         ) AND NOT EXISTS (
             SELECT 1 FROM snapshot_human_source_grants snapshot
-            JOIN demo_grants topology ON topology.workspace_id = member.workspace_id AND topology.role = persona.role
-                AND topology.task_id = 'farm-inspection' AND topology.source_id = 'farm-topology'
             WHERE snapshot.workspace_id = member.workspace_id AND snapshot.identity = member.member_id
               AND snapshot.source_key = source.value
         )
@@ -44,7 +38,7 @@ def member_sources_sql(message, workspace, conversation):
 def permitted_run_sources_sql(message):
     return f"""NOT EXISTS (
         SELECT 1 FROM conversation_source_uses used JOIN json_each(used.sources) source
-        WHERE used.message_id = {message} AND (source.value GLOB 'snapshot-*' OR source.value GLOB 'mcp-*' OR source.value GLOB 'supabase-*' OR source.value GLOB 'tool-*' OR source.value GLOB 'media-*') AND NOT EXISTS (
+        WHERE used.message_id = {message} AND (source.value GLOB 'mcp-*' OR source.value GLOB 'supabase-*' OR source.value GLOB 'tool-*' OR source.value GLOB 'media-*') AND NOT EXISTS (
             SELECT 1 FROM snapshot_run_receipts receipt WHERE receipt.root_id = ? AND receipt.source_key = source.value
         )
     )"""
@@ -163,68 +157,6 @@ def record_sources(db, message_id, sources):
     """, (message_id, json.dumps(sorted(combined))))
 
 
-def tool_sources(operation, data):
-    if operation == "read_portfolio_record":
-        return set(SHARED_SOURCES)
-    if operation == "get_case_evidence" and data.get("case_id"):
-        return {"synthetic-telemetry"}
-    if operation == "get_private_evidence":
-        return set(PRIVATE_EVIDENCE_SOURCES)
-    if operation == "get_farm_context":
-        return {"farm-topology", *(item["source_id"] for item in data.get("observations", []))}
-    return set()
-
-
-def backfill(path):
-    """Protect old outputs using archived tool results and possible prior context.
-
-    Earlier provider receipts did not retain the selected prompt tail. For those
-    turns only, inherit earlier dependencies in the same role and replay.
-    """
-    with connect(path) as db, db:
-        db.execute("BEGIN IMMEDIATE")
-        # Earlier consultation receipts already identified their original task.
-        db.execute("""
-            INSERT OR IGNORE INTO conversation_source_origins
-            SELECT consumer.id, origin.origin_message_id FROM platform_tool_attempts attempt
-            JOIN platform_roots root ON root.id = attempt.root_id
-            LEFT JOIN peer_consultations owner ON owner.task_id = root.task_id
-            JOIN conversation_turns consumer ON consumer.task_id = coalesce(owner.root_task_id, root.task_id)
-            JOIN peer_consultations origin ON origin.task_id = json_extract(attempt.record, '$.evidence.task_id')
-            WHERE root.playbook IN ('group_chat', 'peer_consultation')
-              AND json_extract(attempt.record, '$.operation') = 'consult_peer'
-              AND consumer.id <> origin.origin_message_id
-        """)
-        rows = db.execute("""
-            SELECT c.rowid AS sequence, c.* FROM conversation_turns c
-            JOIN case_tasks t ON t.id = c.task_id AND t.kind = 'group_chat'
-            WHERE NOT EXISTS (SELECT 1 FROM conversation_source_uses u WHERE u.message_id = c.id)
-            ORDER BY c.rowid
-        """).fetchall()
-        for row in rows:
-            if db.execute("SELECT 1 FROM portfolio_records WHERE task_id = ?", (row["task_id"],)).fetchone():
-                record_sources(db, row["id"], set(SHARED_SOURCES))
-                continue
-            sources = set()
-            receipts = db.execute("""
-                SELECT a.record FROM platform_roots r JOIN platform_tool_attempts a ON a.root_id = r.id
-                WHERE r.task_id = ? AND json_extract(a.record, '$.status') = 'ok'
-            """, (row["task_id"],)).fetchall()
-            if row["reply"] or receipts:
-                sources.update(item[0] for item in db.execute("""
-                    SELECT DISTINCT source.value FROM conversation_turns prior
-                    JOIN conversation_source_uses used ON used.message_id = prior.id JOIN json_each(used.sources) source
-                    WHERE prior.workspace_id = ? AND prior.conversation_id = ? AND prior.audience = ?
-                      AND prior.run_id = ? AND prior.context_epoch = ? AND prior.recipient_id = ? AND prior.rowid < ?
-                """, tuple(row[key] for key in (
-                    "workspace_id", "conversation_id", "audience", "run_id", "context_epoch", "recipient_id", "sequence",
-                ))))
-            for receipt in receipts:
-                tool = json.loads(receipt[0])
-                sources.update(tool_sources(tool["operation"], tool.get("evidence") or {}))
-            record_sources(db, row["id"], sources)
-
-
 def group_access_stamp(db, scope):
     """Compare current membership and grants without sending either over SSE."""
     audience = tuple(map(tuple, db.execute("""
@@ -254,7 +186,7 @@ def group_access_stamp(db, scope):
         JOIN snapshot_connectors connector ON connector.id = current.source_id
         WHERE connector.workspace_id = ? AND connector.enabled = 1 AND connector.removed = 0
             AND current.identity IN ('alice', 'bob')
-            AND (connector.id GLOB 'mcp-*' OR connector.id GLOB 'supabase-*' OR connector.id GLOB 'tool-*' OR EXISTS (
+            AND (connector.id GLOB 'supabase-*' OR connector.id GLOB 'tool-*' OR EXISTS (
                 SELECT 1 FROM snapshot_ingestions ingestion WHERE ingestion.source_id = connector.id
                   AND ingestion.configuration_revision = connector.configuration_revision
             ))
@@ -267,7 +199,7 @@ def group_access_stamp(db, scope):
         SELECT DISTINCT connector.id, connector.revision FROM snapshot_run_receipts receipt
         JOIN snapshot_connectors connector ON connector.id = receipt.source_id
         JOIN conversation_turns origin ON origin.task_id = receipt.root_id AND origin.recipient_id = receipt.role
-        JOIN replay_clock clock ON clock.workspace_id = origin.workspace_id AND clock.run_id = origin.run_id
+        JOIN workspace_context clock ON clock.workspace_id = origin.workspace_id AND clock.run_id = origin.run_id
             AND clock.context_epoch = origin.context_epoch
         JOIN conversation_members viewer ON viewer.workspace_id = origin.workspace_id
             AND viewer.conversation_id = origin.conversation_id AND viewer.kind = 'human'

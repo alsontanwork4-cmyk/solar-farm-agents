@@ -1,30 +1,29 @@
 """Membership and message persistence for operations conversations."""
 
 from datetime import UTC, datetime
+from typing import cast
 from uuid import uuid4
 
 from .connector_contracts import ConnectorError
 from .inspection_import_store import ROLE as MEDIA_ROLE, pin_selection
-from .demo import INSPECTION_TASK, read_inspection_scope
 from .memory_corrections import CLARIFICATION, MEMORY_REQUEST, CorrectionError, correct
-from .operations_access import SCHEMA as ACCESS_SCHEMA, PRIVATE_EVIDENCE_SOURCES, permitted_sources_sql, record_sources
+from .operations_access import SCHEMA as ACCESS_SCHEMA, permitted_sources_sql, record_sources
 from .operations_contracts import (
-    CaseChatProgress, ChatEvent, ChatMessage, ChatPage, ChatTask, ChatTurn, GroupMember, MessageAccepted,
-    MessageCommand, OperationsGroup, PrivateArtifact,
+    ChatEvent, ChatMessage, ChatPage, ChatTask, ChatTurn, GroupMember, MessageAccepted, MessageCommand, OperationsGroup,
 )
-from .operations_facts import SCHEMA as FACT_SCHEMA, FactConflict, invalidated_by, promote, recent_facts
 from .operations_history import SCHEMA as HISTORY_SCHEMA, backfill as backfill_history
+from .peer_contracts import AgentID
 from .peer_store import PEER_SCHEMA, tree_results
 from .platform_ledger import observed
-from .portfolio_scope import shared_sources_sql
-from .seed import FARM_ID, WORKSPACE_ID
-from .steering_contracts import HumanInstruction
+from .seed import INSPECTION_TASK, WORKSPACE_ID
 from .storage import connect
 
 GROUP_ID = "solar-operations"
 CHAT_KIND = "group_chat"
 CHAT_SOURCE = "operations-group"
 ROLE_IDS = ("farm_manager", "platform_engineer", "field_ops_manager")
+# Turns written before the platform recorded the simulator's replay version here. The column stays for them.
+NO_REPLAY_VERSION = 0
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS conversations (
@@ -67,12 +66,6 @@ CREATE TABLE IF NOT EXISTS conversation_turns (
 CREATE INDEX IF NOT EXISTS conversation_context ON conversation_turns
     (workspace_id, conversation_id, audience, run_id, context_epoch, recipient_id);
 CREATE INDEX IF NOT EXISTS conversation_task ON conversation_turns(task_id);
-CREATE TABLE IF NOT EXISTS conversation_artifacts (
-    id TEXT PRIMARY KEY,
-    message_id TEXT NOT NULL UNIQUE REFERENCES conversation_turns(id),
-    case_id TEXT NOT NULL REFERENCES operational_cases(id),
-    content TEXT NOT NULL
-);
 """
 
 
@@ -84,28 +77,9 @@ class ChatError(Exception):
 
 def initialize(path):
     with connect(path) as db:
-        db.executescript(SCHEMA + FACT_SCHEMA + ACCESS_SCHEMA + PEER_SCHEMA + HISTORY_SCHEMA)
+        db.executescript(SCHEMA + ACCESS_SCHEMA + PEER_SCHEMA + HISTORY_SCHEMA)
         with db:
             backfill_history(db)
-            # Retain all request and tool receipts while moving older linked
-            # conversation trees to the case's original episode allowance.
-            db.execute("""
-                WITH linked AS (
-                    SELECT turn.task_id, turn.workspace_id, json_extract(c.record, '$.budget_id') AS budget_id
-                    FROM conversation_turns turn
-                    JOIN case_tasks task ON task.id = turn.task_id AND task.kind = 'group_chat'
-                    JOIN operational_cases c ON c.id = json_extract(turn.accepted, '$.case_id')
-                      AND c.workspace_id = turn.workspace_id AND c.run_id = turn.run_id
-                ), owners AS (
-                    SELECT task_id, workspace_id, budget_id FROM linked
-                    UNION ALL
-                    SELECT peer.task_id, linked.workspace_id, linked.budget_id FROM linked
-                    JOIN peer_consultations peer ON peer.root_task_id = linked.task_id
-                )
-                UPDATE platform_roots AS root SET budget_id = owners.budget_id FROM owners
-                WHERE root.task_id = owners.task_id AND root.workspace_id = owners.workspace_id
-                  AND owners.budget_id IS NOT NULL AND root.budget_id <> owners.budget_id
-            """)
             db.execute("INSERT OR IGNORE INTO conversations VALUES (?, ?, 'Solar Operations', 'workspace')",
                        (WORKSPACE_ID, GROUP_ID))
             db.execute("""
@@ -168,11 +142,10 @@ def read_receipt(raw, audience):
     return receipt
 
 
-def accept(db, clock, scope, conversation_id, command, link_case):
-    from .case_holds import user_stopped
+def accept(db, clock, scope, conversation_id, command):
     group = require_conversation(db, scope, conversation_id)
     if command.context_epoch != clock.context_epoch:
-        raise ChatError(409, "The replay changed. Review your message before submitting it to the current replay.")
+        raise ChatError(409, "The conversation context changed. Review your message before submitting it again.")
     payload = command.model_dump_json()
     caller = scope.persona.id
     prior = db.execute("""
@@ -194,40 +167,18 @@ def accept(db, clock, scope, conversation_id, command, link_case):
         raise ChatError(422, "Mention an agent who belongs to this conversation.")
     private = group.audience != "workspace"
     if command.memory_correction or (
-        command.text and command.intent == "question" and not command.steering and not command.attachment
-        and not command.correction and not command.resolves and not command.inspection_frame_ids and MEMORY_REQUEST.match(command.text)
+        command.text and not command.correction and not command.resolves and not command.inspection_frame_ids
+        and MEMORY_REQUEST.match(command.text)
     ):
         return accept_memory_message(db, clock, scope, group, command, agents, private, payload)
-    fact = None
-    if command.crew_report:
-        if not private or caller != "alice" or scope.persona.role != "operator":
-            raise ChatError(403, "Only Operator Alice can report crew availability from an agent DM.")
-        try:
-            fact = promote(db, scope.workspace_id, clock, command.crew_report, CHAT_SOURCE)
-        except FactConflict as exc:
-            raise ChatError(409, str(exc)) from None
     now = datetime.now(UTC)
     message = ChatMessage(
-        id=f"msg_{uuid4().hex}", actor_id=caller, actor_kind="human", text=fact.statement if fact else command.text,
+        id=f"msg_{uuid4().hex}", actor_id=caller, actor_kind="human", text=command.text,
         farm_time=clock.farm_time, wall_time=now, client_message_id=command.client_message_id,
         mentions=command.mentions, correction=command.correction, resolves=command.resolves, audience=group.audience,
     )
-    if command.attachment is not None and not private:
-        raise ChatError(422, "Private evidence requires an agent DM.")
-    instruction_id = None
-    if command.steering:
-        from .operations_cases import steer_case
-
-        case, existing_task, instruction_id = steer_case(db, clock, scope, command, message.id, link_case)
-    else:
-        case, existing_task = link_case(db, clock, scope, command, message.id, private=private)
-    if command.attachment is not None:
-        if not case:
-            raise ChatError(422, "Link a case before attaching a private evidence note.")
-        message.attachment = PrivateArtifact(id=f"artifact_{uuid4().hex}", case_id=case.id)
-    recipient = agents[0] if private else existing_task.recipient if existing_task else (
-        command.mentions[0] if len(command.mentions) == 1 else "farm_manager"
-    )
+    # A DM's agent comes from its membership rows, which hold only role IDs.
+    recipient = cast(AgentID, agents[0] if private else command.mentions[0] if len(command.mentions) == 1 else "farm_manager")
     consultation = "available" if len(command.mentions) > 1 else None
     for resolved in command.resolves:
         cleared = db.execute("""
@@ -238,26 +189,17 @@ def accept(db, clock, scope, conversation_id, command, link_case):
         """, (message.id, resolved, scope.workspace_id, group.id, group.audience, clock.run_id, clock.context_epoch,
               recipient, caller)).rowcount
         if not cleared:
-            raise ChatError(422, "Select an unresolved correction you authored for this role and replay.")
-    if existing_task:
-        task_id = existing_task.id
-    else:
-        stopped = case and user_stopped(db, case.id)
-        task = ChatTask(
-            id=f"chat_{uuid4().hex}", caller_id=caller, recipient_id=recipient, state="blocked" if stopped else "ready",
-            code="stopped" if stopped else None, detail="The linked case requires explicit Alice Resume." if stopped else None,
-            purpose="discussion" if consultation else "conversation",
-        )
-        task_id = task.id
-        db.execute("INSERT INTO case_tasks VALUES (?, NULL, ?, ?, ?)",
-                   (task_id, CHAT_KIND, task.state, task.model_dump_json()))
+            raise ChatError(422, "Select an unresolved correction you authored for this role.")
+    task = ChatTask(
+        id=f"chat_{uuid4().hex}", caller_id=caller, recipient_id=recipient, state="ready",
+        purpose="discussion" if consultation else "conversation",
+    )
+    task_id = task.id
+    db.execute("INSERT INTO case_tasks VALUES (?, NULL, ?, ?, ?)",
+               (task_id, CHAT_KIND, task.state, task.model_dump_json()))
     receipt = MessageAccepted(
         client_message_id=command.client_message_id, message_id=message.id, task_id=task_id,
-        recipient_id=recipient, consultation=consultation, case_id=case.id if case else None,
-        case_asset_id=case.asset_id if case else None, context_epoch=clock.context_epoch,
-        case_task_recipient_id=existing_task.recipient if existing_task else None,
-        shared_fact=fact,
-        steering_instruction_id=instruction_id,
+        recipient_id=recipient, consultation=consultation, context_epoch=clock.context_epoch,
     )
     db.execute("""
         INSERT INTO conversation_turns (
@@ -265,7 +207,7 @@ def accept(db, clock, scope, conversation_id, command, link_case):
             run_id, context_epoch, replay_version, task_id, command, accepted, request, correction_open
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (message.id, scope.workspace_id, group.id, caller, command.client_message_id, recipient,
-          group.audience, clock.run_id, clock.context_epoch, clock.version, task_id, payload,
+          group.audience, clock.run_id, clock.context_epoch, NO_REPLAY_VERSION, task_id, payload,
           receipt.model_dump_json(), message.model_dump_json(), command.correction))
     if command.inspection_frame_ids:
         if recipient != MEDIA_ROLE:
@@ -273,14 +215,11 @@ def accept(db, clock, scope, conversation_id, command, link_case):
         identities = [member.id for member in group.members if member.kind == "human"]
         try:
             source_uses = pin_selection(db, scope.workspace_id, task_id, identities,
-                                       receipt.case_asset_id or command.asset_id or FARM_ID, command.inspection_frame_ids)
+                                       command.asset_id, command.inspection_frame_ids)
         except ConnectorError as exc:
             raise ChatError(exc.status, str(exc)) from None
         record_sources(db, message.id, source_uses)
-    if message.attachment:
-        db.execute("INSERT INTO conversation_artifacts VALUES (?, ?, ?, ?)",
-                   (message.attachment.id, message.id, case.id, command.attachment))
-    publish(db, clock, receipt.message_id, caller, message=message, task=None if existing_task else task)
+    publish(db, clock, receipt.message_id, caller, message=message, task=task)
     return receipt
 
 
@@ -326,7 +265,7 @@ def accept_memory_message(db, clock, scope, group, command, agents, private, pay
             run_id, context_epoch, replay_version, task_id, command, accepted, request, correction_open
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
     """, (message_id, scope.workspace_id, group.id, caller, command.client_message_id, recipient,
-          group.audience, clock.run_id, clock.context_epoch, clock.version, task.id, payload,
+          group.audience, clock.run_id, clock.context_epoch, NO_REPLAY_VERSION, task.id, payload,
           receipt.model_dump_json(), request.model_dump_json()))
     record_sources(db, message_id, sources)
     publish(db, clock, message_id, caller, message=request, task=task)
@@ -358,8 +297,7 @@ def publish(db, clock, message_id, actor_id, *, message=None, task=None, consult
 def page(db, clock, scope, conversation_id, before, limit, message_ids):
     group = require_conversation(db, scope, conversation_id)
     where = "c.workspace_id = ? AND c.conversation_id = ? AND c.audience = ? AND c.run_id = ? AND c.context_epoch = ?"
-    where += """ AND (NOT EXISTS (SELECT 1 FROM portfolio_records p WHERE p.task_id = c.task_id) OR """
-    where += shared_sources_sql("c.workspace_id", "c.conversation_id") + ") AND "
+    where += " AND t.kind = 'group_chat' AND "
     where += permitted_sources_sql("c.id", "c.workspace_id", "c.conversation_id")
     params = (scope.workspace_id, group.id, group.audience, clock.run_id, clock.context_epoch)
     if message_ids is not None:
@@ -367,67 +305,34 @@ def page(db, clock, scope, conversation_id, before, limit, message_ids):
         params += tuple(message_ids)
         limit = len(message_ids)
     elif before:
-        anchor = db.execute(f"SELECT rowid FROM conversation_turns c WHERE {where} AND c.id = ?",
-                            (*params, before)).fetchone()
+        anchor = db.execute(f"""
+            SELECT c.rowid FROM conversation_turns c JOIN case_tasks t ON t.id = c.task_id WHERE {where} AND c.id = ?
+        """, (*params, before)).fetchone()
         if not anchor:
-            raise ChatError(404, "Transcript cursor unavailable in this replay.")
+            raise ChatError(404, "Transcript cursor unavailable in this conversation.")
         where += " AND c.rowid < ?"
         params += (anchor[0],)
     rows = db.execute(f"""
-        SELECT c.*, t.kind, t.record AS task, t.state AS task_state, s.stage AS case_stage, i.record AS instruction,
-            json_extract(s.record, '$.revision') AS case_revision,
+        SELECT c.*, t.record AS task,
             (EXISTS (SELECT 1 FROM conversation_source_uses u
                 WHERE u.message_id = c.id AND json_array_length(u.sources) > 0)
-             OR EXISTS (SELECT 1 FROM portfolio_records p WHERE p.task_id = c.task_id)
              OR EXISTS (SELECT 1 FROM conversation_source_origins o WHERE o.message_id = c.id)
-             OR EXISTS (SELECT 1 FROM memory_dependencies d WHERE d.owner_id = c.id)
-             OR json_type(c.request, '$.attachment') = 'object') AS source_dependent
+             OR EXISTS (SELECT 1 FROM memory_dependencies d WHERE d.owner_id = c.id)) AS source_dependent
         FROM conversation_turns c JOIN case_tasks t ON t.id = c.task_id
-        LEFT JOIN case_instructions i ON i.message_id = c.id
-        LEFT JOIN operational_cases s ON s.id = t.case_id AND s.workspace_id = c.workspace_id AND s.run_id = c.run_id
         WHERE {where} ORDER BY c.rowid DESC LIMIT ?
     """, (*params, limit + 1)).fetchall()
-    case_visible = all(scope.allows(scope.workspace_id, source) for source in ("synthetic-telemetry", "farm-topology"))
     return ChatPage(
         context_epoch=clock.context_epoch,
         turns=[ChatTurn(
             accepted=read_receipt(row["accepted"], row["audience"]),
             request=ChatMessage.model_validate_json(row["request"]),
             reply=ChatMessage.model_validate_json(row["reply"]) if row["reply"] else None,
-            task=read_chat_task(db, row) if row["kind"] == CHAT_KIND else None,
-            runtime_observed=observed(db, row["task_id"]) if row["kind"] == CHAT_KIND else None,
-            consultations=tree_results(db, row["task_id"]) if row["kind"] == CHAT_KIND else [],
-            case_progress=CaseChatProgress(
-                stage=row["case_stage"], revision=row["case_revision"], task_state=row["task_state"],
-            ) if row["case_stage"] and case_visible else None,
-            steering=HumanInstruction.model_validate_json(row["instruction"]) if row["instruction"] and case_visible else None,
+            task=ChatTask.model_validate_json(row["task"]),
+            runtime_observed=observed(db, row["task_id"]),
+            consultations=tree_results(db, row["task_id"]),
             unresolved_correction=bool(row["correction_open"]),
             source_dependent=bool(row["source_dependent"]),
             revision=row["revision"],
         ) for row in reversed(rows[:limit])],
         next_before_message_id=rows[limit - 1]["id"] if len(rows) > limit else None,
-        shared_facts=recent_facts(db, scope.workspace_id, clock.run_id),
     )
-
-
-def read_chat_task(db, row):
-    return ChatTask.model_validate_json(row["task"]).model_copy(update={
-        "checkpoint_invalidated_by": invalidated_by(db, row["task_id"]),
-    })
-
-
-def private_artifact(db, artifact_id, workspace_id, persona_id, *, conversation_id=None, sequence=None):
-    caller = read_inspection_scope(db, persona_id)
-    if not caller or not all(caller.allows(workspace_id, source) for source in PRIVATE_EVIDENCE_SOURCES):
-        return None
-    return db.execute("""
-        SELECT a.id, a.case_id, a.content FROM conversation_artifacts a
-        JOIN conversation_turns t ON t.id = a.message_id
-        JOIN conversations c ON c.workspace_id = t.workspace_id AND c.id = t.conversation_id
-        JOIN conversation_members m ON m.workspace_id = c.workspace_id AND m.conversation_id = c.id
-        JOIN replay_clock r ON r.workspace_id = t.workspace_id AND r.run_id = t.run_id AND r.context_epoch = t.context_epoch
-        JOIN operational_cases s ON s.id = a.case_id AND s.workspace_id = t.workspace_id AND s.run_id = t.run_id
-        WHERE a.id = ? AND t.workspace_id = ? AND m.member_id = ? AND m.kind = 'human'
-          AND c.audience = m.member_id AND t.audience = c.audience AND t.caller_id = m.member_id
-          AND (? IS NULL OR c.id = ?) AND (? IS NULL OR t.rowid <= ?)
-    """, (artifact_id, workspace_id, persona_id, conversation_id, conversation_id, sequence, sequence)).fetchone()

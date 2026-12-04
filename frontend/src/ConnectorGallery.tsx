@@ -2,7 +2,7 @@ import { Search } from 'lucide-react';
 import { useId } from 'react';
 import { ConnectorIcon, type ConnectorCategory, type ConnectorKind } from './ConnectorRow';
 
-export type SetupKind = Exclude<ConnectorKind, 'simulator'>;
+export type SetupKind = ConnectorKind;
 
 /** Source types the backend can actually set up. Each one opens its real setup form. */
 export const catalog: { kind: SetupKind; name: string; description: string; detail: string }[] = [
@@ -10,19 +10,13 @@ export const catalog: { kind: SetupKind; name: string; description: string; deta
     detail: 'Sign in with your Supabase account. Agents get read-only table listing and SELECT queries on one project.' },
   { kind: 'remote_mcp', name: 'MCP server', description: 'Any HTTPS MCP server; approve its read-only tools',
     detail: 'Paste the server URL and token. Test lists its tools; approve only the read-only ones each agent needs.' },
-  { kind: 'telemetry', name: 'Telemetry file', description: 'CSV or JSON readings mapped to farm assets',
-    detail: 'Power, energy, voltage and current snapshots from your SCADA export.' },
-  { kind: 'weather', name: 'Weather file', description: 'Irradiance, temperature, wind and rain',
-    detail: 'Station or forecast snapshots the agents compare against production.' },
   { kind: 'inspection_media', name: 'Inspection media', description: 'Drone RGB and IR frames, JPEG or Y4M',
     detail: 'Frames bound to an asset for Field Ops to describe and cite.' },
 ];
 
 export const categories: { id: 'all' | ConnectorCategory; label: string }[] = [
   { id: 'all', label: 'All' },
-  { id: 'builtin', label: 'Built in' },
   { id: 'mcp', label: 'MCP servers' },
-  { id: 'files', label: 'Data files' },
   { id: 'media', label: 'Inspection media' },
 ];
 

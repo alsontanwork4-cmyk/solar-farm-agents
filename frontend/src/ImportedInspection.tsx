@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { loadInspectionImports, snapshotEvidenceUrl } from './connectorApi';
 import type { ImportedCapture, ImportedFrame, ImportedSelection } from './connectorApi';
-import { Region } from './InspectionEvidence';
 
 export const viewNames: Record<ImportedFrame['view'], string> = {
   rgb_wide: 'RGB wide', rgb_detail: 'RGB detail', ir_wide: 'Colorized IR wide', ir_detail: 'Colorized IR detail',
@@ -102,4 +101,17 @@ export function ImportedInspectionObservations({ selected, persona }: { selected
     </div>)}
     <p className="muted">Visual observations have limits on fault cause, service and recovery.</p>
   </div>;
+}
+
+/** A target box drawn over a frame, in the frame's own pixel coordinates. */
+function Region({ box, frame, tone }: {
+  box: ImportedFrame['geometry']['target_roi'];
+  frame: Pick<ImportedFrame['geometry'], 'width_px' | 'height_px'>;
+  tone: string;
+}) {
+  const [left, top, right, bottom] = box;
+  return <span aria-hidden="true" className="capture-region" data-tone={tone} style={{
+    left: `${(left / frame.width_px) * 100}%`, top: `${(top / frame.height_px) * 100}%`,
+    width: `${((right - left) / frame.width_px) * 100}%`, height: `${((bottom - top) / frame.height_px) * 100}%`,
+  }} />;
 }

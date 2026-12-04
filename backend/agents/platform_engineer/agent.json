@@ -3,30 +3,9 @@
   "label": "Platform Engineer",
   "sources": [
     "operations-group",
-    "farm-topology",
-    "synthetic-telemetry",
     "vsf-platform"
   ],
   "tools": [
-    "search_history",
-    "get_farm_context",
-    "get_case_evidence",
-    "get_private_evidence",
-    "get_snapshot_evidence",
-    "query_supabase",
-    "read_portfolio_record",
-    "consult_peer",
-    "check_data_quality",
-    "reconcile_irradiance",
-    "compare_peers",
-    "estimate_expected_output",
-    "estimate_loss",
-    "reconcile_meter",
-    "get_evidence",
-    "get_recovery_inputs",
-    "register_recovery_contract"
-  ],
-  "vsf_tools": [
     "create_incident",
     "estimate_loss",
     "get_command",
@@ -56,15 +35,10 @@
     "update_incident",
     "consult_peer",
     "query_supabase",
-    "schedule_recheck"
+    "schedule_recheck",
+    "search_chat_history"
   ],
   "skills": [
-    "inspection",
-    "playbooks/coverage",
-    "playbooks/inverter",
-    "playbooks/soiling",
-    "playbooks/string-mppt",
-    "playbooks/weather",
     "scenarios/cloudy-day",
     "scenarios/soiling",
     "scenarios/soiling-partial",

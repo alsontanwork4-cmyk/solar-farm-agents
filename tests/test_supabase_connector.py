@@ -10,16 +10,16 @@ from backend.connector_contracts import ConnectorError
 from backend.supabase_protocol import endpoint, read_only_sql
 from tests.supabase_fake import PROJECT, supabase_app
 from tests.connector_chat import app_for, client_for, completed, request_body, submit
-from tests.test_events import serve
+from tests.sse import serve
 from tests.test_operations import answer
 from tests.test_persona_dms import dm
-from tests.test_platform_diagnosis import result_from, scope_proxy, tool_response
+from tests.model_proxy_fakes import result_from, scope_proxy, tool_response
 from tests.storage_scan import stored_bytes
 
 READ = "query_supabase"
 SECRETS = ("oauth-first-never-published", "oauth-refreshed-never-published", "refresh-never-published",
            "client-secret-never-published")
-GRANT = {"resources": ["GRID-01"], "grants": [{"role": "platform_engineer", "identities": ["alice"]}]}
+GRANT = {"resources": ["INV-09"], "grants": [{"role": "platform_engineer", "identities": ["alice"]}]}
 
 
 def create(client, **fields):
@@ -98,11 +98,11 @@ def test_sign_in_with_supabase_grants_a_read_only_agent_query(tmp_path, monkeypa
                 return answer(2, f"Refused: {result['code']}.")
             return answer(2, f"Plant database shows 812.4 kW. Evidence {result['evidence_id']}.")
         if question == "Write attempt.":
-            return tool_response(1, READ, json.dumps({"asset_id": "GRID-01", "sql": "delete from readings"}))
+            return tool_response(1, READ, json.dumps({"asset_id": "INV-09", "sql": "delete from readings"}))
         if question == "Unknown tool.":
             return tool_response(1, "apply_migration", json.dumps({"name": "x", "query": "drop table readings"}))
         if question in ("Query the plant database.",):
-            return tool_response(1, READ, json.dumps({"asset_id": "GRID-01", "source_id": source_id,
+            return tool_response(1, READ, json.dumps({"asset_id": "INV-09", "source_id": source_id,
                                                       "sql": "select * from readings order by measured_at desc limit 5"}))
         assert READ not in {tool["name"] for tool in body["tools"]}
         return answer(1, "No database grant.")
@@ -167,7 +167,7 @@ def test_sign_in_with_supabase_grants_a_read_only_agent_query(tmp_path, monkeypa
         rejected = client.patch(f"/api/connectors/{source_id}", json={"revision": source["revision"], "enabled": True})
         assert rejected.status_code == 409 and rejected.json()["detail"]["code"] == "access_required"
         unknown = client.patch(f"/api/connectors/{source_id}", json={
-            "revision": source["revision"], **GRANT, "resources": ["NOT-AN-ASSET"]})
+            "revision": source["revision"], **GRANT, "resources": ["PLANT", "INV-09"]})
         assert unknown.status_code == 422 and unknown.json()["detail"]["code"] == "invalid_resources"
         source = edit(client, edit(client, source, **GRANT), enabled=True)
         assert source["enabled"] and source["health"] == "healthy"

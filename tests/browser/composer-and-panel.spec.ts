@@ -1,4 +1,6 @@
-import { expect, test } from './server';
+import { expect, test, VSF } from './server';
+
+test.use({ serverEnv: VSF });
 
 test('Enter sends the message and Shift+Enter inserts a new line', async ({ page }) => {
   test.skip(process.env.SOLAR_LIVE_OPERATIONS === '1', 'Controlled Responses browser fixture');
@@ -61,19 +63,20 @@ test('the settings panel keeps its tab when connector access changes in the back
   await panel.getByRole('button', { name: 'Connectors', exact: true }).click();
   await expect(panel.getByRole('button', { name: 'Connectors', exact: true })).toHaveAttribute('aria-pressed', 'true');
 
+  const { endpoint } = await (await page.request.get('/__test__/remote-mcp')).json();
   const created = await page.request.post('/api/connectors', { data: {
-    name: 'Background grant sample', kind: 'telemetry', format: 'csv', provenance: 'synthetic', source_reference: 'Panel tab fixture',
-    mapping: { asset: 'asset_id', measured_at: 'measured_at', value: 'value', unit: 'unit', metric: 'power_ac' },
+    name: 'Background grant sample', kind: 'remote_mcp', endpoint, auth: 'bearer', secret: 'warehouse-browser-fixture-token',
   } });
   expect(created.ok()).toBeTruthy();
   const source = (await created.json()).id;
   const base = `/api/connectors/${source}`;
   try {
-    const preview = await (await page.request.post(`${base}/test?config_revision=1`, {
-      data: 'asset_id,measured_at,value,unit\nGRID-01,2026-12-02T05:00:00Z,2750,W\n',
-    })).json();
-    expect((await page.request.patch(base, { data: { revision: preview.revision, enabled: true, resources: ['GRID-01'],
-      grants: [{ role: 'platform_engineer', identities: ['alice'] }] } })).ok()).toBeTruthy();
+    const probe = await (await page.request.post(`${base}/test?config_revision=1`)).json();
+    expect(probe.passed).toBe(true);
+    const granted = await page.request.patch(base, { data: { revision: probe.revision, capabilities: ['list_tables'],
+      grants: [{ role: 'platform_engineer', identities: ['alice'] }] } });
+    expect(granted.ok()).toBeTruthy();
+    expect((await page.request.patch(base, { data: { revision: (await granted.json()).revision, enabled: true } })).ok()).toBeTruthy();
     // The access change reaches the open panel: it lists the new source without resetting to SOUL.md.
     await expect(panel.getByRole('article', { name: 'Background grant sample' })).toBeVisible();
     await expect(panel.getByRole('button', { name: 'Connectors', exact: true })).toHaveAttribute('aria-pressed', 'true');

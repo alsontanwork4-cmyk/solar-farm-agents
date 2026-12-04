@@ -1,18 +1,13 @@
 import createClient from 'openapi-fetch';
 import type { components, paths } from './api.generated';
 
-export type SnapshotConfig = components['schemas']['SnapshotConfig'];
-export type SnapshotConnector = components['schemas']['SnapshotConnector'];
-export type SimulatorConnector = components['schemas']['SimulatorConnector'];
 export type SnapshotGrant = components['schemas']['SnapshotGrant'];
 export type SnapshotEdit = Omit<components['schemas']['ConnectorEdit'], 'replace_snapshot'> & { replace_snapshot?: boolean };
-export type ImportedObservation = components['schemas']['ImportedObservation'];
 export type InspectionImportConfig = components['schemas']['InspectionImportConfig'];
 export type InspectionImportConnector = components['schemas']['InspectionImportConnector'];
 export type ImportedCapture = components['schemas']['ImportedCapture'];
 export type ImportedFrame = components['schemas']['ImportedFrame'];
 export type ImportedSelection = { snapshot: Omit<ImportedCapture, 'originals' | 'frames'>; frame: ImportedFrame; original: ImportedCapture['originals'][number] };
-export type SnapshotPreview = components['schemas']['SnapshotPreview'];
 export type SupabaseConnector = components['schemas']['SupabaseConnector'];
 export type SupabaseSetup = components['schemas']['SupabaseSetup'];
 export type SupabaseProject = components['schemas']['SupabaseProject'];
@@ -43,7 +38,7 @@ export async function loadConnectors(persona: string, signal: AbortSignal) {
 }
 
 export async function saveConnector(persona: string,
-  body: SnapshotConfig | InspectionImportConfig | SupabaseSetup | RemoteMCPSetup) {
+  body: InspectionImportConfig | SupabaseSetup | RemoteMCPSetup) {
   const { data, error } = await api.POST('/api/connectors', { params: { query: { demo_persona_id: persona } }, body });
   return data ?? fail(error, 'Could not save this connector.');
 }
@@ -53,17 +48,6 @@ export async function editConnector(persona: string, source_id: string, body: Sn
     params: { path: { source_id }, query: { demo_persona_id: persona } }, body: { replace_snapshot: false, ...body },
   });
   return data ?? fail(error, 'Could not update this connector.');
-}
-
-export async function testConnector(persona: string, connector: SnapshotConnector, file?: File) {
-  const { data, error } = await api.POST('/api/connectors/{source_id}/test', {
-    params: { path: { source_id: connector.id },
-      query: { demo_persona_id: persona, config_revision: connector.configuration_revision } },
-    headers: { 'Content-Type': 'application/octet-stream' }, body: '',
-    bodySerializer: () => file ?? new Blob(),
-  });
-  if (data && 'observations' in data) return data;
-  return fail(error, 'Could not test this connector.');
 }
 
 export async function testSupabase(persona: string, connector: SupabaseConnector) {
@@ -101,7 +85,7 @@ export async function listSupabaseProjects(persona: string, source_id: string, s
 }
 
 export async function removeConnector(persona: string,
-  connector: SnapshotConnector | InspectionImportConnector | SupabaseConnector | RemoteMCPConnector) {
+  connector: InspectionImportConnector | SupabaseConnector | RemoteMCPConnector) {
   const { response, error } = await api.DELETE('/api/connectors/{source_id}', {
     params: { path: { source_id: connector.id }, query: { demo_persona_id: persona, revision: connector.revision } },
   });

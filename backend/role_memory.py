@@ -2,7 +2,6 @@
 
 import json
 import logging
-from hashlib import sha256
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Literal
@@ -10,7 +9,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from .peer_contracts import AgentID
-from .recovery_contracts import RecoveryCalculation
+from .seed import PLANT_SCOPE
 
 ROLE_BYTES = 12_000
 ROLE_ENTRIES = 40
@@ -105,7 +104,8 @@ class OutcomePayload(BaseModel):
     source_ids: list[str]
     observation_source_ids: list[str] = []
     configuration: dict[str, str]
-    calculation: RecoveryCalculation
+    # The removed simulator's recovery calculation, kept verbatim for facts learned before the platform.
+    calculation: dict
     limitations: list[str]
     validity: Literal["historical_outcome"] = "historical_outcome"
 
@@ -162,9 +162,9 @@ def usage(db, workspace_id, role_id):
         FROM role_memory WHERE workspace_id = ? AND role_id = ?
     """, (workspace_id, role_id)).fetchone()
     full_cases = db.execute("""
-        SELECT count(*) FROM role_memory_outcomes m JOIN operational_cases c ON c.id = m.case_id
-        WHERE c.workspace_id = ? AND m.role_id = ? AND m.outcome = 'full'
-    """, (workspace_id, role_id)).fetchone()[0]
+        SELECT count(*) FROM role_memory_outcomes m
+        WHERE m.role_id = ? AND m.outcome = 'full' AND EXISTS (SELECT 1 FROM demo_workspace w WHERE w.id = ?)
+    """, (role_id, workspace_id)).fetchone()[0]
     return MemoryUsage(entries=entries, bytes=bytes_used, full_cases=full_cases)
 
 
@@ -180,28 +180,8 @@ def facts(db, workspace_id, role_id, sources, *, asset_id=None):
     """, (workspace_id, role_id))
     return [
         fact for row in rows if set((fact := row_fact(row)).source_ids) <= sources
-        and (not asset_id or asset_id in fact.affected_footprint or asset_id == fact.asset_id)
+        and (not asset_id or asset_id == PLANT_SCOPE or asset_id in fact.affected_footprint or asset_id == fact.asset_id)
     ]
-
-
-def append_outcome(db, workspace_id, role_id, case_id, payload):
-    if db.execute("SELECT 1 FROM role_memory_outcomes WHERE case_id = ? AND role_id = ?",
-                  (case_id, role_id)).fetchone():
-        return
-    outcome = "ineligible"
-    if payload is not None:
-        data = payload.model_dump_json()
-        used = usage(db, workspace_id, role_id)
-        if used.entries >= ROLE_ENTRIES or used.bytes + len(data.encode("utf-8")) > ROLE_BYTES:
-            outcome = "full"
-        else:
-            identity = f"{role_id}:memory:{sha256(case_id.encode()).hexdigest()[:24]}"
-            db.execute("""
-                INSERT INTO role_memory (workspace_id, role_id, id, case_id, record)
-                VALUES (?, ?, ?, ?, ?)
-            """, (workspace_id, role_id, identity, case_id, data))
-            outcome = "learned"
-    db.execute("INSERT INTO role_memory_outcomes VALUES (?, ?, ?)", (case_id, role_id, outcome))
 
 
 def ensure_projections(db):

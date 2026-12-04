@@ -13,7 +13,7 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.exceptions import McpError
 
 from ..platform_config import PlatformLimits
-from ..platform_runtime import ToolAllowance
+from ..tool_gateway import ToolAllowance
 from .client import VsfError
 from .config import Role, VsfSettings
 from .tools import IDEMPOTENT_TOOLS, PLATFORM_ROLE_TOOLS, READ_TOOLS
@@ -162,8 +162,9 @@ class VsfGateway:
             if name in IDEMPOTENT_TOOLS and self.idempotency_prefix and not arguments.get("idempotency_key"):
                 from .runtime import idempotency_key
                 arguments = {**arguments, "idempotency_key": idempotency_key(self.idempotency_prefix, name, arguments)}
+            # A chat run's tool budget and repeat guard belong to its chat gateway, shared by the whole tree.
             self.calls += 1
-            if self.calls > self.trace.limits.root_tools:
+            if self.mode == "case" and self.calls > self.trace.limits.root_tools:
                 raise self.trace.fail("tool_limit", "The run used its whole tool budget.")
             refused = await self.guards.check(self.role, name, arguments) if self.guards else None
             result = refused or await self._forward(name, arguments)
@@ -171,7 +172,7 @@ class VsfGateway:
                 await self.guards.record(self.role, name, arguments, result)
         self.trace.record(name, arguments, result)
         outcome = {"status": "ok" if result.get("ok") else "failed", "data": result.get("data"), "error": result.get("error")}
-        if self.allowance.repeated(name, arguments, outcome):
+        if self.mode == "case" and self.allowance.repeated(name, arguments, outcome):
             raise self.trace.fail("repeat_limit", "Three identical tool outcomes returned without new evidence.")
         return json.dumps(result, separators=(",", ":"))
 

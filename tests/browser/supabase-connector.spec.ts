@@ -1,5 +1,7 @@
-import { expect, test } from './server';
+import { expect, test, VSF } from './server';
 import { navigate } from './navigation';
+
+test.use({ serverEnv: VSF });
 
 test('Alice connects Supabase like an app: sign in, pick a project, choose agents', async ({ page }) => {
   await page.goto('/');

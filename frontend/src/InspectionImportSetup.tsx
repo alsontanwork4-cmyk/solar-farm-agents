@@ -5,12 +5,11 @@ import { viewNames } from './ImportedInspection';
 
 type Mapping = InspectionImportConfig['frames'][number];
 
-export function InspectionImportForm({ connector, save, cancel, busy, chooseSnapshot }: {
+export function InspectionImportForm({ connector, save, cancel, busy }: {
   connector?: InspectionImportConnector;
   save: (config: InspectionImportConfig, replace: boolean) => void;
   cancel: () => void;
   busy: boolean;
-  chooseSnapshot?: () => void;
 }) {
   const config = connector?.config;
   const [format, setFormat] = useState(config?.format ?? 'jpeg');
@@ -40,10 +39,6 @@ export function InspectionImportForm({ connector, save, cancel, busy, chooseSnap
     <fieldset disabled={busy}>
       <legend>{connector ? 'Inspection media setup' : 'Add inspection media'}</legend>
       <div className="snapshot-fields">
-        {chooseSnapshot && <label>Connector type<select value="inspection_media" onChange={(event) => { if (event.target.value !== 'inspection_media') chooseSnapshot(); }}>
-          <option value="inspection_media">Inspection media</option>
-          <option value="snapshot">Telemetry, weather or custom MCP</option>
-        </select></label>}
         <label>Connector name<input name="name" maxLength={80} defaultValue={config?.name} required /></label>
         <label>Media format<select name="format" value={format} onChange={(event) => setFormat(event.target.value === 'y4m' ? 'y4m' : 'jpeg')}>
           <option value="jpeg">JPEG frames</option><option value="y4m">Y4M video · 4 fps</option>

@@ -1,5 +1,5 @@
-import type { Asset, VsfDevice, VsfInverterRealtime, VsfStringReading } from './api';
-import type { MapView } from './FarmMap';
+import type { VsfDevice, VsfInverterRealtime, VsfStringReading } from './api';
+import type { Asset, MapView } from './FarmMap';
 
 // The platform reports no positions (scene_position is null), so the map draws a schematic: each
 // string is one fixed-tilt row, an inverter is its strings in two columns, and the plant is a grid

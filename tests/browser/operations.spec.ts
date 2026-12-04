@@ -1,7 +1,9 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import { expect, test } from './server';
+import { expect, test, VSF } from './server';
 import type { ChatTurn, FarmEvent } from '../../frontend/src/api';
 import { navigate } from './navigation';
+
+test.use({ serverEnv: VSF });
 
 test('routes explicit mentions, keeps one reply across reconnect, and opens conversation on mobile', async ({ page, context }) => {
   test.skip(process.env.SOLAR_LIVE_OPERATIONS === '1', 'Controlled Responses browser fixture');
@@ -12,20 +14,20 @@ test('routes explicit mentions, keeps one reply across reconnect, and opens conv
   await expect(conversation.getByText('Engineer Bob', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '@Platform Engineer', exact: true }).click();
   await expect(page.getByRole('button', { name: '@Platform Engineer', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await conversation.getByRole('textbox', { name: 'Message' }).fill('Check the committed farm context.');
+  await conversation.getByRole('textbox', { name: 'Message' }).fill('Check the plant status.');
   await conversation.getByRole('button', { name: 'Send', exact: true }).click();
-  const turn = conversation.getByRole('article').filter({ hasText: 'Check the committed farm context.' });
+  const turn = conversation.getByRole('article').filter({ hasText: 'Check the plant status.' });
   await expect(turn.getByText('Platform Engineer', { exact: true })).toBeVisible();
-  await expect(turn.getByText('FARM-01 is the selected farm.', { exact: true })).toBeVisible();
+  await expect(turn.getByText(/^plant-a is the selected plant\. Evidence /)).toBeVisible();
   await turn.getByText('1 tool call').click();
-  await expect(turn.getByText('Read farm context · ok')).toBeVisible();
+  await expect(turn.getByText('Read plant status · ok')).toBeVisible();
   await context.setOffline(true);
   await expect(page.getByRole('status', { name: 'Event connection' })).toHaveText('Reconnecting');
   await context.setOffline(false);
   await expect(page.getByRole('status', { name: 'Event connection' })).toHaveText('Connected');
   await expect(turn).toHaveCount(1);
   await page.reload();
-  await expect(turn.getByText('FARM-01 is the selected farm.', { exact: true })).toHaveCount(1);
+  await expect(turn.getByText(/^plant-a is the selected plant\. Evidence /)).toHaveCount(1);
   await page.getByLabel('Demo persona').selectOption('bob');
   await expect(turn.getByText('Operator Alice', { exact: true })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
@@ -34,15 +36,12 @@ test('routes explicit mentions, keeps one reply across reconnect, and opens conv
   await navigate(page, 'Farm workspace');
   await navigate(page, 'Conversation');
   await expect(conversation.getByRole('textbox', { name: 'Message' })).toHaveValue('A mobile draft.');
-  const replay = (await (await page.request.get('/api/farm/snapshot')).json()).replay;
+  // The removed simulator's case requests are refused; the transcript keeps working.
+  const { context_epoch } = await (await page.request.get('/api/bootstrap')).json();
   const caseRequest = await page.request.post('/api/conversations/solar-operations/messages', { data: {
-    client_message_id: 'browser-case-link', text: 'Investigate the output at B03.', intent: 'investigate',
-    context_epoch: replay.context_epoch, asset_id: 'B03',
+    client_message_id: 'browser-case-request', text: 'Investigate INV-09.', intent: 'investigate', context_epoch,
   } });
-  expect(caseRequest.status()).toBe(202);
-  await conversation.getByRole('link', { name: 'Case · B03' }).click();
-  await expect(page.getByRole('region', { name: 'Case timeline' })).toBeVisible();
-  await expect(page).toHaveURL(/asset=B03&case=/);
+  expect(caseRequest.status()).toBe(422);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
 
@@ -65,12 +64,12 @@ test('CLI Proxy streams separate attributed answers from all three operations ro
   const conversation = page.getByRole('region', { name: 'Solar Operations' });
   const message = conversation.getByRole('textbox', { name: 'Message' });
   const planned = [
-    { id: 'farm_manager', name: 'Farm Manager', mention: [], operation: 'get_farm_context',
-      question: 'Read the farm context once and tell me the current workspace farm asset ID and installed AC nameplate in MW. Cite the returned read ID. This is a question only.' },
-    { id: 'platform_engineer', name: 'Platform Engineer', mention: ['Platform Engineer'], operation: 'get_farm_context',
-      question: 'Use get_farm_context once. What current grid export observation is visible at farm scope? Give its quality and exact sample ID if available.' },
-    { id: 'field_ops_manager', name: 'Field Ops Manager', mention: ['Field Ops Manager'], operation: 'get_field_method',
-      question: 'Use get_field_method for drone_rgb. What can that method observe, and what is one limitation? Explain whether asking here schedules a visit.' },
+    { id: 'farm_manager', name: 'Farm Manager', mention: [], operation: 'get_plant_status',
+      question: 'Read the plant status once and tell me the plant ID and its open incident count. Cite the returned read ID. This is a question only.' },
+    { id: 'platform_engineer', name: 'Platform Engineer', mention: ['Platform Engineer'], operation: 'get_inverter_strings',
+      question: 'Use get_inverter_strings once for INV-09. Which string has the lowest baseline ratio?' },
+    { id: 'field_ops_manager', name: 'Field Ops Manager', mention: ['Field Ops Manager'], operation: 'get_plant_status',
+      question: 'Use get_plant_status once. Is the grid connected? Explain whether asking here schedules a visit.' },
     { id: 'farm_manager', name: 'Farm Manager', mention: ['Platform Engineer', 'Field Ops Manager'], operation: undefined,
       question: 'Could both specialists discuss why a drone RGB survey cannot by itself verify electrical recovery? Collect both real specialist findings with consult_peer, then give your own synthesis.' },
   ];
