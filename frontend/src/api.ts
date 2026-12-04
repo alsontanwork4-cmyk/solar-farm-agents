@@ -256,10 +256,10 @@ export async function loadReplayHistory(
 export type CaseQueueData = components['schemas']['CaseQueue'];
 export type CaseSummary = components['schemas']['CaseSummary'];
 export type CaseDetail = components['schemas']['CaseDetail'];
-export type CaseControl = components['schemas']['CaseControl'];
+type CaseControl = components['schemas']['CaseControl'];
 type CaseVersion = Omit<CaseControl, 'command_id'>;
 export type OperatorChoice = components['schemas']['OperatorChoice'];
-export type CapIncrease = components['schemas']['CapIncrease'];
+type CapIncrease = components['schemas']['CapIncrease'];
 export type ManagerDecision = components['schemas']['ManagerDecision'];
 export type CaseEvidence = components['schemas']['CaseEvidence'];
 export type CaseTask = components['schemas']['CaseTask'];

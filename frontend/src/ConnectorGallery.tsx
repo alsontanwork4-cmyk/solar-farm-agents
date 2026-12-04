@@ -20,7 +20,7 @@ export const catalog: { kind: SetupKind; name: string; description: string; deta
     detail: 'Frames bound to an asset for Field Ops to describe and cite.' },
 ];
 
-export const categories: { id: 'all' | ConnectorCategory; label: string }[] = [
+const categories: { id: 'all' | ConnectorCategory; label: string }[] = [
   { id: 'all', label: 'All' },
   { id: 'builtin', label: 'Built in' },
   { id: 'mcp', label: 'MCP servers' },

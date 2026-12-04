@@ -29,7 +29,7 @@ function Reference({ reading }: { reading?: Reading }) {
   </span>;
 }
 
-export function WeatherSeries({ label, minutes }: { label: string; minutes: Minute[] }) {
+function WeatherSeries({ label, minutes }: { label: string; minutes: Minute[] }) {
   if (!minutes.length) return null;
   return <details className="case-hypothesis" open={minutes.length < 4}>
     <summary>{label} · {minutes.length} farm {minutes.length === 1 ? 'minute' : 'minutes'}</summary>

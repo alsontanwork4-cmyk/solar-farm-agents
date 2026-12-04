@@ -5,9 +5,9 @@
  * same-origin BroadcastChannel and the waiting tab acknowledges it.
  */
 const CHANNEL = 'solar-supabase-sign-in';
-export const SIGN_IN_WINDOW = 'solar-supabase-sign-in';
+const SIGN_IN_WINDOW = 'solar-supabase-sign-in';
 
-export type SignInResult = { outcome: 'signed_in' | 'failed'; source?: string };
+type SignInResult = { outcome: 'signed_in' | 'failed'; source?: string };
 
 export function signInReturn(): SignInResult | undefined {
   const outcome = new URLSearchParams(window.location.search).get('supabase');

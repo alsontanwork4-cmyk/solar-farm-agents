@@ -11,7 +11,7 @@ const PV_AREAS = new Set(['block', 'inverter', 'mppt', 'string']);
 const knownAssets = new Map<string, Asset>();
 
 /** Keep geometry the operator has already loaded so neighbouring areas render as context. */
-export function rememberAssets(snapshot: FarmSnapshot) {
+function rememberAssets(snapshot: FarmSnapshot) {
   for (const asset of [snapshot.asset, ...snapshot.ancestry, ...snapshot.children, ...snapshot.map_peers]) {
     knownAssets.set(asset.id, asset);
   }

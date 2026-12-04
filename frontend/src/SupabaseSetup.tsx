@@ -6,7 +6,7 @@ import { ConnectorRow, type RowStatus } from './ConnectorRow';
 import type { ConnectStep } from './SupabaseConnect';
 import type { AgentID } from './api';
 
-export function supabaseStatus(connector: SupabaseConnector): RowStatus {
+function supabaseStatus(connector: SupabaseConnector): RowStatus {
   const issue = connector.runtime_issue ?? connector.last_test?.issue;
   if (!connector.signed_in || issue?.code === 'source_auth') return { tone: 'warning', label: 'Needs sign-in' };
   if (!connector.config.project_ref) return { tone: 'attention', label: 'Choose a project' };

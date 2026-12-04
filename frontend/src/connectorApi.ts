@@ -16,11 +16,10 @@ export type SnapshotPreview = components['schemas']['SnapshotPreview'];
 export type MCPConnector = components['schemas']['MCPConnector'];
 export type MCPSetup = components['schemas']['MCPSetup'];
 export type SupabaseConnector = components['schemas']['SupabaseConnector'];
-export type SupabaseSetup = components['schemas']['SupabaseSetup'];
+type SupabaseSetup = components['schemas']['SupabaseSetup'];
 export type SupabaseProject = components['schemas']['SupabaseProject'];
 export type RemoteMCPConnector = components['schemas']['RemoteMCPConnector'];
 export type RemoteMCPSetup = components['schemas']['RemoteMCPSetup'];
-export type RemoteTool = components['schemas']['RemoteTool'];
 
 const api = createClient<paths>();
 
