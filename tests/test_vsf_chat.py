@@ -6,6 +6,8 @@ import httpx
 from fastapi.testclient import TestClient
 
 from backend.api import create_app
+from backend.platform_config import PlatformLimits
+from backend.platform_model import input_ceiling
 from backend.vsf.runtime import VsfService
 from backend.vsf.tools import PLATFORM_ROLE_TOOLS, READ_TOOLS, WRITE_TOOLS
 from tests.test_inspection_jobs import eventually
@@ -172,3 +174,47 @@ def test_chat_halts_when_the_platform_is_unreachable(tmp_path, monkeypatch):
         turn = settle(client, thread, receipt)
     assert turn["task"]["code"] == "provider_unavailable" and turn["reply"] is None
     assert requests == []
+
+
+# Live, Aisyah's demo question blocked with context_limit on her fourth request: twenty
+# read-tool schemas plus a few large history reads passed a 40,000-token budget that
+# counted one token per byte, against a model window of about a million tokens.
+def energy(start):
+    return ("get_energy_report", {"plant_id": "plant-a", "start_time": start, "end_time": "2026-11-29T09:00:00+08:00",
+                                  "interval": "1h", "limit": None, "cursor": None})
+
+
+def assets(kind):
+    return ("list_assets", {"type": kind, "limit": None, "cursor": None})
+
+
+LARGE_READS = [assets(None), energy("2026-11-26T00:00:00+08:00"), assets("drone"), energy("2026-11-25T00:00:00+08:00"),
+               assets("cleaning_robot"), energy("2026-11-24T00:00:00+08:00"), assets("crew"),
+               energy("2026-11-23T00:00:00+08:00"), energy("2026-11-22T00:00:00+08:00"),
+               energy("2026-11-21T00:00:00+08:00"), energy("2026-11-20T00:00:00+08:00"), assets(None)]
+
+
+def test_chat_reads_past_sixty_thousand_input_bytes(tmp_path, monkeypatch, vsf_backend):
+    platform_chat(monkeypatch, vsf_backend)
+    sizes, reads = [], iter(LARGE_READS)
+
+    async def proxy(request):
+        sizes.append(len(request.content))
+        if sizes[-1] > 62_000 or (step := next(reads, None)) is None:
+            return answer(len(sizes), "Everything is running; nothing is open.")
+        name, arguments = step
+        return tool_response(len(sizes), name, json.dumps(arguments))
+
+    with TestClient(app_for(tmp_path, proxy)) as client:
+        thread = dm(client, "alice", "farm_manager")
+        receipt = send(client, "alice", thread, "big", "What is the plant doing right now?").json()
+        turn = settle(client, thread, receipt)
+    assert turn["task"]["state"] == "done", (turn["task"].get("code"), turn["task"].get("detail"))
+    assert max(sizes) > 62_000, sizes
+
+
+def test_input_count_bounds_tokens_without_counting_each_byte():
+    text = "a" * 100_000
+    count, images = input_ceiling({"text": text})
+    assert images == 0 and len(text) // 4 < count <= len(text) // 2 + 16
+    assert PlatformLimits().input_budget >= 250_000

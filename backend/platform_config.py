@@ -8,15 +8,18 @@ from os import environ
 class PlatformLimits:
     # USD per million tokens, equivalently whole microdollars per token. These
     # are accounting ceilings for the proxy, whose invoice is unavailable.
-    version: str = "platform-limits-v3"
+    version: str = "platform-limits-v4"
     pricing_version: str = "cli-proxy-conservative-ceiling-v2"
     model: str = "gpt-6.2-sol"
     effort: str = "high"
     tier: str = "fast"
     input_usd_per_million: int = 15
     output_usd_per_million: int = 90
-    input_target: int = 40_000
-    context_window: int = 64_000
+    # gpt-6.2-sol takes 922,000 input tokens of a 1,050,000 window, but bills input above
+    # 272,000 tokens at twice the rate these ceilings assume. The window stops there, and the
+    # input budget is that window less the reserves.
+    input_target: int = 272_000
+    context_window: int = 272_000
     response_reserve: int = 3_200
     safety_margin: int = 2_048
     root_turns: int = 12
