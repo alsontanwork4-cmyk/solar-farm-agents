@@ -135,6 +135,7 @@ class Replay:
             ("paused", "resume"): "running",
         }
         with self._lock, connect(self.path) as db:
+            started = self.wall_clock()
             with db:
                 db.execute("BEGIN IMMEDIATE")
                 site = site_for_replay(db)
@@ -240,16 +241,19 @@ class Replay:
                 if action == "start":
                     detect_minutes(db, replay_model(db, site), updated, range(START_TICK, START_TICK + 1), now)
                 self._notify_portfolio(db, current, updated)
-            self._schedule_from_now(updated)
+            self._schedule_from(updated, started)
             return updated
 
-    def _schedule_from_now(self, clock):
-        self._next_tick_at = (self.wall_clock() + WALL_SECONDS_PER_TICK
+    def _schedule_from(self, clock, started):
+        # Use the wall time read before the commit. A client that sees the commit may move
+        # wall time on before this runs, and a later reading would push the next tick past it.
+        self._next_tick_at = (started + WALL_SECONDS_PER_TICK
                               if clock.state == "running" and not clock.inference_held else None)
 
     def case_transaction(self, operation, *, stop_skip=False):
         """Commit the case change and clock barrier under the tick driver's lock."""
         with self._lock, connect(self.path) as db:
+            started = self.wall_clock()
             with db:
                 db.execute("BEGIN IMMEDIATE")
                 site = site_for_replay(db)
@@ -270,7 +274,7 @@ class Replay:
                     self._publish(db, updated, "farm.observed", datetime.now(UTC))
             flush_projections(db, self.path.parent)
             if updated.inference_held or clock.inference_held or clock.skipping != updated.skipping:
-                self._schedule_from_now(updated)
+                self._schedule_from(updated, started)
             return result
 
     async def run(self) -> None:
@@ -294,7 +298,7 @@ class Replay:
                     return False
                 if self._ready_work(db, current):
                     self._finish_skip(db, site, current, ("inference",), datetime.now(UTC))
-                    self._schedule_from_now(current)
+                    self._schedule_from(current, now)
                     return False
                 if not current.skipping and now < due:
                     return False
@@ -306,7 +310,7 @@ class Replay:
                 )
                 updated = self._commit_minutes(db, site, current, min(current.tick + count, END_TICK), datetime.now(UTC))
             if current.skipping or updated.state != "running":
-                self._schedule_from_now(updated)
+                self._schedule_from(updated, now)
             else:
                 self._next_tick_at = due + (updated.tick - current.tick) * WALL_SECONDS_PER_TICK
             return bool(updated.skipping or self._next_tick_at is not None and now >= self._next_tick_at)

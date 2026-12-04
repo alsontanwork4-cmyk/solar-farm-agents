@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from threading import Event
 from time import monotonic, sleep
@@ -113,6 +114,36 @@ def test_next_solar_day_keeps_history_and_interval_energy(tmp_path):
         assert finished['state'] == 'finished' and finished['tick'] == 4320
         assert finished['last_skip']['reasons'] == ['scenario_end']
         assert command(client, 'resume', finished).status_code == 409
+
+
+def test_skip_stop_keeps_ticking_when_wall_time_moves_as_it_commits(tmp_path, monkeypatch):
+    import backend.replay as replay_module
+
+    wall = WallClock()
+    real_connect = replay_module.connect
+    observed = []
+
+    @contextmanager
+    def connect_then_observe(path):
+        with real_connect(path) as db:
+            yield db
+        if observed:
+            return
+        with real_connect(path) as db:
+            stop = db.execute("SELECT last_skip FROM replay_idle").fetchone()
+        if stop and stop[0]:
+            # A client sees the committed stop and moves wall time on before the driver schedules its next tick.
+            observed.append(stop[0])
+            wall.seconds += 1
+
+    monkeypatch.setattr(replay_module, 'connect', connect_then_observe)
+    with TestClient(create_app(tmp_path / 'farm.sqlite3', monotonic=wall,
+                               replay_fixture=ReplayFixture(clouds=False, weather_gaps=()))) as client:
+        started = command(client, 'start', clock(client)).json()
+        assert command(client, 'skip', started).status_code == 200
+        sunrise = until_clock(client, lambda item: item.get('last_skip') is not None)
+        assert sunrise['tick'] == 1830 and observed
+        assert until_clock(client, lambda item: item['tick'] > sunrise['tick'], timeout=5)['tick'] == 1831
 
 
 def set_mode(client, current, mode):
