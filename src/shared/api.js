@@ -7,7 +7,7 @@ export const CFG = Object.assign({
   apiBase: '/api/v1', eventsPath: '/events', plantId: 'plant-a', currency: 'RM',
   clockSyncMs: 10000, fallbackRefreshMs: 60000, operatorParam: 'op',
   // chat goes to the agents' backend through the gateway (/agent/chat/<role>/messages)
-  chatBase: '/agent/chat', chatPollMs: 1500, chatTimeoutMs: 180000, agentProfileBase: '/agent/profile', agentRunsBase: '/agent/runs',
+  chatBase: '/agent/chat', chatPollMs: 1500, chatTimeoutMs: 180000, agentProfileBase: '/agent/profile', agentRunsBase: '/agent/runs', eventsWorker: 'assets/events-worker.js',
   speedPresets: [{ label: '1×', speed: 1 }, { label: '2×', speed: 2 }, { label: '4×', speed: 4 }],
 }, window.VSF_CONFIG || {});
 

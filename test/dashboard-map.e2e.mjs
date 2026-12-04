@@ -6,6 +6,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { launch } from './browser.mjs';
 import { createGateway } from '../gateway.mjs';
 
 const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
@@ -31,7 +32,7 @@ before(async () => {
   gateway = createGateway({ backend: `http://127.0.0.1:${platform.address().port}`, agents: 'http://127.0.0.1:9', token: 't', dist: DIST });
   await new Promise((r) => gateway.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${gateway.address().port}`;
-  browser = await chromium.launch();
+  browser = await launch();
 });
 after(async () => { await browser?.close(); gateway?.closeAllConnections?.(); gateway?.close(); platform?.closeAllConnections?.(); platform?.close(); });
 

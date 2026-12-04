@@ -7,12 +7,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
+import { launch } from './browser.mjs';
 import { createGateway } from '../gateway.mjs';
 
 const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
 const HELIO = path.join(DIST, 'helio.html');
 
-let platform, gateway, base;
+let platform, gateway, base, openStreams = 0;
 before(async () => {
   assert.ok(fs.existsSync(HELIO), 'dist/helio.html missing: run npm run helio && npm run build');
   // a stand-in platform: ready, paused, and an event stream that stays open
@@ -21,7 +22,10 @@ before(async () => {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ ok: true, status: 'ready', playback: { time: '2026-12-05T09:45:00+08:00', paused: true, speed: 1 } }));
     }
-    if (req.url.startsWith('/api/v1/events')) { res.writeHead(200, { 'content-type': 'text/event-stream' }); return res.write(': heartbeat\n\n'); }
+    if (req.url.startsWith('/api/v1/events')) {
+      openStreams++; req.on('close', () => { openStreams--; });
+      res.writeHead(200, { 'content-type': 'text/event-stream' }); return res.write(': heartbeat\n\n');
+    }
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ ok: true, data: { items: [] } }));
   });
@@ -35,7 +39,7 @@ before(async () => {
 // from an earlier test can otherwise hold up a later page's first frames for tens of seconds
 const browsers = [];
 async function open() {
-  const b = await chromium.launch(); browsers.push(b);
+  const b = await launch(); browsers.push(b);
   const page = await b.newPage({ viewport: { width: 1440, height: 900 } });
   page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
   return page;
@@ -105,4 +109,25 @@ test('Helio carries no agents of its own', () => {
   for (const f of ['main.js', 'simulation.js', 'telemetry.json', 'teamdash.html']) {
     assert.equal(fs.existsSync(new URL(`../../helio-farm/src/${f}`, import.meta.url)), false, f);
   }
+});
+
+// Chrome allows 6 connections per host: Helio showing the dashboard (with the farm inside it) and the Overview farm
+// must hold one event stream between them, not one each
+async function streamsWithDashboardOpen(page) {
+  await page.goto(`${base}/helio.html`);
+  await page.waitForFunction(() => !document.querySelector('#boot'), null, { timeout: 90000 });
+  await page.evaluate(() => document.querySelector('#tabs button[data-tab=dashboard]').click());
+  await page.waitForFunction(() => { const d = document.querySelector('#tdash'); return d && d.contentDocument && d.contentDocument.querySelector('#mapFrame'); }, null, { timeout: 90000 });
+  await page.waitForTimeout(5000);
+  return openStreams;
+}
+test('live: Helio, its dashboard and the farm inside it share one event stream', async () => {
+  const page = await open();
+  assert.equal(await streamsWithDashboardOpen(page), 1);
+  assert.deepEqual(page.errors, []);
+});
+test('live: without shared workers each page falls back to its own stream', async () => {
+  const page = await open();
+  await page.addInitScript(() => { delete window.SharedWorker; });
+  assert.equal(await streamsWithDashboardOpen(page), 3);
 });

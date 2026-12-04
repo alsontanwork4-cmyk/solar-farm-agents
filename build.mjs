@@ -9,6 +9,8 @@ fs.mkdirSync('dist/assets', { recursive: true });
 const common = { bundle: true, minify: true, format: 'iife', target: 'es2020', sourcemap: true, legalComments: 'none' };
 await build({ ...common, entryPoints: ['src/farm/entry.js'], outfile: 'dist/assets/farm.js' });
 await build({ ...common, entryPoints: ['src/dash/entry.js'], outfile: 'dist/assets/dashboard.js' });
+// one platform event stream per browser origin, shared by every page and iframe
+await build({ ...common, entryPoints: ['src/shared/events-worker.js'], outfile: 'dist/assets/events-worker.js' });
 for (const f of fs.readdirSync('public', { recursive: true })) {
   const src = `public/${f}`, dst = `dist/${f}`;
   if (fs.statSync(src).isDirectory()) fs.mkdirSync(dst, { recursive: true }); else fs.copyFileSync(src, dst);

@@ -5,17 +5,8 @@
 import { CFG } from './api.js';
 import { bus } from './bus.js';
 
-export const EVENT_TYPES = [
-  'telemetry.tick', 'data.tick', 'string.status_changed', 'alarm.raised', 'alarm.cleared', 'anomaly.detected',
-  'incident.created', 'incident.updated', 'incident.step', 'agent.status', 'handoff',
-  'task.started', 'task.progress', 'task.completed', 'task.failed', 'approval.requested', 'approval.decided',
-  'command.applied', 'command.verified', 'schedule.daily_review', 'ticket.updated', 'field.visit',
-  'chat.message', 'isolation.updated', 'sim.reset', 'sim.branch',
-  // names the platform actually sends (vsf_platform); the aliases below map them onto the ones above
-  'anomaly.recovery_progress', 'command.failed', 'incident.stale', 'isolation.requested', 'isolation.decided', 'isolation.expired',
-  'module.replacement_completed', 'optimizer.daily_review', 'report.submitted', 'routine.daily', 'routine.hourly',
-  'routine.startup', 'routine.weekly', 'task.waiting', 'vendor_ticket.created', 'vendor_ticket.reply', 'vendor_ticket.visit', 'vendor_ticket.closed',
-];
+import { EVENT_TYPES } from './eventTypes.js';
+export { EVENT_TYPES };
 // platform event → extra frontend event(s) emitted with the same payload
 const ALIASES = {
   'vendor_ticket.created': ['ticket.updated'], 'vendor_ticket.reply': ['ticket.updated'], 'vendor_ticket.closed': ['ticket.updated'],
@@ -50,7 +41,28 @@ function handle(raw, namedType) {
   if (type === 'telemetry.tick' || type === 'data.tick') bus.emit('tick', ev);
 }
 
+// One stream per browser origin: Chrome allows 6 connections per host, and Helio alone shows three live pages
+// (the farm, the dashboard and the farm inside it). A shared worker holds the one EventSource and fans it out;
+// without shared workers each page opens its own.
 export function connectEvents() {
+  if (window.SharedWorker) {
+    try { viaWorker(); return; } catch (e) { /* fall back below */ }
+  }
+  connectDirect();
+}
+function viaWorker() {
+  const w = new SharedWorker(CFG.eventsWorker, { name: 'vsf-events' });
+  let up = false;
+  w.port.onmessage = (m) => {
+    const d = m.data || {};
+    if (d.kind === 'state') { up = true; sseState.connected = !!d.connected; bus.emit('sse:state', { connected: !!d.connected }); }
+    else if (d.kind === 'ev') handle({ data: d.data, lastEventId: d.id, type: d.name || 'message' }, d.name || null);
+  };
+  w.onerror = () => { if (!up) connectDirect(); };
+  w.port.start();
+  w.port.postMessage({ kind: 'hello', url: `${CFG.apiBase}${CFG.eventsPath}?${new URLSearchParams({ plant_id: CFG.plantId })}` });
+}
+function connectDirect() {
   if (!window.EventSource) { bus.emit('sse:state', { connected: false, unsupported: true }); return; }
   const params = new URLSearchParams({ plant_id: CFG.plantId });
   if (lastSeq != null) params.set('since', String(lastSeq));
@@ -67,6 +79,6 @@ export function connectEvents() {
   };
 }
 function scheduleReconnect() {
-  setTimeout(connectEvents, retry);
+  setTimeout(connectDirect, retry);
   retry = Math.min(retry * 2, 15000);
 }
