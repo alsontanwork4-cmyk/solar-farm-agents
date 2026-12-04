@@ -169,3 +169,27 @@ body.live[data-tab=agents] #agents{display:grid}
 .ag-mem b+span{color:#8f98a6;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ag-mem-you{width:40px;height:40px;display:grid;place-items:center;border-radius:50%;background:rgba(255,255,255,.08)}
 .ag-mem-you svg{width:20px;height:20px}
+
+/* editable Soul / Memory / Tools: one draft per agent, saved as one revision */
+.ag-edit h3{margin:4px 2px 4px;font-size:17px;color:#f2f4f8}
+.ag-ed-p{margin:0 2px 14px;color:#a3adba;font-size:13.5px;line-height:1.45}
+.ag-ed-l{display:block;margin:0 2px 6px;color:#8f98a6;font-size:12.5px}
+.ag-ed-t{display:block;width:100%;box-sizing:border-box;min-height:340px;resize:vertical;padding:14px 16px;border-radius:14px;border:1px solid rgba(255,255,255,.1);
+  background:rgba(0,0,0,.28);color:#e8ecf2;font:13px/1.6 "JetBrains Mono",ui-monospace,monospace;outline:none}
+.ag-ed-t.ag-ed-short{min-height:200px;margin-bottom:16px}
+.ag-ed-t:focus{border-color:rgba(143,227,58,.55);box-shadow:0 0 0 3px rgba(143,227,58,.12)}
+.ag-ed-t:disabled{opacity:.6}
+.ag-tool{cursor:pointer}
+.ag-tool .ag-row-l{display:flex;flex-direction:column;gap:2px}
+.ag-tool .ag-row-l small{color:#8f98a6;font-size:12.5px;font-weight:400}
+.ag-switch{appearance:none;flex:none;width:40px;height:24px;margin:0 0 0 auto;border-radius:999px;background:rgba(255,255,255,.16);position:relative;cursor:pointer;transition:background .15s}
+.ag-switch::after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .15s}
+.ag-switch:checked{background:#5fc75d}
+.ag-switch:checked::after{transform:translateX(16px)}
+.ag-switch:focus-visible{outline:2px solid #8fe33a;outline-offset:2px}
+.ag-ed-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px;padding-top:14px;border-top:1px solid rgba(255,255,255,.08);color:#8f98a6;font-size:13px}
+#agents .ag-ed-save{padding:9px 16px;border-radius:12px;background:#8fe33a;color:#0b120e;font-weight:600}
+#agents .ag-ed-save:disabled{background:rgba(255,255,255,.1);color:#8f98a6;cursor:default}
+.ag-ed-ok{margin:10px 2px 0;color:#7ddc8b;font-size:13px}
+.ag-ed-err{margin:12px 2px 0;color:#f3a397;font-size:13px}
+#agents .ag-ed-reload{margin-left:6px;text-decoration:underline;color:#e8ecf2}

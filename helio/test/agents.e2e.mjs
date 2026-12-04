@@ -23,6 +23,8 @@ const RUNS = {
 };
 
 let server, base, browser, posted, runsRoute, feedRoute = true, feed = [], incidents = [];
+// the agents' editable settings behind /agent/settings/<key>; null = the gateway has no such route yet
+let settings = null, patched = [], conflict = false;
 const chats = {};
 before(async () => {
   assert.ok(fs.existsSync(HELIO), 'out/index.html missing: run npm run build');
@@ -32,6 +34,23 @@ before(async () => {
     if (u.pathname === '/helio.html') { res.writeHead(200, {'content-type': 'text/html'}); return res.end(fs.readFileSync(HELIO)); }
     if (u.pathname === '/index.html' || u.pathname === '/dashboard.html') { res.writeHead(200, {'content-type': 'text/html'}); return res.end('<!doctype html><title>stub</title>'); }
     if (u.pathname === '/health') return send(200, {ok: true, playback: {paused: true, speed: 1}});
+    const sm = /^\/agent\/settings\/(pe|ops|mgr)$/.exec(u.pathname);
+    if (sm) {
+      const m = sm;
+      if (!settings) return send(404, {ok: false, error: {code: 'not_found', message: 'Not an agent route.'}});
+      const current = settings[m[1]];
+      if (req.method === 'PATCH') {
+        let body = '';
+        req.on('data', (c) => { body += c; });
+        return req.on('end', () => {
+          const edit = JSON.parse(body); patched.push({role: m[1], ...edit});
+          if (conflict || edit.revision !== current.revision) return send(409, {detail: 'These settings changed since you opened them.'});
+          Object.assign(current, edit, {revision: current.revision + 1});
+          send(200, current);
+        });
+      }
+      return send(200, current);
+    }
     if (u.pathname === '/api/v1/incidents') return send(200, {ok: true, data: {items: incidents, next_cursor: null}});
     if (u.pathname === '/agent/feed') return feedRoute ? send(200, {items: feed, next_before: null}) : send(404, {ok: false, error: {code: 'not_found', message: 'Not an agent route.'}});
     let m = /^\/agent\/chat\/(pe|ops|mgr|group)\/messages$/.exec(u.pathname);
@@ -301,5 +320,70 @@ test('the group panel lists what needs you, what is open and what is closed, and
   await sheet.waitFor({state: 'detached'});
   assert.deepEqual(page.errors, []);
   feed = []; incidents = [];
+  await page.close();
+});
+
+const SETTINGS = () => ({mgr: {role_id: 'farm_manager', revision: 0, soul: '# Farm Manager\n\nYou coordinate the investigation.', memory: 'Crew B prefers mornings.',
+  disabled_tools: [], tools: [{name: 'create_incident', description: 'Act on the Solar-Farm platform.'},
+    {name: 'get_incident', description: 'Read the Solar-Farm platform.'}, {name: 'consult_peer', description: 'Delegate a scoped question to another specialist.'}]}});
+
+async function openSettings(page, row) {
+  await page.click('#agSide button[data-side=settings]');
+  await page.click(`#agSide button[data-sub=${row}]`);
+}
+
+test('Soul, Memory and Tools are edited in Settings and saved together as one revision', async () => {
+  runsRoute = true; settings = SETTINGS(); patched = []; conflict = false;
+  const page = await openAgents('mgr');
+  await openSettings(page, 'soul');
+  const soul = page.getByRole('textbox', {name: 'SOUL.md'});
+  assert.equal(await soul.inputValue(), '# Farm Manager\n\nYou coordinate the investigation.');
+  assert.equal(await page.locator('#agSaveState').innerText(), 'Revision 0');
+  assert.equal(await page.locator('#agSave').isDisabled(), true);
+  await soul.fill('# Farm Manager\n\nYou coordinate. Ask before cleaning.');
+  assert.equal(await page.locator('#agSaveState').innerText(), 'Unsaved changes');
+  // the edit survives moving to another page of Settings
+  await page.click('.ag-back');
+  await page.click('#agSide button[data-sub=memory]');
+  await page.getByRole('textbox', {name: 'MEMORY.md'}).fill('Crew B prefers mornings.\nThe east gate is locked after 18:00.');
+  await page.click('.ag-back');
+  await page.click('#agSide button[data-sub=tools]');
+  const tool = page.getByRole('switch', {name: 'Get incident'});
+  assert.equal(await tool.isChecked(), true);
+  await tool.uncheck();
+  await page.click('#agSave');
+  await page.getByRole('status').filter({hasText: 'Saved. Instructions apply to new runs.'}).waitFor();
+  assert.deepEqual(patched, [{role: 'mgr', revision: 0, soul: '# Farm Manager\n\nYou coordinate. Ask before cleaning.',
+    memory: 'Crew B prefers mornings.\nThe east gate is locked after 18:00.', disabled_tools: ['get_incident']}]);
+  assert.equal(await page.locator('#agSaveState').innerText(), 'Revision 1');
+  await page.click('.ag-back');
+  assert.match(await page.locator('#agSide button[data-sub=tools]').innerText(), /2 of 3/);
+  assert.deepEqual(page.errors, []);
+  settings = null;
+  await page.close();
+});
+
+test('a save over a newer revision says so and offers the saved settings back', async () => {
+  runsRoute = true; settings = SETTINGS(); patched = []; conflict = true;
+  const page = await openAgents('mgr');
+  await openSettings(page, 'soul');
+  await page.getByRole('textbox', {name: 'SOUL.md'}).fill('# Farm Manager\n\nChanged.');
+  await page.click('#agSave');
+  await page.getByRole('alert').filter({hasText: 'These settings changed since you opened them.'}).waitFor();
+  conflict = false;
+  await page.getByRole('button', {name: 'Reload saved settings'}).click();
+  await page.waitForFunction(() => document.querySelector('#agSaveState')?.textContent === 'Revision 0');
+  assert.equal(await page.getByRole('textbox', {name: 'SOUL.md'}).inputValue(), '# Farm Manager\n\nYou coordinate the investigation.');
+  settings = null;
+  await page.close();
+});
+
+test('without the settings route Soul stays readable and says editing is coming', async () => {
+  runsRoute = true; settings = null;
+  const page = await openAgents('mgr');
+  await openSettings(page, 'soul');
+  await page.locator('#agSide').getByText('Editing needs the gateway route /agent/settings (coming).').waitFor();
+  assert.match(await page.locator('#agSide').innerText(), /You coordinate the investigation\./);
+  assert.equal(await page.getByRole('textbox', {name: 'SOUL.md'}).count(), 0);
   await page.close();
 });

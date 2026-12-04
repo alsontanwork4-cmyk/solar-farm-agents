@@ -126,6 +126,33 @@ async function loadIncidents() {
   const d = S.data.group ||= {};
   try { d.incidents = (await json('/api/v1/incidents?limit=50')).data?.items || []; } catch { d.incidents ||= []; }
 }
+// SOUL.md, MEMORY.md and tool permissions: one editable revision per agent (PATCH /agent/settings/<key>).
+// The draft lives here, so a re-render or a move between Settings pages never loses an edit.
+async function loadSettings(key, {discard = false} = {}) {
+  const d = S.data[key] ||= {};
+  try {
+    const saved = await json(`/agent/settings/${key}`);
+    d.settings = saved; d.settingsError = null;
+    if (discard || !d.draft || !changed(d)) d.draft = draftOf(saved);
+  } catch (e) {
+    d.settingsError = e.status === 404 ? 'Editing needs the gateway route /agent/settings (coming).' : e.message;
+  }
+}
+const draftOf = (v) => ({revision: v.revision, soul: v.soul, memory: v.memory, disabled_tools: [...v.disabled_tools]});
+const changed = (d) => !!d.settings && !!d.draft && (d.settings.soul !== d.draft.soul || d.settings.memory !== d.draft.memory
+  || [...d.settings.disabled_tools].sort().join() !== [...d.draft.disabled_tools].sort().join());
+async function saveSettings(key) {
+  const d = S.data[key];
+  if (!d?.draft || d.saving) return;
+  d.saving = true; d.saveError = null; d.saveNotice = null; renderSide();
+  try {
+    const next = await json(`/agent/settings/${key}`, {method: 'PATCH', body: JSON.stringify(d.draft)});
+    d.settings = next; d.draft = draftOf(next); d.saveNotice = 'Saved. Instructions apply to new runs.';
+    loadProfile(key).then(() => { if (S.who === key && !S.sub) renderSide(); });
+  } catch (e) { d.saveError = e.message; }
+  d.saving = false;
+  if (S.who === key) renderSide();
+}
 async function loadFeed() {
   const d = S.data.group ||= {};
   try { d.feed = (await json('/agent/feed?limit=200')).items || []; d.feedError = null; } catch (e) {
@@ -284,6 +311,8 @@ function runHTML(r) {
 }
 function settingsList(a, p, last) {
   const L = p.limits || {}, notes = p.memory?.usage?.entries ?? (p.memory?.facts || []).length;
+  const d = S.data[a.key] || {}, dirty = changed(d);
+  const toolCount = d.settings ? `${d.settings.tools.length - d.draft.disabled_tools.length} of ${d.settings.tools.length}` : String((p.tools || []).length);
   const lastRun = !last ? '—' : last.status === 'running' ? 'Working now'
     : `${last.status === 'failed' ? 'Stopped' : 'Done'} · ${time(last.finished_at || last.started_at)}`;
   return `<div class="ag-set">
@@ -291,23 +320,51 @@ function settingsList(a, p, last) {
     ${group('Wakes up on', [...(a.wakes || []).map((w) => row('bell', w)), row('clock', 'Routines', 'Startup · hourly · daily')])}
     ${group('Limits', [row('gauge', 'Chat reply', `${L.root_turns ?? '—'} turns · ${L.root_tools ?? '—'} tools`), row('clock', 'Reply time', L.root_seconds != null ? `${L.root_seconds} s` : '—'),
       L.case_turns != null ? row('hourglass', 'Case budget', `${L.case_turns} turns · ${L.case_tools} tools`) : ''])}
-    ${group('Soul and memory', [row('smile', 'Soul', '', 'soul'), row('brain', 'Memory', `${notes} ${notes === 1 ? 'note' : 'notes'}`, 'memory')])}
-    ${group('Access', [row('wrench', 'Tools', String((p.tools || []).length), 'tools'), row('book', 'Playbooks', String((p.playbooks || []).length), 'playbooks'),
+    ${group('Soul and memory', [row('smile', 'Soul', dirty ? 'Unsaved' : '', 'soul'), row('brain', 'Memory', `${notes} ${notes === 1 ? 'note' : 'notes'}`, 'memory')])}
+    ${group('Access', [row('wrench', 'Tools', toolCount, 'tools'), row('book', 'Playbooks', String((p.playbooks || []).length), 'playbooks'),
       L.consultation_depth != null ? row('link', 'Consults teammates', `up to ${L.consultation_depth} deep`) : ''])}
   </div>`;
 }
 const SUBS = {soul: 'Soul', memory: 'Memory', tools: 'Tools', playbooks: 'Playbooks'};
+const toolLabel = (name) => { const w = name.replace(/_/g, ' '); return w.charAt(0).toUpperCase() + w.slice(1); };
+function editPage(a, p, d) {
+  const dr = d.draft, st = d.settings, off = !!d.saving;
+  let body;
+  if (S.sub === 'soul') {
+    body = `<h3>Personality &amp; instructions</h3><p class="ag-ed-p">Define how this agent works, communicates and makes decisions.</p>
+      <label class="ag-ed-l" for="agSoul">SOUL.md</label><textarea id="agSoul" class="ag-ed-t" data-field="soul" spellcheck="false" maxlength="16000" ${off ? 'disabled' : ''}>${esc(dr.soul)}</textarea>`;
+  } else if (S.sub === 'memory') {
+    const facts = p.memory?.facts || [];
+    body = `<h3>Memory notes</h3><p class="ag-ed-p">Shared context for this agent. Verified outcomes are listed separately below.</p>
+      <label class="ag-ed-l" for="agMemory">MEMORY.md</label><textarea id="agMemory" class="ag-ed-t ag-ed-short" data-field="memory" spellcheck="false" maxlength="8000"
+        placeholder="Site knowledge, team preferences and things this agent should remember…" ${off ? 'disabled' : ''}>${esc(dr.memory)}</textarea>
+      ${facts.length ? group('Verified outcomes', facts.map((f) => row('check', oneLine(f.text || f.value || JSON.stringify(f), 120)))) : ''}`;
+  } else {
+    body = `<h3>Tool permissions</h3><p class="ag-ed-p">Choose the tools this agent may use. Each task also needs access to the relevant source.</p>
+      <div class="ag-group">${st.tools.map((t) => `<label class="ag-row ag-tool"><span class="ag-row-b"><span class="ag-row-l">${esc(toolLabel(t.name))}<small>${esc(t.description)}</small></span>
+        <input type="checkbox" role="switch" class="ag-switch" data-tool="${esc(t.name)}" aria-label="${esc(toolLabel(t.name))}" ${dr.disabled_tools.includes(t.name) ? '' : 'checked'} ${off ? 'disabled' : ''}></span></label>`).join('')}</div>`;
+  }
+  const dirty = changed(d);
+  return `<div class="ag-edit">${body}</div>
+    ${d.saveError ? `<p class="ag-ed-err" role="alert">${esc(d.saveError)} <button type="button" class="ag-ed-reload" data-reload="1">Reload saved settings</button></p>` : ''}
+    <div class="ag-ed-foot"><span id="agSaveState">${dirty ? 'Unsaved changes' : `Revision ${st.revision}`}</span>
+      <button type="button" id="agSave" class="ag-ed-save" ${!dirty || off || !dr.soul.trim() ? 'disabled' : ''}>${off ? 'Saving…' : 'Save settings'}</button></div>
+    ${d.saveNotice ? `<p class="ag-ed-ok" role="status">${esc(d.saveNotice)}</p>` : ''}`;
+}
 function settingsPage(a, p) {
   let inner;
-  if (S.sub === 'soul') inner = `<div class="ag-group ag-soul">${rich((p.soul?.text || '').replace(/^#+\s*(.+)$/gm, '**$1**'))}</div>`;
+  const d = S.data[a.key] || {};
+  if (['soul', 'memory', 'tools'].includes(S.sub) && d.settings && d.draft) inner = editPage(a, p, d);
+  else if (S.sub === 'soul') inner = `<div class="ag-group ag-soul">${rich((p.soul?.text || '').replace(/^#+\s*(.+)$/gm, '**$1**'))}</div>`;
   else if (S.sub === 'memory') {
     const facts = p.memory?.facts || [], u = p.memory?.usage;
     inner = (facts.length ? group('', facts.map((f) => row('dot', oneLine(f.text || f.value || JSON.stringify(f), 120)))) : '<p class="ag-note">Nothing remembered yet.</p>')
       + (u ? `<p class="ag-foot">${u.entries} of ${u.max_entries} notes used</p>` : '');
   } else if (S.sub === 'tools') inner = `<div class="ag-mono">${group('', (p.tools || []).map((t) => row('wrench', t)))}</div>`;
   else inner = group('', (p.playbooks || []).map((x) => row('book', playbookName(x.id))));
+  const note = ['soul', 'memory', 'tools'].includes(S.sub) && d.settingsError ? `<p class="ag-note">${esc(d.settingsError)}</p>` : '';
   return `<div class="ag-sub"><div class="ag-subbar"><button type="button" class="ag-back" aria-label="Back to settings">${icon('back')}</button>
-    <span class="ag-sub-h">${esc(a.name)} / <b>${SUBS[S.sub]}</b></span></div>${inner}</div>`;
+    <span class="ag-sub-h">${esc(a.name)} / <b>${SUBS[S.sub]}</b></span></div>${note}${inner}</div>`;
 }
 const MARK = {needs: ['alert', 'ag-wi-needs'], open: ['circle', 'ag-wi-open'], closed: ['check', 'ag-wi-done']};
 function workRow(sec, x) {
@@ -357,18 +414,20 @@ function renderSide() {
     <div class="ag-tabs" role="tablist">${[['activity', 'Activity'], ['settings', 'Settings']].map(([k, l]) => `<button type="button" role="tab" data-side="${k}" aria-selected="${S.tab === k}">${l}</button>`).join('')}</div>
     <div class="ag-tabbody">${body}</div>`;
 }
+// an edit page with focus or an unsaved draft is left alone by the 15 s refresh
+const editing = () => S.who !== 'group' && ['soul', 'memory', 'tools'].includes(S.sub) && (changed(S.data[S.who] || {}) || $('agSide')?.contains(document.activeElement));
 function renderAll() { renderList(); renderChat(); renderSide(); }
 
 async function select(key) {
   S.who = key; S.sub = null; renderAll();
-  await Promise.all(key === 'group' ? [loadChat('group'), loadFeed(), loadIncidents()] : [loadChat(key), loadProfile(key), loadRuns(key)]);
+  await Promise.all(key === 'group' ? [loadChat('group'), loadFeed(), loadIncidents()] : [loadChat(key), loadProfile(key), loadRuns(key), loadSettings(key)]);
   if (S.who === key) renderAll();
 }
 async function refresh() {
   if (document.body.dataset.tab !== 'agents' || S.sending) return;
   await Promise.all([loadChat('group'), loadFeed(), loadIncidents(), ...AGENTS.map((a) => Promise.all([loadChat(a.key), loadRuns(a.key)]))]);
   renderList();
-  if (!S.sending) { renderChat(); renderSide(); }
+  if (!S.sending) { renderChat(); if (!editing()) renderSide(); }
 }
 
 export function mountAgents() {
@@ -396,6 +455,8 @@ export function mountAgents() {
       else if (b.dataset.members) { S.more = false; S.members = true; renderSide(); renderMembers(); }
       else if (b.dataset.close) { S.members = false; renderMembers(); }
       else if (b.dataset.fold) { (S.folded ||= {})[b.dataset.fold] = !S.folded[b.dataset.fold]; renderSide(); }
+      else if (b.id === 'agSave') saveSettings(S.who);
+      else if (b.dataset.reload) { const d = S.data[S.who]; d.saveError = null; loadSettings(S.who, {discard: true}).then(renderSide); }
       else if (b.dataset.reply) { S.replyTo = b.dataset.reply; $('agReplyMenu').hidden = true; renderReplies(); $('agInput').focus(); }
     });
     // the path is fixed when the click is dispatched, so it still holds the button after renderReplies replaced its contents
@@ -411,6 +472,23 @@ export function mountAgents() {
       if (S.more) { S.more = false; renderSide(); $('agMore')?.focus(); }
     });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('agReplyMenu').hidden) { $('agReplyMenu').hidden = true; renderReplies(); $('agReplies').focus(); } });
+    // typing and switches change the draft in place; only the footer is redrawn, so focus and caret stay
+    const footer = () => {
+      const d = S.data[S.who]; if (!d?.draft) return;
+      const dirty = changed(d); d.saveNotice = null; $('agSide').querySelector('.ag-ed-ok')?.remove();
+      $('agSaveState').textContent = dirty ? 'Unsaved changes' : `Revision ${d.settings.revision}`;
+      $('agSave').disabled = !dirty || !d.draft.soul.trim();
+    };
+    $('agSide').addEventListener('input', (e) => {
+      const d = S.data[S.who]; const f = e.target.dataset?.field;
+      if (d?.draft && f) { d.draft[f] = e.target.value; footer(); }
+    });
+    $('agSide').addEventListener('change', (e) => {
+      const d = S.data[S.who]; const t = e.target.dataset?.tool;
+      if (!d?.draft || !t) return;
+      d.draft.disabled_tools = e.target.checked ? d.draft.disabled_tools.filter((n) => n !== t) : [...d.draft.disabled_tools, t];
+      footer();
+    });
     $('agForm').addEventListener('submit', (e) => { e.preventDefault(); send($('agInput').value); });
     $('agInput').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send($('agInput').value); } });
     renderAll();
