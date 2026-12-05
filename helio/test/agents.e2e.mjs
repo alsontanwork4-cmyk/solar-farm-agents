@@ -427,6 +427,24 @@ test('each agent picks its model and thinking level in Settings, saved with the 
   await page.close();
 });
 
+test('saving other settings leaves the model and thinking level unchosen', async () => {
+  // the agent shows the endpoint's default model (here one outside the four); a soul edit must not save it as a choice
+  runsRoute = true; settings = SETTINGS(); Object.assign(settings.mgr, MODEL_CHOICE, {model: 'gpt-5.5'}); patched = []; conflict = false;
+  const page = await openAgents('mgr');
+  await openSettings(page, 'soul');
+  await page.getByRole('textbox', {name: 'SOUL.md'}).fill('# Farm Manager\n\nShorter answers.');
+  await page.click('#agSave');
+  await page.getByRole('status').filter({hasText: 'Saved. Instructions apply to new runs.'}).waitFor();
+  assert.equal(patched.length, 1);
+  assert.equal('model' in patched[0], false);
+  assert.equal('effort' in patched[0], false);
+  await page.click('.ag-back');
+  assert.match(await page.locator('#agSide button[data-sub=model]').innerText(), /gpt-5\.5 · High/);
+  assert.deepEqual(page.errors, []);
+  settings = null;
+  await page.close();
+});
+
 test('a save over a newer revision says so and offers the saved settings back', async () => {
   runsRoute = true; settings = SETTINGS(); patched = []; conflict = true;
   const page = await openAgents('mgr');

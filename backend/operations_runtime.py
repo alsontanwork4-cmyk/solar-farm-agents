@@ -189,7 +189,7 @@ class OperationsRuntime:
 
     def new_trace(self, run, *, limits=None):
         limits = limits or run.limits or self.limits
-        return ChatTrace(self.path, run, role_limits(self.path, run.scope.workspace_id, run.scope.agent_id, limits))
+        return ChatTrace(self.path, run, role_limits(self.path, run.scope.workspace_id, run.scope.agent_id, limits, self.limits))
 
     def claim_ready(self):
         with connect(self.path) as db:

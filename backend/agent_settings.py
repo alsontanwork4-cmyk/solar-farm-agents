@@ -2,7 +2,7 @@
 
 import json
 from dataclasses import replace
-from typing import Literal
+from typing import Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -10,13 +10,12 @@ from .agent_definitions import definitions, memory, shared, soul
 from .peer_contracts import AgentID
 from .platform_config import PlatformLimits
 
-# The models an operator can give an agent, all served by the local CLI Proxy. Measured on the proxy on 2026-12-05:
-# each takes 899,707 input tokens and refuses about 940,000, the same window as gpt-6.2-sol, so one input budget
-# holds for all of them. Each accepts these thinking levels.
-MODELS = {"gpt-6.1-terra": "Terra", "gpt-6-luna": "Luna", "gpt-6.2-sol": "Sol", "gpt-6.2-astra": "Astra"}
-EFFORTS = ("low", "medium", "high", "xhigh", "max")
+# The models an operator can give an agent, all served by the local CLI Proxy, with the thinking levels each accepts
+# (docs/architecture.md, J). All four share gpt-6.2-sol's measured input window, so one input budget holds for them.
 ModelID = Literal["gpt-6.1-terra", "gpt-6-luna", "gpt-6.2-sol", "gpt-6.2-astra"]
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
+MODELS = dict(zip(get_args(ModelID), ("Terra", "Luna", "Sol", "Astra"), strict=True))
+EFFORTS: tuple[str, ...] = get_args(Effort)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS agent_settings (
@@ -32,13 +31,6 @@ CREATE TABLE IF NOT EXISTS agent_settings (
 );
 """
 
-
-def upgrade(db):
-    """Add the model and thinking-level columns to settings saved before they could be chosen."""
-    columns = {column["name"] for column in db.execute("PRAGMA table_info(agent_settings)")}
-    for name in ("model", "effort"):
-        if name not in columns:
-            db.execute(f"ALTER TABLE agent_settings ADD COLUMN {name} TEXT")
 
 
 class SettingsDocuments(BaseModel):
@@ -72,7 +64,7 @@ class AgentSettings(SettingsDocuments):
     model: str
     effort: str
     models: list[ModelOption]
-    efforts: list[Effort]
+    efforts: list[str]
 
 
 # Tools a role's run serves locally, next to the platform tools it reads and writes the farm with.
@@ -104,26 +96,31 @@ def documents(db, workspace, role):
     return {"revision": 0, "soul": soul(role), "memory": memory(role), "disabled_tools": [], "model": None, "effort": None}
 
 
+def chosen(value, default: PlatformLimits):
+    """The model and thinking level a role runs on: its saved choice, else the deployment's default."""
+    return value["model"] or default.model, value["effort"] or default.effort
+
+
 def read_settings(db, workspace, role):
-    value, default = documents(db, workspace, role), PlatformLimits.configured()
-    return AgentSettings(role_id=role, **{**value, "model": value["model"] or default.model,
-                                          "effort": value["effort"] or default.effort},
+    value = documents(db, workspace, role)
+    model, effort = chosen(value, PlatformLimits.configured())
+    return AgentSettings(role_id=role, **{**value, "model": model, "effort": effort},
                          tools=[SettingsTool(name=name, description=text) for name, text in tool_catalog(role).items()],
                          models=[ModelOption(id=key, label=label) for key, label in MODELS.items()],
                          efforts=list(EFFORTS))
 
 
-def run_limits(db, workspace, role, limits: PlatformLimits) -> PlatformLimits:
-    """The limits for one of the role's runs, on the model and thinking level the operator chose for it."""
-    value = documents(db, workspace, role)
-    return replace(limits, model=value["model"] or limits.model, effort=value["effort"] or limits.effort)
+def role_limits(path, workspace, role, limits: PlatformLimits, default: PlatformLimits) -> PlatformLimits:
+    """The limits for one of the role's runs, on the model and thinking level the operator chose for it.
 
-
-def role_limits(path, workspace, role, limits: PlatformLimits) -> PlatformLimits:
+    A role with no choice runs on the deployment's default, never on the model of whoever asked it: a consultation's
+    limits are copied from the asking role's run.
+    """
     from .storage import connect
 
     with connect(path) as db:
-        return run_limits(db, workspace, role, limits)
+        model, effort = chosen(documents(db, workspace, role), default)
+    return replace(limits, model=model, effort=effort)
 
 
 def save_settings(db, workspace, role, edit):

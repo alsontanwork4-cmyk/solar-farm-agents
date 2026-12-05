@@ -380,3 +380,32 @@ def test_seventh_consultation_does_not_start_another_specialist(tmp_path, monkey
         assert len(turn["runtime_observed"]["tools"]) == 7
 
 
+
+
+def test_a_consulted_specialist_runs_on_its_own_model_not_the_askers(tmp_path, monkeypatch, vsf_backend):
+    platform_chat(monkeypatch, vsf_backend)
+    requests = []
+
+    async def proxy(request):
+        body = json.loads(request.content)
+        requests.append(body)
+        match len(requests):
+            case 1:
+                return consult(1)
+            case 2:
+                return tool_response(2, "get_plant_status", PLANT_STATUS)
+            case 3:
+                return finding(3, result_from(body)["evidence_id"])
+            case _:
+                return answer(4, "Manager recommends further comparison.")
+
+    with TestClient(create_app(tmp_path / "farm.sqlite3", operations_transport=httpx.MockTransport(proxy))) as client:
+        current = client.get("/api/agents/farm_manager/settings").json()
+        edit = {key: current[key] for key in ("revision", "soul", "memory", "disabled_tools")}
+        assert client.patch("/api/agents/farm_manager/settings",
+                            json={**edit, "model": "gpt-6.2-astra", "effort": "max"}).status_code == 200
+        receipt = send(client, "sol19-manager", "Use a scoped consultation.",
+                       mentions=["platform_engineer", "field_ops_manager"]).json()
+        assert settled(client, receipt["task_id"])["reply"]
+        assert [(body["model"], body["reasoning"]["effort"]) for body in requests] == [
+            ("gpt-6.2-astra", "max"), ("gpt-6.2-sol", "high"), ("gpt-6.2-sol", "high"), ("gpt-6.2-astra", "max")]

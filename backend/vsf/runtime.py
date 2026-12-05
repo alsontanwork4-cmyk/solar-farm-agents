@@ -209,7 +209,7 @@ class RoleRuntime:
             db.execute("INSERT INTO vsf_runs(run_id, role, inbox_id, incident_id, started_at, status) VALUES (?, ?, ?, ?, ?, 'running')",
                        (run_id, self.role, first.id, incident_id, now_iso()))
             db.executemany("UPDATE vsf_inbox SET run_id = ? WHERE id = ?", [(run_id, item.id) for item in items])
-        trace = VsfTrace(self.db_path, run_id, role_limits(self.db_path, WORKSPACE_ID, self.agent_id, self.limits))
+        trace = VsfTrace(self.db_path, run_id, role_limits(self.db_path, WORKSPACE_ID, self.agent_id, self.limits, self.limits))
         wakes = [Wakeup(item.role, item.incident_id, item.reason) for item in items]
         status, error = "failed", None
         async with VsfClient(self.settings, self.role) as client:

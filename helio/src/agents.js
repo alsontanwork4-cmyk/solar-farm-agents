@@ -158,7 +158,10 @@ async function saveSettings(key) {
   if (!d?.draft || d.saving) return;
   d.saving = true; d.saveError = null; d.saveNotice = null; renderSide();
   try {
-    const next = await json(`/agent/settings/${key}`, {method: 'PATCH', body: JSON.stringify(d.draft)});
+    // the model and thinking level go only when changed: the shown default is not saved as the agent's own choice
+    const {model, effort, ...edit} = d.draft;
+    const body = {...edit, ...(model !== d.settings.model ? {model} : {}), ...(effort !== d.settings.effort ? {effort} : {})};
+    const next = await json(`/agent/settings/${key}`, {method: 'PATCH', body: JSON.stringify(body)});
     d.settings = next; d.draft = draftOf(next); d.saveNotice = 'Saved. Instructions apply to new runs.';
     loadProfile(key).then(() => { if (S.who === key && !S.sub) renderSide(); });
   } catch (e) { d.saveError = e.message; }
@@ -383,9 +386,9 @@ function editPage(a, p, d) {
         placeholder="Site knowledge, team preferences and things this agent should remember…" ${off ? 'disabled' : ''}>${esc(dr.memory)}</textarea>
       ${facts.length ? group('Verified outcomes', facts.map((f) => row('check', oneLine(f.text || f.value || JSON.stringify(f), 120)))) : ''}`;
   } else if (S.sub === 'model') {
-    const choice = (name, value, label, note, on) => `<label class="ag-row ag-tool ag-choice"><span class="ag-row-b"><span class="ag-row-l">${esc(label)}${note ? `<small>${esc(note)}</small>` : ''}</span>
+    const choice = (name, value, label, note, on) => `<label class="ag-row ag-tool"><span class="ag-row-b"><span class="ag-row-l">${esc(label)}${note ? `<small>${esc(note)}</small>` : ''}</span>
       <input type="radio" class="ag-radio" name="${name}" data-field="${name}" value="${esc(value)}" aria-label="${esc(label)}" ${on ? 'checked' : ''} ${off ? 'disabled' : ''}></span></label>`;
-    body = `<h3 id="agModelH">Model</h3><p class="ag-ed-p">The model this agent thinks with, for chat replies and incident runs. All four take the same amount of context.</p>
+    body = `<h3 id="agModelH">Model</h3><p class="ag-ed-p">The model this agent thinks with, for chat replies and incident runs. Each takes the same amount of context.</p>
       <div class="ag-group" role="radiogroup" aria-labelledby="agModelH">${st.models.map((m) => choice('model', m.id, m.label, m.id, dr.model === m.id)).join('')}</div>
       <h3 id="agEffortH">Thinking level</h3><p class="ag-ed-p">How long the model reasons before it answers. Higher is more thorough and slower.</p>
       <div class="ag-group" role="radiogroup" aria-labelledby="agEffortH">${st.efforts.map((e) => choice('effort', e, EFFORTS[e] || e, EFFORT_NOTES[e], dr.effort === e)).join('')}</div>`;
