@@ -42,7 +42,7 @@ running database between scenarios.
 
 ## 3. Start the app
 
-Model calls go through the local CLI Proxy, configured in the ignored `.env` (see the [README](../README.md)).
+Model calls go to the model endpoint configured in the ignored `.env`, OpenAI's API or a local CLI Proxy (see the [README](../README.md)).
 
 ```sh
 export SOLAR_VSF_URL=http://127.0.0.1:8001

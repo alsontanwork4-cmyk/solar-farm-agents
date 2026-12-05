@@ -1,9 +1,14 @@
 """Where agent model calls may go: the local CLI Proxy, or OpenAI's own API with an API key."""
 
+import httpx
 import pytest
+from fastapi.testclient import TestClient
 
+from backend.api import create_app
 from backend.model_proxy import ProxySettings
 from backend.platform_config import PlatformLimits
+from tests.model_proxy_fakes import eventually
+from tests.test_persona_dms import dm, read_turn, send
 
 
 @pytest.fixture
@@ -53,3 +58,30 @@ def test_the_model_and_service_tier_follow_the_env_file(env, tmp_path):
 def test_without_overrides_the_proxy_model_and_tier_stay(env):
     limits = PlatformLimits.configured()
     assert (limits.model, limits.tier) == ("gpt-6.2-sol", "fast")
+
+
+def settled(client, thread, receipt):
+    return eventually(lambda: read_turn(client, thread, receipt),
+                      lambda turn: turn["task"]["state"] in ("done", "blocked", "cancelled"), seconds=20)
+
+
+def test_a_message_sent_with_no_model_endpoint_says_to_configure_one(env, tmp_path):
+    with TestClient(create_app(tmp_path / "farm.sqlite3")) as client:
+        thread = dm(client, "alice", "platform_engineer")
+        turn = settled(client, thread, send(client, "alice", thread, "no-model", "How is INV-09?").json())
+    assert turn["task"]["code"] == "provider_unavailable"
+    assert turn["task"]["detail"] == "Configure a model endpoint in .env to answer this message."
+
+
+def test_a_refused_model_request_is_reported_without_naming_a_provider(env, tmp_path):
+    env.setenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
+    env.setenv("OPENAI_API_KEY", "sk-test")
+
+    async def refuse(_request):
+        return httpx.Response(401, json={"error": {"message": "bad key"}})
+
+    with TestClient(create_app(tmp_path / "farm.sqlite3", operations_transport=httpx.MockTransport(refuse))) as client:
+        thread = dm(client, "alice", "platform_engineer")
+        turn = settled(client, thread, send(client, "alice", thread, "refused", "How is INV-09?").json())
+    assert turn["task"]["code"] == "provider_error"
+    assert turn["task"]["detail"] == "The model endpoint returned HTTP 401."

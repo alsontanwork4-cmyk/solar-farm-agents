@@ -2,7 +2,7 @@
 
 Three AI agents run a utility-scale solar farm on the Virtual Solar Farm platform: Farm Manager coordinates decisions and approvals, Platform Engineer diagnoses and verifies, and Field Ops Manager runs field tasks.
 
-The farm is the [Solar-Farm platform](https://github.com/khkam/Solar-Farm), a separate service pinned by SHA in `scripts/vsf-platform.json`. It owns the farm data, detection, incidents, tasks, approvals and the simulated clock. This repo owns the agents, the operator UI, chat and DMs, and the read-only evidence connectors. Model calls are real and go through the local CLI Proxy.
+The farm is the [Solar-Farm platform](https://github.com/khkam/Solar-Farm), a separate service pinned by SHA in `scripts/vsf-platform.json`. It owns the farm data, detection, incidents, tasks, approvals and the simulated clock. This repo owns the agents, the operator UI, chat and DMs, and the read-only evidence connectors. Model calls are real and go to the model endpoint you configure: OpenAI's API or a local CLI Proxy.
 
 | Folder | What it is | Runs on |
 | --- | --- | --- |
