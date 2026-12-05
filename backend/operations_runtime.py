@@ -24,6 +24,7 @@ from .operations_store import publish
 from .operations_tasks import MAX_EXECUTING_LEAVES, ROLES, SELECT_TURN, claim, finish, require_active, write_reply
 from .operations_tools import ChatReads
 from .peer_runtime import ConsultationGateway, PeerConsultations
+from .agent_settings import role_limits
 from .platform_config import DiagnosisHalt, PlatformLimits
 from .platform_model import MAX_PARTIAL_CHARS, PlatformResponses, PlatformTrace
 from .seed import WORKSPACE_ID
@@ -187,7 +188,8 @@ class OperationsRuntime:
                 job.cancel()
 
     def new_trace(self, run, *, limits=None):
-        return ChatTrace(self.path, run, limits or run.limits or self.limits)
+        limits = limits or run.limits or self.limits
+        return ChatTrace(self.path, run, role_limits(self.path, run.scope.workspace_id, run.scope.agent_id, limits, self.limits))
 
     def claim_ready(self):
         with connect(self.path) as db:

@@ -61,6 +61,7 @@ const ICONS = {
   server: '<rect x="4" y="4" width="16" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/><path d="M8 7.5h.01M8 16.5h.01"/>',
   bolt: '<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>',
   camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  cpu: '<rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/>',
   chev: '<path d="M9 6l6 6-6 6"/>', back: '<path d="M15 6l-6 6 6 6"/>',
 };
 const icon = (k, cls = 'ag-ic') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[k]}</svg>`;
@@ -142,15 +143,25 @@ async function loadSettings(key, {discard = false} = {}) {
     d.settingsError = e.status === 404 ? 'Editing needs the gateway route /agent/settings (coming).' : e.message;
   }
 }
-const draftOf = (v) => ({revision: v.revision, soul: v.soul, memory: v.memory, disabled_tools: [...v.disabled_tools]});
+// model and effort are sent only when the agents backend offers a choice of them
+const draftOf = (v) => ({revision: v.revision, soul: v.soul, memory: v.memory, disabled_tools: [...v.disabled_tools],
+  ...(v.models ? {model: v.model, effort: v.effort} : {})});
 const changed = (d) => !!d.settings && !!d.draft && (d.settings.soul !== d.draft.soul || d.settings.memory !== d.draft.memory
+  || d.settings.model !== d.draft.model || d.settings.effort !== d.draft.effort
   || [...d.settings.disabled_tools].sort().join() !== [...d.draft.disabled_tools].sort().join());
+const EFFORTS = {low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max'};
+const EFFORT_NOTES = {low: 'Fastest replies', medium: 'Balanced', high: 'Careful reasoning', xhigh: 'Slower, more thorough', max: 'Most thorough, slowest'};
+const modelLabel = (st, id) => st.models.find((m) => m.id === id)?.label || id;
+const modelSummary = (st, dr) => `${modelLabel(st, dr.model)} · ${EFFORTS[dr.effort] || dr.effort}`;
 async function saveSettings(key) {
   const d = S.data[key];
   if (!d?.draft || d.saving) return;
   d.saving = true; d.saveError = null; d.saveNotice = null; renderSide();
   try {
-    const next = await json(`/agent/settings/${key}`, {method: 'PATCH', body: JSON.stringify(d.draft)});
+    // the model and thinking level go only when changed: the shown default is not saved as the agent's own choice
+    const {model, effort, ...edit} = d.draft;
+    const body = {...edit, ...(model !== d.settings.model ? {model} : {}), ...(effort !== d.settings.effort ? {effort} : {})};
+    const next = await json(`/agent/settings/${key}`, {method: 'PATCH', body: JSON.stringify(body)});
     d.settings = next; d.draft = draftOf(next); d.saveNotice = 'Saved. Instructions apply to new runs.';
     loadProfile(key).then(() => { if (S.who === key && !S.sub) renderSide(); });
   } catch (e) { d.saveError = e.message; }
@@ -352,13 +363,14 @@ function settingsList(a, p, last) {
     ${group('Wakes up on', [...(a.wakes || []).map((w) => row('bell', w)), row('clock', 'Routines', 'Startup · hourly · daily')])}
     ${group('Limits', [row('gauge', 'Chat reply', `${L.root_turns ?? '—'} turns · ${L.root_tools ?? '—'} tools`), row('clock', 'Reply time', L.root_seconds != null ? `${L.root_seconds} s` : '—'),
       L.case_turns != null ? row('hourglass', 'Case budget', `${L.case_turns} turns · ${L.case_tools} tools`) : ''])}
+    ${d.settings?.models ? group('Model', [row('cpu', 'Model', modelSummary(d.settings, d.draft), 'model')]) : ''}
     ${group('Soul and memory', [row('smile', 'Soul', dirty ? 'Unsaved' : '', 'soul'), row('brain', 'Memory', `${notes} ${notes === 1 ? 'note' : 'notes'}`, 'memory')])}
     ${group('Access', [row('wrench', 'Tools', toolCount, 'tools'), row('book', 'Playbooks', String((p.playbooks || []).length), 'playbooks'),
       row('plug', 'Connectors', CONN.items ? String(CONN.items.filter((c) => mine(c, a.key)).length) : '', 'connectors'),
       L.consultation_depth != null ? row('link', 'Consults teammates', `up to ${L.consultation_depth} deep`) : ''])}
   </div>`;
 }
-const SUBS = {soul: 'Soul', memory: 'Memory', tools: 'Tools', playbooks: 'Playbooks', connectors: 'Connectors', 'add-mcp': 'MCP server'};
+const SUBS = {model: 'Model', soul: 'Soul', memory: 'Memory', tools: 'Tools', playbooks: 'Playbooks', connectors: 'Connectors', 'add-mcp': 'MCP server'};
 const subTitle = () => (S.sub === 'source' ? CONN.items?.find((c) => c.id === S.src)?.name || 'Source' : SUBS[S.sub]);
 const toolLabel = (name) => { const w = name.replace(/_/g, ' '); return w.charAt(0).toUpperCase() + w.slice(1); };
 function editPage(a, p, d) {
@@ -373,6 +385,13 @@ function editPage(a, p, d) {
       <label class="ag-ed-l" for="agMemory">MEMORY.md</label><textarea id="agMemory" class="ag-ed-t ag-ed-short" data-field="memory" spellcheck="false" maxlength="8000"
         placeholder="Site knowledge, team preferences and things this agent should remember…" ${off ? 'disabled' : ''}>${esc(dr.memory)}</textarea>
       ${facts.length ? group('Verified outcomes', facts.map((f) => row('check', oneLine(f.text || f.value || JSON.stringify(f), 120)))) : ''}`;
+  } else if (S.sub === 'model') {
+    const choice = (name, value, label, note, on) => `<label class="ag-row ag-tool"><span class="ag-row-b"><span class="ag-row-l">${esc(label)}${note ? `<small>${esc(note)}</small>` : ''}</span>
+      <input type="radio" class="ag-radio" name="${name}" data-field="${name}" value="${esc(value)}" aria-label="${esc(label)}" ${on ? 'checked' : ''} ${off ? 'disabled' : ''}></span></label>`;
+    body = `<h3 id="agModelH">Model</h3><p class="ag-ed-p">The model this agent thinks with, for chat replies and incident runs. Each takes the same amount of context.</p>
+      <div class="ag-group" role="radiogroup" aria-labelledby="agModelH">${st.models.map((m) => choice('model', m.id, m.label, m.id, dr.model === m.id)).join('')}</div>
+      <h3 id="agEffortH">Thinking level</h3><p class="ag-ed-p">How long the model reasons before it answers. Higher is more thorough and slower.</p>
+      <div class="ag-group" role="radiogroup" aria-labelledby="agEffortH">${st.efforts.map((e) => choice('effort', e, EFFORTS[e] || e, EFFORT_NOTES[e], dr.effort === e)).join('')}</div>`;
   } else {
     body = `<h3>Tool permissions</h3><p class="ag-ed-p">Choose the tools this agent may use. Each task also needs access to the relevant source.</p>
       <div class="ag-group">${st.tools.map((t) => `<label class="ag-row ag-tool"><span class="ag-row-b"><span class="ag-row-l">${esc(toolLabel(t.name))}<small>${esc(t.description)}</small></span>
@@ -478,7 +497,7 @@ function settingsPage(a, p) {
   if (S.sub === 'connectors') inner = connectorsPage(a);
   else if (S.sub === 'source') inner = sourcePage(a);
   else if (S.sub === 'add-mcp') inner = addMcpPage();
-  else if (['soul', 'memory', 'tools'].includes(S.sub) && d.settings && d.draft) inner = editPage(a, p, d);
+  else if (['model', 'soul', 'memory', 'tools'].includes(S.sub) && d.settings && d.draft) inner = editPage(a, p, d);
   else if (S.sub === 'soul') inner = `<div class="ag-group ag-soul">${rich((p.soul?.text || '').replace(/^#+\s*(.+)$/gm, '**$1**'))}</div>`;
   else if (S.sub === 'memory') {
     const facts = p.memory?.facts || [], u = p.memory?.usage;
@@ -486,7 +505,7 @@ function settingsPage(a, p) {
       + (u ? `<p class="ag-foot">${u.entries} of ${u.max_entries} notes used</p>` : '');
   } else if (S.sub === 'tools') inner = `<div class="ag-mono">${group('', (p.tools || []).map((t) => row('wrench', t)))}</div>`;
   else inner = group('', (p.playbooks || []).map((x) => row('book', playbookName(x.id))));
-  const note = ['soul', 'memory', 'tools'].includes(S.sub) && d.settingsError ? `<p class="ag-note">${esc(d.settingsError)}</p>` : '';
+  const note = ['model', 'soul', 'memory', 'tools'].includes(S.sub) && d.settingsError ? `<p class="ag-note">${esc(d.settingsError)}</p>` : '';
   return `<div class="ag-sub"><div class="ag-subbar"><button type="button" class="ag-back" aria-label="Back to settings">${icon('back')}</button>
     <span class="ag-sub-h">${esc(a.name)} / <b>${esc(subTitle())}</b></span></div>${note}${inner}</div>`;
 }

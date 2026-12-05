@@ -92,6 +92,7 @@ def initialize(path: Path) -> None:
                          + AGENT_SETTINGS_SCHEMA + VSF_SCHEMA + VSF_RUNS_SCHEMA + VSF_STATE_SCHEMA)
         allow_conversation_tasks(db)
         allow_parallel_conversation_holds(db)
+        allow_model_choice(db)
         with db:
             db.execute("BEGIN IMMEDIATE")
             if db.execute("SELECT 1 FROM farm_state WHERE workspace_id = ?", (WORKSPACE_ID,)).fetchone() is None:
@@ -111,6 +112,17 @@ def initialize(path: Path) -> None:
             ensure_context(db, WORKSPACE_ID)
             ensure_projections(db)
         flush_projections(db, path.parent)
+
+
+def allow_model_choice(db: sqlite3.Connection) -> None:
+    """Add the model and thinking-level columns to agent settings saved before they could be chosen."""
+    missing = {"model", "effort"} - {column["name"] for column in db.execute("PRAGMA table_info(agent_settings)")}
+    if not missing:
+        return
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        for name in sorted(missing):
+            db.execute(f"ALTER TABLE agent_settings ADD COLUMN {name} TEXT")
 
 
 def allow_parallel_conversation_holds(db: sqlite3.Connection) -> None:

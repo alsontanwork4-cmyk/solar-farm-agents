@@ -249,6 +249,32 @@ def test_agent_status_posted(tmp_path):
         platform.stop()
 
 
+def test_a_case_run_uses_the_roles_chosen_model_and_thinking_level(tmp_path):
+    from backend.agent_settings import SettingsEdit, documents, save_settings
+    from backend.seed import WORKSPACE_ID
+
+    platform = start_vsf_backend(tmp_path / "vsf")
+    try:
+        settings = settings_for(platform)
+        db_path = tmp_path / "farm.sqlite3"
+        initialize(db_path)
+        with connect(db_path) as db, db:
+            current = documents(db, WORKSPACE_ID, "farm_manager")
+            save_settings(db, WORKSPACE_ID, "farm_manager",
+                          SettingsEdit(**{**current, "model": "gpt-6.1-terra", "effort": "low"}))
+            enqueue(db, 1, [Wakeup("mgr", None, "routine.daily")])
+        bodies = []
+
+        async def mgr(request):
+            bodies.append(json.loads(request.content))
+            return answer(1, "Daily review: nothing open.")
+
+        assert run_once(RoleRuntime(db_path, settings, "farm_manager", provider=provider(mgr), limits=LIMITS))
+        assert [(body["model"], body["reasoning"]["effort"]) for body in bodies] == [("gpt-6.1-terra", "low")]
+    finally:
+        platform.stop()
+
+
 def test_case_run_reserves_its_request_not_the_whole_window(tmp_path):
     # Live, case runs reserved the whole 272,000-token budget (USD 4.40) per request, so a workspace with
     # USD 7 left refused a run whose real request cost USD 0.30: workspace_limit with the cap unspent.

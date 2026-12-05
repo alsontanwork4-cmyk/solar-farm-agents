@@ -17,6 +17,7 @@ from openai.types.responses import ResponseCompletedEvent
 from openai.types.shared import Reasoning, ReasoningEffort
 
 from ..agent_definitions import definitions
+from ..agent_settings import role_limits
 from ..compaction import compaction_filter
 from ..ai_spend import accounted_usage, reservation_charge, reserve_workspace, settle_workspace
 from ..model_proxy import ProxySettings
@@ -208,7 +209,7 @@ class RoleRuntime:
             db.execute("INSERT INTO vsf_runs(run_id, role, inbox_id, incident_id, started_at, status) VALUES (?, ?, ?, ?, ?, 'running')",
                        (run_id, self.role, first.id, incident_id, now_iso()))
             db.executemany("UPDATE vsf_inbox SET run_id = ? WHERE id = ?", [(run_id, item.id) for item in items])
-        trace = VsfTrace(self.db_path, run_id, self.limits)
+        trace = VsfTrace(self.db_path, run_id, role_limits(self.db_path, WORKSPACE_ID, self.agent_id, self.limits, self.limits))
         wakes = [Wakeup(item.role, item.incident_id, item.reason) for item in items]
         status, error = "failed", None
         async with VsfClient(self.settings, self.role) as client:
@@ -257,8 +258,8 @@ class RoleRuntime:
                 name=definitions()[self.agent_id].label, instructions=await asyncio.to_thread(instructions),
                 tools=list(await gateway.sdk_tools()), model=BudgetedResponses(self.provider, trace),
                 model_settings=ModelSettings(
-                    parallel_tool_calls=False, max_tokens=self.limits.response_reserve, store=False,
-                    reasoning=Reasoning(effort=cast(ReasoningEffort, self.limits.effort)), extra_body={"service_tier": self.limits.tier}),
+                    parallel_tool_calls=False, max_tokens=trace.limits.response_reserve, store=False,
+                    reasoning=Reasoning(effort=cast(ReasoningEffort, trace.limits.effort)), extra_body={"service_tier": trace.limits.tier}),
             )
             result = Runner.run_streamed(
                 agent, [{"role": "user", "content": wake_message(incident_id, wakes, incident)}],
