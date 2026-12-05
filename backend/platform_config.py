@@ -87,6 +87,11 @@ class PlatformLimits:
         for name in ("version", "pricing_version"):
             if value := environ.get(f"SOLAR_PLATFORM_{name.upper()}"):
                 options[name] = value
+        # The model and service tier follow the model endpoint's settings (OPENAI_MODEL, OPENAI_SERVICE_TIER).
+        from .model_proxy import setting
+        for name, variable in (("model", "OPENAI_MODEL"), ("tier", "OPENAI_SERVICE_TIER")):
+            if value := setting(variable):
+                options[name] = value
         return cls(**options)
 
 

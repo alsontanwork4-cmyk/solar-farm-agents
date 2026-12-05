@@ -52,9 +52,9 @@ curl -fsS http://127.0.0.1:8001/health
 
 The platform starts paused. The first start on a new database can take several minutes; wait until `/health` reports `"status": "ready"`. Use a separate `--database` for each scenario. [Section 2 of the demo runbook](docs/vsf-demo.md#2-start-the-platform-on-main) has the details.
 
-### Model proxy
+### Model endpoint
 
-Agent runs and chat need the local CLI Proxy. Copy `.env.example` to `.env` (git-ignored) and fill in your own values: `OPENAI_BASE_URL` (the proxy's `/v1` endpoint on localhost) and `OPENAI_API_KEY`, plus the platform settings. The gateway has its own `command-centre/.env.example`. Without them the app starts, but agents do not run and `/api/vsf/status` reports the model as `missing`.
+Agent runs and chat need a model endpoint: OpenAI's API with your own API key (`OPENAI_BASE_URL=https://api.openai.com/v1`), or a local CLI Proxy (`http://127.0.0.1:<port>/v1`). Copy `.env.example` to `.env` (git-ignored) and fill in your own `OPENAI_BASE_URL` and `OPENAI_API_KEY`, optionally `OPENAI_MODEL` and `OPENAI_SERVICE_TIER`, plus the platform settings. Any other address is refused. The gateway has its own `command-centre/.env.example`. Without them the app starts, but agents do not run and `/api/vsf/status` reports the model as `missing`.
 
 ### Start the app
 
