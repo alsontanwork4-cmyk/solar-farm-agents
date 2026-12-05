@@ -236,7 +236,7 @@ class OperationsRuntime:
         code, detail, reply = "interrupted", "The conversation task was interrupted.", None
         try:
             if self.proxy is None:
-                raise DiagnosisHalt("provider_unavailable", "Configure the local CLI Proxy to answer this message.")
+                raise DiagnosisHalt("provider_unavailable", "Configure a model endpoint in .env to answer this message.")
             async with asyncio.timeout(run.deadline - monotonic()):
                 reply = await self.run_agent(run, trace)
             trace.check_time()

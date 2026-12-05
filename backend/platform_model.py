@@ -193,7 +193,7 @@ class PlatformTrace:
         self.update(receipt)
         if response.is_error:
             await response.aclose()
-            raise self.fail("provider_error", f"CLI Proxy returned HTTP {response.status_code}.")
+            raise self.fail("provider_error", f"The model endpoint returned HTTP {response.status_code}.")
 
     def spend_step_allowance(self, allowance):
         from .platform_ledger import spend_step_allowance

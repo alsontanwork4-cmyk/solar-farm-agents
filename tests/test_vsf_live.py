@@ -1,7 +1,7 @@
 """Live acceptance on out-v3: the three agents work the soiling story on the real platform and model.
 
 Opt-in, because it spends real model money (about USD 15–20 a run). Start a platform on out-v3 with a FRESH
-database, paused at 09:45 (docs/vsf-demo.md), keep the CLI Proxy running, then:
+database, paused at 09:45 (docs/vsf-demo.md), keep the model endpoint reachable, then:
 
     SOLAR_VSF_LIVE=1 SOLAR_VSF_SCENARIO=main \\
     SOLAR_VSF_URL=http://127.0.0.1:8001 SOLAR_VSF_CREDENTIALS_FILE=<credentials.json> \\
