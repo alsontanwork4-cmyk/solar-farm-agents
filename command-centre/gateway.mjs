@@ -24,7 +24,7 @@
 // that agent (GET reads, POST sends); GET /agent/profile/<pe|ops|mgr> reads that agent's profile (soul, skills, tools,
 // memory) and GET /agent/runs/<pe|ops|mgr>?limit=<n> its run history; /agent/chat/group/messages is the Solar Operations
 // group chat (GET reads, POST sends) and GET /agent/feed?limit=&before= what the agents tell each other.
-// /agent/settings/<pe|ops|mgr> reads (GET) and saves (PATCH) an agent's SOUL, memory and disabled tools;
+// /agent/settings/<pe|ops|mgr> reads (GET) and saves (PATCH) an agent's SOUL, memory, disabled tools, model and thinking level;
 // /agent/connectors[/<id>/...] manages the operator's connectors (GET, POST, PATCH, DELETE); GET
 // /agent/inspection-media/imports lists imported inspection media; GET /api/connectors/supabase/callback is the
 // Supabase sign-in return, passed on unchanged with its redirect. Nothing else reaches the agents' backend, and the

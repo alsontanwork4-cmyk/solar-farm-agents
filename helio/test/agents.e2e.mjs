@@ -399,6 +399,34 @@ test('Soul, Memory and Tools are edited in Settings and saved together as one re
   await page.close();
 });
 
+const MODEL_CHOICE = {model: 'gpt-6.2-sol', effort: 'high', efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+  models: [{id: 'gpt-6.1-terra', label: 'Terra'}, {id: 'gpt-6-luna', label: 'Luna'}, {id: 'gpt-6.2-sol', label: 'Sol'}, {id: 'gpt-6.2-astra', label: 'Astra'}]};
+test('each agent picks its model and thinking level in Settings, saved with the rest', async () => {
+  runsRoute = true; settings = SETTINGS(); Object.assign(settings.mgr, MODEL_CHOICE); patched = []; conflict = false;
+  const page = await openAgents('mgr');
+  await page.click('#agSide button[data-side=settings]');
+  assert.match(await page.locator('#agSide button[data-sub=model]').innerText(), /Sol · High/);
+  await page.click('#agSide button[data-sub=model]');
+  assert.deepEqual(await page.getByRole('radiogroup', {name: 'Model'}).getByRole('radio').evaluateAll((rs) => rs.map((r) => r.closest('label').innerText.split('\n')[0])),
+    ['Terra', 'Luna', 'Sol', 'Astra']);
+  assert.equal(await page.getByRole('radio', {name: 'Sol'}).isChecked(), true);
+  assert.equal(await page.getByRole('radio', {name: 'High', exact: true}).isChecked(), true);
+  assert.equal(await page.locator('#agSave').isDisabled(), true);
+  await page.getByRole('radio', {name: 'Astra'}).check();
+  await page.getByRole('radio', {name: 'Extra high'}).check();
+  assert.equal(await page.locator('#agSaveState').innerText(), 'Unsaved changes');
+  await page.click('#agSave');
+  await page.getByRole('status').filter({hasText: 'Saved. Instructions apply to new runs.'}).waitFor();
+  assert.equal(patched.length, 1);
+  assert.equal(patched[0].model, 'gpt-6.2-astra');
+  assert.equal(patched[0].effort, 'xhigh');
+  await page.click('.ag-back');
+  assert.match(await page.locator('#agSide button[data-sub=model]').innerText(), /Astra · Extra high/);
+  assert.deepEqual(page.errors, []);
+  settings = null;
+  await page.close();
+});
+
 test('a save over a newer revision says so and offers the saved settings back', async () => {
   runsRoute = true; settings = SETTINGS(); patched = []; conflict = true;
   const page = await openAgents('mgr');

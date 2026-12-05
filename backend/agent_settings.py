@@ -1,11 +1,22 @@
 """Human-authored role settings; task grants and verified memory remain separate."""
 
 import json
+from dataclasses import replace
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from .agent_definitions import definitions, memory, shared, soul
 from .peer_contracts import AgentID
+from .platform_config import PlatformLimits
+
+# The models an operator can give an agent, all served by the local CLI Proxy. Measured on the proxy on 2026-12-05:
+# each takes 899,707 input tokens and refuses about 940,000, the same window as gpt-6.2-sol, so one input budget
+# holds for all of them. Each accepts these thinking levels.
+MODELS = {"gpt-6.1-terra": "Terra", "gpt-6-luna": "Luna", "gpt-6.2-sol": "Sol", "gpt-6.2-astra": "Astra"}
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+ModelID = Literal["gpt-6.1-terra", "gpt-6-luna", "gpt-6.2-sol", "gpt-6.2-astra"]
+Effort = Literal["low", "medium", "high", "xhigh", "max"]
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS agent_settings (
@@ -15,12 +26,22 @@ CREATE TABLE IF NOT EXISTS agent_settings (
     soul TEXT NOT NULL,
     memory TEXT NOT NULL,
     disabled_tools TEXT NOT NULL,
+    model TEXT,
+    effort TEXT,
     PRIMARY KEY (workspace_id, role_id)
 );
 """
 
 
-class SettingsEdit(BaseModel):
+def upgrade(db):
+    """Add the model and thinking-level columns to settings saved before they could be chosen."""
+    columns = {column["name"] for column in db.execute("PRAGMA table_info(agent_settings)")}
+    for name in ("model", "effort"):
+        if name not in columns:
+            db.execute(f"ALTER TABLE agent_settings ADD COLUMN {name} TEXT")
+
+
+class SettingsDocuments(BaseModel):
     model_config = ConfigDict(extra="forbid")
     revision: int = Field(ge=0)
     soul: str = Field(min_length=1, max_length=16000)
@@ -28,14 +49,29 @@ class SettingsEdit(BaseModel):
     disabled_tools: list[str] = Field(max_length=64)
 
 
+class SettingsEdit(SettingsDocuments):
+    # Left out, the agent keeps the model and thinking level it has.
+    model: ModelID | None = None
+    effort: Effort | None = None
+
+
 class SettingsTool(BaseModel):
     name: str
     description: str
 
 
-class AgentSettings(SettingsEdit):
+class ModelOption(BaseModel):
+    id: str
+    label: str
+
+
+class AgentSettings(SettingsDocuments):
     role_id: AgentID
     tools: list[SettingsTool]
+    model: ModelID
+    effort: Effort
+    models: list[ModelOption]
+    efforts: list[Effort]
 
 
 # Tools a role's run serves locally, next to the platform tools it reads and writes the farm with.
@@ -61,13 +97,32 @@ def documents(db, workspace, role):
     row = db.execute("SELECT * FROM agent_settings WHERE workspace_id = ? AND role_id = ?", (workspace, role)).fetchone()
     if row:
         return {"revision": row["revision"], "soul": row["soul"], "memory": row["memory"],
-                "disabled_tools": json.loads(row["disabled_tools"])}
-    return {"revision": 0, "soul": soul(role), "memory": memory(role), "disabled_tools": []}
+                "disabled_tools": json.loads(row["disabled_tools"]),
+                "model": row["model"] if row["model"] in MODELS else None,
+                "effort": row["effort"] if row["effort"] in EFFORTS else None}
+    return {"revision": 0, "soul": soul(role), "memory": memory(role), "disabled_tools": [], "model": None, "effort": None}
 
 
 def read_settings(db, workspace, role):
-    return AgentSettings(role_id=role, **documents(db, workspace, role),
-                         tools=[SettingsTool(name=name, description=text) for name, text in tool_catalog(role).items()])
+    value = documents(db, workspace, role)
+    return AgentSettings(role_id=role, **{**value, "model": value["model"] or PlatformLimits.model,
+                                          "effort": value["effort"] or PlatformLimits.effort},
+                         tools=[SettingsTool(name=name, description=text) for name, text in tool_catalog(role).items()],
+                         models=[ModelOption(id=key, label=label) for key, label in MODELS.items()],
+                         efforts=list(EFFORTS))
+
+
+def run_limits(db, workspace, role, limits: PlatformLimits) -> PlatformLimits:
+    """The limits for one of the role's runs, on the model and thinking level the operator chose for it."""
+    value = documents(db, workspace, role)
+    return replace(limits, model=value["model"] or limits.model, effort=value["effort"] or limits.effort)
+
+
+def role_limits(path, workspace, role, limits: PlatformLimits) -> PlatformLimits:
+    from .storage import connect
+
+    with connect(path) as db:
+        return run_limits(db, workspace, role, limits)
 
 
 def save_settings(db, workspace, role, edit):
@@ -77,13 +132,16 @@ def save_settings(db, workspace, role, edit):
         raise ChatError(422, "Use a non-empty soul up to 32 KB and memory notes up to 16 KB.")
     if set(edit.disabled_tools) - tool_catalog(role).keys():
         raise ChatError(422, "Choose tools from this agent's catalog.")
-    if documents(db, workspace, role)["revision"] != edit.revision:
+    current = documents(db, workspace, role)
+    if current["revision"] != edit.revision:
         raise ChatError(409, "Settings changed in another window. Reload the latest settings before saving.")
-    db.execute("""INSERT INTO agent_settings VALUES (?, ?, ?, ?, ?, ?)
+    db.execute("""INSERT INTO agent_settings (workspace_id, role_id, revision, soul, memory, disabled_tools, model, effort)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                   ON CONFLICT (workspace_id, role_id) DO UPDATE SET
                   revision=excluded.revision, soul=excluded.soul, memory=excluded.memory,
-                  disabled_tools=excluded.disabled_tools""",
-               (workspace, role, edit.revision + 1, edit.soul, edit.memory, json.dumps(sorted(set(edit.disabled_tools)))))
+                  disabled_tools=excluded.disabled_tools, model=excluded.model, effort=excluded.effort""",
+               (workspace, role, edit.revision + 1, edit.soul, edit.memory, json.dumps(sorted(set(edit.disabled_tools))),
+                edit.model or current["model"], edit.effort or current["effort"]))
     return read_settings(db, workspace, role)
 
 

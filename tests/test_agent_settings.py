@@ -65,3 +65,75 @@ def test_saved_settings_reach_real_sdk_prompt_and_subtract_tools_only_for_that_a
         assert not {"search_chat_history", "consult_peer"} & {tool["name"] for tool in requests[0]["tools"]}
         assert "Sunny" not in requests[1]["instructions"]
         assert {"search_chat_history", "consult_peer"} <= {tool["name"] for tool in requests[1]["tools"]}
+
+
+def test_each_agent_picks_its_own_model_and_thinking_level(tmp_path):
+    database = tmp_path / "farm.sqlite3"
+    route = "/api/agents/farm_manager/settings"
+    with TestClient(create_app(database, )) as client:
+        settings = client.get(route).json()
+        assert (settings["model"], settings["effort"]) == ("gpt-6.2-sol", "high")
+        assert [option["id"] for option in settings["models"]] == ["gpt-6.1-terra", "gpt-6-luna", "gpt-6.2-sol", "gpt-6.2-astra"]
+        assert [option["label"] for option in settings["models"]] == ["Terra", "Luna", "Sol", "Astra"]
+        assert settings["efforts"] == ["low", "medium", "high", "xhigh", "max"]
+        edit = {key: settings[key] for key in ("revision", "soul", "memory", "disabled_tools")}
+        saved = client.patch(route, json={**edit, "model": "gpt-6-luna", "effort": "xhigh"})
+        assert saved.status_code == 200
+        assert (saved.json()["model"], saved.json()["effort"]) == ("gpt-6-luna", "xhigh")
+        # an edit that leaves them out keeps them
+        kept = client.patch(route, json={**edit, "revision": 1, "memory": "Gate B."}).json()
+        assert (kept["model"], kept["effort"]) == ("gpt-6-luna", "xhigh")
+        assert client.patch(route, json={**edit, "revision": 2, "model": "gpt-4o"}).status_code == 422
+        assert client.patch(route, json={**edit, "revision": 2, "effort": "none"}).status_code == 422
+        assert client.get("/api/agents/platform_engineer/settings").json()["model"] == "gpt-6.2-sol"
+    with TestClient(create_app(database, )) as client:
+        assert (client.get(route).json()["model"], client.get(route).json()["effort"]) == ("gpt-6-luna", "xhigh")
+
+
+def test_settings_saved_before_models_could_be_chosen_still_load(tmp_path):
+    import sqlite3
+
+    database = tmp_path / "farm.sqlite3"
+    with TestClient(create_app(database, )):
+        pass
+    with sqlite3.connect(database) as db:
+        db.execute("DROP TABLE agent_settings")
+        db.execute("""CREATE TABLE agent_settings (workspace_id TEXT NOT NULL, role_id TEXT NOT NULL,
+                      revision INTEGER NOT NULL, soul TEXT NOT NULL, memory TEXT NOT NULL,
+                      disabled_tools TEXT NOT NULL, PRIMARY KEY (workspace_id, role_id))""")
+        workspace = db.execute("SELECT id FROM demo_workspace").fetchone()[0]
+        db.execute("INSERT INTO agent_settings VALUES (?, 'farm_manager', 3, 'You are Sunny.', '', '[]')", (workspace,))
+    with TestClient(create_app(database, )) as client:
+        settings = client.get("/api/agents/farm_manager/settings").json()
+        assert (settings["soul"], settings["revision"]) == ("You are Sunny.", 3)
+        assert (settings["model"], settings["effort"]) == ("gpt-6.2-sol", "high")
+
+
+def test_a_chat_reply_uses_the_agents_chosen_model_and_thinking_level(tmp_path, monkeypatch):
+    import json
+
+    import httpx
+
+    from tests.model_proxy_fakes import eventually, scope_proxy
+    from tests.test_operations import answer
+    from tests.test_persona_dms import dm, read_turn, send
+
+    scope_proxy(monkeypatch)
+    requests = []
+
+    async def proxy(request):
+        body = json.loads(request.content)
+        requests.append(body)
+        return answer(len(requests), "Model received.")
+
+    with TestClient(create_app(tmp_path / "farm.sqlite3", operations_transport=httpx.MockTransport(proxy))) as client:
+        current = client.get("/api/agents/farm_manager/settings").json()
+        edit = {key: current[key] for key in ("revision", "soul", "memory", "disabled_tools")}
+        assert client.patch("/api/agents/farm_manager/settings",
+                            json={**edit, "model": "gpt-6.2-astra", "effort": "max"}).status_code == 200
+        for role in ("farm_manager", "platform_engineer"):
+            thread = dm(client, "alice", role)
+            receipt = send(client, "alice", thread, f"model-{role}", "Which model are you?").json()
+            eventually(lambda thread=thread, receipt=receipt: read_turn(client, thread, receipt), lambda turn: turn["task"]["state"] == "done")
+        assert (requests[0]["model"], requests[0]["reasoning"]["effort"]) == ("gpt-6.2-astra", "max")
+        assert (requests[1]["model"], requests[1]["reasoning"]["effort"]) == ("gpt-6.2-sol", "high")

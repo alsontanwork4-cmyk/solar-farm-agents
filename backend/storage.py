@@ -9,7 +9,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 
 from .ai_spend import AI_SPEND_SCHEMA
-from .agent_settings import SCHEMA as AGENT_SETTINGS_SCHEMA
+from .agent_settings import SCHEMA as AGENT_SETTINGS_SCHEMA, upgrade as upgrade_agent_settings
 from .platform_ledger import CLOCK_HOLD_SCHEMA, PLATFORM_SCHEMA
 from .role_memory import SCHEMA as MEMORY_SCHEMA, ensure_projections, flush_projections
 from .seed import RETIRED_SOURCES, WORKSPACE_ID, seed_demo
@@ -92,6 +92,7 @@ def initialize(path: Path) -> None:
                          + AGENT_SETTINGS_SCHEMA + VSF_SCHEMA + VSF_RUNS_SCHEMA + VSF_STATE_SCHEMA)
         allow_conversation_tasks(db)
         allow_parallel_conversation_holds(db)
+        upgrade_agent_settings(db)
         with db:
             db.execute("BEGIN IMMEDIATE")
             if db.execute("SELECT 1 FROM farm_state WHERE workspace_id = ?", (WORKSPACE_ID,)).fetchone() is None:
