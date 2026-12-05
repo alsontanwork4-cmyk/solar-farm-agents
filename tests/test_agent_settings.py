@@ -137,3 +137,11 @@ def test_a_chat_reply_uses_the_agents_chosen_model_and_thinking_level(tmp_path, 
             eventually(lambda thread=thread, receipt=receipt: read_turn(client, thread, receipt), lambda turn: turn["task"]["state"] == "done")
         assert (requests[0]["model"], requests[0]["reasoning"]["effort"]) == ("gpt-6.2-astra", "max")
         assert (requests[1]["model"], requests[1]["reasoning"]["effort"]) == ("gpt-6.2-sol", "high")
+
+
+def test_an_agent_with_no_choice_shows_the_model_the_endpoint_is_configured_with(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAI_MODEL", "gpt-5.5")
+    with TestClient(create_app(tmp_path / "farm.sqlite3", )) as client:
+        response = client.get("/api/agents/farm_manager/settings")
+        assert response.status_code == 200
+        assert (response.json()["model"], response.json()["effort"]) == ("gpt-5.5", "high")

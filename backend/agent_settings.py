@@ -68,8 +68,9 @@ class ModelOption(BaseModel):
 class AgentSettings(SettingsDocuments):
     role_id: AgentID
     tools: list[SettingsTool]
-    model: ModelID
-    effort: Effort
+    # With no choice saved, the model the endpoint is configured with (OPENAI_MODEL), which may be none of MODELS.
+    model: str
+    effort: str
     models: list[ModelOption]
     efforts: list[Effort]
 
@@ -104,9 +105,9 @@ def documents(db, workspace, role):
 
 
 def read_settings(db, workspace, role):
-    value = documents(db, workspace, role)
-    return AgentSettings(role_id=role, **{**value, "model": value["model"] or PlatformLimits.model,
-                                          "effort": value["effort"] or PlatformLimits.effort},
+    value, default = documents(db, workspace, role), PlatformLimits.configured()
+    return AgentSettings(role_id=role, **{**value, "model": value["model"] or default.model,
+                                          "effort": value["effort"] or default.effort},
                          tools=[SettingsTool(name=name, description=text) for name, text in tool_catalog(role).items()],
                          models=[ModelOption(id=key, label=label) for key, label in MODELS.items()],
                          efforts=list(EFFORTS))
